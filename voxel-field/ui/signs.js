@@ -118,6 +118,36 @@ globalThis.WalkSigns=(()=>{
             g.fillStyle='#fff';g.fillRect(-7,-58,14,26);g.beginPath();g.arc(0,40,7,0,Math.PI*2);g.fill();
             g.restore();
         },
+        candy(g,ink){   // a cake with a cherry
+            g.fillStyle=ink;g.fillRect(14,50,72,38);g.fillRect(6,86,88,7);
+            g.beginPath();g.arc(50,20,11,0,Math.PI*2);g.fill();
+            g.beginPath();g.moveTo(14,54);g.quadraticCurveTo(16,32,50,32);g.quadraticCurveTo(84,32,86,54);g.closePath();g.fill();
+            g.fillStyle='#fff';g.beginPath();g.moveTo(14,54);
+            for(let i=0;i<4;i++)g.quadraticCurveTo(23+i*18,i%2?82:72,32+i*18,54);
+            g.closePath();g.fill();
+        },
+        toys(g,ink){   // a teddy bear
+            const dot=(x,y,r,c=ink)=>{g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,Math.PI*2);g.fill();};
+            dot(26,24,15);dot(74,24,15);dot(50,46,36);dot(50,60,16,'#fff');dot(50,54,6);dot(35,40,5,'#fff');dot(65,40,5,'#fff');
+            g.strokeStyle=ink;g.lineWidth=4;g.lineCap='round';g.beginPath();g.arc(50,60,8,.3,Math.PI-.3);g.stroke();
+            g.fillStyle=ink;g.beginPath();g.ellipse(50,94,30,12,0,Math.PI,0);g.fill();
+        },
+        pets(g,ink){   // a paw
+            g.fillStyle=ink;for(const [x,y,r] of [[17,46,-.4],[38,22,-.12],[62,22,.12],[83,46,.4]]){g.beginPath();g.ellipse(x,y,10,15,r,0,Math.PI*2);g.fill();}
+            g.beginPath();g.moveTo(50,44);g.bezierCurveTo(72,46,84,74,72,86);g.bezierCurveTo(62,94,56,84,50,84);g.bezierCurveTo(44,84,38,94,28,86);g.bezierCurveTo(16,74,28,46,50,44);g.fill();
+        },
+        florist(g,ink){   // a flower with two leaves
+            g.strokeStyle=ink;g.fillStyle=ink;g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(50,46);g.lineTo(50,94);g.stroke();
+            for(const s of [-1,1]){g.beginPath();g.moveTo(50,88);g.quadraticCurveTo(50+s*14,60,50+s*38,62);g.quadraticCurveTo(50+s*32,86,50,88);g.fill();}
+            for(let i=0;i<6;i++){const a=i*Math.PI/3;g.beginPath();g.ellipse(50+17*Math.cos(a),30+17*Math.sin(a),12,9.5,a,0,Math.PI*2);g.fill();}
+            g.fillStyle='#fff';g.beginPath();g.arc(50,30,8.5,0,Math.PI*2);g.fill();
+        },
+        barber(g,ink){   // scissors and a comb
+            g.strokeStyle=ink;g.lineCap='round';g.lineWidth=8;
+            g.beginPath();g.moveTo(16,10);g.lineTo(52,66);g.moveTo(60,10);g.lineTo(24,66);g.stroke();
+            g.lineWidth=7;for(const x of [18,58]){g.beginPath();g.arc(x,78,12,0,Math.PI*2);g.stroke();}
+            g.fillStyle=ink;g.fillRect(84,8,9,84);for(let y=10;y<90;y+=9)g.fillRect(72,y,14,4.5);
+        },
         tractor(g,ink){ symbol(g,'tractor',0,0,100); },
         board(g){   // the notice board: a wooden board with three notes
             g.fillStyle='#7a4a26';g.fillRect(6,10,88,62);g.fillRect(18,70,8,26);g.fillRect(74,70,8,26);

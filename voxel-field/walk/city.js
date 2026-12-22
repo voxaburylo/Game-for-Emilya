@@ -11,7 +11,9 @@ function cityAddress(o){
         shop:['trade','🛒'],bakery:['trade','🥖'],cafe:['trade','☕'],post:['business','📦'],
         office:['business','🏢'],hospital:['help','🚑','лікарня швидка больница скорая 103'],
         police:['help','👮','поліція полиция 102'],fire:['help','🚒','пожежна пожежники пожарная пожарка 101'],
-        house:['homes','🏡'],school:['culture','🏫']
+        house:['homes','🏡'],school:['culture','🏫'],
+        candy:['trade','🍰','торт цукерня'],toys:['trade','🧸','іграшки'],pets:['trade','🐾','зоомагазин тварини'],
+        florist:['trade','💐','квіти букет'],barber:['help','💈','перукарня зачіска стрижка']
     };
     const models={
         stone:['homes','🔑','Квартира на Кам’яній'],red:['homes','🔑','Квартира біля ратуші'],
@@ -280,6 +282,7 @@ const cityPlan=(()=>{
         // A post office pavilion: white walls, a red band and a glass front.
         post:{label:'Нова пошта',name:'Нова пошта',wall:'white_plaster_02',wallSize:2,trim:0xc8202a,sign:0xc8202a,vitrine:true,w:8,d:6,h:4.3},
         house:{label:'Жилой дом',name:'',wall:'white_plaster_02',wallSize:2,trim:0x6d5a48,sign:null,w:9,d:8,h:7},
+        ...globalThis.BizStreet?.styles,   // улица заведений (biz-street.js)
     };
     const walls=['painted_brick','yellow_plaster','brick_wall_001','castle_brick_02_white','white_stucco','beige_wall_001','white_plaster_02','blue_plaster_wall','patterned_plaster_wall'];
     const roadKinds={asphalt:{label:'Дорога',half:3.5,lift:.05},lane:{label:'Узкая дорога',half:2.2,lift:.05},
@@ -512,7 +515,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        const out={v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0,east:l?.east>0?l.east&7:0};
+        const out={v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0,east:l?.east>0?l.east&7:0,biz:l?.biz===1?1:0};
         const relief=packRelief(unpackRelief(l?.relief));
         if(relief.length)out.relief=relief;
         return out;
@@ -909,6 +912,7 @@ const cityPlan=(()=>{
     function setLayout(l){
         layout=realStreet(streetDetails(extendTown(sanitize(l))));
         if(eastLots)layout=extendCityEast(layout,{dims,smoothLine,styles,has:id=>typeof CityParts==='undefined'||CityParts.makers.has(id)});
+        if(globalThis.BizStreet)layout=BizStreet.extend(layout);
         revision++;
         useRelief(layout.relief);
         live.roads=[];live.areas=[];live.houses=[];buildings.length=0;

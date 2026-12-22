@@ -348,7 +348,9 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     return {body,joints,life,height,model,plantFeet,expression,rideFeet,
         get stridePhase(){return running.time/running.getClip().duration;},
         get strideFrequency(){return running.timeScale/running.getClip().duration;},
-        get grip(){return getGrip();},morph:person&&shapes.length?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false,entryPhase,allowGesture=!keepPose){
+        get grip(){return getGrip();},morph:person&&shapes.length?((k,v)=>person.set(k,v)):null,
+        // Новая причёска и цвет волос прямо на живом жителе (парикмахерская, biz-crew.js).
+        haircut:person?(async s=>{person.hair(s.hairColor);await person.wardrobe({hair:s.hairStyle,hat:s.hat,glasses:s.glasses,ears:s.earrings});person.hair(s.hairColor);}):portrait?(async s=>portrait.apply(s)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false,entryPhase,allowGesture=!keepPose){
         // Неизвестное действие (клипа ещё нет) показываем стойкой, а не ломаем игру.
         if(!actions.get(clips[name]))name='idle';
         if(gesture){

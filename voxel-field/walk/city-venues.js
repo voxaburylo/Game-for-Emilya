@@ -3,7 +3,7 @@
 function cityVenuePlan(o,P){
     // Compact custom hospitals retain their dialog, as do GLB service doors.
     const hospital=o.s==='hospital'&&o.w>=14&&o.d>=9&&o.h>=3.6&&typeof clinicRoomPlan==='function';
-    if(o.t!=='building'||(!hospital&&!['shop','cafe','bakery','post','office','police'].includes(o.s)))return null;
+    if(o.t!=='building'||(!hospital&&!['shop','cafe','bakery','post','office','police'].includes(o.s)&&!globalThis.BizStreet?.has(o.s)))return null;
     const X=o.w/2,Z=o.d/2,gap=.94,obstacles=[],walls=[],props=[],boxes=[],pots=[];
     const point=(x,z)=>{
         const [dx,dz]=P.rot(x,z,o.r);
@@ -33,8 +33,12 @@ function cityVenuePlan(o,P){
     }
     // Shelving, fridges, lockers and office chairs are made in city-interiors.js, not loaded.
     function built(model,x,z,w,h,d,r=0){place(model,x,z,w,h,d,r);props[props.length-1].built=true;}
-    let clinic,counter;
-    if(hospital){
+    let clinic,counter,work;
+    // Улица заведений: свой план комнаты (biz-street.js).
+    const biz=globalThis.BizStreet?.plan(o,{place,built,solid,pots});
+    if(biz){
+        counter=point(...biz.counter);work=biz.work;
+    }else if(hospital){
         clinic=clinicRoomPlan(o,{solid,place});
         counter=point(clinic.counter.x,clinic.counter.z);
     }else if(o.s==='office'||o.s==='police'){
@@ -97,7 +101,7 @@ function cityVenuePlan(o,P){
     // Свои твёрдые вещи комнаты (печь и стол пекарни, venue-kitchen.js).
     globalThis.VenueCrew?.[o.s]?.layout?.(o,{solid,point});
     const threshold=point(0,Z);
-    return {local,point,walls,boxes,pots,props,obstacles,gap,threshold,clinic,counter,exit:point(0,Z+1.5),
+    return {local,point,walls,boxes,pots,props,obstacles,gap,threshold,clinic,counter,work,exit:point(0,Z+1.5),
         contains(x,z){
             if(Math.abs(x-o.x)>X+Z||Math.abs(z-o.z)>X+Z)return false;
             const [u,v]=local(x,z);
@@ -131,7 +135,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
     ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered,brighten={}}){
     const cache=new Map();
     const goods=createVenueGoods(THREE,{tex,shared,mobile,gltf});
-    const interiors=createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods});
+    const interiors=createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf});
     function load(name){
         if(!cache.has(name))cache.set(name,new Promise(resolve=>{
             gltf.load('furniture/'+name+'/'+name+'.glb',({scene})=>{
@@ -164,7 +168,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=lambert({color:style.trim}),accent=lambert({color:ink});
         const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
-        const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp'}[s]||floor;
+        const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp',candy:'decor/floor_tiles_08.jpg',toys:'decor/laminate_floor_03.jpg',florist:'decor/herringbone_parquet.jpg'}[s]||floor;
         merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
         merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex(floorOf)}),obj).receiveShadow=true;
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
@@ -471,7 +475,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             }
             return best;
         }
-        door.room={plan,item:o,update,view,base,pick};
+        door.room={obj,plan,item:o,update,view,base,pick};
         // Storefront lights are attached to the cutaway wall, not the street.
         return {obj,front,door,dispose:()=>staff?.dispose()};
     }
@@ -586,6 +590,8 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
             const leave=()=>{box.oncancel=null;box.close();};
             if(desk(box,leave,active.item)){box.oncancel=ev=>{ev.preventDefault();leave();};box.showModal();return;}
         }
+        const own=globalThis.BizStreet?.desk(active.item);if(own)return own();
+        if(globalThis.BizStreet?.has(active.item.s))return;
         menu();dialog.showModal();
     };
     exit.onclick=()=>{
@@ -608,7 +614,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         if(!active)return;
         const label=active.plan.clinic?clinic?.label(active):!atCounter?'К прилавку':active.item.s==='shop'?'Городской склад':active.item.s==='post'?'Окошко':active.item.s==='office'?'Приёмная':active.item.s==='police'?'Дежурный':'Меню';
         if(serve.title!==label){serve.title=label;serve.setAttribute('aria-label',label);}
-        const pic='../ui/toys/'+(servePics[active.item.s]||'market')+'.webp';
+        const pic=globalThis.BizStreet?.has(active.item.s)?'icons/biz/shop-'+active.item.s+'.webp':'../ui/toys/'+(servePics[active.item.s]||'market')+'.webp';
         if(servePic.getAttribute('src')!==pic)servePic.src=pic;
     }
     function floorAt(x,z){
