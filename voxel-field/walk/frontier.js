@@ -18,6 +18,45 @@ function slideAround(x,z,oldX,oldZ,cx,cz,radius){
     return {x:cx+nx*radius,z:cz+nz*radius};
 }
 
+// Eastern gravel pit. The same vertices feed the visible tiles, survey and wheels.
+function pitBounds(x,z){
+    return x>=205&&x<=445&&z>=-20&&z<=165;
+}
+function pitRoadDistance(x,z){
+    return Math.min(Math.hypot(x-220,z-Math.max(-20,Math.min(80,z))),
+        Math.hypot(z-80,x-Math.max(220,Math.min(308,x))));
+}
+function pitClear(x,z,pad=0){
+    return pitBounds(x,z)&&(pitRoadDistance(x,z)<5+pad||
+        Math.abs(x-278)<27+pad&&Math.abs(z-80)<19+pad||Math.hypot(x-360,z-80)<67+pad);
+}
+function pitElevation(x,z,y){
+    if(!pitBounds(x,z))return y;
+    const dx=x-360,dz=z-80,r=Math.hypot(dx,dz);
+    const fade=t=>{t=Math.max(0,Math.min(1,t));return t*t*(3-2*t);};
+    const yard=Math.max(Math.abs(x-278)-26,Math.abs(dz)-18);
+    const weight=fade(Math.max((84-r)/18,(12-yard)/12,(14-pitRoadDistance(x,z))/9));
+    if(!weight)return y;
+    // Match the existing junction, leave the estate to its east untouched.
+    let h=13.51+2.49*fade((z+20)/75);
+    if(r<66){
+        h=5;
+        for(const edge of [24,34,44,54])h+=2.75*fade((r-edge)/5);
+        // One clockwise turn. Blend both ends across the angular seam.
+        const turn=(Math.atan2(dz,dx)+Math.PI)/(2*Math.PI);
+        for(let i=-1;i<=1;i++){
+            const t=turn+i,offset=Math.abs(r-(52-34*t));
+            if(offset<11&&t>-.08&&t<1.08){
+                const ramp=16-11*fade(t);
+                h+=(ramp-h)*fade((11-offset)/5)*fade((t+.08)/.08)*fade((1.08-t)/.08);
+            }
+        }
+        // A shallow depression intersects the existing water plane.
+        h-=.87*fade((5-Math.hypot(dx-6,dz-4))/3);
+    }
+    return y+(h-y)*weight;
+}
+
 function createFrontier(world){
     const size=32,limit=4096,types=['forest_oak','forest_birch','forest_pine','forest_spruce','wild_rock'];
     // world.heights may cover a larger box than the valley (a district estate, homestead.js):
@@ -70,7 +109,7 @@ function createFrontier(world){
     }
     // Автодром на «Дальних лугах» (race-track.js): луг выровнен, трассы со своим рельефом.
     function shapedVertex(x,z){
-        const y=plainVertex(x,z);
+        const y=pitElevation(x,z,plainVertex(x,z));
         return typeof raceTrackShape==='function'?raceTrackShape(x,z,y,plainVertex):y;
     }
     function plainVertex(x,z){
@@ -325,7 +364,7 @@ function createFrontier(world){
             const r=hash(gx*3+i,gz*3+j,57),x=gx*8+1+3*i+r%2,z=gz*8+1+3*j+Math.floor(r/5)%2;
             if(main&&Math.abs(main.x-x)<2&&Math.abs(main.z-z)<2)continue;
             const m=groveMask(x,z);
-            if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z,3)||typeof countryFarmClear==='function'&&countryFarmClear(x,z,3))continue;
+            if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3)||pitClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z,3)||typeof countryFarmClear==='function'&&countryFarmClear(x,z,3))continue;
             const y=height(x,z,heightVertex);
             if(y<riverLevel+1.15||y>38)continue;
             if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))continue;
@@ -337,7 +376,7 @@ function createFrontier(world){
     }
     function prop(gx,gz){
         const r=hash(gx,gz,31),x=gx*8+1+r%6,z=gz*8+1+Math.floor(r/9)%6;
-        if(home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z,3)||typeof countryFarmClear==='function'&&countryFarmClear(x,z,3))return null;
+        if(home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3)||pitClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z,3)||typeof countryFarmClear==='function'&&countryFarmClear(x,z,3))return null;
         const y=height(x,z,heightVertex),roll=Math.floor(r/19)%100;
         if(y<riverLevel+.12)return null;
         if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))return null;
@@ -462,6 +501,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     const place=new THREE.Object3D();
     let playerX=0,playerZ=0;
     function churn(x,z){
+        if(pitClear(x,z))return 1;
         const edit=field.ruts.digAt(x,z);
         return edit?Math.min(1,(Math.abs(edit.delta)+edit.loose)*16):0;
     }
@@ -607,7 +647,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const seed=field.hash(c.cx*n+i,c.cz*n+j,76);
                 const x=c.x+(i+.12+(seed%73)/100)*field.size/n;
                 const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/n;
-                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z)||typeof raceTrackClear==='function'&&raceTrackClear(x,z)||typeof countryFarmClear==='function'&&countryFarmClear(x,z))continue;
+                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z)||pitClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z)||typeof countryFarmClear==='function'&&countryFarmClear(x,z))continue;
                 const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;
                 if(y<riverLevel+3.2&&sandMargin(x,z,y)<.05+(seed%19)*.018)continue;

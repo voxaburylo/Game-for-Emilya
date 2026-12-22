@@ -466,7 +466,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(!plots)return 'ok';
         if(!plots.loaded)return 'loading';
         const l=lotAt(x,z);
-        if(!l)return 'outside';
+        if(!l)return !job&&Math.hypot(x-360,z-80)<15?'ok':'outside';
         if(plots.ownerOf(l.id))return 'taken';
         return ownPlots.has(l.id)||permits.has(namespace+l.id)?'ok':'permit';
     }
@@ -1325,6 +1325,7 @@ function forestEarth(world,{district=false,job=null}={}){
         return (typeof cityPlan!=='undefined'?cityPlan.dirtAt?.(x,z):null)||(typeof raceDirtAt==='function'?raceDirtAt(x,z):null);
     }
     function rutFree(x,z,road=dirtRoad(x,z)){
+        if(typeof pitClear==='function'&&pitClear(x,z)&&Math.hypot(x-360,z-80)>20)return false;
         // Unlike bladeFree, tyres can compress unsurfaced roads. Do not
         // grant permission to dig there, or disturb buildings and piers.
         if(road)return globalThis.fishingPiers?.deckAt?.(x,z)==null&&

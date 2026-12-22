@@ -35,7 +35,7 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants,f
         {name:'Западная ферма',x:-220,z:30,color:'#c98f4a',icon:'🚜'},
     ];
     // Места-значки (не районы, своей дороги не ждут): автодром (race-track.js) — клетчатый флаг.
-    const MARKS=[{x:226,z:-207,name:'Автодром',icon:'🏁'}];
+    const MARKS=[{x:268,z:78,name:'Кар’єр',icon:'⛏️'},{x:226,z:-207,name:'Автодром',icon:'🏁'}];
     if(cityPlan.layout?.sin)D.splice(2,0,{name:'Синельникове',x:122.6,z:28.14,color:'#347b80',icon:'🏢'});
     for(const {name,x,z} of cityPlan.ends){
         const d=D.find(o=>o.name===name);

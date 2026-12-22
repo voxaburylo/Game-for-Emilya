@@ -2373,7 +2373,17 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const sight=new THREE.Ray(),hit=new THREE.Vector3();
     const wallMask=cityWallMask(THREE);
     const homes=createCityHomes(THREE,{P,root,ground,details,tex,furniture,camera,earth});
+    const pitDoors=[];
+    function addPitRoom(o,plan,parent){
+        const {obj,door}=venues.make(o,plan);
+        parent.add(obj);pitDoors.push(door);
+        venues.reset([...doors,...pitDoors]);
+    }
     function updateView(p,sun){
+        if(pitDoors.length&&Math.abs(p.x-276)<60&&Math.abs(p.z-92)<60){
+            frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+            for(const d of pitDoors)d.room.view(frustum);
+        }
         if(!root.visible)return;
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         for(const group of filters.values())for(const select of group)select(showAll?null:frustum);
@@ -2462,7 +2472,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Doors: the same array object (odd jobs keep it), refilled.
         doors.length=0;
         for(const o of items){const b=built.get(o.id);if(!b)continue;if(b.door)doors.push(b.door);}
-        venues.reset(doors);
+        venues.reset([...doors,...pitDoors]);
         facades=items.filter(item=>item.t==='building'||item.t==='model'&&P.dims(item).solid).map(item=>{
             const o=item.t==='model'?{...P.dims(item),...item}:item;
             const entry=built.get(o.id),{obj,door}=entry;
@@ -2779,8 +2789,8 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,homes,
-        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
+    return {addPitRoom,updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,homes,
+        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??(x>250&&z>86&&z<98?pitDoors.find(d=>d.room.plan.contains(x,z))?.room.base:undefined),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
             const a=venues.active;

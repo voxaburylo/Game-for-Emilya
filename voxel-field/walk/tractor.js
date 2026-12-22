@@ -691,7 +691,13 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
     let cur=st[st.drive];T=machines[st.drive];
     st.trailer=okPos(st.trailer)?st.trailer:{...dealerSpot('trailer'),owned:false};
     st.load=Array.isArray(st.load)?st.load.slice(0,R.capacity):[];
-    function save(){if(earth?.job)return;try{localStorage.setItem(storage,JSON.stringify(st));}catch{}}
+    // A shift may lend the two machines. Never persist a loan as ownership.
+    let loan;
+    function save(){
+        if(earth?.job)return;
+        const data=loan?{...st,...loan}:st;
+        try{localStorage.setItem(storage,JSON.stringify(data));}catch{}
+    }
 
     // ---------- модели ----------
     const root=new THREE.Group();root.name='tractor';scene.add(root);
@@ -2654,7 +2660,22 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             grip(person,tractor,contact,motion);
         });
     }
-    api={update,seat,animalHazard,poseDriver,tap,enter,exit,openShop,
+    function pitEquipment(){
+        if(driving||earth?.job||haul?.volume||rear.carry)return false;
+        const loader={x:355,z:80,yaw:0},truck={x:357.47,z:78.08,yaw:0};
+        if(!st.jcb.owned){
+            if(!clear(loader,machines.jcb.len,machines.jcb.width))return false;
+            loan={jcb:{...st.jcb}};
+            Object.assign(st.jcb,loader,{owned:true});
+        }
+        if(!st.tipper.owned){
+            (loan??={}).tipper={...st.tipper};
+            Object.assign(st.tipper,truck,{owned:true});
+            enableTruck();addTruck();setupTruck();
+        }
+        place();return true;
+    }
+    api={pitEquipment,update,seat,animalHazard,poseDriver,tap,enter,exit,openShop,
         set power(v){power=Math.max(.1,Math.min(1,+v||1));},takeImpact(){const v=crash;crash=0;return v;},
         get trailerView(){
             if(!driving||!T.trailer)return 0;

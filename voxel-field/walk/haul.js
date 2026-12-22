@@ -152,5 +152,13 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
         }
         fall(dt);
     }
-    return {target,height,load,unload,update,capacity,get density(){return truck.density;},get volume(){return truck.soil;},get busy(){return !!job;}};
+    // At a receiving station the material goes into the buyer's hopper.
+    function handOver(amount,credit){
+        if(job||state.drive!=='tipper'||!truck.owned||!(amount>0)||truck.soil<amount)return false;
+        if(!credit())return false;
+        truck.soil-=amount;
+        sync();save();
+        return true;
+    }
+    return {target,height,load,unload,handOver,update,capacity,get density(){return truck.density;},get volume(){return truck.soil;},get busy(){return !!job;}};
 }

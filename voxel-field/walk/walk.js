@@ -2346,6 +2346,7 @@ ${bedLight('terrainPoint.y')}
             damage.stakes=estate?.knock?.(x,z,r,dx,dz,contact);
             return damage;
         }});
+    const worldPit=createWorldPit(THREE,scene,{city,earth,tractor,collision,ground});
     tractor.camera=camera;   // значки «сесть/выйти» висят у самой машины
     tractor.walkTo=(x,z)=>{fishing.interrupt();const spot=target=new THREE.Vector3(x,ground(x,z),z);return ()=>target===spot;};
     tractor.onExit=spot=>{
@@ -3094,6 +3095,7 @@ ${bedLight('terrainPoint.y')}
         else if(!oddJobs.active&&goalTrail)questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
+        worldPit.update(p,dt,camera,weather?.night);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         perf?.part(2);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
