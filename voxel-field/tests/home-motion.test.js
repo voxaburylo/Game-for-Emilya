@@ -18,13 +18,13 @@ async function room(id,model='mark',rotation=0,occupant){
     const actor=await c.loadForestActor('resident',1.76,model),scene=new T.Scene(),resident=actor.body;
     const size=id==='GothicBed_01'?vec(1.48,.44,2):vec(.52,.45,.52);
     const obj=new T.Mesh(new T.BoxGeometry(...size.toArray()),new T.MeshBasicMaterial());
-    const item={id,x:4,z:-6,y:2,rot:rotation,obj,size};
+    const item={id,x:4,z:-6,y:2,rot:rotation,obj,size},items=[item];
     obj.rotation.y=rotation;obj.position.set(item.x,item.y+size.y/2,item.z);scene.add(obj,resident);
     resident.position.copy(obj.localToWorld(vec(0,-size.y/2,3)));
     const collision=c.createCollision();
     collision.add((x,z,X,Z,out)=>out.push({x:item.x,z:item.z,rot:rotation,hw:size.x*.45,hd:size.z*.45,tag:'furniture'}));
     const earth={snack:()=>meal?'bilberry':null,family:{cooked:{},fishUsed:{}},quantity:id=>id==='bilberry'?meal:0,satiety:()=>75,useFood:()=>!!meal--};
-    const acts=c.createObjectActs(T,{scene,resident,person:actor,collision,occupant,furniture:{items:[item],pick:()=>item},earth,hero:()=>model,
+    const acts=c.createObjectActs(T,{scene,resident,person:actor,collision,occupant,furniture:{items,pick:()=>item},earth,hero:()=>model,
         walkTo:p=>target=p,currentTarget:()=>target,message:m=>messages.push(m),react:noop});
     function start(label,approach=true){
         acts.tap(null,null,{clientX:10,clientY:10});
@@ -39,7 +39,7 @@ async function room(id,model='mark',rotation=0,occupant){
             if(!acts.pose(1/hz))actor.play('idle',24,1/hz);
         }
     }
-    return {scene,resident,actor,collision,item,events,acts,tick,start,messages,button,meals:()=>meal,get target(){return target;},
+    return {scene,resident,actor,collision,item,items,earth,events,acts,tick,start,messages,button,meals:()=>meal,get target(){return target;},
         joint:k=>actor.joints[k].getWorldPosition(vec())};
 }
 
@@ -303,4 +303,45 @@ test('Душ и ванна временно меняют одежду, выхо�
     const sink=await room('kitchen_sink');
     sink.start('Помыть руки');sink.tick(90);
     assert.ok(!sink.resident.getObjectByName('swim-kit'));
+});
+
+test('У стола стул отодвигают и придвигают, при любом прерывании он возвращается',async()=>{
+    const r=await room('dining_chair_02','lina',1.1);
+    r.item.size.y=.95;
+    const home=r.item.obj.position.clone(),far=()=>r.item.obj.position.distanceTo(home);
+    const table={id:'round_wooden_table_01',x:r.item.x+Math.sin(1.1),z:r.item.z+Math.cos(1.1),y:2,rot:0,obj:new T.Group(),size:vec(1.3,.8,1.3)};
+    r.items.push(table);
+    r.collision.add((x,z,X,Z,out)=>out.push({x:table.x,z:table.z,rot:0,hw:.6,hd:.6,tag:'furniture'}));
+    for(const stop of [20,70,400]){
+        r.start('Сесть',false);r.resident.position.set(r.target.x,2,r.target.z);
+        let most=0,last=r.resident.position.clone();
+        for(let i=0;i<stop;i++){
+            r.tick();most=Math.max(most,far());
+            assert.ok(last.distanceTo(r.resident.position)<.06,'скачок тела');last=r.resident.position.clone();
+        }
+        assert.ok(most>0,'стул не сдвинулся');
+        if(stop===400){assert.ok(most>.29);assert.ok(far()<1e-6,'придвинут вместе с сидящим');}
+        r.button.onclick();r.tick(260);
+        assert.equal(r.acts.busy,false);assert.ok(far()<1e-6,'стул остался отодвинутым после '+stop);
+    }
+    r.start('Сесть',false);r.resident.position.set(r.target.x,2,r.target.z);r.tick(60);
+    assert.ok(far()>.1);r.acts.cancel();assert.ok(far()<1e-6,'отмена посреди движения');
+});
+
+test('Заказ у прилавка: герой садится за свободный столик, платит с первого кусочка, занятый стул пропускает',async()=>{
+    const r=await room('dining_chair_02','lina');
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/city-venues.js'),'utf8'),c);
+    const table={id:'round_wooden_table_01',x:4,z:-5,y:2,rot:0,obj:new T.Mesh(new T.BoxGeometry(1.3,.8,1.3),new T.MeshBasicMaterial()),size:vec(1.3,.8,1.3)};
+    table.obj.position.set(4,2.4,-5);r.scene.add(table.obj);r.items.push(table);
+    let paid=0;
+    Object.assign(r.earth,{family:{coins:50,cooked:{},fishUsed:{}},mealOffer:()=>({name:'Омлет',price:12,gain:25}),orderMeal:()=>{paid++;return true;}});
+    const groups=[{table,seats:[r.item]}];
+    r.item.guest='гость';assert.equal(r.acts.eatAtTable(groups,0),false,'на госте не сидят');r.item.guest='';
+    assert.equal(r.acts.eatAtTable(groups,0),true);
+    r.resident.position.set(r.target.x,2,r.target.z);r.tick(100);
+    assert.equal(paid,0);r.acts.cancel();assert.equal(paid,0,'ушёл до еды — деньги целы');
+    assert.equal(r.acts.eatAtTable(groups,0),true);
+    r.resident.position.set(r.target.x,2,r.target.z);r.tick(240);
+    assert.equal(paid,1);
+    assert.ok(r.joint('thighl').y-2<.65&&r.joint('thighr').y-2>.5,'ест сидя');
 });

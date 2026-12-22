@@ -2861,7 +2861,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         school?.update(dt,p);
         for(const d of doors)if(!d.room)d.hinge.rotation.y=d.open*1.65;
         venues.update(dt,p,showAll||!!visit);
-        if(venues.active!==lastRoom){lastRoom=venues.active;if(lastRoom)entered(lastRoom.item.s);}
+        if(venues.active!==lastRoom){lastRoom=venues.active;ukraine?.conceal(lastRoom?.item.id);if(lastRoom)entered(lastRoom.item.s);}
         time+=dt;roadClock.value=time;followRuts();
         const far=!showAll&&Math.hypot(p.x-Math.max(40,Math.min(250,p.x)),p.z-8)>240;root.visible=!far;
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}

@@ -312,11 +312,36 @@ const VenueKitchen=(()=>{
             obj.position.copy(w.actor.body.worldToLocal(p));
             j.attach(obj);w.held=obj;
         };
+        // Сесть на стул тем же движением, что и герой (poseChair в object-acts.js): отодвинуть, сесть,
+        // придвинуться. Точка — в координатах комнаты, y — верх сиденья над полом, item — стул из мебели зала.
+        w.sitOn=({x,z,y,yaw,item=null},then)=>{
+            inside.updateWorldMatrix(true,false);
+            const turn=Math.atan2(inside.matrixWorld.elements[8],inside.matrixWorld.elements[10]);
+            const point=(px,py,pz)=>inside.localToWorld(new THREE.Vector3(px,py,pz));
+            const from=point(w.x,0,w.z),spot=point(x,y,z);
+            const act={kind:'sit',from:{x:from.x,y:from.y,z:from.z,yaw:w.actor.body.rotation.y+turn},
+                spot:{x:spot.x,y:spot.y,z:spot.z,yaw:yaw+turn,pose:'sit'},k:0,t:0,leaving:false};
+            act.pull=item?chairPull(item,act.from):null;
+            w.path=[];w.sit={act,then};
+        };
+        w.stand=then=>{if(w.sit){w.sit.act.leaving=true;w.sit.then=then;}else then?.();};
+        function seated(dt){
+            const {act}=w.sit;
+            act.mood=w.anim.startsWith('sit_')?w.anim.slice(4):undefined;
+            if(!advanceChair(act,dt))act.k=Math.max(0,Math.min(1,act.k+(act.leaving?-dt/.91:dt/1.12)));
+            poseChair(w.actor,act,dt);
+            const done=act.leaving?act.k<=0&&!(act.pull?.k>0):act.k>=1&&!(act.pull?.tuck<1);
+            if(!done)return;
+            const then=w.sit.then;w.sit.then=null;
+            if(act.leaving){placeChair(act,0);w.sit=null;w.yaw=w.actor.body.rotation.y;}
+            then?.();
+        }
         w.drop=()=>{const o=w.held;w.held=null;o?.removeFromParent();return o;};
         w.update=(dt,eye)=>{
             if(!w.actor)return;
             for(const t of w.timers.slice()){if((t.t-=dt)<=0){w.timers.splice(w.timers.indexOf(t),1);if(!w.gone)t.fn();}}
             const {body}=w.actor;
+            if(w.sit){seated(dt);return;}
             let anim=w.anim;
             if(w.path.length){
                 const p=w.path[0],dx=p.x-w.x,dz=p.z-w.z,d=Math.hypot(dx,dz);
@@ -324,13 +349,13 @@ const VenueKitchen=(()=>{
                 if(d>.02){w.x+=dx/d*step;w.z+=dz/d*step;w.yaw=Math.atan2(-dx,-dz);anim='walk';}
                 if(d<=.03){w.x=p.x;w.z=p.z;w.path.shift();if(!w.path.length){const t=w.then;w.then=null;t?.();}}
             }
-            body.position.set(w.x,w.y||0,w.z);
+            body.position.set(w.x,0,w.z);
             const delta=w.yaw-body.rotation.y;
             body.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(-Math.expm1(-dt*8));
             w.actor.life?.lookAt(eye&&!w.path.length&&w.watch?eye:null);
             w.actor.play(anim,anim==='walk'?24*w.speed/1.4:24,dt);
         };
-        w.dispose=()=>{w.gone=true;if(w.actor)release(w.actor.body,shared);};
+        w.dispose=()=>{w.gone=true;if(w.sit)placeChair(w.sit.act,0);if(w.actor)release(w.actor.body,shared);};
         return w;
     }
 
@@ -629,14 +654,23 @@ const VenueKitchen=(()=>{
     }
 
     // ---------- кафе ----------
-    function cafe(THREE,{inside,plan,item:o,shared}){
+    function cafe(THREE,{inside,plan,item:o,shared,dining=()=>[]}){
         const X=o.w/2,Z=o.d/2,counter=plan.props[0],cz=counter.z,cw=counter.w;
         const mobile=globalThis.matchMedia?.('(pointer:coarse)').matches;
         const machineX=cw>=3.9?-cw*.25:-cw*.2;
         const behind=cz-.66;
         const tables=plan.props.filter(a=>a.model==='round_wooden_table_01').sort((a,b)=>b.x-a.x);
         const table=tables[0],chair=table&&plan.props.find(a=>a.model==='WoodenChair_01'&&a.x===table.x&&a.z>table.z);
-        const seatY=.47;   // высота сиденья WoodenChair_01, как topAt() у игрока
+        // Тот же стул среди мебели зала: его видит меню героя, на занятый герой не сядет.
+        const seat=()=>dining().flatMap(d=>d.seats).find(s=>s.local===chair)||null;
+        // Верх сиденья — луч сверху, как topAt() у игрока.
+        function seatTop(item){
+            if(!item)return .47;
+            item.obj.updateWorldMatrix(true,true);
+            const top=inside.localToWorld(new THREE.Vector3(chair.x,2,chair.z));
+            const hit=new THREE.Raycaster(top,new THREE.Vector3(0,-1,0)).intersectObject(item.obj,true)[0];
+            return hit?inside.worldToLocal(hit.point).y:.47;
+        }
         const people=[];let disposed=false,phase=null,helper=null;
         const group=new THREE.Group();inside.add(group);
         const wait=(s,then)=>{phase={t:s,then};};
@@ -650,18 +684,26 @@ const VenueKitchen=(()=>{
         let guest=null,guestIn=2;
         function seatGuest(){
             if(!chair)return;
+            const item=seat();
+            if(item&&globalThis.objectActs?.atTable?.(item)){guestIn=6;return;}   // столик занял герой
+            if(item)item.guest='гость';
             const models=['resident','mark','lina','ilya'];
-            const door={x:0,z:Z+.3},by={x:chair.x-.85,z:chair.z+.55};
+            const door={x:0,z:Z+.3},by={x:chair.x-.85,z:chair.z+.55},side={x:chair.x-.6,z:chair.z+.02};
             guest=worker(THREE,{inside,shared,portraitKey:'cafe-guest-'+o.x+'-'+o.z,model:models[Math.floor(Math.random()*models.length)],height:1.64+Math.random()*.14,at:door,yaw:Math.PI,apron:false,
-                onReady:w=>{w.speed=.85;w.go([{x:by.x,z:1.9},by,{x:chair.x,z:chair.z+.05}],()=>{
-                    w.yaw=Math.atan2(chair.x-table.x,chair.z-table.z);w.seated=true;w.anim='sit';w.stay=40+Math.random()*30;w.y=seatY;
+                onReady:w=>{w.speed=.85;w.go([{x:by.x,z:1.9},by,side],()=>{
+                    w.anim='sit';w.stay=40+Math.random()*30;
+                    w.sitOn({x:chair.x,z:chair.z-.02,y:seatTop(item),yaw:Math.atan2(chair.x-table.x,chair.z-table.z),item},()=>{w.seated=true;});
                 });}});
+            guest.item=item;
             guest.tap=false;people.push(guest);
         }
         function leaveGuest(){
-            const w=guest;if(!w)return;w.seated=false;w.anim='idle';w.y=0;
+            const w=guest;if(!w)return;w.seated=false;w.anim='sit';
             cupOnTable?.removeFromParent();cupOnTable=null;
-            w.go([{x:chair.x-.85,z:chair.z+.55},{x:0,z:1.9},{x:0,z:Z+.4}],()=>{w.dispose();people.splice(people.indexOf(w),1);if(guest===w)guest=null;guestIn=15+Math.random()*15;});
+            w.stand(()=>{
+                w.anim='idle';if(w.item)w.item.guest='';
+                w.go([{x:chair.x-.85,z:chair.z+.55},{x:0,z:1.9},{x:0,z:Z+.4}],()=>{w.dispose();people.splice(people.indexOf(w),1);if(guest===w)guest=null;guestIn=15+Math.random()*15;});
+            });
         }
         function brew(){
             if(disposed)return;
@@ -723,6 +765,8 @@ const VenueKitchen=(()=>{
                     const m=earth?.mealOffer?.('cafe',i);if(!m)return null;
                     const full=hero&&earth.satiety?.(hero)>=100;
                     return {art:cafeArt[i],label:m.name,price:m.price,coins,locked:full,fn:()=>{
+                        // За свободный столик — сидя; оплата с первого кусочка. Мест нет — перекусить у прилавка.
+                        if(globalThis.objectActs?.eatAtTable?.(dining(),i)){closeCard();return;}
                         if(earth.orderMeal('cafe',i,hero,m.price)){closeCard();eatHere();}
                         else buy();
                     }};
@@ -739,8 +783,6 @@ const VenueKitchen=(()=>{
             if(guest?.seated){
                 guest.stay-=dt;
                 if(guest.stay<=0)leaveGuest();
-                // Игрок идёт к этому стулу — гость уступает место.
-                else if(chair&&Math.hypot(u-chair.x,v-chair.z)<.9)leaveGuest();
                 if(guest?.seated&&!cupOnTable)serve();
             }
             for(const p of people)p.update(dt,eye);
@@ -753,6 +795,7 @@ const VenueKitchen=(()=>{
         }
         function dispose(){
             disposed=true;closeCard();
+            if(guest?.item)guest.item.guest='';
             for(const p of people)p.dispose();people.length=0;
             group.removeFromParent();sign.removeFromParent();
         }
