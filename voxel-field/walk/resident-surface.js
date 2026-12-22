@@ -491,9 +491,23 @@ function lightResidentFace(scene){
     }
     const profile=residentProfiles[skin.geometry.userData.portrait]||residentProfiles.resident;
     const mat=skin.material,previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
-    mat.customProgramCacheKey=()=>key+'-resident-surface-6';
+    // The three stock jerseys share an atlas with the rest of the outfit.
+    // Only replace the shirt panels, before the editor applies its tint.
+    const jersey={resident:[.033,.095,.215],lina:[.033,.095,.215],ilya:[.76,.76,.72]}[skin.geometry.userData.portrait];
+    mat.customProgramCacheKey=()=>key+'-resident-surface-7-'+!!jersey;
     mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
+        if(jersey&&shader.vertexShader){
+            shader.uniforms.jerseyColor={value:new THREE.Vector3(...jersey)};
+            shader.vertexShader='varying float jerseyPanel;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+                #include <begin_vertex>
+                jerseyPanel=(uv.x>=.5 && uv.y<.5 && (uv.y<.204 || (uv.x>.85 && position.y>1.)))?1.:0.;
+            `);
+            shader.fragmentShader='varying float jerseyPanel;uniform vec3 jerseyColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+                #include <map_fragment>
+                if(jerseyPanel>.5)diffuseColor.rgb=diffuse*jerseyColor;
+            `);
+        }
         shader.uniforms.browShade={get value(){return strands?.visible?1:0;}};
         shader.uniforms.irisTile={value:irisTile||2048/400};
         shader.uniforms.fringe={value:new THREE.Vector3(...profile.fringe)};
