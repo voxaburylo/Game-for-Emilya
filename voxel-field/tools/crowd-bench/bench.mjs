@@ -18,6 +18,7 @@ const server=http.createServer((q,r)=>{
     if(p.endsWith('/walk/supabase.js'))b=fs.readFileSync(path.join(here,'fake-supabase.js'));
     // Сцена и рисовальщик закрыты внутри walk.js: стенду их нужно видеть.
     if(p.endsWith('/walk/walk.js'))b=b.toString().replace('const net=createNet(THREE,','globalThis.__r=renderer;globalThis.__s=scene;globalThis.__c=camera;globalThis.walkGround=floor;const net=globalThis.__net=createNet(THREE,');
+    if(p.endsWith('/walk/net-cars.js'))b=b+'\n{const f=createNetCars;createNetCars=(...a)=>globalThis.__fleet=f(...a);}';
     r.writeHead(200,{'content-type':T[path.extname(f)]||'application/octet-stream','cache-control':'max-age=3600'});r.end(b);
 }).listen(port);
 const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox','--js-flags=--expose-gc']});
@@ -44,7 +45,7 @@ await page.locator('input:visible').first().fill('Тест',{timeout:8000}).catc
 await page.locator('text=/Начать игру|Почати гру/i').first().click({timeout:15000}).catch(()=>say('нет кнопки входа'));
 await page.waitForFunction(()=>globalThis.__net&&globalThis.walkBody&&globalThis.__crowd.frames>20,null,{timeout:120000}).catch(async e=>{await page.screenshot({path:'/tmp/crowd/fail.png'});throw e;});
 // Выбор участка закрываем: нужна обычная камера за спиной героя.
-await page.locator('.hp-later').first().click({timeout:40000}).catch(()=>say('нет выбора участка'));
+await page.locator('.hp-later').first().click({timeout:90000}).catch(()=>say('нет выбора участка'));
 say('в игре');
 await page.evaluate(p=>__crowd.place(p),place);
 await page.waitForTimeout(+(arg.settle||25000));
@@ -82,9 +83,18 @@ async function measure(n,label,extra={}){
     stat.cpu=+((await script()-cpu0)/Math.max(1,await page.evaluate(()=>__crowd.frames)-f0)).toFixed(1);
     const row={label,n,...extra,...stat,...await memory()};rows.push(row);say(JSON.stringify(row));return row;
 }
+// Кто ест процессор, когда все уже собрались: собственное время функций на кадр.
+async function self(top){
+    await cdp.send('Profiler.enable');await cdp.send('Profiler.start');const f0=await page.evaluate(()=>__crowd.frames);
+    await page.waitForTimeout(5000);const f=await page.evaluate(()=>__crowd.frames)-f0;
+    const {profile:p}=await cdp.send('Profiler.stop'),by=new Map(p.nodes.map(x=>[x.id,x.callFrame])),sum=new Map();
+    p.samples.forEach((id,i)=>{const c=by.get(id),k=c.functionName+' '+c.url.split('/').pop().split('?')[0]+':'+c.lineNumber;sum.set(k,(sum.get(k)||0)+p.timeDeltas[i]/1000);});
+    say('кадров '+f+': '+[...sum].filter(x=>!/^\((idle|program)/.test(x[0])).sort((a,b)=>b[1]-a[1]).slice(0,top).map(x=>x[0]+' '+(x[1]/f).toFixed(2)).join(' | '));
+}
 async function shot(name,n){
     if(!shots||arg.at&&!arg.at.split(',').includes(String(n)))return;fs.mkdirSync(shots,{recursive:true});
     await page.evaluate(()=>__crowd.freeze(true));await page.waitForTimeout(+(arg.wait||2500));
+    say('на снимке '+name+': машин '+await page.evaluate(()=>__crowd.cars()));
     await page.screenshot({path:path.join(shots,name+'.png'),timeout:120000});await page.evaluate(()=>__crowd.freeze(false));
 }
 await measure(0,'пусто');
@@ -94,7 +104,8 @@ for(const n of arg.profile?[]:counts){
     await page.evaluate(([n,every])=>__crowd.join(n,every),[n,every]);
     const done=await page.waitForFunction(()=>__crowd.settled(),null,{timeout:180000,polling:200}).then(()=>true,()=>false);
     const took=(Date.now()-at)/1000,arrive=await page.evaluate(()=>__crowd.sampleEnd());
-    await page.waitForTimeout(1500);
+    await page.waitForTimeout(+(arg.rest||1500));
+    if(arg.self)await self(+arg.self);
     await measure(n,'игроков '+n,{seconds:+took.toFixed(1),done,arriveMax:arrive.max,arriveLong:arrive.long});
     await shot(`${arg.name||'crowd'}-${device}-${place}-${n}`,n);
     await page.evaluate(()=>__crowd.sampleStart());

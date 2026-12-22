@@ -42,16 +42,16 @@ async function crowd(r,n,rounds=8,extra=()=>({})){
     for(let k=0;k<rounds;k++){for(let i=1;i<=n;i++)r.send('p'+i,{x:i,...extra(i)});await r.step(.1,Math.max(4,Math.ceil(n/rounds)+1));}
 }
 
-test('Жителей собирают по одному, ближние и друзья первыми',async()=>{
+test('Жителей собирают не больше трёх за раз, ближние и друзья первыми',async()=>{
     const uid='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',r=room({delay:true,friends:[uid]});
     for(const [id,x] of [['far',30],['mid',12],['near',2]])r.send(id,{x,model:id==='near'?'lina':'mark'});
-    r.send('friend',{x:60,uid});
+    r.send('other',{x:20});r.send('friend',{x:60,uid});
     await r.step(.4);
-    for(let i=0;i<4;i++){assert.equal(r.waiting.length,1);r.waiting.pop()();await r.step(.4);}
+    while(r.waiting.length){assert.ok(r.waiting.length<=3);r.waiting.shift()();await r.step(.4);}
     await r.step(.1);
-    assert.equal(r.most,1);assert.equal(r.built.length,4);
-    // Первым начали собирать того, кто пришёл первым; дальше ближний, друг издалека, остальные.
-    assert.deepEqual(r.built.map(a=>a.body.position.x),[30,2,60,12]);
+    assert.equal(r.most,3);assert.equal(r.built.length,5);
+    // Первых троих начали собирать, как пришли; дальше друг издалека раньше остальных.
+    assert.deepEqual(r.built.map(a=>a.body.position.x),[30,12,2,60,20]);
 });
 
 test('Мало людей — у всех полное тело на любом расстоянии, как раньше',async()=>{
@@ -135,7 +135,7 @@ test('В толпе ждём внешность и не собираем чел�
     const early=r.built.length;
     for(let i=1;i<=6;i++)r.send('p'+i,{x:i,look});
     await r.step(.1,20);
-    assert.ok(early<=2,'раньше времени '+early);
+    assert.ok(early<=3,'раньше времени '+early);
     assert.ok(r.built.length<=6+early);
     assert.equal(r.crowd.stats().bodies,6);
 });

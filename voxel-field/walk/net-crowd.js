@@ -5,7 +5,7 @@
 // тянет телефон, этот файл решает:
 //  - кто рядом и у кого есть тело: ближние, друзья и собеседник первыми, дальние — только точка на карте;
 //  - кто полный, а кто лёгкий (готовые дальние сетки resident-lod.js, круглая тень вместо солнечной);
-//  - кого собирать следующим: строго по одному, чтобы толпа не замораживала игру;
+//  - кого собирать следующим: немногими за раз и по шагам, чтобы толпа не замораживала игру;
 //  - что освободить, когда игрок ушёл (actor.dispose в actors.js).
 // Здесь же плавность чужих людей при редких сообщениях (раз в 0,5–1 с) и плашки ников.
 function createNetCrowd(T,{scene,load,viewer,friend=()=>false,hidden=()=>false,shade=null,mobile=false,now=()=>performance.now(),limits}={}){
@@ -14,8 +14,8 @@ function createNetCrowd(T,{scene,load,viewer,friend=()=>false,hidden=()=>false,s
     const max={...(mobile?{full:12,bodies:20,reach:45,cars:6}:{full:16,bodies:32,reach:70,cars:12}),...limits};
     const CLOSE=5;               // вплотную житель полный при любой толпе
     const people=new Map();      // pid → o (та же запись, что в net.js)
-    let latest=0,waits=0;                 // сколько жителей в пути, вместе с теми, кто ждёт видеокарту
-    let loading=null,check=0,busy=false,carsAllowed=null;
+    const jobs=new Set();        // кого сейчас собираем: {at, built}; built — осталось дождаться видеокарты
+    let check=0,busy=false,carsAllowed=null;
 
     // ---------- плашки ников ----------
     // 21.12 (T8): ник крупнее и с тёмной обводкой (виден на светлой траве); у друга — зелёная плашка с 💚.
@@ -86,11 +86,10 @@ function createNetCrowd(T,{scene,load,viewer,friend=()=>false,hidden=()=>false,s
     }
     function build(o){
         const {model,look,key}=o.want;
-        const job=loading={o,at:now()},over=()=>{if(loading===job)loading=null;};
-        o.lookKey=key;latest=now();
-        waits++;
-        load(model,look,()=>{over();pump();}).then(actor=>{
-            over();waits--;
+        const job={at:now(),built:false};
+        jobs.add(job);o.lookKey=key;
+        load(model,look,()=>{job.built=true;pump();}).then(actor=>{
+            jobs.delete(job);
             if(people.get(o.pid)!==o||!o.body||o.want.key!==key){scene.remove(actor.body);actor.dispose?.();return;}
             // Измерить ноги в исходной стойке, до первого кадра плавания или работы.
             const gait=typeof createResidentGait==='function'?createResidentGait(actor,{support:api.floor,falling:false}):null;
@@ -99,16 +98,20 @@ function createNetCrowd(T,{scene,load,viewer,friend=()=>false,hidden=()=>false,s
             o.wear=typeof careerUniform==='function'?careerUniform(T,actor):null;
             o.actor=actor;o.gait=gait;tag(o);
             lighten(o,!o.full);
-        },e=>{waits--;throw e;}).catch(e=>{over();o.lookKey=null;o.retry=now()+15000;console.warn('net resident',e);}).then(pump);
+        }).catch(e=>{jobs.delete(job);o.lookKey=null;o.retry=now()+15000;console.warn('net resident',e);}).then(pump);
     }
-    // Собираем строго по одному: у толпы вместо секунд подвисания — люди, которые появляются друг за другом.
+    // Собираем двоих-троих за раз, а не всю толпу сразу: пока один ждёт файл, другой одевается. Сама работа
+    // идёт шагами по 8 мс (personBreathe в person.js), поэтому игра не замирает.
+    const BUILD=3,WAIT=6;
     const missing=o=>!!(o.body&&o.want&&o.lookKey!==o.want.key);
     function pump(){
         const t=now();
-        if(waits>3&&t-latest<25000||loading&&t-loading.at<25000)return;   // зависшая загрузка не держит остальных
+        let building=0,waiting=0;
+        for(const j of jobs)if(t-j.at<25000){waiting++;if(!j.built)building++;}   // зависшая загрузка не держит остальных
+        if(building>=BUILD||waiting>=WAIT)return;
         let best=null;
         for(const o of people.values())if(missing(o)&&!(o.retry>t)&&(!o.guess||people.size<3||t-o.guess>3500)&&(!best||o.rank<best.rank))best=o;
-        if(best)build(best);
+        if(best){build(best);pump();}
     }
 
     // ---------- кто важнее ----------
@@ -229,7 +232,7 @@ function createNetCrowd(T,{scene,load,viewer,friend=()=>false,hidden=()=>false,s
         tag,releaseTag,arrive,share,clip,beat,
         get busy(){return busy;},limits:max,
         stats(){
-            const s={people:people.size,bodies:0,full:0,light:0,waiting:0,loading:waits>0,names:names.size};
+            const s={people:people.size,bodies:0,full:0,light:0,waiting:0,loading:jobs.size>0,names:names.size};
             for(const o of people.values()){
                 if(o.actor){s.bodies++;o.light?s.light++:s.full++;}
                 if(missing(o))s.waiting++;

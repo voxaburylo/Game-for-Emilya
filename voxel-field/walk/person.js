@@ -3,8 +3,11 @@
 // faster (fitting clothes on a new resident froze tablets for a moment).
 const personCellKey=(x,y,z)=>((x+1024)*2048+(y+1024))*2048+(z+1024);
 const personFitCache=new Map();
-// Пауза между шагами сборки жителя посреди игры: успевает пройти кадр (actors.js).
-const personBreathe=()=>typeof globalThis.prepareForScreen==='function'?new Promise(r=>setTimeout(r,0)):null;
+// Сборка жителя посреди игры идёт шагами: проработали 8 мс — пропускаем кадр (иначе на планшете
+// подвисание до секунды). До входа в игру торопимся: там экран загрузки.
+let personPaused=0;
+const personBreathe=()=>typeof globalThis.prepareForScreen==='function'&&performance.now()-personPaused>8?
+    new Promise(r=>setTimeout(()=>{personPaused=performance.now();r();},0)):null;
 // Настраиваемый житель: формы тела и лица (цели MakeHuman, CC0), тон кожи,
 // цвет волос и макияж в одном материале, причёски и одежда из гардероба игры.
 const Person=(()=>{

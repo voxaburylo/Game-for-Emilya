@@ -107,6 +107,8 @@ globalThis.__crowd=(()=>{
     // Все, кому положено тело, его получили? Старая игра даёт тело всем, новая говорит сама.
     api.settled=()=>{const c=__net.crowd?.stats?.();return c?!c.waiting&&!c.loading:[...__s.children].filter(o=>o.name==='resident'&&o!==globalThis.walkResident).length>=bots.length;};
     api.leave=()=>{clearInterval(timer);for(const b of bots)for(const f of on.leave||[])f({key:b.id});bots=[];};
-    api.freeze=v=>{frozen=v;};
+    // Снимок: все в одной и той же точке своего пути, иначе «до» и «после» не сравнить.
+    api.freeze=v=>{frozen=v;if(v)for(const b of bots)b.t=api.shotAt??3;};
+    api.cars=()=>[...(globalThis.__fleet?.cars?.values()||[])].filter(c=>c.mesh?.parent&&c.mesh.visible).length;
     return api;
 })();

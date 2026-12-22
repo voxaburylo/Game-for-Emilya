@@ -192,9 +192,7 @@ function girlSecondaryMotion(scene,body,joints){
 }
 
 async function loadForestActor(type, height, model=type, look=null, {savedFace=true,shapes=[],portraitKey,built}={}) {
-    // В игре сборка жителя идёт шагами, между ними успевает пройти кадр (на планшете иначе
-    // подвисание до секунды). До входа в игру торопимся: там экран загрузки.
-    const breathe=()=>typeof globalThis.prepareForScreen==='function'?new Promise(r=>setTimeout(r,0)):null;
+    const breathe=()=>typeof personBreathe==='function'?personBreathe():null;   // шаги сборки (person.js)
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
     // У Элины свой рост, UV, мимика и костюмы. Атлас обычных жителей
