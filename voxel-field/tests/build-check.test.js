@@ -15,7 +15,8 @@ const sizes={GothicBed_01:[1.4,1.2,2],wall_clock:[.4,.4,.05],fancy_picture_frame
 class BoxLoader{async loadAsync(url){const [w,h,d]=sizes[url.split('/')[1]]||[.5,.5,.5];
     return {scene:new THREE.Mesh(new THREE.BoxGeometry(w,h,d).translate(0,h/2,0),new THREE.MeshBasicMaterial())};}}
 // Комната w × d на полу высотой 9, трава на 8.
-async function room(w,d,items=[]){
+async function room(w,d,items=[],land=()=>8){
+    const steps={n:0};
     const records=new Map([[storage,JSON.stringify(items)]]),said=[];let full=false;
     const ctx=vm.createContext({console,clamp:(x,a,b)=>Math.min(b,Math.max(a,x)),soilHeight:()=>0,
         localStorage:{getItem:k=>records.get(k)??null,setItem:(k,v)=>{if(full&&k===storage)throw Error('quota');records.set(k,v);}},
@@ -30,12 +31,12 @@ async function room(w,d,items=[]){
     for(let x=0;x<w;x++){wall(x,0,'x');wall(x,d,'x');}for(let z=0;z<d;z++){wall(0,z,'z');wall(w,z,'z');}
     earth.family.coins=5000;
     const f=ctx.createFurniture({...THREE,GLTFLoader:BoxLoader,TextureLoader:class{load(){return new THREE.Texture();}}},new THREE.Scene(),
-        {menu:el(),earth,cottage:{},floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??8,message:t=>said.push(t),closeCatalog(){}});
+        {menu:el(),earth,cottage:{},floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??land(x,z),message:t=>said.push(t),stepAside(){steps.n++;},closeCatalog(){}});
     await f.ready;
     const press=k=>ctx.document.body.children.find(o=>o.id==='furn-bar').onclick({target:{closest:()=>({dataset:{f:k}})}});
     const buy=async(id,x,z)=>{ctx.furnitureShop.pick(id);for(let i=0;i<60&&!f.ghost?.obj;i++)await new Promise(r=>setTimeout(r,4));
         if(x!==undefined)f.tap(new THREE.Raycaster(new THREE.Vector3(x,30,z),new THREE.Vector3(0,-1,0)),new THREE.Vector3(x,9,z));return f.ghost;};
-    return {ctx,earth,f,wall,press,buy,said,records,fill(v){full=v;}};
+    return {steps,ctx,earth,f,wall,press,buy,said,records,fill(v){full=v;}};
 }
 const bought=(id,x,z,y=9,rot=0)=>({id,x,z,y,rot,paid:true});
 const settle=()=>new Promise(r=>setTimeout(r,30));
@@ -130,4 +131,39 @@ test('Обои: второй раз за то же не платим, «Отме
     const back=earth.replayBuild();
     assert.equal(back.refund,spent);assert.equal(cover(),undefined);assert.equal(earth.walls.size,12);assert.equal(earth.family.coins,5000);
     earth.replayBuild(true);assert.equal(cover(),ctx.wallIds[0]);
+});
+// Склон: ровно до x=0, дальше земля уходит вниз на 0,5 м за метр.
+function slope(drop){
+    const saved=new Map([['riverside.walk.earth.v1',JSON.stringify({family:{coins:5000,tools:{spade:true}}})]]);
+    const ctx=vm.createContext({clamp:(v,a,b)=>Math.min(b,Math.max(a,v)),localStorage:{getItem:k=>saved.get(k)??null,setItem:(k,v)=>saved.set(k,v)}});
+    for(const f of ['river','turned-soil','earth'])vm.runInContext(read(f+'.js'),ctx,{filename:f});
+    return ctx.forestEarth({x:-12,z:-12,width:25,depth:25,plants:[],heights:Array.from({length:625},(_,i)=>14-drop*Math.max(0,i%25-12))});
+}
+test('Балкон встаёт у обычного дома над склоном, а на ровном месте картинка закрыта',()=>{
+    for(const [drop,can] of [[.5,true],[0,false]]){
+        const e=slope(drop);assert.equal(e.balconyFits(),false,'без дома балкона нет');
+        assert.equal(e.buildRoom({x:-4,z:-2},{x:0,z:2},undefined,'foundation').reason,undefined);
+        assert.equal(e.balconyFits(),can,'уклон '+drop);
+        const plan=e.planRoom({x:1,z:-1},{x:2,z:0},{foundation:'foundation',floor:'laminate-3',wall:'whiteWall',kind:'balcony'},'foundation');
+        assert.equal(!plan.reason,can,plan.reason);
+        if(can){assert.equal(plan.deck,e.foundationAt(0,0).deck);assert.equal(plan.parts.length,1,'землю под балконом не поднимаем');}
+    }
+});
+test('Диван поставили на жителя — он отходит; рядом с жителем — стоит на месте',async()=>{
+    const {f,buy,press,steps}=await room(6,6);
+    f.setFocus(()=>({x:1,z:1}));
+    await buy('GothicBed_01',4,4);press('place');await settle();assert.equal(steps.n,0);
+    await buy('GothicBed_01',1,1.5);f.setFocus(()=>({x:1,z:1.5}));press('place');await settle();assert.equal(steps.n,1);
+});
+test('Парковка ложится по земле, не встаёт на дом и предлагается сразу на улице',async()=>{
+    const {earth,f,buy}=await room(3,3,[],(x,z)=>8+.1*x);earth.workable=()=>true;
+    f.setFocus(()=>({x:1,z:1}));
+    const g=await buy('parking_pad');assert.equal(g.valid,true,'первое место подходит');
+    const pad=g.obj.children[0].children[0],at=pad.geometry.attributes.position,root=g.obj.children[0];
+    for(let i=0;i<at.count;i++){
+        const x=g.x+Math.cos(g.rot)*(root.position.x+at.getX(i))+Math.sin(g.rot)*(root.position.z+at.getZ(i));
+        const above=g.y+root.position.y+pad.position.y+at.getY(i)-(8+.1*x);
+        assert.ok(above>-.3&&above<.35,'асфальт у земли: '+above);
+    }
+    const on=await buy('parking_pad',1,1);assert.equal(on.valid,false,'на доме нельзя');
 });

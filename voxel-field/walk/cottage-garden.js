@@ -1343,6 +1343,20 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const repeat=decor?1/decor.size:.5,tint=hasFloor&&cell.floorTint?cell.floorTint:0xffffff;
         const cap=corners.map(([u,v])=>slab.point(V(u,deck,v),tint,decor?u*repeat:(u+.5)/2,(hasFloor?-1:1)*(decor?v*repeat:(v+.5)/2)));
         slab.quad(...cap);
+        if(cell.balcony&&!cell.stairwell){
+            // Опоры под свободными углами балкона, до самой земли.
+            const scale=foundationMaterials[finish].scale;wall.fading=appearing;
+            for(const [u,v] of corners){
+                const sx=u>x?1:-1,sz=v>z?1:-1;
+                if(earth.foundationAt(x+sx,z)||earth.foundationAt(x,z+sz))continue;
+                const cx=u-sx*.13,cz=v-sz*.13,foot=Math.min(ground(cx,cz),deck-.2)-.1;
+                const post=[[-.12,-.12],[-.12,.12],[.12,.12],[.12,-.12]].map(([a,b])=>[cx+a,cz+b]);
+                for(let i=0;i<4;i++){
+                    const [ax,az]=post[i],[bx,bz]=post[(i+1)%4],at=(px,py,pz)=>wall.point(V(px,py,pz),0xffffff,(ax===bx?pz:px)*scale,py*scale);
+                    wall.quad(at(ax,deck-.1,az),at(ax,foot,az),at(bx,foot,bz),at(bx,deck-.1,bz));
+                }
+            }
+        }
         for(let side=0;side<4;side++){
             const [ax,az]=corners[side],[bx,bz]=corners[(side+1)%4];
             const dx=bz-az,dz=ax-bx;
