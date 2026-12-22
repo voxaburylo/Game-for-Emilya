@@ -186,3 +186,14 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 - Там же: Google Scanned Objects, © Google Research, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), сетки упрощены, картинки сведены в один атлас ([источник](https://github.com/kevinzakka/mujoco_scanned_objects)): Remington_TStudio_Hair_Dryer, Diamond_Visions_Scissors_Red, Provence_Bath_Towel_Royal_Blue, Threshold_Textured_Damask_Bath_Towel_Pink, Threshold_Porcelain_Teapot_White, KS_Chocolate_Cube_Box_Assortment_By_Neuhaus_2010_Ounces, Sapota_Threshold_4_Ceramic_Round_Planter_Red, Dog, Elephant, BUNNY_RACER, CHICKEN_RACER, FIRE_TRUCK, SCHOOL_BUS, HELICOPTER, OVAL_XYLOPHONE, STACKING_RING, STACKING_BEAR, CASTLE_BLOCKS, Wooden_ABC_123_Blocks_50_pack, LACING_SHEEP, Dino_5, Dino_4, Breyer_Horse_Of_The_Year_2015, Grreatv_Choice_Dog_Bowl_Gray_Bones_Plastic_20_fl_oz_total, Top_Paw_Dog_Bow_Bone_Ceramic_13_fl_oz_total, Threshold_Basket_Natural_Finish_Fabric_Liner_Small, Ecoforms_Plant_Container_URN_SAN, BABY_CAR, DOLL_FAMILY, SIT_N_WALK_PUPPY, TEA_SET, TURBOPROP_AIRPLANE_WITH_PILOT.
 - Там же: BarramundiFish, [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/BarramundiFish), CC0, перекрашена. Цветы — из `models/flowers`.
 - `shop-pets/puppy.glb`, `kitten.glb`, `canary.glb`: облегчённые копии `pet-dog.glb`, `pet-cat.glb` и `birds/robin.glb` (авторы и CC BY 4.0 — выше), оставлено по два движения, птичка окрашена в жёлтый.
+## Кисти рельефа (режим разработчика)
+
+Кисти «Гора», «Яма», «Ровнять», «Сгладить» (city-editor.js) повторяют приёмы инструмента
+лепки TerraBrush — https://github.com/spimort/TerraBrush, © 2023 spimort, лицензия MIT
+(src/editor_tools/sculpt_tool.cpp): мягкая круглая кисть, сглаживание к среднему четырёх
+соседей, пересчёт деревьев и травы в конце мазка.
+## Парк аттракционов (22.12.2026)
+- city/fun/models.glb — Poly Haven, CC0 (https://polyhaven.com/license), упрощены (`tools/fun-park-models.mjs`): horse_statue_01 (кони карусели, без подставки), CoffeeCart_01, wooden_picnic_table; city/fun/flowers.glb — celandine_01 из nature-props.glb.
+- city/fun/paint.webp — blue_metal_plate (обесцвечена), rubber.webp — rubberized_track, sand.webp — playground_sand, wood.webp — wood_floor_worn: текстуры Poly Haven, CC0.
+- city/fun/icons/{popcorn,cocoa}.webp — [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), MIT, Microsoft; остальные значки — снимки самих аттракционов.
+- Карусель, колесо обозрения, качели, горка, качалка и батуты собраны для игры из труб и досок (`fun-park.js`). Зимой карусель играет «Щедрик» М. Леонтовича (1916, общественное достояние).

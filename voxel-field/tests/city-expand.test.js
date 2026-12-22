@@ -17,7 +17,8 @@ test('Участки новых кварталов ровные, сухие и �
         for(const [other,m] of all)if(other!==id)assert.ok(Math.abs(l.x-m.x)>=(l.w+m.w)/2-.6||Math.abs(l.z-m.z)>=(l.d+m.d)/2-.6,id+' и '+other);
         if(l.reserved)continue;
         for(let x=x0+.5;x<x1;x+=2)for(let z=z0+.5;z<z1;z+=2){
-            assert.ok(Math.abs(field.mapHeight(x,z)-plan.level)<(['culture','apt','spare1','spare2'].includes(id)?1.1:.45),id+' неровно '+x+','+z+' '+field.mapHeight(x,z));
+            // gate — только просвет без деревьев перед воротами, там начинается склон.
+            if(id!=='gate')assert.ok(Math.abs(field.mapHeight(x,z)-plan.level)<(['culture','apt','spare1','spare2'].includes(id)?1.1:.45),id+' неровно '+x+','+z+' '+field.mapHeight(x,z));
             assert.ok(plan.clear(x,z)&&(l.bare||plan.paved(x,z)),id+' заросло');
         }
         for(const o of layout.items)if(o.x!=null&&o.t==='building'&&!/^(apt-|culture)/.test(o.id))
@@ -68,4 +69,36 @@ test('Часть города строится рядом с героем, ос�
     parts.update(1,{x:100,z:0});assert.equal(parts.live.size,1);
     parts.update(1,{x:300,z:0});
     assert.equal(parts.live.size,0);assert.equal(scene.children.length,0);assert.equal(closed,1);assert.equal(freed,3);
+});
+
+test('Указатели и площадка: стрелки ведут к местам, столбы не на дороге и не в стене',()=>{
+    const names=['city-parts.js','city-ways.js','city-yard.js'];
+    vm.runInContext(names.map(n=>fs.readFileSync(path.join(WALK,n),'utf8')).join(';'),ctx);
+    const {places,posts}=read('cityWays'),pictures=read('cityWayPictures');
+    for(const [id,p] of Object.entries(places)){assert.ok(pictures[id],id);assert.ok(Math.abs(field.mapHeight(p.x,p.z)-plan.level)<1.6,id+' не на ровном месте');}
+    for(const [x,z,to] of posts){
+        assert.ok(to.length>1&&to.every(id=>places[id]),to.join());
+        for(const r of plan.live.roads)if(r.kind!=='trail')assert.ok(plan.lineGap(r.samples,x,z)>r.half+.05,x+','+z+' на '+r.item.id);
+        for(const o of layout.items)if(o.x!=null&&!['area','road'].includes(o.t)){
+            const {w=.6,d=.6}=o.t==='building'||o.t==='model'?plan.dims(o):{};
+            assert.ok(plan.rectGap(o,w,d,x,z)>.5,x+','+z+' у '+o.id+' '+o.t);
+        }
+    }
+    const yard=lots.yard,inside=layout.items.filter(o=>o.x!=null&&!['area','building'].includes(o.t)&&Math.abs(o.x-191)<1.2&&Math.abs(o.z-29.2)<2.2);
+    assert.equal(inside.length,0);assert.ok(yard.open);
+});
+
+test('Недостроенные места не показываются: ни дорожек, ни указателей; потом добавляются сами',()=>{
+    const saved=JSON.parse(JSON.stringify(plan.layout)),old={...saved,east:0,items:saved.items.filter(o=>!/^(east-|apt-|culture)/.test(o.id))};
+    const opt=(...ready)=>({dims:plan.dims,smoothLine:plan.smoothLine,styles:{},has:id=>ready.includes(id)}),extend=read('extendCityEast'),show=read('cityWayPosts');
+    const first=extend(old,opt('fun')),ids=l=>new Set(l.items.map(o=>o.id));
+    assert.equal(first.east,1);assert.ok(ids(first).has('east-through')&&ids(first).has('apt-0'));
+    assert.ok(![...ids(first)].some(id=>/market|culture|^east-[mc]\d/.test(id)));
+    const arrows=l=>show(id=>l.includes(id),first).flatMap(p=>p[2]);
+    assert.ok(arrows(['fun']).includes('fun')&&!arrows(['fun']).some(id=>['season','biz','market','culture'].includes(id)));
+    assert.equal(extend(first,opt('fun')),first);
+    const later=extend(first,opt('fun','market','season'));
+    assert.equal(later.east,3);assert.ok(ids(later).has('east-market')&&!ids(later).has('east-through'));
+    assert.equal(ids(later).size,later.items.length);
+    assert.equal(extend(later,opt('fun','market','season')),later);
 });

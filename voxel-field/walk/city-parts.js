@@ -14,7 +14,7 @@ function createCityParts(THREE,{scene,mobile,shared,lots=cityLots,makers=CityPar
         const root=new THREE.Group();root.name='city-part-'+id;scene.add(root);
         const part={root};
         live.set(id,part);
-        try{Object.assign(part,makers.get(id)({THREE,root,lot:{id,...lots[id]},mobile,shared,...kit})||{});}
+        try{Object.assign(part,makers.get(id)({THREE,root,lot:{id,...lots[id]},has:other=>makers.has(other),mobile,shared,...kit})||{});}
         // Ошибка в одной части не должна остановить всю игру.
         catch(e){console.error('city part '+id,e);failed.add(id);close(id);}
         onChange?.();
