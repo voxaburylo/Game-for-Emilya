@@ -395,6 +395,7 @@ const AnimLayers=(()=>{
                 if(e&&kind!=='stretch')expression?.react(kind);
             },
             // -1 грустный/усталый .. 0 обычный .. +1 бодрый
+            get mood(){return mood;},
             set mood(v){moodGoal=Math.max(-1,Math.min(1,v||0));},
             // still: вес стойки (0..1), moving: вес ходьбы/бега (0..1)
             apply(dt,still,moving,running=0,freeHands=null,action=moving?'walk':'idle',getGrip){

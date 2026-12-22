@@ -296,3 +296,93 @@ test('On a staircase with a handrail the near hand slides along the rail',async(
     }
     assert.ok(worst<.12,'hand on the rail '+worst.toFixed(2));
 });
+
+for(const model of ['mark','elina']){
+    test(model+' holds the loaded sole when reversing a run',async t=>{
+        for(const hz of [60,30,15])for(const arc of [false,true]){
+            const a=await load(model),read=sensors(a),g=c.createResidentGait(a,{support:()=>0});
+            const counts=[0,0];
+            let peak=0;
+            for(let i=0;i<6*hz;i++){
+                // walk.js limits body yaw to 9 rad/s. Travel can reverse first.
+                const dest=Math.floor(i/(hz*.81))%2*Math.PI;
+                const yaw=a.body.rotation.y+=Math.max(-9/hz,Math.min(9/hz,dest-a.body.rotation.y));
+                const direction=arc?yaw:dest;
+                a.body.position.x-=Math.sin(direction)*3.5/hz;
+                a.body.position.z-=Math.cos(direction)*3.5/hz;
+                const before=a.body.position.clone();
+                g.update(1/hz,3.5);
+                assert.ok(before.equals(a.body.position)&&a.body.rotation.y===yaw);
+                const slips=read();
+                if(i<hz*.45)continue;
+                slips.forEach((v,k)=>{
+                    if(v===null)return;
+                    counts[k]++;peak=Math.max(peak,v);
+                });
+            }
+            t.diagnostic(hz+' Hz '+(arc?'arc':'reverse')+' peak '+(1000*peak).toFixed(2)+' mm, contacts '+counts);
+            assert.ok(Math.min(...counts)>.35*hz&&Math.max(...counts)<3*hz);
+            assert.ok(peak<.004,'planted shoe drift '+peak);
+        }
+    });
+}
+
+test('Mood alters cadence without changing root displacement',async()=>{
+    async function cadence(model,mood,tired){
+        const a=await load(model),g=c.createResidentGait(a,{support:()=>0});
+        a.life.mood=mood;
+        for(let i=0;i<120;i++){
+            a.body.position.z=-i*.05;
+            g.update(1/30,1.5,{tired});
+            assert.equal(a.body.position.z,-i*.05);
+        }
+        return a.strideFrequency;
+    }
+    const steady=await cadence('mark',0,0);
+    assert.ok(await cadence('mark',.6,0)<steady*.985);
+    assert.ok(await cadence('mark',-1,1)>steady*1.05);
+    assert.ok(await cadence('elina',0,0)>steady*1.15);
+});
+
+test('Jump drives one knee, drop spreads arms, landing compresses then settles',async()=>{
+    const a=await load('mark'),physics={support:()=>0},g=c.createResidentGait(a,physics);
+    const pos=name=>a.joints[name].getWorldPosition(vec());
+    const hip=()=>pos('hips').y;
+    for(let i=0;i<60;i++)g.update(1/60,0);
+    const standing=hip(),samples=[];
+    for(const jump of [true,false]){
+        physics.falling=true;physics.jumping=jump;
+        for(let i=1;i<=36;i++){
+            const t=i/60,y=jump?3*t-4.9*t*t:1.8-4.9*t*t;
+            a.body.position.y=y;g.update(1/60,0);
+            assert.equal(a.body.position.y,y);
+            if(i===17)samples.push({knee:Math.abs(pos('shinl').z-pos('shinr').z),
+                width:pos('handl').distanceTo(pos('handr'))});
+        }
+        physics.falling=physics.jumping=false;a.body.position.y=0;
+        g.update(1/60,0);const touch=hip();
+        for(let i=0;i<3;i++)g.update(1/60,0);
+        assert.ok(hip()<touch&&touch<standing-.05);
+        for(let i=0;i<40;i++)g.update(1/60,0);
+        assert.ok(Math.abs(hip()-standing)<.015);
+    }
+    assert.ok(samples[0].knee>samples[1].knee+.06);
+    assert.ok(samples[1].width>samples[0].width);
+});
+
+test('Start, pace change and braking keep the sole stable without a hip pop',async()=>{
+    for(const model of ['elina','mark']){
+        const a=await load(model),read=sensors(a),g=c.createResidentGait(a,{support:()=>0});
+        let previous;
+        for(const pace of [0,1.5,3.5,1.5,0,3.5,0]){
+            for(let i=0;i<90;i++){
+                a.body.position.z-=pace/60;
+                g.update(1/60,pace);
+                const h=a.joints.hips.getWorldPosition(vec()).y;
+                if(previous!==undefined)assert.ok(Math.abs(h-previous)<.055,model+' hip at '+pace+' frame '+i);
+                previous=h;
+                for(const slip of read())if(slip!==null)assert.ok(slip<.004,model+' slip '+slip);
+            }
+        }
+    }
+});
