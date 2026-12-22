@@ -110,6 +110,8 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
     function close(){box.close();stop();}
     box.onclose=()=>{clearInterval(timer);stop();};
     const dots=l=>'<span class="tr-level" aria-label="Уровень '+l+' из 10">'+Array.from({length:10},(_,i)=>'<i class="'+(i<l?'earned':'')+'"></i>').join('')+'</span>';
+    // Полоска до следующего уровня: видно без чтения, что каждый заказ приближает.
+    const climb=r=>{const c=Professions.climb(r);return c?'<progress class="tr-climb" max="'+c.need+'" value="'+c.have+'" aria-label="До следующего уровня · '+c.have+' из '+c.need+'" style="display:block;width:100%;height:10px;accent-color:#2f8056"></progress>':'';};
     function list(s){
         return '<div class="tr-intro">Выбери профессию. Можно прервать смену и вернуться к ней позже.</div>'+
             Object.keys(Professions.roles).map(key=>{
@@ -120,10 +122,10 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
     }
     function workplace(v){
         const [,emoji,,hat,tools,abilities]=v.role;
-        let html='<div class="tr-profile">'+tradePortrait(id)+'<div><strong>Уровень '+v.l+' из 10</strong>'+dots(v.l)+'<small>'+tools+'</small></div>'+button('levels',tab==='levels'?'К смене':'Навыки','tr-soft')+'</div>';
+        let html='<div class="tr-profile">'+tradePortrait(id)+'<div><strong>Уровень '+v.l+' из 10</strong>'+dots(v.l)+climb(v.r)+'<small>'+tools+'</small></div>'+button('levels',tab==='levels'?'К смене':'Навыки','tr-soft')+'</div>';
         if(tab==='levels'){
             html+='<div class="tr-work">'+button('wear',(v.active?'Снять форму':'Надеть форму')+' · '+hat,'tr-main')+
-                '<ol>'+abilities.map((word,n)=>'<li class="'+(n<v.l?'tr-unlocked':'')+'">'+word+(n<v.l?' ✓':'')+'</li>').join('')+'</ol><small>Завершено заказов · '+v.r.done+'. Каждый заказ повышает уровень до десятого.</small></div>';
+                '<ol>'+abilities.map((word,n)=>'<li class="'+(n<v.l?'tr-unlocked':'')+'">'+word+(n<v.l?' ✓':'')+'</li>').join('')+'</ol><small>Завершено заказов · '+v.r.done+'. С каждым уровнем до следующего нужно больше заказов.</small></div>';
             return html;
         }
         if(tab==='leave')return html+'<h3>Отменить заказ?</h3><p>Потраченные материалы и монеты не вернутся. Чтобы сделать паузу, просто закрой окно.</p>'+button('continue','Продолжить','tr-main')+button('confirm','Отменить заказ','tr-link');
@@ -149,7 +151,7 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
         }
         if(id==='doctor'&&v.stage==='receive'&&j.field&&!services.busy)html+=button('crew','🚑 Встретить бригаду в мире','tr-soft');
         if(j)html+=button('leave','Отменить заказ','tr-link');
-        if(!j)html+='<small>За каждый выполненный заказ до 10-го уровня открывается новая способность.</small>';
+        if(!j)html+='<small>С каждым новым уровнем открывается новая способность.</small>';
         return html+'</section>';
     }
     function draw(note=''){

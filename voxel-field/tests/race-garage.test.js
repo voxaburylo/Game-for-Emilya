@@ -74,7 +74,7 @@ test('привод в наборе «грязь» — доплата до бло
     assert.equal(R.plan({},{model:'niva'},'mud',prices).cost,80+70+55+60);
 });
 test('призы за места из prices.js',()=>{
-    assert.deepEqual([1,2,3,4,5].map(R.prize),[90,60,40,25,0]);
+    assert.deepEqual([1,2,3,4,5].map(R.prize),[60,45,35,25,0]);
     assert.ok(R.modelOf('offroad-1')==='raptor'&&R.modelOf('urban-west-3')==='suv'&&R.modelOf('urban-east-0')==='Hybrid');
 });
 test('сохранение: earth.js carTune оставляет гоночные поля',()=>{

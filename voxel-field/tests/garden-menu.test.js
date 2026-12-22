@@ -19,7 +19,7 @@ function menu(extra={}){
         const b={x,z,crop:age?'tomato':null,planted:now-age*1000,covered:age?now-age*1000:0};
         beds.set(x+','+z,b);return b;
     };
-    const earth={beds,workProgress:()=>0,family:{coins:100,tools:{spade:true}},level:()=>3,bedAt:(x,z)=>beds.get(x+','+z),
+    const earth={beds,workProgress:()=>0,dailyPay:(key,n)=>n,family:{coins:100,tools:{spade:true}},level:()=>3,bedAt:(x,z)=>beds.get(x+','+z),
         pileAt(){},treeAt(){},foundationAt(){},growth:b=>(now-b.planted)/60000,waterWait:b=>b.wait||0,
         fillBeds:items=>calls.push(['fill',...items])};
     const ctx={innerWidth:390,innerHeight:844,harvestImage:crop=>crop,gardenContract:{cells:3,pay:5},document:{getElementById:find,createElement:element,addEventListener(){},

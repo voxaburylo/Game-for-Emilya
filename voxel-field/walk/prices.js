@@ -10,7 +10,9 @@ const GameBalance=Object.freeze({
     beds:{start:8,perLot:6},      // грядок у дома: 8, и ещё 6 за каждый купленный участок
     jobs:Object.freeze({          // подработки: сколько платят за один раз
         letters:30,               // «Разнести письма»
-        clinicShift:36,           // смена помощника врача
+        clinicShift:36,           // смена помощника врача, если все три ответа верные
+        clinicWrong:8,            // на столько меньше за каждый неверный ответ
+        police:35,                // отвести потерявшегося малыша к маме (было 15)
         fireInspect:36,           // пожарный инспектор
         litterBin:5,              // мусор в урну, за штуку
         litterDump:6,             // мусор на свалку, за штуку
@@ -21,20 +23,34 @@ const GameBalance=Object.freeze({
         bizHelp:8,                // заказ на улице заведений (biz-street.js): не больше 10 за день на все пять
         bizOwnTip:2               // чаевые сверху, если заведение своё
     }),
+    // Полная награда — столько раз в день, дальше меньше, но не ноль (22.12).
+    // Раньше эти занятия можно было повторять без конца, и они обгоняли всё остальное.
+    daily:Object.freeze({
+        garden:Object.freeze({full:3,after:12}),      // «вскопай 3 клетки»: дальше 12 ₵ вместо 48
+        clinic:Object.freeze({full:5,after:12}),      // смена в больнице: дальше 12 ₵
+        monster:Object.freeze({full:1,after:.2}),     // осётр и крокодил: дальше пятая часть (30 и 60 ₵)
+        drift:Object.freeze({full:3,after:.25}),      // дрифт: дальше четверть
+        record:Object.freeze({full:1,after:0})        // свой лучший круг: награда раз в день
+    }),
     // Профессии (22.12): раньше врач и повар 10 уровня давали 225–300 ₵ в минуту.
-    // Теперь новичок получает примерно 15–45 ₵ в минуту, мастер — до ~90.
+    // Теперь новичок получает примерно 20–35 ₵ в минуту, мастер — 30–55 (нажатие раз в 2 с).
     // level — прибавка за каждый уровень после первого (дробь округляется вниз).
+    // У повара это список по уровням, и числа меньше нуля: с уровнем продукты дешевеют на 6 ₵ за блюдо и растут чаевые,
+    // иначе мастер зарабатывал бы втрое больше новичка. Чистый доход с уровнем не падает.
     professions:Object.freeze({
-        level:Object.freeze({farmer:2,builder:1,driver:1/3,doctor:1/3,cook:1/3}),
-        driver:Object.freeze({trip:24,step:4,master:8}),                    // рейс, +за маршрут, премия 10 уровня
-        doctor:Object.freeze({room:8,call:14,call4:3,call7:6,master:5}),    // приём; выезд и прибавки 4/7/10 уровня
-        cook:Object.freeze({dish:17,step:1,heat:2,star:1,tip4:1,tip7:2,master:2,food:Object.freeze([6,5,4,3])})
+        // orders — сколько всего заказов нужно для каждого уровня: мастер после 152, а не после 9.
+        orders:Object.freeze([0,3,8,16,27,42,62,87,117,152]),
+        level:Object.freeze({farmer:2,builder:2/3,driver:0,doctor:1/9,cook:Object.freeze([0,-1,-1,-1,-2,-2,-2,-2,-4,-5])}),
+        builder:Object.freeze({house:46,step:7,master:4}),                  // дом, +за сложность, премия 10 уровня
+        driver:Object.freeze({trip:22,step:4,master:2}),                    // рейс, +за маршрут, премия 10 уровня
+        doctor:Object.freeze({room:8,call:14,call4:1,call7:3,master:2}),    // приём; выезд и прибавки 4/7/10 уровня
+        cook:Object.freeze({dish:17,step:1,heat:1,star:1,tip4:1,tip7:2,master:1,food:Object.freeze([6,5,4,3])})
     }),
     // Карьер (22.12): ₵ за 100 л с лопаты, за м³ мытого/дроблёного, в мешках и рейсом.
     // hired — работа по найму. Было вдвое больше: лопата ~80 ₵ в минуту, рейс 5 м³ — 485 ₵.
     quarry:Object.freeze({
-        sand:Object.freeze({bag:2,hired:1,clean:28,packed:34,load:40}),
-        stone:Object.freeze({bag:3,hired:1,clean:40,packed:48,load:56})
+        sand:Object.freeze({bag:1.5,hired:1,clean:28,packed:34,load:40}),
+        stone:Object.freeze({bag:1.5,hired:1,clean:40,packed:48,load:56})
     }),
     business:Object.freeze({      // «Дом и бизнес» (property.js), смена = 3 минуты
         rate:1.5,                 // выручка помощника за смену ×1,5
@@ -42,16 +58,18 @@ const GameBalance=Object.freeze({
         shifts:24,                // (старое правило, без dayShare) касса копит 24 смены
         // Лестница бизнеса, ступеньки 4–6 (19.12): без игрока касса набирает
         // не больше дневного предела и копит не больше одного дня.
-        dayShare:.5,              // за день — половина цены дела: окупается за 2 дня
-        growShare:.22,            // каждое улучшение добавляет к дню 22% своей цены
+        dayShare:.125,            // за день — восьмая часть цены дела: окупается за 8 дней (было .5)
+        growShare:.055,           // каждое улучшение добавляет к дню 5,5% своей цены (было .22)
+        familyDay:400,            // все дела и жильё семьи вместе — не больше 400 ₵ в день без игрока
+        order:Object.freeze({pay:8,gear:1}),      // заказ в городе: 8 ₵ и +1 за каждое оборудование; очередь одна на все дела
         room:.4,                  // комната: 40% цены дела × номер комнаты
         gear:.25,                 // оборудование/грузовичок: 25% цены × номер
         companyPrice:4,           // большая компания: 4 цены дела (~2800 ₵)
         companyDay:1.5,           // компания: касса за день ×1,5
-        dayMax:1200               // и не больше 1200 ₵ в день (≈ полчаса игры)
+        dayMax:1200               // одно дело — не больше 1200 ₵ в день
     }),
-    race:Object.freeze({          // автодром (19.12): заезд ~3 минуты ≈ 30 ₵ в минуту за первое место
-        prize:Object.freeze([90,60,40,25]),   // монеты за 1-е, 2-е, 3-е, 4-е место
+    race:Object.freeze({          // автодром (19.12): заезд ~1–2,5 минуты ≈ 30–40 ₵ в минуту за первое место
+        prize:Object.freeze([60,45,35,25]),   // монеты за 1-е, 2-е, 3-е, 4-е место
         record:30,                // побил свой лучший круг (заезд в одиночку против «призрака»)
         drift:Object.freeze([20,40,70]),      // дрифт: бронза, серебро, золото по очкам
         slick:80,drift_tyres:90,  // гоночные шины в гараже (race-garage.js)
@@ -68,9 +86,9 @@ const GameBalance=Object.freeze({
             Object.freeze({id:'basket',price:15,need:0,day:40}),
             Object.freeze({id:'stall',price:320,need:20,day:150}),
             Object.freeze({id:'seller',price:120,need:100,day:300}),
-            Object.freeze({id:'city',price:640,need:250,day:320}),        // property.js: дело 280–960, день = ½ цены
-            Object.freeze({id:'grow',price:1500,need:250,stars:1,day:690}),   // комнаты+оборудование+грузовичок
-            Object.freeze({id:'company',price:2560,need:250,stars:3,day:1030})  // 4 цены дела, день ×1,5 (до 1200)
+            Object.freeze({id:'city',price:640,need:250,day:80}),         // property.js: дело 280–960, день = ⅛ цены
+            Object.freeze({id:'grow',price:1500,need:250,stars:1,day:170}),   // комнаты+оборудование+грузовичок
+            Object.freeze({id:'company',price:2560,need:250,stars:3,day:260})  // 4 цены дела, день ×1,5
         ]),
         basket:Object.freeze({shelf:10,saleSeconds:60,offlineHours:24})  // корзинка: 10 вещей, 1 в минуту
     })

@@ -538,8 +538,9 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
     storyBox.className=chainBox.className=dailyBox.className=goalBox.className='quest-box';
     heading.after(storyBox,dailyBox,chainBox,goalBox);
     const tasks=find('goals-panel');
+    const road=globalThis.MyRoad?.mount({after:heading,open:openHelp});   // шесть картинок главной цели (my-road.js)
     globalThis.WalkPanels?.pages(tasks,heading,[
-        ['flag','Сейчас',[storyBox,dailyBox]],['map_pin','Истории',[chainBox]],
+        ['flag','Сейчас',[road,storyBox,dailyBox]],['map_pin','Истории',[chainBox]],
         ['medal','Награды',[goalBox,find('next-unlock')],()=>{goalBox.open=true;}]
     ]);
     // Вкладки «Работа» здесь больше нет: подработка в саду живёт в окне «Профессии» (profession-panel.js).

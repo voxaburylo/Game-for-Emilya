@@ -415,7 +415,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         }
         const shifts=step('coins','Смены команды',task?.shifts||0,n,'shifts',null);
         if(task&&task.shifts<n){
-            const info=full(s,p)?'Забери деньги из кассы':p.current?'По 3 минуты':'Найми работника';
+            const info=full(s,p)?(daily&&p.dayNet>=dayCap(s,p)?'Продолжим завтра':'Забери деньги из кассы'):p.current?'По 3 минуты':'Найми работника';
             shifts.querySelector('small').append(' · '+info);
             const clock=shifts.querySelector('b');
             clock.textContent='';

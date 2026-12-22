@@ -628,6 +628,8 @@ const FishingGame=(()=>{
 
         // ---------- карточка улова ----------
         let showcase=null;
+        // Первый трофей дня — полная награда, следующие меньше (GameBalance.daily.monster).
+        const trophyPay=s=>earth?.dailyPay?.('monster',s.reward)??s.reward;
         function landed(f){
             G.state='caught';setAction(null);ui.meter.hidden=true;float.visible=false;lure.visible=false;
             const s=FishSpecies[f.id];
@@ -638,7 +640,7 @@ const FishingGame=(()=>{
             ui.card.classList.toggle('fg-monster',!!s.monster);
             ui.card.innerHTML=`${s.monster?'<div class="fg-card-wow">★ ★ ★</div>':''}<div class="fg-card-name">${s.name}${record?' <span class="fg-record">★</span>':''}</div>
                 <div class="fg-card-kg">${f.kg.toFixed(2).replace('.',',')} <small>кг</small></div>
-                ${s.monster?`<div class="fg-card-reward">${icons.coin}<b>+${s.reward}</b></div>`:''}
+                ${s.monster?`<div class="fg-card-reward">${icons.coin}<b>+${trophyPay(s)}</b></div>`:''}
                 <div class="fg-card-row"><button class="fg-keep" aria-label="В садок">${icons.keep}</button><button class="fg-release" aria-label="Отпустить">${icons.release}</button></div>`;
             ui.card.hidden=false;
             ui.card.querySelector('.fg-keep').onclick=()=>finishCatch(true);
@@ -652,7 +654,11 @@ const FishingGame=(()=>{
             const sp=FishSpecies[f.id];
             if(sp.monster){
                 // Трофей: в ведро не влезет — монеты и запись в целях; рыбу отпускаем.
-                if(keep&&earth?.family){earth.family.coins+=sp.reward;earth.save?.();coinPop(sp.reward);}
+                if(keep&&earth?.family){
+                    let n=sp.reward;
+                    if(earth.earnDaily)n=earth.earnDaily('monster',n);else{earth.family.coins+=n;earth.save?.();}
+                    if(n>0)coinPop(n);
+                }
                 keep=false;
             }
             if(keep){
