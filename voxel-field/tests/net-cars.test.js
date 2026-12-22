@@ -29,7 +29,7 @@ test('Своя машина упаковывается коротко и чит�
     assert.ok(Math.abs(u.x-12.35)<.01&&Math.abs(u.z+40.5)<.01);
     assert.ok(Math.abs(u.q.y-.7071)<.002);
     assert.equal(u.brake,true);assert.equal(u.blink,-1);
-    for(const bad of [null,'x',[1,2,3],[9,0,0,0,0,0,0,1000,0,0,0],[0,0,0,0,0,0,0,1000,0,0,99],[0,1.5,0,0,0,0,0,1000,0,0,0],
+    for(const bad of [null,'x',[1,2,3],[99,0,0,0,0,0,0,1000,0,0,0],[0,0,0,0,0,0,0,1000,0,0,99],[0,1.5,0,0,0,0,0,1000,0,0,0],
         [0,0,0,0,0,0,0,1000,5000,0,0],[0,'1',0,0,0,0,0,1000,0,0,0]])
         assert.equal(context.unpackNetCar(bad),null,JSON.stringify(bad));
     assert.equal(context.packNetCar({...s,model:'../../evil'}),undefined);

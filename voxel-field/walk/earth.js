@@ -2312,7 +2312,7 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         family.cars={};
         for(const [id,c] of Object.entries(data?.family?.cars||{})){
-            if(/^(urban-(west|east)-[0-3]|offroad-[0-2])$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
+            if(/^(urban-(west|east)-[0-3]|offroad-[0-6])$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
                 Math.max(Math.abs(c.x),Math.abs(c.z))<10000)family.cars[id]={x:c.x,z:c.z,rot:c.rot,...carTune(c)};
         }
         // Тюнинг трактора, JCB и самосвала (garage.js): цвет и обвес.

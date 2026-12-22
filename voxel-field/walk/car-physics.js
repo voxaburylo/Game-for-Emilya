@@ -17,7 +17,13 @@ var carSpecs={
     suv:{mass:1900,top:1.6,eye:1.52,flip:1,awd:1,pull:1.4,stiff:28,load:.75},
     niva:{mass:1250,top:1.62,eye:1.42,awd:1,pull:1.35,stiff:30,load:.7,lampX:.6,lampY:.72},
     canyon:{mass:2100,top:1.85,eye:1.65,awd:1,pull:1.45,stiff:26,load:.8,lampX:.72,lampY:.95},
-    raptor:{mass:2600,top:1.98,eye:1.8,awd:1,pull:1.55,stiff:24,load:.85,lampX:.78,lampY:1.05}};
+    raptor:{mass:2600,top:1.98,eye:1.8,awd:1,pull:1.55,stiff:24,load:.85,lampX:.78,lampY:1.05},
+    // Легковые 22.12.2026: седан семьи, маслкар, спорткупе, суперкар.
+    // lamps — место левой фары и левого фонаря (x, y, z): у скошенного носа огонь не висит перед бампером.
+    zhiguli:{mass:1030,top:1.41,eye:1.12,pull:.88,stiff:30,lamps:[[.53,.67,1.77],[.5,.69,-2.21]]},
+    muscle:{mass:1750,top:1.37,eye:1.02,pull:1.22,stiff:34,load:.6,lamps:[[.7,.715,2.31],[.62,.825,-2.44]]},
+    coupe:{mass:1420,top:1.26,eye:.96,pull:1.28,stiff:38,lamps:[[.65,.66,1.81],[.8,.745,-1.96]]},
+    supercar:{mass:1380,top:1.16,eye:.88,awd:1,pull:1.36,stiff:40,lamps:[[.71,.6,1.73],[.66,.7,-2.12]]}};
 function carSpec(c){return carSpecs[c?.model]||carSpecs.hatchback;}
 // Гоночные настройки (22.12.2026). Меняются здесь, проверка — tools/race-laps.cjs и tests/car-control.test.js.
 //   grip — сцепление шин с асфальтом; power — Вт на кг; top — потолок без тюнинга, м/с; pull — тяга с места, м/с²
