@@ -2434,7 +2434,8 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
     const lockers=createLockers({plan:cityPlan,jobs:oddJobs,height:ground,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
-    const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    const services=createServices(THREE,scene,{city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
             busy:()=>garden.enabled||garden.building||tractor.driving||ride.riding||acts.acting||fishing.cast||social.open,
