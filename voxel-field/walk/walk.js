@@ -44,9 +44,9 @@ function geometry(buffer) {
 
 // Input is a direction plus stick pressure; velocity is in metres per second.
 function residentMotion(){
-    let vx=0,vz=0,travel=0,released=0;
-    function stop(){vx=vz=travel=released=0;}
-    function update(dx,dz,remaining,depth,dt,slopeAt){
+    let vx=0,vz=0,travel=0,released=0,boost=0;
+    function stop(){vx=vz=travel=released=boost=0;}
+    function update(dx,dz,remaining,depth,dt,slopeAt,sprint=false){
         const length=Math.hypot(dx,dz),pressure=Math.min(1,length);
         const swim=clamp((depth-.68)/.57,0,1),waterDrag=1+.72*Math.min(.8,Math.max(0,depth));
         const ride=globalThis.walkRide?.gait?.();
@@ -58,7 +58,7 @@ function residentMotion(){
         }
         const ux=dx/(length||1),uz=dz/(length||1);
         function targetSpeed(time){
-            const dry=walk+(run-walk)*effort*clamp((time-.28)/.85,0,1);
+            const dry=walk+(run-walk+2.15*boost)*effort*clamp((time-.28)/.85,0,1);
             return pressure*(dry/waterDrag*(1-swim)+2.55*swim);
         }
         if(pressure<.04)travel=0;
@@ -72,6 +72,8 @@ function residentMotion(){
             const n=Math.max(1,Math.ceil(dt*120-1e-7)),h=dt/n;
             let sumX=0,sumZ=0;
             for(let i=0;i<n;i++){
+                // Быстрый бег набирает и сбрасывает ход плавно (sprint.js).
+                boost=clamp(boost+(sprint?h/.6:-h/.45),0,1);
                 const wanted=moving?targetSpeed(travel+h*.5):0;
                 if(moving)travel+=h;
                 const speed=Math.hypot(vx,vz),along=vx*ux+vz*uz;
@@ -163,11 +165,11 @@ function bindWalkKeys(keys,onMove,onInterrupt,blocked=()=>false){
 }
 
 function bindWalkStick(onStart,onStop){
-    const axes={right:0,forward:0,release,cancel:release,get active(){return pointer!==null;}};
-    let pointer=null,kind='',centerX=0,centerY=0,radius=1;
+    const axes={right:0,forward:0,sprint:false,release,cancel:release,get active(){return pointer!==null;}};
+    let pointer=null,kind='',centerX=0,centerY=0,radius=1,edge=1;
     function rest(cancel=true){
         const moving=axes.right!==0||axes.forward!==0;
-        axes.right=axes.forward=0;stick.style.transform='';
+        axes.right=axes.forward=0;axes.sprint=false;stick.style.transform='';
         if(moving)onStop(cancel);
     }
     function move(e){
@@ -179,7 +181,10 @@ function bindWalkStick(onStart,onStop){
         if(pressure<.04){rest();return;}
         if(!axes.right&&!axes.forward)onStart();
         axes.right=x/distance*pressure;axes.forward=y/distance*pressure;
-        stick.style.transform='translate('+axes.right*radius+'px,'+(-axes.forward*radius)+'px)';
+        // Палец ушёл далеко за край круга: быстрый бег. Обратный порог ближе, чтобы палец не дрожал на границе.
+        axes.sprint=distance*radius>edge*(axes.sprint?1.12:1.35);
+        const reach=axes.sprint?edge*.92:radius;
+        stick.style.transform='translate('+axes.right*reach+'px,'+(-axes.forward*reach)+'px)';
     }
     function release(cancel=true){
         if(pointer===null)return;
@@ -196,6 +201,7 @@ function bindWalkStick(onStart,onStop){
         const r=pad.getBoundingClientRect();
         centerX=r.left+r.width/2;centerY=r.top+r.height/2;
         radius=Math.max(1,(Math.min(r.width,r.height)-stick.offsetWidth)/2);
+        edge=Math.max(radius,Math.min(r.width,r.height)/2);
         // A system gesture can retire the pointer before this callback runs.
         // Only claim it once capture succeeds.
         try{pad.setPointerCapture(e.pointerId);}catch{return;}
@@ -2187,7 +2193,7 @@ ${bedLight('terrainPoint.y')}
         loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
         look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
         names:ResidentChoice.names,uniform:()=>careers.uniform,
-        self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:selfAnim,rate:selfRate,model:chosen})});
+        self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:sprint.winded&&selfAnim==='idle'?'winded':selfAnim,rate:selfRate,model:chosen})});
     globalThis.walkFriendIds=()=>net.friendIds;   // object-acts.js: в доме друга можно всё, кроме перестановки
     // Семьи и дети (family.js): дети живут у кроватки, ходят по дому и сами выбирают, чем заняться.
     const family=typeof createFamily==='function'?createFamily(THREE,scene,{dine:acts.dine,earth,floor,collision,heights,
@@ -3130,6 +3136,7 @@ ${bedLight('terrainPoint.y')}
         e.preventDefault();wantJump();
     });
     const fatigue=createFatigueRest(person);
+    const sprint=createSprint(),winded=createWindedPose(person),sprintRing=createSprintRing(pad);
     const stepStyle={tired:0,softness:0};
     const doorContact=createDoorContact(THREE,person,collision);
     globalThis.walkBody=body;
@@ -3165,6 +3172,11 @@ ${bedLight('terrainPoint.y')}
         const p=resident.position;
         if(f||h){if(!acts.paused&&!ride.riding&&!tractor.driving&&!ride.boarding.state)acts.clearQueue();clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
         if(city.busy)target=city.goal;
+        // Быстрый бег и отдышка (sprint.js). Пока герой переводит дух, направление ждёт, цель не теряется.
+        sprint.update(dt,{want:input.sprint||keys.has('ShiftLeft')||keys.has('ShiftRight'),moving:!!(f||h),speed:strideSpeed,energy:globalThis.Mood?.energy,
+            able:!editing&&!city.busy&&!acts.resting&&!acts.acting&&!acts.busy&&!ride.riding&&!ride.boarding.state&&!tractor.driving&&!autos.active&&
+                !fishing.cast&&!garden.action&&!body.climbing&&!globalThis.IceSkates?.on&&riverLevel-floor(p.x,p.z)<.45});
+        sprintRing(sprint,input);
         // За рулём ввод идёт от кнопок машины и клавиатуры. Скрытый джойстик ходьбы не участвует.
         const driving=tractor.driving;
         if(driving||autos.active){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
@@ -3186,9 +3198,11 @@ ${bedLight('terrainPoint.y')}
             if(pts.length===1&&toWay<.035){dx=dz=0;target=null;motionState.stop();}
             else if(toWay>1e-6){dx/=toWay;dz/=toWay;}
         }else route.for=null;
+        if(sprint.stop){dx=dz=0;remaining=null;}
+        else if(sprint.hold<1&&remaining===null){dx*=sprint.hold;dz*=sprint.hold;}
         const manualRide=ride.riding&&remaining===null;
         const movement=motionState.update(dx,dz,remaining,riverLevel-floor(p.x,p.z),dt,manualRide&&!body.falling?
-            (x,z)=>floor(p.x+.5*x,p.z+.5*z)-floor(p.x-.5*x,p.z-.5*z):null);
+            (x,z)=>floor(p.x+.5*x,p.z+.5*z)-floor(p.x-.5*x,p.z-.5*z):null,sprint.boost);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
         if(!ride.riding&&!tractor.driving&&(speed>.01||stepStyle.softness)){
             const surface=ground(p.x,p.z);
@@ -3204,7 +3218,7 @@ ${bedLight('terrainPoint.y')}
             // В трясине и мокром песке ноги вязнут (bog.js mireFeet: чем глубже засосало, тем медленнее).
             const resistance=feet?(1-stepStyle.softness*.24-stepStyle.tired*.11)*mud.slow:1;
             const length=dt>0?Math.min(speed*step*clamp(traction,.36,1)*resistance,limit*dt)*body.pace:0;
-            const coasting=feet&&remaining===null&&!f&&!h;
+            const coasting=feet&&remaining===null&&(!f&&!h||sprint.stop);
             const steps=Math.max(1,Math.ceil(length/(coasting?.04:.16)));
             let bumped=null;
             for(let i=0;i<steps;i++){
@@ -3354,7 +3368,7 @@ ${bedLight('terrainPoint.y')}
             (manualRide?movement.driving:!!target)&&measured>.015;
         person.life?.ride?.(ride.riding,resident.rotation.y,pace,pushing,ride.braking);
         const resting=fatigue.update(dt,globalThis.Mood?.energy,
-            !handsBusy&&!acts.busy&&!swimming&&!f&&!h&&!target&&!editing&&!social.open&&!ride.boarding.state&&
+            !handsBusy&&!acts.busy&&!swimming&&sprint.bend<.02&&!f&&!h&&!target&&!editing&&!social.open&&!ride.boarding.state&&
             measured<.05&&!litter.picking&&!berries.picking&&!mushrooms.picking);
         if(work){
             work.entryYaw??=resident.rotation.y;
@@ -3384,6 +3398,7 @@ ${bedLight('terrainPoint.y')}
             const transfer=ride.boarding.state;
             stepStyle.supportSide=transfer?.leaving?transfer.side:0;
             gait.update(dt,measured,stepStyle);
+            if(!body.falling)winded.update(dt,sprint.bend,sprint.heave);
         }
         if(!onFoot)gait.reset();
         wetSteps(p,onFoot&&!editing&&!body.falling&&!ride.riding&&!autos.active&&!driving);
