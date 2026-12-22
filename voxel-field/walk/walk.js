@@ -1725,7 +1725,8 @@ ${bedLight('terrainPoint.y')}
     // Реалистичные модели со Sketchfab (авторы в models/CREDITS.md); остальные звери пока Quaternius.
     const animalModels={stag:'elk',bear:'bear',horse:'horse-real'};
     async function spawn(type){
-        const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:animalModels[type]||type,type==='resident'&&typeof PersonLook!=='undefined'?PersonLook.mine():null);
+        const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:animalModels[type]||type,type==='resident'&&typeof PersonLook!=='undefined'?PersonLook.mine():null,
+            {shapes:['muscle']});   // мышцы героя растут от спорта (ride.js)
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial);
         const size=type==='fox'?.85:['deer','horse','stag','bear'].includes(type)?1.8:1;
         shadow.scale.set(size,size*1.2,1);

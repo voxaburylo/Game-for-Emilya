@@ -180,7 +180,7 @@ function girlSecondaryMotion(scene,body,joints){
         }};
 }
 
-async function loadForestActor(type, height, model=type, look=null, {savedFace=true}={}) {
+async function loadForestActor(type, height, model=type, look=null, {savedFace=true,shapes=[]}={}) {
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
     // У Элины свой рост, UV, мимика и костюмы. Атлас обычных жителей
@@ -305,6 +305,8 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     let restoreContacts=false;
     // Живой слой (дыхание, взгляд, эмоции) только у жителей.
     const life=type==='resident'&&typeof AnimLayers!=='undefined'?AnimLayers.attach(scene,joints,model,expression):null;
+    // После подбора век и взгляда: они ищут кромки на исходной, ещё не изменённой сетке.
+    person?.freeze(shapes);
     // Плавное смешивание: у каждого клипа свой вес, веса плавно перетекают к выбранному клипу.
     // Ходьба, бег и стойка смешиваются дольше, чтобы шаг начинался и останавливался мягко.
     const loco=new Set(['idle','walk','run']);
@@ -346,7 +348,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     return {body,joints,life,height,model,plantFeet,expression,rideFeet,
         get stridePhase(){return running.time/running.getClip().duration;},
         get strideFrequency(){return running.timeScale/running.getClip().duration;},
-        get grip(){return getGrip();},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false,entryPhase,allowGesture=!keepPose){
+        get grip(){return getGrip();},morph:person&&shapes.length?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false,entryPhase,allowGesture=!keepPose){
         // Неизвестное действие (клипа ещё нет) показываем стойкой, а не ломаем игру.
         if(!actions.get(clips[name]))name='idle';
         if(gesture){

@@ -398,12 +398,19 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     }
 
     // ---------- 3D: таблички, колышки, верёвка ----------
+    // Одна надпись — один материал на всю игру, как и её картинка в signTextures.
+    const signFace=new THREE.PlaneGeometry(1.02,.5),signMaterials=new Map();
+    function signMaterial(lines,color,fg){
+        const map=signTexture(lines,color,fg,512,250);
+        if(!signMaterials.has(map))signMaterials.set(map,new THREE.MeshStandardMaterial({map,roughness:.85}));
+        return signMaterials.get(map);
+    }
     function signPost(parent,x,z,yaw,lines,color='#f4ecd8',fg='#2b2f26'){
         const g=new THREE.Group();g.position.set(x,ground(x,z),z);g.rotation.y=yaw;
         // Два столбика по бокам, доска между ними, надпись с обеих сторон.
         for(const sx of [-1,1])box(.08,1.75,.08,mats.post,sx*.6,.5,0,g);
         box(1.15,.62,.05,mats.planks,0,1.05,0,g);
-        const face=new THREE.Mesh(new THREE.PlaneGeometry(1.02,.5),new THREE.MeshStandardMaterial({map:signTexture(lines,color,fg,512,250),roughness:.85}));
+        const face=new THREE.Mesh(signFace,signMaterial(lines,color,fg));
         face.position.set(0,1.05,.03);g.add(face);
         const back=face.clone();back.rotation.y=Math.PI;back.position.z=-.03;g.add(back);
         g.userData.refreshFeet=WalkSigns.anchor(g,ground,earth,mats.post);
@@ -524,6 +531,8 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     const tradeLots=()=>{const b=basketLot();return b?[...bizLots,b]:bizLots;};
     const interactables=[];
     function rebuildSigns(){
+        // Таблички ставим заново при каждой сверке лавок (раз в 20 с): старые доски освобождаем.
+        signs.traverse(o=>{if(o.isMesh&&o.geometry!==peg&&o.geometry!==signFace)o.geometry.dispose();});
         signs.clear();interactables.length=0;
         for(const l of homeLots){
             if(owned.has(l.id))continue;

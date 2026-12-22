@@ -170,10 +170,42 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         const u=material.userData.u;
         function setShape(name,v){
             const t=names.indexOf(name);if(t<0)return;
-            for(const m of meshes){m.morphTargetInfluences[2*t]=Math.max(0,-v);m.morphTargetInfluences[2*t+1]=Math.max(0,v);}
-            for(const m of worn){m.morphTargetInfluences&&(m.morphTargetInfluences[2*t]=Math.max(0,-v),m.morphTargetInfluences[2*t+1]=Math.max(0,v));}
+            for(const m of [...meshes,...worn])for(const [key,w] of [[name+'-',-v],[name+'+',v]]){
+                const i=m.morphTargetDictionary?.[key];
+                if(i!==undefined)m.morphTargetInfluences[i]=Math.max(0,w);
+            }
         }
         let worn=[];
+        // Готовому жителю ползунки редактора больше не нужны. Полсотни форм тела
+        // и лица (на каждой сетке, плюс копии для видеокарты) занимали десятки
+        // мегабайт на человека и копились, пока герой обходил карту. Складываем
+        // выбранные формы в сами вершины и отпускаем заготовки: вид тот же.
+        // Мимика, моргание, взгляд и ползунки из keep остаются.
+        function freeze(keep=[]){
+            const old=new Set(names.filter(n=>!keep.includes(n)).flatMap(n=>[n+'-',n+'+'])),done=new Map();
+            for(const m of new Set([...meshes,...worn])){
+                const g=m.geometry,weights=m.morphTargetInfluences,dict=m.morphTargetDictionary;
+                if(!weights||!dict)continue;
+                if(!done.has(g)){
+                    const list=g.morphAttributes.position||[],p=g.attributes.position,left=[];
+                    list.forEach((a,t)=>{
+                        if(!old.has(a.name)){left.push(a);return;}
+                        const w=weights[t];
+                        if(w)for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)+w*a.getX(i),p.getY(i)+w*a.getY(i),p.getZ(i)+w*a.getZ(i));
+                    });
+                    done.set(g,list.map(a=>!old.has(a.name)));
+                    // Видеокарта могла уже получить полный набор.
+                    g.dispose();p.needsUpdate=true;
+                    if(left.length)g.morphAttributes.position=left;else delete g.morphAttributes.position;
+                    g.boundingBox=g.boundingSphere=null;
+                }
+                // Массив весов и словарь — те же объекты: на них ссылаются мимика и взгляд.
+                const stays=done.get(g),rest=weights.filter((w,t)=>stays[t]);
+                weights.length=0;weights.push(...rest);
+                for(const key in dict)delete dict[key];
+                (g.morphAttributes.position||[]).forEach((a,t)=>{dict[a.name]=t;});
+            }
+        }
         // Перенос форм тела на надетую одежду: каждая вершина берёт смещение ближайшей вершины тела.
         function transfer(mesh){
             const g=mesh.geometry=mesh.geometry.clone(),p=g.attributes.position,n=p.count;
@@ -588,7 +620,7 @@ bool covers(vec3 p,vec4 g){
             }
             for(const resource of resources)resource.dispose();
         }
-        const person={id,root,holder,scene,mixer,clips,bones,meshes,skin,natural,material,names,expression,dress,dispose,get outfit(){return dressSpec;},
+        const person={id,root,holder,scene,mixer,clips,bones,meshes,skin,natural,material,names,expression,dress,dispose,freeze,get outfit(){return dressSpec;},
             set(name,v){
                 state[name]=v;
                 if(name==='smile'||name==='browLift')expression?.set(name,v);
