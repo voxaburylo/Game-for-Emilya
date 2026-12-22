@@ -122,7 +122,8 @@ const PersonLook=(()=>{
         const s=JSON.parse(JSON.stringify(source)),child=s.base==='elina',female=['resident','lina'].includes(s.base);
         const change=k=>!locks[k]&&(part==='all'||part===k);
         if(change('face')){
-            s.skin=other(tones,s.skin,rng);
+            // Найсвітліший тон на цих атласах виглядає крейдяним, а на темному атласі mark світлі тони вибілюють губи.
+            s.skin=other(tones.slice(s.base==='mark'?4:1),s.skin,rng);
             s.eyeColor=other(eyes,s.eyeColor,rng);
             if(!child){
                 for(const k in s.shape)if(!bodyKeys.has(k))delete s.shape[k];

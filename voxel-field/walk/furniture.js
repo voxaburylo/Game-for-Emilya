@@ -1090,9 +1090,19 @@ body.furn-drag canvas{cursor:grabbing}
                 }
             return true;
         }
-        function tryAt({x,z,yard},rot){
+        // Стіна одразу за спинкою набору: техніка й шафи не стоять посеред великої кімнати.
+        function backed({x,z},rot){
+            const c=Math.cos(rot),s=Math.sin(rot),axis=Math.abs(c)>.5?'x':'z',deck=floorAt(x,z);
+            for(const wall of earth.walls.values()){
+                if(wall.axis!==axis||Math.abs(wall.deck-deck)>.1)continue;
+                const b=wallBounds(wall),dx=b.x-x,dz=b.z-z,gap=-(dx*s+dz*c)-set.d/2;
+                if(gap>-.3&&gap<.8&&Math.abs(dx*c-dz*s)<.6)return true;
+            }
+            return false;
+        }
+        function tryAt({x,z,yard},rot,sliding=false){
             const c=Math.cos(rot),s=Math.sin(rot),deck=floorAt(x,z);
-            if(whole){
+            if(whole&&!sliding){
                 const room={x,z,w:set.w/2-.22,d:set.d/2-.22,c,s};
                 for(const wall of earth.walls.values()){
                     if(Math.abs(wall.deck-deck)>.1)continue;
@@ -1121,7 +1131,17 @@ body.furn-drag canvas{cursor:grabbing}
             }
             return true;
         }
-        for(const p of centres.slice(0,400))for(let i=0;i<4;i++)if(tryAt(p,i*Math.PI/2))return true;
+        const near=centres.slice(0,400);
+        if(whole&&!set.outdoor)for(const p of near)for(let i=0;i<4;i++){
+            const rot=i*Math.PI/2;
+            if(!backed(p,rot)||!tryAt(p,rot))continue;
+            // Присуваємо весь набір до стіни, поки кожна річ ще вміщається.
+            let step=0;
+            const at=n=>({...p,x:p.x-Math.sin(rot)*n*.25,z:p.z-Math.cos(rot)*n*.25});
+            while(step<5&&tryAt(at(step+1),rot,true))step++;
+            return tryAt(at(step),rot,step>0);
+        }
+        for(const p of near)for(let i=0;i<4;i++)if(tryAt(p,i*Math.PI/2))return true;
         return false;
     }
     async function buySet(key,single=null,active=()=>true){

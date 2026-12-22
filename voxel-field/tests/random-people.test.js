@@ -123,3 +123,15 @@ test('Різні працівники на спільній моделі маю�
     assert.ok(doctor.positions.some((v,i)=>v!==teacher.positions[i]));
     assert.notEqual(again.iris,doctor.iris);
 });
+
+test('На прозорому полотні редактора волосся не стає білим ореолом',async()=>{
+    const {THREE,context}=require('../tools/actor-harness');
+    const actor=await context.loadForestActor('resident',1.78,'mark',null,{savedFace:false});
+    let head;
+    actor.body.traverse(m=>{if(m.geometry?.userData.portrait==='mark')head=m;});
+    for(const [alpha,smooth] of [[0,false],[1,true]]){
+        const shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,fragmentShader:THREE.ShaderLib.standard.fragmentShader};
+        head.material.onBeforeCompile(shader,{getContextAttributes:()=>({antialias:true}),getClearAlpha:()=>alpha});
+        assert.equal(head.material.alphaToCoverage,smooth);
+    }
+});

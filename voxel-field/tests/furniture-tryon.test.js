@@ -153,3 +153,18 @@ test('A cramped floor or a low ceiling cannot leave a partial room',async()=>{
     assert.equal(records.get(storage),before);
     assert.equal(earth.family.coins,1000);
 });
+
+test('У великій кімнаті набір стає спинкою до стіни, а не посередині',async()=>{
+    const {shop,f,earth}=await furnishedPlot();
+    earth.walls.clear();
+    for(let i=-5;i<=5;i++){
+        earth.walls.set('x:'+i+',-5',{x:i,z:-5,axis:'x',material:'white-brick',deck:9});
+        earth.walls.set('x:'+i+',6',{x:i,z:6,axis:'x',material:'white-brick',deck:9});
+        earth.walls.set('z:-5,'+i,{x:-5,z:i,axis:'z',material:'white-brick',deck:9});
+        earth.walls.set('z:6,'+i,{x:6,z:i,axis:'z',material:'white-brick',deck:9});
+    }
+    assert.equal(await shop.buySet('kitchen'),true);
+    const edge=o=>Math.min(o.x+5.5,5.5-o.x,o.z+5.5,5.5-o.z);
+    for(const id of ['fridge_retro','kitchen_sink','electric_stove','painted_wooden_cabinet_02'])
+        assert.ok(edge(f.items.find(o=>o.id===id))<=.75,id+' біля стіни');
+});

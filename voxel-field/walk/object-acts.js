@@ -660,6 +660,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const bed=groupOf(item.id)==='bed',f=front(item),s=side(item);
         const vector=d=>new THREE.Vector3(d.x,0,d.z);
         const foot=vector(bed?f:s),across=vector(bed?s:f);
+        if(item.id==='vintage_day_bed')foot.negate();   // подушка з іншого боку: голова на ній, а не ноги
         const width=bed?localWidth(item):localDepth(item);
         const length=bed?localDepth(item):localWidth(item);
         const centre=new THREE.Vector3(item.x,0,item.z);

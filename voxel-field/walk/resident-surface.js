@@ -516,7 +516,8 @@ function lightResidentFace(scene,eyeColor){
     mat.customProgramCacheKey=()=>key+'-resident-surface-8'+(sharedHair?'-hair':'')+(jersey?'-jersey':'');
     mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
-        const coverage=sharedHair&&renderer?.getContextAttributes?.()?.antialias===true;
+        // On a transparent canvas (editor, hero portrait) preserved alpha would erase the hair.
+        const coverage=sharedHair&&renderer?.getContextAttributes?.()?.antialias===true&&renderer.getClearAlpha?.()!==0;
         mat.alphaToCoverage=!!coverage;
         if(jersey&&shader.vertexShader){
             shader.uniforms.jerseyColor={value:new THREE.Vector3(...jersey)};
