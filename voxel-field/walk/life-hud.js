@@ -667,7 +667,11 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     soundLabel();
     find('life-save').onclick=()=>{
         closeMenu();
-        announce(earth.save()?'Прогресс сохранён на этом устройстве.':'Браузер не разрешил сохранить прогресс.');
+        if(!earth.save()){announce('Браузер не разрешил сохранить прогресс.');return;}
+        // С аккаунтом «сохранено» говорим, только когда дом, монеты и вещи точно дошли до сервера.
+        if(!globalThis.Progress?.signed){announce('Прогресс сохранён на этом устройстве.');return;}
+        announce('⏳ Сохраняем…');
+        Progress.saveAll().then(ok=>announce(ok?'Прогресс сохранён.':'📡 Нет связи. Сохранено только на этом устройстве.'));
     };
     find('life-hud').hidden=false;
     return {open,update,openBag:()=>openBag()};
