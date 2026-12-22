@@ -116,6 +116,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
                     return raceTraction(t,wx.wxWet.value,wx.wxSnow.value,v);
                 },
                 smash,
+                home:(x,z,yaw)=>{const id=globalThis.RaceTrack?.active;return typeof raceHome==='function'?raceHome(x,z,yaw,raceTracks[id]?.line?id:null):[];},
                 sink:(x,z)=>typeof bogDepth==='function'?bogDepth(x,z,ground(x,z)):0,
                 ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&terrain(x,z)>=riverLevel-.04,
                 depth:(x,z)=>Math.max(Math.max(Math.abs(x),Math.abs(z))<limit-1?0:5,riverLevel-terrain(x,z))});
@@ -410,7 +411,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         const real=physics?.active;
         if(real){
             // Машина стоит, пока житель садится/выходит, но физика идёт (подвеска, горка).
-            distance=physics.step(dt,gas,turn,braking);
+            distance=physics.step(dt,gas,turn,braking,go&&braked&&!stopping&&!pedals.brake&&!(slow&&!backKey.active));
             if((clock+=dt)>4&&distance){save();clock=0;}
         }else if(go){
             const steps=Math.ceil(dt/.016);
@@ -500,7 +501,13 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             exit=null;inside=false;
         }
     }
-    let chase=null;
+    let chase=null,baseFov=0;
+    function wideView(extra){
+        baseFov||=camera.fov;
+        const fov=baseFov+extra;
+        if(Math.abs(camera.fov-fov)>.05){camera.fov=fov;camera.updateProjectionMatrix();}
+        if(!extra)baseFov=0;
+    }
     function noseOf(c){
         const q=c.mesh.quaternion,s=carSpec(c).flip?-1:1;   // куда смотрит нос модели (+z, у suv −z)
         return {x:2*(q.x*q.z+q.w*q.y)*s,y:2*(q.y*q.z-q.w*q.x)*s,z:(1-2*(q.x*q.x+q.y*q.y))*s};
@@ -522,9 +529,10 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     }
     function follow(){
         if(panel)panel.group.visible=false;
-        if(!car)return;
+        if(!car){if(baseFov)wideView(0);return;}
         const show=garage()?.view(car);
         if(show){
+            if(baseFov)wideView(0);
             car.mesh.visible=true;
             camera.position.set(show.eye.x,show.eye.y,show.eye.z);
             camera.lookAt(show.aim.x,show.aim.y,show.aim.z);
@@ -535,7 +543,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         const cab=inside&&phase===1,at=car.mesh.position,yaw=car.rot+(carSpec(car).flip?Math.PI:0);
         const step=chase?Math.max(0,Math.min(.15,time-chase.time)):0;
         const nose=noseOf(car),slope=Math.max(-.6,Math.min(.6,nose.y/Math.max(.3,Math.hypot(nose.x,nose.z))));
-        if(!chase||chase.car!==car||Math.hypot(at.x-chase.x,at.z-chase.z)>4)chase={car,yaw,y:at.y,slope,rev:0,pull:1,look:0};
+        if(!chase||chase.car!==car||Math.hypot(at.x-chase.x,at.z-chase.z)>4)chase={car,yaw,y:at.y,slope,rev:0,pull:1,look:0,speed:0};
         const ease=k=>1-Math.exp(-k*step),turn=wrapAngle(yaw-chase.yaw);
         chase.time=time;chase.x=at.x;chase.z=at.z;
         chase.yaw=yaw-Math.max(-.6,Math.min(.6,turn*(1-ease(6))));
@@ -543,16 +551,20 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         chase.rev+=((car.v<-.8?1:0)-chase.rev)*ease(2.5);
         // В узком окне оставляем место по бокам автомобиля. На скорости
         // смотрим дальше по дороге, назад — выше и шире, чтобы видеть, куда сдаём.
-        const portrait=Math.max(0,Math.min(1,(1-camera.aspect)*2)),speed=Math.min(1,Math.abs(car.v)/14)*(1-chase.rev);
+        const portrait=Math.max(0,Math.min(1,(1-camera.aspect)*2));
+        chase.speed+=(Math.min(1,Math.abs(car.v)/20)*(1-chase.rev)-chase.speed)*ease(3);
+        const speed=chase.speed;
+        // На скорости камера опускается к дороге, а обзор чуть шире — скорость чувствуется.
+        wideView(speed*(cab?7:11));
         const facing=cab?yaw:chase.yaw,point=(x,z)=>({x:at.x+x*Math.cos(facing)+z*Math.sin(facing),z:at.z-x*Math.sin(facing)+z*Math.cos(facing)});
-        const back=6.8+portrait*1.5+speed*.7+chase.rev*1.6;
+        const back=6.8+portrait*1.5-speed*.9+chase.rev*1.6;
         // Большой дом между камерой и машиной: подъезжаем ближе и смотрим сверху.
         if(!cab&&(chase.look-=step)<=0){chase.look=.12;chase.room=roomBehind(point,back);}
         chase.pull+=((cab?1:chase.room??1)-chase.pull)*ease(chase.room<chase.pull?9:2.5);
-        const far=back*chase.pull,ahead=cab?10:1.4+speed*2.3-chase.rev*2.2;
+        const far=back*chase.pull,ahead=cab?10:1.4+speed*3.6-chase.rev*2.2;
         const eye=point(cab?.36:0,cab?.1:-far),aim=point(cab?.36:0,ahead);
         car.mesh.visible=!cab;
-        const high=3.9+portrait*.65+speed*.65+chase.rev*1.3+(1-chase.pull)*2.2;
+        const high=3.9+portrait*.65-speed*(1.15-portrait*.45)+chase.rev*1.3+(1-chase.pull)*2.2;
         camera.position.set(eye.x,cab?at.y+carSpec(car).eye:Math.max(ground(eye.x,eye.z)+.9,chase.y+high-chase.slope*far*.8),eye.z);
         if(shake>.01){
             const k=shake*(cab?.06:.18);
