@@ -90,7 +90,7 @@ const BizCrew=(()=>{
 
     function shop(THREE,{inside,plan,item:o,shared,details,mobile,base=0,gltf}){
         const style=o.s,X=o.w/2,Z=o.d/2,till=plan.props[0].z,work=plan.work,[wx,wz]=work.spot;
-        const chair=!!work.chair,seat=.56,back={x:-.45,z:till-.74},front={x:1.15,z:till+.95};
+        const chair=!!work.chair,seat=.67,sitZ=work.z+.11,back={x:-.45,z:till-.74},front={x:1.15,z:till+.95};
         const people=[],timers=[],stage=new THREE.Group();inside.add(stage);
         const table={x:work.x,y:work.h,z:work.z};
         let disposed=false,visitor=null,nextIn=1.5,job=null,keeperBusy=false,seen=0,inRoom=false,bubble=null;
@@ -143,7 +143,7 @@ const BizCrew=(()=>{
                 w.speed=.95;
                 const wait=()=>{w.anim=chair?'sit':'idle';w.waiting=true;w.left=55;w.watch=!chair;ask(w);};
                 // У парикмахера садятся в кресло лицом к зеркалу.
-                if(chair)w.go([{x:.9,z:1},{x:work.x-.95,z:wz+.2},{x:work.x-.72,z:work.z+.1}],()=>{w.x=work.x;w.z=work.z+.05;w.y=seat;w.yaw=0;wait();});
+                if(chair)w.go([{x:.9,z:1},{x:work.x-.95,z:wz+.2},{x:work.x-.72,z:work.z+.1}],()=>{w.anim='sit';w.sitOn({x:work.x,z:sitZ,y:seat,yaw:0},wait);});
                 else w.go([{x:front.x,z:1.2},front],()=>{w.yaw=0;wait();});
             }});
             w.role='visitor';w.order=S.order(style);w.tap=true;visitor=w;
@@ -152,8 +152,8 @@ const BizCrew=(()=>{
             bubble?.dispose();bubble=cloud(THREE,wantPics(w.order));inside.add(bubble.sprite);
         }
         function leave(w,gift){
-            bubble?.dispose();bubble=null;w.waiting=false;w.anim='idle';w.y=0;w.watch=true;
-            if(chair){w.x=work.x-.72;w.z=work.z+.1;}
+            bubble?.dispose();bubble=null;w.waiting=false;w.anim='idle';w.watch=true;
+            w.stand();
             if(gift)w.hold(gift);
             w.actor?.react?.('smile');w.actor?.gesture?.('happy');
             w.after(1.9,()=>w.go([...(chair?[{x:work.x-.95,z:wz+.2}]:[]),{x:front.x-.5,z:1.2},{x:0,z:Z+.4}],()=>{
@@ -317,10 +317,10 @@ const BizCrew=(()=>{
             if('hairStyle' in change)Object.assign(look,{hat:-1});
             const next=PersonLook.clean(look);
             const wear=()=>{PersonLook.save(next);person.haircut(next).catch(e=>console.warn('Причёска не загрузилась',e));joy('Какая причёска!');person.react?.('smile');};
-            const at=plan.point(-work.x,work.z+.05),by=plan.point(-work.x+.75,work.z+.35),acts=globalThis.objectActs;
+            const at=plan.point(-work.x,sitZ),by=plan.point(-work.x+.75,work.z+.35),acts=globalThis.objectActs;
             if(!acts?.perform)return wear();
             let ready=false;const once=()=>{if(!ready){ready=true;wear();}};
-            acts.perform('sit',{spot:{...at,y:base+seat-.08,yaw:o.r||0,pose:'sit'},approach:{...by,yaw:o.r||0},seconds:4,label:'Стрижётся',done:once});
+            acts.perform('sit',{spot:{...at,y:base+seat,yaw:o.r||0,pose:'sit'},approach:{...by,yaw:o.r||0},seconds:4,label:'Стрижётся',done:once});
             // Ушёл, не досидев, — причёска всё равно оплачена.
             after(14,once);
         }

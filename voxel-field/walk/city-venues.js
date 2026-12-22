@@ -366,6 +366,9 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             if(batch)selectShelves=cityInstanceFilter(THREE,batch,obj.matrix);
             else shelves.forEach(furnish);
         }
+        // Столики со стульями: для гостя и для еды, заказанной у прилавка.
+        const dining=()=>furnishings.filter(t=>t.id==='round_wooden_table_01').map(table=>({table,
+            seats:furnishings.filter(t=>t.id==='WoodenChair_01'&&t.local.x===table.local.x)}));
         const door={b,...plan.threshold,ox:Math.sin(r),oz:Math.cos(r),s:Math.cos(r)>=0?1:-1,open:0,id:o.id};
         function update(dt,p,hidden){
             const here=!hidden&&plan.contains(p.x,p.z);
@@ -430,7 +433,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 const crewFor=!plan.clinic&&(typeof o.crew==='function'?o.crew:globalThis.VenueCrew?.[s]);
                 if(crewFor&&!staff&&(here||(!sealed&&(insideFootprint||windowVisible)))){
                     staff=crewFor(THREE,{inside,plan,item:o,shared,details,mobile,base,gltf,
-                        serve:()=>{if(active===door.room)serve.onclick();}});
+                        serve:()=>{if(active===door.room)serve.onclick();},dining});
                 }
             }
             front.visible=!here||cz<Z;
@@ -482,7 +485,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             }
             return best;
         }
-        door.room={obj,plan,item:o,update,view,base,pick,get desk(){return ['cafe','bakery'].includes(s)?staff?.open:null;}};
+        door.room={obj,plan,item:o,update,view,base,pick,dining,get desk(){return ['cafe','bakery'].includes(s)?staff?.open:null;}};
         // Storefront lights are attached to the cutaway wall, not the street.
         return {obj,front,door,dispose:()=>staff?.dispose()};
     }
@@ -597,7 +600,10 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         }else cityMeals[s].forEach((_,i)=>{
             const {name,price,gain,used}=earth.mealOffer(s,i);
             const help=full>=100?'Вы сыты':price>family.coins?'Недостаточно монет':'Съесть · +'+Math.min(gain,100-full)+'% сытости';
-            row(name,(used?'Местные продукты · ':'')+help,price,price>family.coins||full>=100,()=>earth.orderMeal(s,i,id,price));
+            row(name,(used?'Местные продукты · ':'')+help,price,price>family.coins||full>=100,()=>{
+                if(s==='cafe'&&globalThis.objectActs?.eatAtTable?.(active.dining(),i)){dialog.close();return true;}
+                return earth.orderMeal(s,i,id,price);
+            });
         });
         dialog.querySelector('output').textContent=message;
     }

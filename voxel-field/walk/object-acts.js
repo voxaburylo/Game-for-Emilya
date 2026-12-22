@@ -158,18 +158,95 @@ function poseBedQuilt(person,act){
     act.quilt.scale.z=amount*Math.min(length*.76,1.29*scale);
 }
 
+// Стул у стола: отодвинуть рукой за спинку, сесть, придвинуться вместе со стулом. Встать — обратно.
+// pull: k — стул отодвинут (0…1), tuck — придвинут обратно с сидящим, x/z — куда едет, dist — насколько.
+const chairStep=(x,a,b)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+// Время идёт на стул, а не на само действие: true — кадр потрачен на стул.
+function advanceChair(act,dt){
+    const p=act.pull;if(!p)return false;
+    if(!act.leaving){
+        if(p.k<1){p.k=Math.min(1,p.k+dt/.8);return true;}
+        if(act.k>=1&&p.tuck<1){p.tuck=Math.min(1,p.tuck+dt/.5);return true;}
+    }else{
+        if(p.tuck>0){p.tuck=Math.max(0,p.tuck-dt/.45);return true;}
+        if(act.k<=0&&p.k>0){p.k=Math.max(0,p.k-dt/.7);return true;}
+    }
+    return false;
+}
+const chairOffset=p=>p?p.dist*(chairStep(p.k,.3,1)-chairStep(p.tuck,0,1)):0;
+// Двигаем только саму модель: место стула в сохранении и его столкновения прежние.
+function placeChair(act,offset=chairOffset(act.pull)){
+    const p=act.pull,o=p?.obj;if(!o)return;
+    if(p.last&&!o.position.equals(p.last)){p.obj=null;return;}   // стул переставил кто-то другой
+    p.home??=o.position.clone();
+    const shift=new THREE.Vector3(p.x*offset,0,p.z*offset);
+    if(o.parent)shift.applyQuaternion(o.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+    o.position.copy(p.home).add(shift);
+    if(!offset)o.position.copy(p.home);
+    p.last=(p.last||new THREE.Vector3()).copy(o.position);
+    if(!o.matrixAutoUpdate)o.updateMatrix();
+}
+// Табурет без спинки и стул, к которому подошли спереди, остаются на месте.
+function chairPull(item,from,free){
+    if(!item?.obj?.position||!(item.size?.y>.7))return null;
+    const r=item.rot||0,x=-Math.sin(r),z=-Math.cos(r);
+    const side=(from.x-item.x)*Math.cos(r)-(from.z-item.z)*Math.sin(r);
+    if(Math.abs(side)<.3)return null;
+    const half=(item.size.z||.5)/2;
+    const dist=[.3,.2].find(d=>!free||free(item.x+x*(half+d),item.z+z*(half+d),.06));
+    return dist?{obj:item.obj,x,z,dist,k:0,tuck:0,item}:null;
+}
+
+// Тело может стоять в повёрнутой комнате (гость кафе), а расчёт идёт в координатах мира.
+function placeBody(body,x,y,z,yaw){
+    body.position.set(x,y,z);
+    const p=body.parent;
+    if(p&&!p.isScene){
+        p.updateWorldMatrix(true,false);p.worldToLocal(body.position);
+        yaw-=Math.atan2(p.matrixWorld.elements[8],p.matrixWorld.elements[10]);
+    }
+    body.rotation.set(0,yaw,0,'YXZ');
+}
+// Рука на спинке стула, пока его двигают.
+function holdChair(person,act,weight){
+    const {pull:p,from}=act,{item}=p,{body,grip}=person;
+    if(!grip||weight<=0)return;
+    const r=item.rot||0,side=Math.sign((from.x-item.x)*Math.cos(r)-(from.z-item.z)*Math.sin(r))||1;
+    const back=(item.size.z||.5)/2-.05,out=side*((item.size.x||.5)/2-.07),off=chairOffset(p);
+    const v=(...a)=>new THREE.Vector3(...a);
+    const goal=v(item.x+out*Math.cos(r)+p.x*(back+off),(item.y||0)+Math.min(1.02,item.size.y)-.015,item.z-out*Math.sin(r)+p.z*(back+off));
+    const local=body.worldToLocal(goal.clone()),hand=local.x>0?'r':'l',sign=hand==='r'?1:-1;
+    const world=body.getWorldQuaternion(new THREE.Quaternion()),dir=(...a)=>v(...a).applyQuaternion(world);
+    reachForAction(person,hand,goal,v(p.x,0,p.z).multiplyScalar(local.x>0?1:-1),dir(0,-1,-.4),dir(sign*.6,-1,.4),weight);
+    grip[hand].relax(.5,weight);
+}
+
 // Поворот спиной к сиденью, перенос веса назад, опускание таза.
 // При прерывании возвращаемся по той же траектории с текущего кадра.
 function poseChair(person,act,dt){
-    const {body,joints:j}=person,{spot:s,from,k}=act;
+    const {body,joints:j}=person,{k,pull}=act;
+    let {spot:s,from}=act;
     const v=(...xyz)=>new THREE.Vector3(...xyz);
     const scale=person.height/1.76;
+    let grab=0;
+    if(pull){
+        // Стоим боком к стулу, лицом к спинке, и чуть отступаем вслед за ней.
+        const off=chairOffset(pull),{item}=pull,face=chairStep(pull.k,0,.4);
+        const look=Math.atan2(from.x-item.x-pull.x*.2,from.z-item.z-pull.z*.2);
+        s={...s,x:s.x+pull.x*off,z:s.z+pull.z*off};
+        from={...from,x:from.x+pull.x*off*.55,z:from.z+pull.z*off*.55,
+            yaw:from.yaw+Math.atan2(Math.sin(look-from.yaw),Math.cos(look-from.yaw))*face};
+        placeChair(act);
+        grab=chairStep(pull.k,.05,.35)*(1-chairStep(k,0,.2));
+    }
     const turn=THREE.MathUtils.smoothstep(k,0,.4);
     const back=THREE.MathUtils.smoothstep(k,.21,.91);
     const sit=THREE.MathUtils.smoothstep(k,.38,.94);
     const yaw=from.yaw+Math.atan2(Math.sin(s.yaw-from.yaw),Math.cos(s.yaw-from.yaw))*turn;
-    body.rotation.set(0,yaw,0,'YXZ');
-    body.position.set(from.x+(s.x-from.x)*back,from.y,from.z+(s.z-from.z)*back);
+    // Обходим угол отодвинутого стула: сначала к его переднему краю, потом назад на сиденье.
+    const bow=pull?.34*back*(1-back)*2:0;
+    const at=v(from.x+(s.x-from.x)*back-(pull?.x||0)*bow,from.y,from.z+(s.z-from.z)*back-(pull?.z||0)*bow);
+    placeBody(body,at.x,at.y,at.z,yaw);
     const mood='sit_'+(act.mood||act.kind);
     person.play(k<.66?'idle':k>.76&&person.has(mood)?mood:'sit',24,dt,undefined,true);
     if(!act.chair){
@@ -178,21 +255,22 @@ function poseChair(person,act,dt){
         const sole=Math.min(j.footr.getWorldPosition(v()).y,j.footl.getWorldPosition(v()).y)-from.y;
         act.chair={shin,thigh,ankle:THREE.MathUtils.clamp(sole,.075*scale,.115*scale)};
     }
-    if(k<.23)return;
+    if(k<.23){if(grab)holdChair(person,act,grab);return;}
     const {shin,thigh,ankle}=act.chair;
     const seat=s.y+.106*scale;
     const hip=j.hips.getWorldPosition(v());
     const plant=THREE.MathUtils.smoothstep(k,.23,.38);
     hip.y+=(THREE.MathUtils.lerp(from.y+thigh+shin+ankle-.009,seat,sit)-j.thighr.getWorldPosition(v()).y)*plant;
     j.hips.position.copy(j.hips.parent.worldToLocal(hip));
-    const forward=v(0,0,-1).applyQuaternion(body.quaternion);
-    const right=v(1,0,0).applyQuaternion(body.quaternion);
+    const facing=new THREE.Quaternion().setFromAxisAngle(v(0,1,0),yaw);
+    const forward=v(0,0,-1).applyQuaternion(facing);
+    const right=v(1,0,0).applyQuaternion(facing);
     const lean=Math.sin(Math.PI*sit)*-.26;
     const axis=right.clone().applyQuaternion(j.spine.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
     j.spine.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,lean));
     for(const side of ['l','r']){
         const sign=side==='l'?-1:1;
-        const shoe=j['foot'+side],target=body.position.clone()
+        const shoe=j['foot'+side],target=at.clone()
             .addScaledVector(forward,(thigh+sign*.022*scale)*back)
             .addScaledVector(right,sign*.128*scale);
         // У высокого стула и у детей ступни могут висеть свободно.
@@ -590,6 +668,8 @@ const bathingOutfit=(()=>{
 function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero,garden,apartmentItems=()=>null,inTransit=()=>false,blocked=()=>false,occupant=()=>""}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
+    // Стул занят и тогда, когда на нём сидит гость кафе (venue-kitchen.js).
+    const peer=occupant;occupant=seat=>peer(seat)||seat.guest||'';
     let menu=null,menuItem=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
     const down=new THREE.Raycaster(),tmp=new THREE.Vector3();
     const front=item=>({x:Math.sin(item.rot||0),z:Math.cos(item.rot||0)});
@@ -1422,6 +1502,22 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         main();
     }
+    // Заказ у прилавка: герой сам идёт к свободному столику, садится и ест сидя.
+    // Деньги, как и за столиком, списываются с первого кусочка. false — сесть негде.
+    function eatAtTable(groups,index){
+        const id=hero(),p=resident.position,places=[];
+        for(const {table,seats} of groups||[])if(table&&available(table))for(const chair of seats)
+            if(available(chair)&&!occupant(chair))places.push({table,chair});
+        places.sort((a,b)=>dist(p,a.chair)-dist(p,b.chair));
+        for(const {table,chair} of places){
+            const valid=()=>hero()===id&&available(chair)&&available(table)&&!occupant(chair);
+            const order=tableOrder(earth,hero,index,valid),reason=order.reason();
+            if(reason){message(reason);return true;}
+            if(go('eat',chair,{via:table,table,spot:faceSpot(seatSpot(chair),table),approach:standIn(chair),
+                seconds:7,order,prop:'plate',quiet:true}))return true;
+        }
+        return false;
+    }
     // Меню у пальца: заголовок и кнопки {icon,label,fn,disabled,ghost}.
     const actPictures={'🚽':'toilet','🧼':'soap','🚿':'soap','🛁':'soap','🛏':'sleep','😴':'sleep',
         '🪑':'chair','🍽':'dish','🥪':'dish','🧰':'tools','📖':'book','🍎':'apple','🎣':'fish'};
@@ -1626,11 +1722,18 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         plan={kind,item,...o,spot,owner:hero?.()};
         if(item?.obj&&(groupOf(item.id)||o.outdoorSeat)&&!homePlan(plan)){
             const who=plan.chairItem&&occupant(plan.chairItem);
-            plan=null;message(who?'Здесь сидит '+who:'С этой стороны тесно. Освободи проход или выбери другое место');return;
+            plan=null;if(!o.quiet)message(who?'Здесь сидит '+who:'С этой стороны тесно. Освободи проход или выбери другое место');return;
         }
         if(plan.door||plan.targets)walking();
         if(o.prop==='can')wateringCan(); // загружаем уже по дороге
         const target=walkTo(plan.approach);plan.target=target;
+        return true;
+    }
+    // Стол или письменный стол прямо перед стулом: такой стул отодвигают, чтобы сесть.
+    function atDesk(chair){
+        const f=front(chair);
+        return items().some(o=>['table','computer'].includes(groupOf(o.id))&&sameFloor(o,chair)&&dist(o,chair)<1.45&&
+            (o.x-chair.x)*f.x+(o.z-chair.z)*f.z>dist(o,chair)*.6);
     }
     function emit(kind,item,phase,seconds,completed=false){
         try{window.dispatchEvent(new CustomEvent('walk:act',{detail:{act:kind,item:item?.id,phase,seconds,completed}}));}catch{}
@@ -1649,6 +1752,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         act={...plan,from:{x:pos.x,z:pos.z,y:pos.y,yaw:resident.rotation.y},k:0,t:0,leaving:false};
         plan=null;
+        if(act.chairItem&&(act.table||atDesk(act.chairItem)))act.pull=chairPull(act.chairItem,act.from,collision?.free);
         if(act.kind==='wash'&&act.item?.id==='kitchen_sink'){
             act.stream=new THREE.Mesh(new THREE.CylinderGeometry(.005,.009,1,8),
                 new THREE.MeshBasicMaterial({color:0x97e4ff,transparent:true,opacity:.8,depthWrite:false}));
@@ -1709,6 +1813,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
     }
     function cleanup(){
+        if(act?.pull)placeChair(act,0);
         if(act?.kind==='shower'||act?.kind==='bath')bathingOutfit(person,false);
         for(const move of act?.panels||[])move(0);
         if(act?.kind==='fridge'){
@@ -1809,7 +1914,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         if((act?.waterBed||act?.pose)&&dist(resident.position,act.spot)>.3)cancel(); // перенос с карты
         if(act&&(!act.leaving||act.waterBed)&&currentTarget()){if(act.targets)finish();else cancel();}   // житель пошёл куда-то ещё
-        if(act){
+        if(act&&!advanceChair(act,dt)){
             if(!act.leaving){
                 act.k=Math.min(1,act.k+dt/(act.rest?2.65:act.spot.pose==='sit'?1.12:.7));act.t+=dt;
                 if(act.stage!=null){
@@ -1853,7 +1958,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
 
             }else{
                 act.k=Math.max(0,act.k-dt/(act.rest?2.15:act.spot.pose==='sit'?.91:.6));
-                if(act.k<=0){
+                if(act.k<=0&&!(act.pull?.k>0)){
                     const {approach:a,nextWater,serve,item,food,after,dinner,t,seconds}=act;
                     if(!act.pose){resident.position.x=a.x;resident.position.z=a.z;}cleanup();
                     if(serve)serveSnack(item,food);
@@ -2133,7 +2238,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
-    return {carryPose,schedule,dine,fireLight,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
+    return {carryPose,schedule,dine,fireLight,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,eatAtTable,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
         get soundKind(){
             if(!act||act.leaving||act.k<.48)return null;
             // Поки чекаємо на дотик або ріжемо овочі, плита не шкварчить.
