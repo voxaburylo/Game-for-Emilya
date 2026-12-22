@@ -11,13 +11,20 @@ function createCityParts(THREE,{scene,mobile,shared,lots=cityLots,makers=CityPar
     const near=mobile?80:110,live=new Map(),failed=new Set();
     const gap=(l,p)=>Math.hypot(Math.max(Math.abs(p.x-l.x)-l.w/2,0),Math.max(Math.abs(p.z-l.z)-l.d/2,0));
     function open(id){
-        const root=new THREE.Group();root.name='city-part-'+id;scene.add(root);
+        const root=new THREE.Group();root.name='city-part-'+id;
         const part={root};
         live.set(id,part);
         try{Object.assign(part,makers.get(id)({THREE,root,lot:{id,...lots[id]},has:other=>makers.has(other),mobile,shared,...kit})||{});}
         // Ошибка в одной части не должна остановить всю игру.
-        catch(e){console.error('city part '+id,e);failed.add(id);close(id);}
-        onChange?.();
+        catch(e){console.error('city part '+id,e);failed.add(id);close(id);return;}
+        // Новая часть попадает в сцену, когда видеокарта уже собрала её программы
+        // (gpu-warm.js). Иначе кадр, где она впервые видна, замирал на планшете
+        // до 1 с (чёрный ящик 22.12). Часть строится за 80–110 м, герой её ещё не видит.
+        root.updateMatrixWorld(true);
+        const show=()=>{if(live.get(id)===part&&!root.parent){scene.add(root);onChange?.();}};
+        const prepare=globalThis.prepareForScreen;
+        if(typeof prepare==='function')Promise.resolve().then(()=>prepare(root)).catch(()=>{}).then(show);
+        else show();
     }
     function close(id){
         const part=live.get(id);live.delete(id);
