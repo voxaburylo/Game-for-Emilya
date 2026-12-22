@@ -269,3 +269,23 @@ test('Поділ спідниці не утворює виступу на кро
         p.dispose();
     }
 });
+
+test('Після оптимізації пам’яті візерунок та оздоблення залишаються на місці',async()=>{
+    const p=await Person.create('lina');
+    const set=Sets.sets.find(s=>s.id==='garage');
+    await p.dress(Look.outfitSpec(Sets.outfit(set,0)));
+    p.set('weight',.75);
+    const shirt=garments(p).find(m=>m.userData.garment==='garage_shirt');
+    const original=shirt.geometry.attributes.cutAt.array.slice();
+    p.freeze();
+    const {cutAt,position}=shirt.geometry.attributes;
+    assert.deepEqual(cutAt.array,original);
+    assert.notDeepEqual(position.array,original);
+    const sh={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,
+        fragmentShader:THREE.ShaderLib.standard.fragmentShader};
+    shirt.material.onBeforeCompile(sh);
+    assert.match(sh.vertexShader,/cutPosition=cutAt/);
+    await p.dress(Look.outfitSpec(Sets.outfit(set,1)));
+    assert.equal(garments(p).find(m=>m.userData.garment==='garage_shirt'),shirt);
+    p.dispose();
+});
