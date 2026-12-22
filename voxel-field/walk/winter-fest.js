@@ -107,7 +107,7 @@ function createFestTree(THREE,spruce,{scale=.6,more=1,trunk=0}={}){
         return glow=new THREE.CanvasTexture(c);
     }
     function part(step,fresh){
-        const add=o=>{root.add(o);fresh?.(o);};
+        const add=o=>{root.add(o);if(typeof fresh==='function')fresh(o);};
         const hang=(y,n,shift)=>{n=Math.round(n*more);for(let i=0;i<n;i++){
             const p=reach(y,shift+i*Math.PI*2/n);if(!p)continue;
             const m=new THREE.Mesh(ball,toys[(i+step)%toys.length]);m.castShadow=true;m.position.set(...p);add(m);}};
@@ -329,7 +329,7 @@ function createWinterFest(THREE,scene,{ground,riverbed,riverLevel,limit=Infinity
         tree=createFestTree(THREE,spruce);
         tree.group.position.set(treeSpot.x,ground(treeSpot.x,treeSpot.z),treeSpot.z);tree.group.rotation.y=toward(treeSpot);root.add(tree.group);
     }
-    const treePart=(step,fresh)=>tree?.part(step,fresh&&grow);
+    const treePart=(step,fresh)=>tree?.part(step,fresh?grow:undefined);
 
     // ---------- лунка ----------
     const fish=new THREE.Mesh(new THREE.PlaneGeometry(.62,.62),new THREE.MeshBasicMaterial({transparent:true,alphaTest:.3,side:THREE.DoubleSide}));
