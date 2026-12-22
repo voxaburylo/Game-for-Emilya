@@ -215,9 +215,16 @@ function createCityHomes(T,{P,root,ground,details,tex,furniture,camera,earth}){
         }));
         return {...plan.spawn,yaw:o.r+Math.PI};
     }
+    // Готовая комната снаружи (apartment-hall.js): площадка или квартира многоэтажки.
+    function adopt(room){close();root.add(room.group);current=room;}
     function update(p){
         if(!current)return;
         const {plan,o}=current,[x,z]=plan.local(p.x,p.z);
+        // Вышел в дверь ногами: квартира ведёт на площадку, площадка — на улицу.
+        if(current.leave){
+            if(z>plan.Z-.42&&Math.abs(x)<1){holdIn(p);current.leave();return;}
+            if(Math.abs(x)>plan.X+.5||Math.abs(z)>plan.Z+.5)return close();
+        }else
         if(Math.abs(x)>plan.X+.1||z< -plan.Z||z>plan.Z+.42)return close();
         if(!P.layout.items.includes(o)){
             // A live layout refresh also replaces unchanged building records.
@@ -226,6 +233,8 @@ function createCityHomes(T,{P,root,ground,details,tex,furniture,camera,earth}){
             current.o=next;
         }
     }
+    // Пока экран темнеет, житель не проходит сквозь порог.
+    function holdIn(p){const q=current.plan.point(0,current.plan.Z-.3);p.x=q.x;p.z=q.z;}
     function view(p){
         if(!current)return;
         const {plan,parts}=current,[cx,cz]=plan.local(camera.position.x,camera.position.z);
@@ -239,7 +248,8 @@ function createCityHomes(T,{P,root,ground,details,tex,furniture,camera,earth}){
     function floorAt(x,z){
         if(!current)return;
         const {plan,y}=current,[u,v]=plan.local(x,z);
-        if(Math.abs(u)<=plan.X&&Math.abs(v)<=plan.Z)return y;
+        // За порогом многоэтажки тоже пол: иначе на бегу житель упал бы с этажа.
+        if(Math.abs(u)<=plan.X&&Math.abs(v)<=plan.Z+(current.leave?.8:0))return y;
     }
     function hit(ray,limit){
         if(!current)return;
@@ -248,7 +258,11 @@ function createCityHomes(T,{P,root,ground,details,tex,furniture,camera,earth}){
             const hit=ray.intersectObject(item.obj,true)[0];
             if(hit&&hit.distance<limit){limit=hit.distance;best={distance:limit,item};}
         }
+        for(const {obj,act} of current.taps||[]){
+            const hit=ray.intersectObject(obj,true)[0];
+            if(hit&&hit.distance<limit){limit=hit.distance;best={distance:limit,item:{act,present:()=>true}};}
+        }
         return best;
     }
-    return {open,close,update,view,hit,floorAt,get active(){return current;}};
+    return {open,close,adopt,details,update,view,hit,floorAt,get active(){return current;}};
 }

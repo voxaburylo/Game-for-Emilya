@@ -60,6 +60,11 @@ const PropertyBook=(()=>{
         repairs[key]=repairs.flat;
     }
     repairs.flatHall=repairs.flatSouth=repairs.flat;
+    // Квартиры в многоэтажках (apartments.js): тот же договор, та же касса аренды.
+    if(typeof Apartments!=='undefined')for(const [key,spec] of Object.entries(Apartments.catalog)){
+        catalog[key]={...spec};
+        repairs[key]=repairs.flat;
+    }
     // Баланс (prices.js): бизнес приносит деньги и без игрока и окупается
     // примерно за час-полтора. Выручку и аренду умножаем здесь, в одном месте.
     const boost=globalThis.GameBalance?.business||{rate:1,rent:1,shifts:12};
@@ -86,8 +91,8 @@ const PropertyBook=(()=>{
     // от каждого улучшения (каждое окупается за 3–5 дней), компания — ещё ×1,5.
     function dayCap(spec,p){
         if(!daily)return Infinity;
-        const grow=(assetCost(spec,p)-spec.price)*(boost.growShare||0);
-        const day=(spec.price*boost.dayShare+grow)*(p.company?boost.companyDay||1:1);
+        const grow=(assetCost(spec,p)-spec.price)*(spec.growShare??boost.growShare??0);
+        const day=(spec.price*(spec.dayShare??boost.dayShare)+grow)*(p.company?boost.companyDay||1:1);
         return Math.min(boost.dayMax||Infinity,Math.round(day));
     }
     // Касса полна: за этот день уже набрано или незабранное копится целый день.

@@ -2300,6 +2300,8 @@ function forestEarth(world,{district=false,job=null}={}){
             const owned=data.family.properties;
             family.properties=typeof PropertyBook==='undefined'?owned:PropertyBook.restore(owned);
         }
+        // Съёмные квартиры, мебель в них и дружба с соседями (apartments.js).
+        if(data?.family?.flats)family.flats=typeof Apartments==='undefined'?data.family.flats:Apartments.restore(data.family.flats);
         if(data?.family?.wallet?.version===1)family.wallet=data.family.wallet;
         const work=data?.family?.propertyWork;
         if(valid(work?.orders)&&valid(work.nextOrder))family.propertyWork={orders:work.orders,nextOrder:work.nextOrder};
