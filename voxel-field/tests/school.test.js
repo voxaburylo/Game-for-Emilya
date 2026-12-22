@@ -68,3 +68,18 @@ test('Второй вход в класс получает новый холст
     assert.doesNotMatch(mood,/mood-night|quest-night/);
     assert.match(mood,/care\?\.\('sleep'\)/);
 });
+
+test('Second level arithmetic and musical answers agree with the displayed quantities',()=>{
+    for(let i=0;i<100;i++){
+        for(const q of c.L.questions('math',5,1)){
+            const [a,sign,b]=q.show;
+            const count=a.big==null?q.show.reduce((n,x)=>n+(x.n||0)-(x.x||0),0)
+                :a.big+(sign.s==='+'?1:-1)*b.big;
+            assert.equal(q.options[q.answer].n,count);
+        }
+        for(const q of c.L.questions('music'))if(q.tones){
+            if(q.lit)assert.equal(q.tones[q.answer],Math.max(...q.tones));
+            else assert.equal(q.options[q.answer].n,q.tones.length);
+        }
+    }
+});
