@@ -1058,7 +1058,7 @@ async function play() {
     const wildFloor={value:null};
     // One surface for streamed tiles and district estates. With the old slope
     // cutoff (.29) even the steep sides of the 49 m summit (.24) were lawn.
-    const wildGroundShader=()=>`
+    const wildGroundShader=(quarry=false)=>`
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
             // Sample the grain at metre and ridge scales. All masks stay in world
             // space when a chunk changes detail or the resident crosses a seam.
@@ -1069,6 +1069,7 @@ async function play() {
             float cliff=smoothstep(.105,.27,incline);
             float exposure=cliff*.27+upland*.57+relief;
             float stone=smoothstep(.34,.82,exposure);
+            ${quarry?'stone=max(stone,smoothstep(1.,1.9,digMask));':''}
             float heath=smoothstep(.14,.58,exposure);
             vec3 lowland=meadowMean*mix(vec3(.57,.84,.93),vec3(1.08,1.03,.76),smoothstep(-.21,.18,region+.46*pocket));
             lowland=mix(lowland,vec3(.169,.218,.094),upland*.72);
@@ -1639,14 +1640,14 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
-${wildGroundShader()}
+${wildGroundShader(true)}
             groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
             vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
             diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
 ${paint.lawnShader}
-            float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6));
+            float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6))*(1.-smoothstep(1.,2.,digMask));
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.198,.102,.047)*(1.+weathering*.55),bare);
             float turf=green*(1.-bare)*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
 ${groundDetailShader('terrainPoint.y','turf')}
@@ -1691,6 +1692,7 @@ ${bedLight('terrainPoint.y')}
             lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z,true)*3);
             if(lawn<=0)return 0;
         }
+        if(typeof pitClear==='function'&&pitClear(x,z))return 0;
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
         if(typeof countryFarmClear==='function'&&countryFarmClear(x,z))return 0;

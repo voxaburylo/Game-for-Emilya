@@ -501,7 +501,15 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     const place=new THREE.Object3D();
     let playerX=0,playerZ=0;
     function churn(x,z){
-        if(pitClear(x,z))return 1;
+        // Values through 1 are soil disturbance. Higher values select exposed
+        // quarry rock, leaving the loading apron and spiral as compacted dirt.
+        if(pitClear(x,z)){
+            const dx=x-360,dz=z-80,r=Math.hypot(dx,dz);
+            if(r<16||r>64||pitRoadDistance(x,z)<5)return 1;
+            const turn=(Math.atan2(dz,dx)+Math.PI)/(2*Math.PI);
+            const across=Math.abs(r-52+34*turn);
+            return across<5||across>29?1:2;
+        }
         const edit=field.ruts.digAt(x,z);
         return edit?Math.min(1,(Math.abs(edit.delta)+edit.loose)*16):0;
     }

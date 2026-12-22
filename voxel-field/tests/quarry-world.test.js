@@ -52,6 +52,6 @@ test('Each order requires digging, loading, weighing and one stopped handover',(
         t.x=278;t.z=80;shift.update(rig);
         t.x=x;t.z=z;rig.speed=1;shift.update(rig);assert.equal(coins,0);
         rig.speed=0;shift.update(rig);shift.update(rig);
-        assert.equal(coins,n*20);
+        assert.equal(coins,Math.max(1,Math.floor(n*10)));
     }
 });

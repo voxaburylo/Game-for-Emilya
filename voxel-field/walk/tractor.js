@@ -2675,7 +2675,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         }
         place();return true;
     }
-    api={pitEquipment,update,seat,animalHazard,poseDriver,tap,enter,exit,openShop,
+    api={pitEquipment,get ownsLoader(){return st.jcb.owned&&!loan?.jcb;},update,seat,animalHazard,poseDriver,tap,enter,exit,openShop,
         set power(v){power=Math.max(.1,Math.min(1,+v||1));},takeImpact(){const v=crash;crash=0;return v;},
         get trailerView(){
             if(!driving||!T.trailer)return 0;

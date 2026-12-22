@@ -5,10 +5,10 @@ const pitOrders=[
     ['🪨',.05,298,81],['🏗️',.10,220,74],['🌼',.20,220,-12],
     ['🏘️',.35,150,90],['🏙️',.50,64,4]
 ];
-function pitShift(earth){
+function pitShift(earth,owns=()=>false){
     let order,dug=0,loaded=0,weighed=false,bucket=0,volume=0;
     function start(index,rig){
-        if(!pitOrders[index]||rig.haul?.volume||rig.rear.carry)return false;
+        if(order||!pitOrders[index]||rig.haul?.volume||rig.rear.carry)return false;
         order=pitOrders[index];dug=loaded=bucket=volume=0;weighed=false;
         return true;
     }
@@ -23,11 +23,14 @@ function pitShift(earth){
         bucket=carry;
         const driving=rig.driving&&rig.machine==='tipper';
         const near=(a,b)=>driving&&Math.hypot(truck.x-a,truck.z-b)<5;
+        if(amount!==volume)weighed=false;
         const delivered=weighed&&amount>=need&&near(x,z)&&Math.abs(rig.speed)<.3;
         volume=amount;
         if(delivered){
-            const pay=Math.floor(need*20)*quarryPrices(quarrySites[1]).hired;
-            if(rig.haul.handOver(need,()=>earth.pay(-pay))){
+            const rates=quarryPrices(quarrySites[1]);
+            // The receiving station takes the full bed. Pay only the contracted volume.
+            const pay=Math.max(1,Math.floor(need*10)*(owns()?rates.bag:rates.hired));
+            if(rig.haul.handOver(amount,()=>earth.pay(-pay))){
                 order=null;
                 globalThis.BizLadder?.addSold(1);
                 return {pay};
@@ -38,13 +41,15 @@ function pitShift(earth){
             return {icon:'🚜',x:jcb.x,z:jcb.z};
         if(dug<need||loaded<need)return {icon:dug<need?'⛏️':'🚛',x:356,z:80};
         if(near(278,80)&&Math.abs(rig.speed)<.3)weighed=true;
-        return weighed?{icon,x,z}:{icon:'⚖️',x:278,z:80};
+        return weighed?{icon,x,z,kg:Math.round(amount*rig.haul.density)}:{icon:'⚖️',x:278,z:80};
     }
     return {start,update,cancel(){order=null;},get active(){return !!order;}};
 }
 
 function createWorldPit(T,scene,{city,earth,tractor,collision,ground}){
-    const shift=pitShift(earth),solids=[];
+    const site=quarrySites[1],price=quarryPrices(site);
+    const owns=()=>earth.family.pit_stone===1||quarryEstablished(quarryRecord(quarryJob(site).key));
+    const shift=pitShift(earth,owns),solids=[];
     let yard,works,clock=0,chief,pending=false;
     function foreman(p,dt,night){
         const d=Math.hypot(p.x-268,p.z-78);
@@ -105,6 +110,7 @@ function createWorldPit(T,scene,{city,earth,tractor,collision,ground}){
         }
         yard.add(stones);
     }
+    const forward=new T.Vector3();
     const button=document.createElement('button'),menu=document.createElement('dialog');
     button.className='main';button.hidden=true;
     button.setAttribute('aria-label','Зміна');button.textContent='⛏️';
@@ -113,7 +119,7 @@ function createWorldPit(T,scene,{city,earth,tractor,collision,ground}){
     function choice(icon,action){
         const b=document.createElement('button');
         b.style.cssText='font-size:26px;min-width:56px;min-height:56px;border:0;border-radius:12px;background:#e1ebdc;margin:4px';
-        b.textContent=icon;b.onclick=action;menu.append(b);
+        b.textContent=icon;b.onclick=action;menu.append(b);return b;
     }
     button.onclick=()=>{
         menu.replaceChildren();
@@ -122,6 +128,13 @@ function createWorldPit(T,scene,{city,earth,tractor,collision,ground}){
         else pitOrders.forEach(([icon,n],i)=>choice(icon+' '+n*1000+' л',()=>{
             if(tractor.pitEquipment()&&shift.start(i,tractor))menu.close();
         }));
+        if(!shift.active&&tractor.ownsLoader&&!owns()){
+            const deed=choice('⛏️ '+price.land+' 🪙',()=>{
+                if(quarryDeed(earth,site))menu.close();
+            });
+            deed.title='Купити частку кар’єру';
+            deed.disabled=earth.family.coins<price.land;
+        }
         choice('✕',()=>menu.close());menu.showModal();
     };
     const guide=document.createElement('output');
@@ -147,9 +160,9 @@ function createWorldPit(T,scene,{city,earth,tractor,collision,ground}){
             return;
         }
         const dx=goal.x-p.x,dz=goal.z-p.z;
-        const forward=new T.Vector3();camera.getWorldDirection(forward);
+        camera.getWorldDirection(forward);
         const angle=Math.atan2(dx*forward.z-dz*forward.x,dx*forward.x+dz*forward.z);
-        const text=goal.icon+' '+'↑↖←↙↓↘→↗'[(Math.round(angle*4/Math.PI)+8)%8]+' '+Math.round(Math.hypot(dx,dz))+' м';
+        const text=(goal.kg?'⚖️ '+goal.kg+' кг  ':'')+goal.icon+' '+'↑↖←↙↓↘→↗'[(Math.round(angle*4/Math.PI)+8)%8]+' '+Math.round(Math.hypot(dx,dz))+' м';
         if(guide.textContent!==text)guide.textContent=text;
     }
     return {update};
