@@ -12,7 +12,7 @@
 (function(){
     if(typeof THREE==='undefined'||!THREE.KTX2Loader||typeof WeakRef==='undefined')return;
     try{if(localStorage.getItem('tex-release')==='off')return;}catch(e){}
-    const RELEASE_AFTER=5000;
+    const RELEASE_AFTER=5000,TAIL=64;
     const groups=new WeakMap();                 // mip level object -> group
     const stats={kept:0,freed:0,restored:0};
     const recent=[];                            // a few groups, for checks from the console
@@ -20,6 +20,7 @@
     function levelBytes(mips){let n=0;for(const m of mips)n+=m.data?m.data.byteLength:0;return n;}
     function uploaded(texture){
         const g=groups.get(texture.mipmaps&&texture.mipmaps[0]);
+        if(g&&g.small&&THREE.TextureRelease.onSmallUpload)THREE.TextureRelease.onSmallUpload(texture,g);
         if(!g||g.freed||g.timer)return;
         g.timer=setTimeout(()=>release(g),RELEASE_AFTER);
     }
@@ -34,6 +35,14 @@
         g.timer=0;
         if(g.freed||g.restoring)return;
         const bytes=levelBytes(g.mips);
+        // Мелкие уровни (до 64 точек, несколько КБ) остаются: их хватает вещи за дымкой (far-memory.js).
+        if(!g.tail){
+            const from=g.mips.findIndex(m=>Math.max(m.width,m.height)<=TAIL);
+            if(from>0){
+                g.tail=g.mips.slice(from).map(m=>({data:m.data.slice(),width:m.width,height:m.height}));
+                for(const m of g.tail)groups.set(m,g);
+            }
+        }
         for(const mip of g.mips){
             const len=mip.data.byteLength,Kind=mip.data.constructor;
             Object.defineProperty(mip,'data',{configurable:true,enumerable:true,
@@ -41,6 +50,29 @@
                 set(value){Object.defineProperty(mip,'data',{value,writable:true,configurable:true,enumerable:true});}});
         }
         g.freed=true;stats.freed+=bytes;
+    }
+    // Все копии картинки переходят на другой набор уровней; видеокарта выделит под него новую память.
+    function use(g,mips){
+        for(const ref of g.textures){
+            const t=ref.deref();if(!t){g.textures.delete(ref);continue;}
+            t.dispose();
+            t.mipmaps=mips.slice();t.image={width:mips[0].width,height:mips[0].height};
+        }
+    }
+    function shrink(g){
+        if(!g.freed||g.restoring||g.small||!g.tail)return false;
+        g.small=true;use(g,g.tail);return true;
+    }
+    // Сначала распаковать, потом менять: на экране до последнего остаётся мелкая, а не пустая картинка.
+    function grow(g){
+        if(!g.small)return Promise.resolve();
+        return g.growing||(g.growing=create.call(g.loader,g.packed.slice(0)).then(fresh=>{
+            g.mips.forEach((mip,i)=>{mip.data=fresh.mipmaps[i].data;});
+            fresh.dispose();
+            g.freed=false;g.small=false;stats.freed-=levelBytes(g.mips);use(g,g.mips);
+            // Если картинка так и не понадобится, копия всё равно не залежится.
+            g.timer=setTimeout(()=>release(g),RELEASE_AFTER);
+        }).finally(()=>{g.growing=null;}));
     }
     function restore(g){
         if(g.restoring)return;
@@ -98,5 +130,6 @@
         }
         return null;
     }
-    THREE.TextureRelease={watch,sample,stats:()=>({...stats})};
+    THREE.TextureRelease={watch,sample,shrink,grow,small:g=>!!g.small,is:g=>!!(g&&g.packed),
+        group:t=>groups.get(t.mipmaps&&t.mipmaps[0]),onSmallUpload:null,stats:()=>({...stats})};
 })();

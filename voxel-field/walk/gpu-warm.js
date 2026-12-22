@@ -28,7 +28,7 @@ if(typeof THREE!=='undefined'&&THREE.GLTFLoader&&!THREE.GLTFLoader.prototype.par
             const prepare=globalThis.prepareForScreen,root=gltf.scene||gltf.scenes?.[0];
             const give=()=>{try{onLoad(gltf);}catch(e){if(onError)onError(e);else throw e;}};
             if(typeof prepare!=='function'||!root){give();return;}
-            Promise.resolve().then(()=>prepare(root)).catch(()=>{}).then(give);
+            Promise.resolve().then(()=>globalThis.farMemory?.restore(root)).then(()=>prepare(root)).catch(()=>{}).then(give);
         },onError);
     };
     THREE.GLTFLoader.prototype.parse.__noLights=true;

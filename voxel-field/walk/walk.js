@@ -3681,6 +3681,7 @@ ${bedLight('terrainPoint.y')}
         }
         perf?.part(8);
         globalThis.walkBlackbox?.where(camera.position.x,camera.position.z,(weather?.raining?1:0)|(weather?.snowing?2:0)|(weather?.night?4:0)|(hd.active?8:0)|(city.venue?16:0));
+        globalThis.farMemory?.update(resident.position);
         perf?.end(renderer,graphics.mode,garden.building?1:tractor.driving?2:cast?3:city.venue?4:0,worldPaused);
         requestAnimationFrame(frame);
     }
@@ -3696,7 +3697,9 @@ ${bedLight('terrainPoint.y')}
     if(lost)return;
     const lastDraw=performance.now();gpuWarm.draw();gpuWarm.report(performance.now()-lastDraw);
     window.walkDiagnostics?.mark?.(5);
-    globalThis.prepareForScreen=o=>prepareObject(renderer,scene,camera,o);
+    let farOff=false;try{farOff=localStorage.getItem('far-memory')==='off';}catch{}
+    const farMemory=globalThis.farMemory=farOff||typeof createFarMemory!=='function'?null:createFarMemory(THREE,renderer,scene,camera);
+    globalThis.prepareForScreen=async o=>{await farMemory?.restore(o);return prepareObject(renderer,scene,camera,o);};
     if(lost)return;
     gpuWarm.start();
     frame(performance.now());
