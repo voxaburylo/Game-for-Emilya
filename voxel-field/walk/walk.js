@@ -1893,7 +1893,17 @@ ${bedLight('terrainPoint.y')}
     const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
     const furniture=createFurniture(THREE,scene,{camera,earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
-        message:t=>{hint.textContent=t;hint.hidden=!t;},reveal:p=>showItem(p)});
+        message:t=>{hint.textContent=t;hint.hidden=!t;},reveal:p=>showItem(p),
+        // Ближайшее свободное место на том же полу и не за стеной. Сидящего и спящего поднимает object-acts.js.
+        stepAside(){
+            if(acts.acting||tractor.driving||ride.riding||city.busy)return;
+            const p=resident.position;
+            for(let r=.3;r<=4;r+=.3)for(let i=0,n=Math.ceil(r*12);i<n;i++){
+                const x=p.x+Math.sin(i/n*Math.PI*2)*r,z=p.z+Math.cos(i/n*Math.PI*2)*r;
+                if(Math.abs(floor(x,z)-p.y)>.4||!collision.free(x,z)||!collision.noWall(p.x,p.z,x,z))continue;
+                stopInput();target=null;motionState.stop();p.set(x,floor(x,z),z);return;
+            }
+        }});
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
     furniture.setFocus(()=>({x:resident.position.x,z:resident.position.z}));
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
