@@ -358,7 +358,7 @@ const VenueKitchen=(()=>{
         const s=document.createElement('style');s.id='kitchen-card-css';
         s.textContent=`
 #kitchen-card{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;
-  background:#fbfaf3;border-radius:22px;padding:12px 12px 14px;box-shadow:0 8px 28px #0006;width:max-content;max-width:min(560px,96vw);box-sizing:border-box}
+  background:#fbfaf3;border-radius:22px;padding:12px 12px 14px;box-shadow:0 8px 28px #0006;width:max-content;max-width:min(560px,96vw);max-height:calc(100dvh - 28px);overflow-y:auto;box-sizing:border-box}
 #kitchen-card .kc-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 #kitchen-card .kc-top img{width:54px;height:54px;border-radius:14px;background:#efe6d2;object-fit:cover}
 #kitchen-card .kc-top b{flex:1;font:700 18px var(--ui-font,system-ui);color:#24302a}
