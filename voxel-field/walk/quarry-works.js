@@ -8,6 +8,13 @@ function quarryWorks(T,scene,job,block){
         paint=stone?0xb74925:0x117269,trim=stone?0x82331f:0x09473f,
         yellow=0xf5ae29,orange=0xd17416,red=0xc8341c,glass=0x285263,base=0x98938a;
     const pickables=[],nodes=[],v=new T.Vector3(),normal=new T.Vector3(),c=new T.Color();
+    // Большой карьер на карте (site.real): краска выгорела, зелёное и синее — серое железо.
+    const tone={};
+    function weather(c){
+        c.getHSL(tone);
+        const warm=tone.h<.17||tone.h>.94;
+        c.setHSL(warm?tone.h:.1,tone.s*(warm?.62:.12),tone.l*(warm?.86:.8));
+    }
     const cube=new T.BoxGeometry(),axis=new T.Vector3(0,1,0);
     const grain=new Uint8Array(64*64*4);
     for(let i=0;i<grain.length;i+=4){
@@ -17,6 +24,21 @@ function quarryWorks(T,scene,job,block){
     const texture=new T.DataTexture(grain,64,64);
     texture.magFilter=T.LinearFilter;texture.needsUpdate=true;
     const enamel=new T.MeshStandardMaterial({map:texture,vertexColors:true,roughness:.7,metalness:.12});
+    if(job.site.real){
+        // Пыль снизу и потёки: без отдельной картинки, по месту в мире.
+        enamel.metalness=.05;enamel.roughness=.86;
+        enamel.onBeforeCompile=s=>{
+            s.vertexShader='varying vec3 grimeAt;\n'+s.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\ngrimeAt=position;');
+            s.fragmentShader='varying vec3 grimeAt;\nfloat grimeHash(vec3 p){p=fract(p*.3183+.1);p*=17.;return fract(p.x*p.y*p.z*(p.x+p.y+p.z));}\n'+
+                'float grime(vec3 x){vec3 i=floor(x),f=fract(x);f=f*f*(3.-2.*f);return mix(mix(mix(grimeHash(i),grimeHash(i+vec3(1,0,0)),f.x),mix(grimeHash(i+vec3(0,1,0)),grimeHash(i+vec3(1,1,0)),f.x),f.y),mix(mix(grimeHash(i+vec3(0,0,1)),grimeHash(i+vec3(1,0,1)),f.x),mix(grimeHash(i+vec3(0,1,1)),grimeHash(i+vec3(1,1,1)),f.x),f.y),f.z);}\n'+
+                s.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+                float streak=grime(grimeAt*vec3(6.,.7,6.)),patches=grime(grimeAt*1.7),fine=grime(grimeAt*15.);
+                diffuseColor.rgb*=.8+.3*patches+.12*fine;
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.115,.066,.035),smoothstep(.56,.8,streak*.6+patches*.4)*.62);
+                float dust=smoothstep(1.9,0.,grimeAt.y)*smoothstep(.2,.62,patches);
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.30,.265,.21),dust*.7);`);
+        };
+    }
     const lit=new T.MeshBasicMaterial({vertexColors:true});
     const obj=new T.Object3D(),matrix=new T.Matrix3();
     let points=[],normals=[],colors=[],indices=[],uv=[];
@@ -27,6 +49,7 @@ function quarryWorks(T,scene,job,block){
         obj.updateMatrix();matrix.getNormalMatrix(obj.matrix);
         const a=g.attributes,start=points.length/3;
         c.setHex(color);
+        if(job.site.real)weather(c);
         for(let i=0;i<a.position.count;i++){
             v.fromBufferAttribute(a.position,i).applyMatrix4(obj.matrix);
             normal.fromBufferAttribute(a.normal,i).applyNormalMatrix(matrix);
@@ -143,7 +166,7 @@ function quarryWorks(T,scene,job,block){
         for(let i=0;i<11;i++)box(x,3.21+.053*i,-8,.09,.054,4-.35*i,trim);
     }
     box(-11.76,2.97,-4.8,3.13,.55,.09,trim);
-    sign(-1,'ДИСПЕТЧЕРСКАЯ',-11.76,2.97,-4.74,3.07,.51);
+    sign(-1,'ДИСПЕТЧЕРСЬКА',-11.76,2.97,-4.74,3.07,.51);
     box(-8.96,1.55,-5.87,.1,.18,.055,ink);
     for(const x of [-13.48,-8.61]){
         tube(x,1.61,-5.87,.05,3.05,steel);
@@ -162,7 +185,8 @@ function quarryWorks(T,scene,job,block){
     flush(-1);
     for(const x of [-6.4,6.4])for(const d of [-.38,.38])box(x+d,5.84,-10.9,.61,.33,.04,0xfff6ba,[-.6,0,0]);
     const lenses=flush(-1,lit);
-    const flood=new T.PointLight(0xffebbc,125,18,1.7);
+    // На карте новых ламп не добавляем: от них пересобираются все материалы города.
+    const flood=job.site.real?new T.Object3D():new T.PointLight(0xffebbc,125,18,1.7);
     flood.position.set(0,20,-7);scene.add(flood);
 
     // Утопленные секции приёмки, стальные окантовки, стрелки заднего хода.
@@ -257,7 +281,7 @@ function quarryWorks(T,scene,job,block){
     for(let i=0;i<=11;i++)tube(beltX+i*.5,rise(i*.5)-.1,-8.5,.135,1.5,orange,face,.135,10);
     box(15.7,rise(2.75)+.065,-8.5,length+.15,.12,1.15,dark,tilt);
     box(15.7,rise(2.75)-.34,-8.5,length,.07,1.13,ink,tilt);
-    sign(2,'ЛЕНТА   02',15.08,2.53,-7.64,1.75,.45);
+    sign(2,'СТРІЧКА   02',15.08,2.53,-7.64,1.75,.45);
     flush(2);
     // До постройки бункера материал хранится в открытом накопителе.
     for(const x of [17,20])box(x,.87,-8.5,.16,1.74,3.1,base);
@@ -286,7 +310,7 @@ function quarryWorks(T,scene,job,block){
         add(new T.TorusGeometry(.46,.027,4,12),20.36,y,-6.77,yellow,1,1,1,face);
     }
     for(const x of [20.03,20.69])tube(x,4.31,-6.46,.028,4.14,yellow);
-    sign(3,stone?'ЩЕБЕНЬ   03':'ПЕСОК   03',18.5,5.73,-6.64,2.19,.64);
+    sign(3,stone?'ЩЕБІНЬ   03':'ПІСОК   03',18.5,5.73,-6.64,2.19,.64);
     // Сменный контейнер под выпускным патрубком.
     box(18.5,.23,-8.5,2.5,.25,3.9,ink);
     for(const x of [17.3,19.7])box(x,.81,-8.5,.13,1.14,3.86,paint);
