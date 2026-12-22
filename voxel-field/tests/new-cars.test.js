@@ -112,6 +112,36 @@ test('Сохранение: новые машины и старые записи
     assert.deepEqual(JSON.parse(JSON.stringify(b.family.cars)),put);
 });
 
+test('Прежняя версия игры записала участок без новых машин — они возвращаются из запасной записи',()=>{
+    const values=new Map(),EARTH='riverside.walk.earth.v1',SPARE='riverside.walk.cars.v1';
+    const start=(old=false)=>{
+        const {ctx,world}=load();
+        ctx.localStorage={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)};
+        let code=read('earth.js');
+        if(old){   // так было до 22.12.2026: только три места площадки и никакой запасной записи
+            code=code.replace('offroad-[0-6]','offroad-[0-2]').replace("...(job?{}:readNewCars()),",'').replace("if(spare&&spare!=='{}')",'if(false)');
+            assert.equal(code.match(/offroad-\[0-2\]/g).length,1);
+        }
+        vm.runInContext(read('turned-soil.js'),ctx);vm.runInContext(code,ctx,{filename:'earth'});
+        return ctx.forestEarth(world);
+    };
+    const plain=x=>JSON.parse(JSON.stringify(x));
+    const a=start();a.family.coins=5000;a.family.cars={};
+    assert.ok(a.pay(1));assert.ok(!values.has(SPARE),'нет новых машин — нет лишней записи');
+    Object.assign(a.family.cars,{'offroad-0':{x:1,z:2,rot:0},'offroad-6':{x:5,z:6,rot:1,hp:80,paint:0x2c5fb5,own:['rim:1']}});
+    assert.ok(a.pay(990));
+    const want=plain(a.family.cars);
+    const old=start(true);old.family.cars['offroad-0'].x=9;assert.ok(old.pay(10));
+    assert.deepEqual(Object.keys(JSON.parse(values.get(EARTH)).family.cars),['offroad-0'],'старая версия машину выбросила');
+    const b=start();want['offroad-0'].x=9;
+    assert.deepEqual(plain(b.family.cars),want);assert.equal(b.family.coins,3999);
+    // Переставленная машина: верна запись участка, а не запасная.
+    b.family.cars['offroad-6'].x=44;assert.ok(b.save());assert.equal(start().family.cars['offroad-6'].x,44);
+    values.set(SPARE,'{битая');assert.equal(start().family.cars['offroad-6'].x,44);
+    values.set(SPARE,JSON.stringify({'urban-west-0':{x:0,z:0,rot:0},'offroad-5':{x:'a'}}));
+    assert.deepEqual(Object.keys(start().family.cars).sort(),['offroad-0','offroad-6']);
+});
+
 test('Машины площадки грузятся по одной: непроданная — рядом с жителем, своя видна издалека',()=>{
     const need=get('lotCarNeed');
     assert.deepEqual({...need(34,false)},{load:true,show:true});

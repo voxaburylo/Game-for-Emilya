@@ -24,6 +24,14 @@ const pathMaterials=['dirtPath', 'boardPath', 'path', 'gravelPath', 'brickPath']
 const borderMaterials=['logEdge', 'boardEdge', 'wovenEdge', 'edge', 'cutEdge'];
 const wallTools=Object.freeze({stoneWall:'stone',brickWall:'brick',whiteWall:'white-brick',agedWall:'aged-brick',removeWall:null});
 const wallHeight=2.6,wallWidth=.16;
+// Легковые, появившиеся 22.12.2026. Прежняя версия игры (забытая вкладка, кеш, откат сайта) их ключей
+// не знает и при записи участка выбрасывает. Поэтому у них есть второй экземпляр в своей записи:
+// чужую запись riverside.walk.* старая версия не трогает и сама возит на сервер (progress.js).
+const newCarKey=/^offroad-[3-6]$/,newCarStore='riverside.walk.cars.v1';
+const newCars=cars=>Object.fromEntries(Object.entries(cars||{}).filter(([id])=>newCarKey.test(id)));
+function readNewCars(){
+    try{const d=JSON.parse(localStorage.getItem(newCarStore));return d&&typeof d==='object'&&!Array.isArray(d)?newCars(d):{};}catch{return {};}
+}
 // Гараж (garage.js): поломка и тюнинг купленной машины сохраняются вместе с её стоянкой.
 function carTune(c){
     const out={},color=v=>Number.isInteger(v)&&v>=0&&v<=0xffffff;
@@ -554,7 +562,7 @@ function forestEarth(world,{district=false,job=null}={}){
             const tyres=tyreHistory?.pack();
             // Деталь на примерке в гараже (garage.js) не сохраняется: на время записи машина как до примерки.
             const back=globalThis.carGarage?.hideTrial?.();
-            let next;try{next=JSON.stringify(tyres?.length?{...state,tyres}:state);}finally{back?.();}
+            let next,spare;try{next=JSON.stringify(tyres?.length?{...state,tyres}:state);if(!job)spare=JSON.stringify(newCars(family.cars));}finally{back?.();}
             try{localStorage.setItem(storage,next);}
             catch(err){
                 // Detailed tread is expendable if this browser is out of space.
@@ -564,6 +572,8 @@ function forestEarth(world,{district=false,job=null}={}){
                 localStorage.setItem(storage,next);
             }
             lastSave=next;
+            // Не поместилась — не страшно: сам участок уже записан, попробуем при следующей записи.
+            if(spare&&spare!=='{}')try{if(localStorage.getItem(newCarStore)!==spare)localStorage.setItem(newCarStore,spare);}catch{}
             if(receipt){family.wallet=receipt;wallet.accept(receipt);}
             job?.publish();return true;
         }catch{return false;}
@@ -2323,7 +2333,7 @@ function forestEarth(world,{district=false,job=null}={}){
             projects.set(p.x0+','+p.z0,p);
         }
         family.cars={};
-        for(const [id,c] of Object.entries(data?.family?.cars||{})){
+        for(const [id,c] of Object.entries({...(job?{}:readNewCars()),...data?.family?.cars})){
             if(/^(urban-(west|east)-[0-3]|offroad-[0-6])$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
                 Math.max(Math.abs(c.x),Math.abs(c.z))<10000)family.cars[id]={x:c.x,z:c.z,rot:c.rot,...carTune(c)};
         }
