@@ -450,6 +450,12 @@ const cityPlan=(()=>{
             ['coveredcar',162.9,29.1,-.545]])if(!taken.some(o=>Math.hypot(o.x-x,o.z-z)<1))items.push({id:'rl-'+(n++).toString(36),t,x,z,r});
         return {...l,items,real:1};
     }
+    // This bin left 40 cm between itself and the park fountain, and people got stuck there.
+    // It stands on the other side of the same bench now. Saved towns get it too.
+    function clearWays(l){
+        return l.items.some(o=>o.t==='bin'&&o.x===158.61&&o.z===60.49)?
+            {...l,items:l.items.map(o=>o.t==='bin'&&o.x===158.61&&o.z===60.49?{...o,x:159.6,z:58.3}:o)}:l;
+    }
     // What makes the centre look like a Ukrainian town: the post office with its parcel lockers,
     // a bus stop, a coffee kiosk, green waste containers, the flag and a few more road signs.
     function ukraineStreet(l){
@@ -914,11 +920,12 @@ const cityPlan=(()=>{
         return ukraineStreet(oldTown(l));
     }
     function setLayout(l){
-        layout=realStreet(streetDetails(extendTown(sanitize(l))));
+        layout=clearWays(realStreet(streetDetails(extendTown(sanitize(l)))));
         if(eastLots)layout=extendCityEast(layout,{dims,smoothLine,styles,has:id=>typeof CityParts==='undefined'||CityParts.makers.has(id)});
         if(globalThis.BizStreet)layout=BizStreet.extend(layout);
         revision++;
         useRelief(layout.relief);
+        live.fountains=layout.items.filter(o=>o.t==='fountain');
         live.roads=[];live.areas=[];live.houses=[];buildings.length=0;
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         const grow=(x,z,m)=>{x0=Math.min(x0,x-m);x1=Math.max(x1,x+m);z0=Math.min(z0,z-m);z1=Math.max(z1,z+m);};
@@ -965,7 +972,8 @@ const cityPlan=(()=>{
     // Height of paving above the ground at (x,z): things stand on top of squares and pavements.
     function lift(x,z){
         const at=liveAt(x,z,0);if(!at)return 0;
-        return Math.max(at.area?.lift||0,at.road?.lift||0);
+        const f=live.fountains.find(o=>Math.abs(Math.hypot(x-o.x,z-o.z)-FOUNTAIN_RING.middle)<FOUNTAIN_RING.half);
+        return Math.max(at.area?.lift||0,at.road?.lift||0,f?FOUNTAIN_RING.lift:0);
     }
     // No wild trees or rocks on the town, the roads, the bridges and the road ends.
     function clear(x,z){
@@ -1248,7 +1256,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Poly Haven concrete_pavers: the grey interlocking slabs of every Ukrainian pavement.
         pavers:overSnow(lambert({map:tex('city/paving-tile.webp'),...relief('paving-tile',1.1),color:new THREE.Color(1.32,1.29,1.22),polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
         cobble:overSnow(lambert({map:tex('city/cobble.jpg'),...relief('cobble',1.5),color:0xd0c8bc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
-        curb:lambert({map:tex('city/concrete.webp'),...relief('concrete',.8),color:0xf2eee6}),
+        // The same offset as the paving beside it: without it the slabs, a couple of centimetres
+        // lower, won over the kerb at a distance, and the kerb flickered.
+        curb:lambert({map:tex('city/concrete.webp'),...relief('concrete',.8),color:0xf2eee6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),
         concrete:lambert({map:tex('city/concrete.webp'),...relief('concrete',1),color:0xf4f0e8}),
         stone:lambert({map:tex('decor/castle_brick_02_white.jpg'),...relief('castle_brick_02_white'),color:0xcfc6b8,side:THREE.DoubleSide}),
         iron:lambert({color:0x2e3a36}),
@@ -1869,7 +1879,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // ---------- fountain ----------
     function makeFountain(o){
         const fountain=new THREE.Group();fountain.position.set(o.x,surface(o.x,o.z)-.05,o.z);fountain.rotation.y=o.r;
-        details.fountain(fountain,merger);
+        details.fountain(fountain,merger,ground(o.x,o.z)+FOUNTAIN_RING.lift-fountain.position.y);
         fountain.userData.cityItem=o.id;
         return {obj:fountain};
     }
@@ -2290,7 +2300,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         modelCache.set(kind,true);
         gltf.load(K.url,g=>{
             g.scene.updateMatrixWorld(true);const parts=[];
-            g.scene.traverse(o=>{if(o.isMesh){shared.add(o.material);parts.push({geometry:o.geometry,material:o.material,matrix:o.matrixWorld.clone()});}});
+            g.scene.traverse(o=>{if(o.isMesh){shared.add(o.material);seatArms(o.material);parts.push({geometry:o.geometry,material:o.material,matrix:o.matrixWorld.clone()});}});
             // Фонари, урны, скамейки рисуются «пачкой» (InstancedMesh): видеокарте для
             // этого нужна своя программа. Готовим её до показа, а не в первом кадре.
             const probe=new THREE.Group(),shadow=kind==='table'||kind==='bench'||kind==='planter';
