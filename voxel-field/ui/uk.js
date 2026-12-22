@@ -39,7 +39,11 @@
     // Ники игроков — имена, их не переводят: «Лиса» не должна стать «Лисиця» (T8, 21.12).
     // net.js і friends.js кладуть сюди кожен нік; у рядку він тимчасово ховається за міткою.
     const KEEP=new Set();
-    globalThis.ukKeep=n=>{if(typeof n==='string'&&RU.test(n)&&!KEEP.has(n)&&KEEP.size<500){KEEP.add(n);cache.clear();}};
+    globalThis.ukKeep=n=>{
+        // Для приватних даних захищаємо вузол, не зберігаючи текст у глобальному словнику.
+        if(n?.nodeType===1){n.setAttribute('translate','no');return;}
+        if(typeof n==='string'&&RU.test(n)&&!KEEP.has(n)&&KEEP.size<500){KEEP.add(n);cache.clear();}
+    };
     function keepNicks(s,fn){
         if(!KEEP.size)return fn(s);
         const saved=[];let t=s;
