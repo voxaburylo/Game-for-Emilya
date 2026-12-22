@@ -133,9 +133,27 @@ function createFestTree(THREE,spruce,{scale=.6,more=1,trunk=0}={}){
             });
         }
     }
-    // Камера заехала внутрь кроны — ёлку на это время не рисуем, иначе она закроет весь экран.
-    const inside=c=>{const p=group.position;return Math.hypot(c.x-p.x,c.z-p.z)<2.75*scale&&c.y>p.y+3*scale-SINK&&c.y<p.y+9*scale-SINK;};
-    return {group,part,inside,twinkle(time){lamps.forEach((m,k)=>{m.opacity=.35+.65*(.5+.5*Math.sin(time*2.2+k*Math.PI/2));});}};
+    // Ёлка между камерой и жителем (или камера внутри неё) становится прозрачной, как деревья в лесу.
+    let clear=1;
+    function covers(cam,hero){
+        const p=group.position,foot=2.1*scale-SINK,top=8.7*scale-SINK;
+        for(let i=0;i<=16;i++){
+            const u=i/16,y=cam.y+(hero.y+1-cam.y)*u-p.y;if(y<foot||y>top)continue;
+            const r=3.05*scale*(1-(y-foot)/(top-foot))+(i?0:.7);
+            if(Math.hypot(cam.x+(hero.x-cam.x)*u-p.x,cam.z+(hero.z-cam.z)*u-p.z)<r)return true;
+        }
+        return false;
+    }
+    function see(cam,hero,dt){
+        const goal=cam&&covers(cam,hero)?.16:1;if(goal===clear)return;
+        clear=goal>clear?Math.min(goal,clear+dt*4):Math.max(goal,clear-dt*4);
+        const through=clear<1;
+        for(const m of [crown.material,...toys]){
+            if(m.transparent!==through){m.transparent=through;m.needsUpdate=true;}
+            m.opacity=clear;if(m===crown.material)m.alphaTest=.45*clear;
+        }
+    }
+    return {group,part,see,get clear(){return clear;},twinkle(time){lamps.forEach((m,k)=>{m.opacity=(clear<1?.3:1)*(.35+.65*(.5+.5*Math.sin(time*2.2+k*Math.PI/2)));});}};
 }
 
 // Новогодняя ёлка на площади города (просьба 22.12.2026). Стоит с 15 декабря по 14 января
@@ -170,7 +188,8 @@ function createCityTree(THREE,scene,{spot,height,spruce,collision,hero,camera,re
     let time=0;
     return {group:tree.group,spot,update(dt,active=true){
         const p=hero(),d=Math.hypot(p.x-spot.x,p.z-spot.z);
-        tree.group.visible=d<190&&!(camera&&tree.inside(camera.position));if(d>=190){pin.hidden=true;return;}
+        tree.group.visible=d<190;if(d>=190){pin.hidden=true;return;}
+        tree.see(camera?.position,p,dt);
         time+=dt;tree.twinkle(time);
         pin.hidden=!(active&&taken<year&&d<9&&globalThis.WorldPins);
         if(!pin.hidden)WorldPins.set(pin,{img:'icons/pics/gift.webp',label:'Подарок под ёлкой',soft:true,at:{x:spot.x,y:tree.group.position.y+2.2,z:spot.z}});
@@ -407,7 +426,7 @@ function createWinterFest(THREE,scene,{ground,riverbed,riverLevel,limit=Infinity
             g.t+=dt;const u=Math.min(1,g.t/.55);g.o.scale.setScalar(u<1?1-Math.pow(1-u,3)*(1-.35*Math.sin(u*9)):1);
             if(u===1)parts.splice(parts.indexOf(g),1);
         }
-        if(tree){tree.twinkle(time);tree.group.visible=!(camera&&tree.inside(camera.position));}
+        if(tree){tree.see(camera?.position,p,dt);tree.twinkle(time);}
         if(jump){
             jump.t+=dt;const u=Math.min(1,jump.t/1.1);
             fish.position.set(hole.x+(jump.to.x-hole.x)*u,riverLevel+.1+Math.sin(u*Math.PI)*1.5+u*.7,hole.z+(jump.to.z-hole.z)*u);

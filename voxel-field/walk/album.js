@@ -77,6 +77,8 @@ function startAlbum({earth,quests,near=()=>[]}){
 #find-album .al-item.on{background:#fff;border:2px solid #9fcf86}
 #find-album .al-item img{width:82%;height:82%;object-fit:contain}
 #find-album .al-item:not(.on) img{filter:brightness(0);opacity:.2}
+/* У снимков из фотостудии есть фон: вместо силуэта — бледная серая картинка. */
+#find-album .al-item:not(.on) img[src^="icons/"]{filter:grayscale(1) contrast(1.15);opacity:.38;mix-blend-mode:multiply}
 #find-album .al-foot{display:flex;align-items:center;gap:12px;padding:10px 16px;background:#efe6cd}
 #find-album .al-foot progress{flex:1;height:16px;accent-color:#4f9a43}
 #find-album .al-gift{position:relative;width:68px;height:68px;border-radius:16px;background:#fff6d8;border:3px solid #f2b417;display:grid;place-items:center}
@@ -125,7 +127,7 @@ function startAlbum({earth,quests,near=()=>[]}){
     function open(page){if(page)tab=page;album.check();draw();if(!dlg.open)dlg.showModal();}
     function addTile(){
         const card=document.querySelector('#life-menu>.life-card');if(!card||document.getElementById('album-open'))return;
-        const b=el('button',null,'Альбом');b.type='button';b.id='album-open';b.dataset.art='town-market';b.style.setProperty('--sheet','url(icons/pics/magnifier.webp)');b.title='Альбом находок';
+        const b=el('button',null,'Альбом');b.type='button';b.id='album-open';b.dataset.art='town-market';b.style.setProperty('--sheet','url('+new URL('icons/pics/magnifier.webp',document.baseURI).href+')');b.title='Альбом находок';
         b.onclick=()=>{const m=document.getElementById('life-menu');if(m)m.open=false;open();};card.append(b);
     }
     addTile();
