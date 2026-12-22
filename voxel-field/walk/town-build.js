@@ -476,7 +476,6 @@ if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBui
     const GIFTS='riverside.town.gifts.v1';
     let store=null,earth=null,dlg=null,pin=null,here=null,leading=false,clock=0,shaken=null,aim=null;
     const uid=()=>typeof Account!=='undefined'&&Account.signedIn?Account.id:'guest';
-    const stage=()=>store?.builds.find(b=>b.paid<b.goal)||store?.builds.at(-1);
     const park=()=>store?.builds[0];
     const coins=()=>earth?.family?.coins||0;
     const read=()=>{try{return JSON.parse(localStorage.getItem(GIFTS))||{};}catch{return {};}};
@@ -515,7 +514,7 @@ if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBui
     }
     const no=b=>{b?.animate?.([{transform:'none'},{transform:'translateX(-6px)'},{transform:'translateX(6px)'},{transform:'none'}],{duration:220});};
     async function give(n,button){
-        const b=stage();if(!b||!store.ready||store.busy)return no(button);
+        const b=park();if(!b||b.paid>=b.goal||!store.ready||store.busy)return no(button);   // вторая стройка ещё не нарисована — туда не платим
         if(coins()<Math.min(n,b.goal-b.paid))return no(button);
         dlg.classList.add('busy');
         try{const res=await store.give(b.stage,n);globalThis.AnimLayers?.emote?.('laugh');dispatchEvent(new CustomEvent('town-build',{detail:{stage:b.stage,took:res.took,done:park().paid>=park().goal}}));}

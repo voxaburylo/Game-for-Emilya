@@ -877,6 +877,7 @@ async function play() {
     const wages=collectQuarryPay(earth);
     // Монеты аккаунта хранятся на сервере (wallet.js, supabase/wallet.sql).
     globalThis.Wallet?.attach(earth);
+    globalThis.CityBuild?.attach(earth);   // общая стройка города (town-build.js)
     const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen==='girl'?'elina':chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileGraphics();
@@ -1693,6 +1694,7 @@ ${bedLight('terrainPoint.y')}
         }
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
+        if(typeof townBuildClear==='function'&&townBuildClear(x,z))return 0;
         if(typeof countryFarmClear==='function'&&countryFarmClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
@@ -3100,7 +3102,7 @@ ${bedLight('terrainPoint.y')}
         oddJobs.update(p,!!guided);
         lockers.update(p,dt,tractor.driving||ride.riding||!!city.room||garden.building);
         if(guided)updateGuide(p);
-        else if(!oddJobs.active&&goalTrail)questTrail(p);
+        else if(!oddJobs.active&&goalTrail&&!globalThis.CityBuild?.lead(goalTrail,p))questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
@@ -3123,7 +3125,10 @@ ${bedLight('terrainPoint.y')}
             followCamera.pause();
             yaw=ride.view.update(yaw,h,f,resident.rotation.y+Math.PI,strideSpeed,dt,touching,cameraPrefs.follow);
         }
-        else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
+        else{
+            yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
+            yaw=globalThis.CityBuild?.turn(yaw,p,dt,touching)??yaw;   // показать, что выросло на стройке
+        }
         if(!driving&&!ride.riding&&dt>0)stepSoil(p.x,p.z,(p.x-oldX)/dt,(p.z-oldZ)/dt,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);

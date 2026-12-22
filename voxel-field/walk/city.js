@@ -2504,7 +2504,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(const p of layout.plants||[]){const K=P.plantKinds[p[0]];if(K.solid)obstacles.push({x:p[1],z:p[2],r:K.src==='rock'?1.1*P.plantLook(p).s:K.solid});}
     }
     // Parks, the market and the new street, each built when the resident comes near (city-parts.js).
-    const parts=typeof createCityParts==='function'?createCityParts(THREE,{scene,mobile,shared,gltf,ground,surface,tex,P,earth,hero,walkTo,camera}):null;
+    const parts=typeof createCityParts==='function'?createCityParts(THREE,{scene,mobile,shared,gltf,ground,surface,tex,P,earth,hero,walkTo,camera,plants:plantModels}):null;
     // The school's yard, classroom and lessons (school.js), if it is loaded.
     const school=typeof createSchool==='function'?createSchool(THREE,{root,ground,surface,mobile,gltf,
         find:()=>{const o=current?.items.find(i=>i.t==='building'&&i.s==='school');return o&&{item:o,door:built.get(o.id)?.door};}}):null;
@@ -2790,7 +2790,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         return null;
     }
     return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,homes,parts,
-        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
+        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??globalThis.CityBuild?.floorAt(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
             const a=venues.active;
