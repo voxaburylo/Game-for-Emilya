@@ -124,9 +124,11 @@ function plan(r,c,set,prices){
     else{add('tyre:'+s.tyre,s.tyre?prices.tyre[s.tyre]:0,x=>{delete x.race;if(s.tyre)x.tyre=s.tyre;else delete x.tyre;});}
     add('lift:'+s.lift,s.lift?prices.lift[s.lift]:0,x=>{if(s.lift)x.lift=s.lift;else delete x.lift;});
     add('light:'+s.light,bal().light[s.light]||0,x=>{if(s.light)x.light=s.light;else delete x.light;});
-    if(s.wing)add('wing:1',prices.wing,x=>{x.wing=true;});else out.push(x=>{delete x.wing;});
+    // Крыло и обвес набора встают на место прежней детали, как при покупке по одной: иначе оплаченное не видно.
+    const seat=(x,k)=>globalThis.CarStyle?.yield?.(x,k,c.model);
+    if(s.wing)add('wing:1',prices.wing,x=>{if(x.airfoil){x.own=[...new Set([...(x.own||[]),'airfoil:'+x.airfoil])];delete x.airfoil;}x.wing=true;seat(x,'wing');});else out.push(x=>{delete x.wing;});
     for(const [k,on] of Object.entries(s.kit))
-        if(on)add('kit:'+k,prices[k],x=>{x[k]=true;});else out.push(x=>{delete x[k];});
+        if(on)add('kit:'+k,prices[k],x=>{x[k]=true;seat(x,k);});else out.push(x=>{delete x[k];});
     if(s.drive){
         // Привод — доплата до уровня выше, как во вкладке «Привод».
         const def=carSpec(c).awd?1:0,now=r.drive??def;

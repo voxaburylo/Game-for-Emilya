@@ -101,3 +101,9 @@ test('цена мотора на плитке та же, что спишет г�
     const garage=require('node:fs').readFileSync(__dirname+'/../walk/garage.js','utf8');
     assert.match(garage,/n>\(r\.engine\|\|0\)\?prices\.engine\[n\]-prices\.engine\[r\.engine\|\|0\]:0,'engine:'\+n/);
 });
+
+test('Кольцевой набор снимает прежний спойлер, чтобы оплаченное крыло было видно, и спойлер остаётся своим',()=>{
+    const r={airfoil:3,nose:1};
+    R.plan(r,{model:'hatchback'},'ring',prices).apply(r);
+    assert.equal(r.wing,true);assert.equal(r.airfoil,undefined);assert.ok(r.own.includes('airfoil:3'));assert.equal(r.nose,1);
+});
