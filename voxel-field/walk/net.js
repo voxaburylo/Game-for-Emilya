@@ -450,13 +450,14 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     let tellTimer=null;
     function tellSoon(told){
         Object.assign(untold,told);
-        if(tellTimer||!Object.keys(untold).length)return;
+        const now=others.size<4||document.visibilityState==='hidden';
+        if(tellTimer&&!now||!Object.keys(untold).length)return;
         const tell=()=>{
-            tellTimer=null;
+            clearTimeout(tellTimer);tellTimer=null;
             channel.send({type:'broadcast',event:'house',payload:{id,parts:{...untold}}});
             for(const k in untold)delete untold[k];
         };
-        if(others.size<4||document.visibilityState==='hidden')tell();else tellTimer=setTimeout(tell,Math.min(6000,others.size*150));
+        if(now)tell();else tellTimer=setTimeout(tell,Math.min(6000,others.size*150));
     }
     const denied=new Set();
     // Сосед сохранил дом. Когда людей мало, дочитываем сразу. Когда много — вразброс (до 6 с), чтобы
@@ -480,7 +481,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const now=Date.now(),near=[...stale.keys()].some(lotNear);
         if(others.size>=4&&!near&&now<(farAt||=now+30000+Math.random()*30000))return;
         const far=others.size<4||farAt&&now>=farAt;
-        readSoon(()=>{if(far)farAt=0;return [...stale.keys()].filter(id=>far||lotNear(id));});
+        readSoon(()=>{if(far)farAt=0;return far?null:[...stale.keys()].filter(lotNear);});
     }
     function readSoon(only){
         if(houseTimer)return;
@@ -584,7 +585,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const plotsKnown=()=>{const h=H();return !h?.lots||!h.server||h.loaded;};
     const unsent=()=>joined&&!guest&&!applying&&snapshot()!==synced;
     // 21.12.2026: уходят из игры сразу после перестановки — отправляем, не дожидаясь таймера.
-    const flush=()=>{markRazed();if(online&&unsent())(working?inTurn(push):push()).catch(()=>{});};
+    const flush=()=>{markRazed();tellSoon({});if(online&&unsent())(working?inTurn(push):push()).catch(()=>{});};
     globalThis.addEventListener?.('pagehide',flush);
     document.addEventListener?.('visibilitychange',()=>{if(document.visibilityState==='hidden')flush();});
     // 22.12.2026: раньше таймер отправки (700 мс) каждые 600 мс ставился заново и не срабатывал
