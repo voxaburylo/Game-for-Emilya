@@ -61,7 +61,7 @@ const FishingTackle=(()=>{
         if(!item)return 'нет';
         if(kind!=='bait'&&owned(kind,id))return true;
         // Блесну или живца не продаём, пока нет удочки, на которую они ставятся.
-        if(kind==='bait'&&!rodFor(id))return 'удочка';
+        if(kind==='bait'&&!rodFor(id))return 'rod';
         if(item.price>0&&!earth?.pay?.(item.price))return 'монеты';
         if(kind==='rod'){state.rods.push(id);state.rod=id;}
         else if(kind==='reel'){state.reels.push(id);state.reel=id;}

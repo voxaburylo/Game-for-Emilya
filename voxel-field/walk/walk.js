@@ -567,7 +567,7 @@ async function mapWalk(world,earth,poses) {
         if(point){garden.drag(point);movePlotBadge(e);}
     }
     function mapCancel(){
-        if(tapStart?.selection&&garden.selection===tapStart.selection)garden.cancel();
+        if(tapStart?.selection&&garden.selection===tapStart.selection)garden.abort();
         tapStart=null;
     }
     function mapUp(e){
@@ -1939,6 +1939,9 @@ ${bedLight('terrainPoint.y')}
             roomGoal=room&&!freeCam?(room.item.r||0)+Math.PI:null;
             if(roomGoal!==null){pitch=Math.max(pitch,.5);}
         }
+        if(aimAt&&!room&&!freeCam){
+            const p=resident.position;roomGoal=Math.atan2(aimAt.x-p.x,aimAt.z-p.z);aimAt=null;
+        }
         if(roomGoal===null)return false;
         if(touching){roomGoal=null;return false;}
         const turn=Math.atan2(Math.sin(roomGoal-yaw),Math.cos(roomGoal-yaw));
@@ -1972,6 +1975,9 @@ ${bedLight('terrainPoint.y')}
       #build-camera .bc-wide{grid-column:span 2;flex-direction:column;gap:1px;min-height:50px}
       #build-camera .bc-dots{display:flex;gap:3px}#build-camera .bc-dots i{width:5px;height:5px;border-radius:50%;background:#c9d0c0;transition:background .2s}#build-camera .bc-dots i.on{background:#3d7a52}
       #build-camera button[aria-pressed=true]{background:#276b70;color:#fff;border-color:#276b70}
+      /* Телефон: кнопки камеры одним рядом под верхней строкой, а не столбиком поверх дома (22.12.2026) */
+      @media (max-width:480px){#build-camera{grid-template-columns:repeat(5,1fr)}
+        #build-camera button{min-height:44px}#build-camera .bc-wide{grid-column:auto;min-height:44px;gap:2px}#build-camera .bc-wide>span:first-child>span{display:none}}
       @media (max-height:460px){#build-camera button{min-height:36px}#build-camera .bc-wide{min-height:40px}#build-camera .bc-wide span{display:none}}`;
     document.head.append(camCss);
     function paintCamPanel(){
@@ -2007,17 +2013,19 @@ ${bedLight('terrainPoint.y')}
     function bottomCover(){
         let top=innerHeight;
         for(const id of ['bm','build-bar','furn-bar','decor-bar']){
-            const el=document.getElementById(id);if(!el||el.hidden||el.classList.contains('bm-leaving'))continue;
+            const el=document.getElementById(id);if(!el||el.hidden||el.classList.contains('bm-leaving')||el.matches('.at-item,.at-below'))continue;   // значки у самой вещи — не нижняя панель
             const r=el.getBoundingClientRect();if(r.height&&r.width>innerWidth*.3&&r.top>innerHeight*.35)top=Math.min(top,r.top);
         }
         return Math.max(0,innerHeight-top);
     }
     function updateBuildCamera(dt){
         camPanel.hidden=!freeCam;
-        // сдвиг запоминаем по раскрытому меню и держим всю стройку — дом не прыгает, когда меню сворачивается
+        // Дом стоит посередине свободной части экрана. Раньше сдвиг под раскрытое меню держался всю стройку,
+        // и на телефоне дом уезжал под верхний край и кнопки камеры, а нижняя половина пустовала (22.12.2026).
+        // Пока палец тянет рамку или вещь, картинка не двигается.
         // Measuring the panels makes the browser lay out the page: only in building mode.
-        if(freeCam){const cover=bottomCover();if(cover>keptCover||!document.getElementById('bm')?.hidden)keptCover=cover;}
-        else keptCover=0;
+        if(freeCam&&!look)keptCover=bottomCover();
+        else if(!freeCam)keptCover=0;
         const want=freeCam?Math.min(keptCover*.5,innerHeight*.22):0;
         viewShift+=(want-viewShift)*(-Math.expm1(-dt*7));if(Math.abs(want-viewShift)<.5)viewShift=want;
         const w=hostSize.w,h=Math.max(1,hostSize.h);
@@ -2195,7 +2203,7 @@ ${bedLight('terrainPoint.y')}
             target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);
         }});
     // Покупка земли у дома и участки под бизнес (land.js).
-    const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    const estate=createLand(THREE,scene,{earth,ground,world,guide,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     globalThis.walkEstate=estate;   // для проверки
     const properties=createPropertySites(THREE,scene,{earth,ground,collision,city,plan:cityPlan,position:()=>resident.position});
     const atlas=createWorldAtlas({...mapSources(earth,properties.sites),estate,shops:landRules.shops,
@@ -2216,7 +2224,27 @@ ${bedLight('terrainPoint.y')}
     // E2: стрелки на земле к цели задания и круглый значок над целью (goal-trail.js).
     // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
     const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
-    const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY):null;
+    const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY,{collision}):null;
+    // A chosen destination temporarily replaces the automatic town hint.
+    let guided=null;
+    // Камера один раз плавно повернётся к цели: стрелки должны быть впереди, а не за спиной.
+    let aimAt=null;
+    function guide(spot,picture,radius){
+        if(!goalTrail)return;
+        // Без места — снять свой указатель (мешок уже сдан в другую урну).
+        if(!spot){if(guided&&(!picture||guided.picture===picture)){guided=null;goalTrail.hide();}return;}
+        guided={spot,picture,radius};
+        questTarget=null;
+        goalTrail.show(spot,{picture});
+    }
+    function updateGuide(p){
+        const {spot,picture,radius}=guided;
+        if(Math.hypot(spot.x-p.x,spot.z-p.z)<=radius){
+            guided=null;goalTrail.hide();return;
+        }
+        if(goalTrail.target?.x!==spot.x||goalTrail.target?.z!==spot.z)goalTrail.show(spot,{picture});
+        goalTrail.update(p);
+    }
     // Задание «Город»: «Зайди в магазин / в кафе» — стрелки к двери, когда житель в городе.
     const questDoors={'inside:🛒':['shop','../ui/toys/bag.webp'],'inside:☕':['cafe','../ui/toys/dish.webp']};
     let questTarget=null;
@@ -2233,7 +2261,9 @@ ${bedLight('terrainPoint.y')}
         if(questTarget!==door){questTarget=door;goalTrail.show(spot,{picture:want[1]});}
         goalTrail.update(p);
     }
-    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),trail:goalTrail});
+    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),trail:goalTrail,aim:t=>aimAt=t});
+    globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
+    const lockers=createLockers({plan:cityPlan,jobs:oddJobs,height:ground,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
@@ -2253,7 +2283,7 @@ ${bedLight('terrainPoint.y')}
     const appliances=createAppliances(services,{scene,furniture,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.cityServices={services,clinic,police,appliances};   // для проверки и для других частей игры
     // Мусор у дорог и в лесу, урны города и свалка за городом (litter.js).
-    const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,
+    const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,guide,
         pickupRoute,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     // Грибы на «Грибной горе» (mushrooms.js).
@@ -2311,7 +2341,7 @@ ${bedLight('terrainPoint.y')}
         if(e.pointerId===centerPointer){centerPointer=null;centerDrive.click();}
     };
     document.body.append(centerDrive);
-    const careers=createProfessionPanel({earth,city,tractor,services,person,stop:()=>{stopInput();target=null;},
+    const careers=createProfessionPanel({earth,city,tractor,services,person,guide,stop:()=>{stopInput();target=null;},
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     const propertyMenu=createPropertyMenu({earth,estate,homestead,sites:properties,quarries:gate,
         pickHome:()=>homePicker.show(),rest:()=>globalThis.Mood?.sleep(),
@@ -2389,6 +2419,32 @@ ${bedLight('terrainPoint.y')}
         if(base||terrainPoint)return base||terrainPoint;
         return ray.intersectObjects(wilderness.lands,false)[0]?.point||null;
     }
+    // Стену ведём в плоскости той высоты, за которую её взяли (стрелка или место на стене).
+    // Точка на земле за стеной убегала вперёд пальца, и стена прыгала (22.12.2026).
+    const gripPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0),gripHit=new THREE.Vector3();
+    function gripPoint(e,y){
+        const r=canvas.getBoundingClientRect();
+        ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
+        gripPlane.constant=-y;
+        return ray.ray.intersectPlane(gripPlane,gripHit)?{x:gripHit.x,z:gripHit.z}:null;
+    }
+    // Что взяли пальцем: стрелку сдвига (с запасом вокруг неё) или саму стену.
+    function wallGrip(e,point){
+        const r=canvas.getBoundingClientRect(),at=new THREE.Vector3(),o=ray.ray.origin,d=ray.ray.direction;
+        let best=null,near=e.pointerType==='mouse'?20:32;
+        for(const h of garden.handles||[]){
+            const y=h.deck+(globalThis.loweredWalls?.has(h.key)?.6:1.35);
+            at.set(h.x,y,h.z).project(camera);if(at.z>=1)continue;
+            const far=Math.hypot(r.left+(at.x+1)/2*r.width-e.clientX,r.top+(1-at.y)/2*r.height-e.clientY);
+            if(far<near){near=far;best={point:{x:h.x,z:h.z,y:h.deck,handle:h.key,width:1},y};}
+        }
+        if(!best&&point?.width!==undefined){
+            const along=point.width>point.depth,k=along?'z':'x',t=(point[k]-o[k])/d[k],y=o.y+t*d.y;
+            if(Number.isFinite(y)&&t>0)best={point,y};
+        }
+        if(best)best.point.grip=gripPoint(e,best.y);
+        return best;
+    }
     const camFocus=new THREE.Vector3();
     let freeCam=false,buildZoom=1.7,walkPitch=pitch;
     // Режим разработчика: владелец строит город (city-editor.js).
@@ -2404,8 +2460,10 @@ ${bedLight('terrainPoint.y')}
             minX=Math.min(minX,c.x);maxX=Math.max(maxX,c.x);
             minZ=Math.min(minZ,c.z);maxZ=Math.max(maxZ,c.z);
         }
-        const {x,z}=level,span=Math.max(maxX-minX,maxZ-minZ)+4;
-        return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(span/7,1.3,3.4)};
+        const {x,z}=level,size=Math.max(maxX-minX,maxZ-minZ);
+        // На телефоне экран узкий: отъезжаем так, чтобы дом с краями поместился и по ширине (22.12.2026).
+        const wide=(size+3)/(18*Math.tan(camera.fov*Math.PI/360)*Math.max(.3,camera.aspect));
+        return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(Math.max((size+4)/7,wide),1.3,3.4)};
     }
     // Выделение на огороде (посев, полив, сбор): камера над огородом, а не над домом.
     function gardenSite(p){
@@ -2443,6 +2501,27 @@ ${bedLight('terrainPoint.y')}
         ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
         return {ray,hit:ray.intersectObjects([land,...wilderness.lands],false)[0]};
     }
+    // Та же проекция ствола, что у treeFade в шейдере леса. Проверяем
+    // только при прямом попадании в мусор, без чтения пикселей с GPU.
+    function fadedTree({object,instanceId}){
+        const box=object.geometry.boundingBox;
+        const matrix=new THREE.Matrix4();
+        object.getMatrixAt(instanceId,matrix);
+        const crown=.38*Math.max(box.max.x-box.min.x,box.max.z-box.min.z);
+        const reach=crown*new THREE.Vector3().setFromMatrixColumn(matrix,0).length()+.45;
+        matrix.premultiply(object.matrixWorld).premultiply(camera.matrixWorldInverse);
+        const low=new THREE.Vector3(0,box.min.y+.6,0).applyMatrix4(matrix);
+        const high=new THREE.Vector3(0,box.max.y-.4,0).applyMatrix4(matrix);
+        const depth=-(low.z+high.z)*.5,s=sightTarget.value;
+        const a=new THREE.Vector2(low.x,low.y).divideScalar(Math.max(.3,-low.z));
+        const ab=new THREE.Vector2(high.x,high.y).divideScalar(Math.max(.3,-high.z)).sub(a);
+        const delta=new THREE.Vector2(-s.x,-s.y).divideScalar(Math.max(.3,s.z)).sub(a);
+        const t=clamp(delta.dot(ab)/Math.max(1e-5,ab.lengthSq()),0,1);
+        const miss=delta.addScaledVector(ab,-t).length()*Math.max(.3,depth);
+        const smooth=THREE.MathUtils.smoothstep;
+        return Math.max((1-smooth(miss,.7*reach,1.25*reach))*smooth(s.z-depth,.4,1.6),
+            1-smooth(depth,1.2,3))>.01;
+    }
     function lookDown(e){
         // мышь в стройке: правая кнопка — крутить и наклонять, средняя или пробел + левая — двигать
         if(freeCam&&!cityDev.active&&e.pointerType==='mouse'&&(e.button===2||e.button===1||(e.button===0&&spaceHeld))){
@@ -2456,8 +2535,9 @@ ${bedLight('terrainPoint.y')}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
         look={x:e.clientX,y:e.clientY,moved:0,cameraOnly:!!(input.forward||input.right)};
         if(garden.enabled&&!camPan){
-            const point=fieldPoint(e);
-            if(!point||garden.begin(point)===false){look=null;return;}
+            let point=fieldPoint(e);
+            const grip=wallGrip(e,point);if(grip){point=grip.point;if(point.grip)look.gripY=grip.y;}
+            if(!point||garden.begin(point)===false){look=null;movePlotBadge(e);return;}
             look.plot=point;look.selection=garden.selection;
             movePlotBadge(e);
         }
@@ -2490,7 +2570,7 @@ ${bedLight('terrainPoint.y')}
             if(!garden.selection||garden.selection!==look.selection)return;
             if(!look.dragging&&Math.hypot(dx,dy)<7)return;
             look.dragging=true;
-            const point=fieldPoint(e);
+            const point=look.gripY===undefined?fieldPoint(e):gripPoint(e,look.gripY);
             if(point){garden.drag(point);movePlotBadge(e);}
             return;
         }
@@ -2524,7 +2604,7 @@ ${bedLight('terrainPoint.y')}
             }
             // Даже при тапе проверяем попадание по земле, но до порога свайпа
             // сохраняем точку нажатия, чтобы не захватить соседнюю клетку.
-            const point=garden.enabled&&!camPan&&fieldPoint(e);
+            const point=garden.enabled&&!camPan&&(start.gripY===undefined?fieldPoint(e):gripPoint(e,start.gripY));
             if(!point){garden.cancel();return;}
             const tap=!start.dragging&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<7;
             garden.finish(tap?start.plot:point);return;
@@ -2580,6 +2660,7 @@ ${bedLight('terrainPoint.y')}
             if(!garden.building&&tractor.tap(ray)){look=null;return;}
             // A wall also covers the ground behind it. Do not offer to walk through it.
             if(garden.building||wallBetween){look=null;return;}
+            if(lockers.tap(ray,resident.position,hit?.distance)){look=null;return;}
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
             if(foundation&&!garden.axeMode){life.open(foundation,e);look=null;return;}
             const marker=float.position.clone().project(camera);
@@ -2591,12 +2672,14 @@ ${bedLight('terrainPoint.y')}
                 waterPlane.constant=-riverLevel;
             }
             if(!garden.axeMode&&orchard.tap(ray,hit,resident.position,e)){look=null;return;}
-            const treeHit=ray.intersectObjects(treeMeshes,false).find(v=>{
+            const treeHits=ray.intersectObjects(treeMeshes,false);
+            const standing=v=>{
                 if(hit&&v.distance>hit.distance+.1)return false;
                 const [x,z]=v.object.userData.trunks[v.instanceId];return !!earth.treeAt(x,z);
-            });
+            };
+            const treeHit=treeHits.find(standing);
             let tree=treeHit?treeHit.object.userData.trunks[treeHit.instanceId]:null;
-            let nearest=treeHit?.distance??hit?.distance??Infinity;
+            let nearest=treeHit?.distance??hit?.distance??Infinity,willow=Infinity;
             for(const cell of earth.landscape.values()){
                 if(cell.type!=='willow')continue;
                 const base=new THREE.Vector3(cell.x,ground(cell.x,cell.z),cell.z);
@@ -2604,13 +2687,17 @@ ${bedLight('terrainPoint.y')}
                 const onRay=new THREE.Vector3();
                 const gap=ray.ray.distanceSqToSegment(base,top,onRay);
                 const distance=ray.ray.origin.distanceTo(onRay);
-                if(gap<.3*.3&&distance<nearest){nearest=distance;tree=[cell.x,cell.z];}
+                if(gap<.3*.3){
+                    willow=Math.min(willow,distance);
+                    if(distance<nearest){nearest=distance;tree=[cell.x,cell.z];}
+                }
             }
             if(!tree&&hit&&earth.treeAt(Math.round(hit.point.x),Math.round(hit.point.z)))tree=[Math.round(hit.point.x),Math.round(hit.point.z)];
             const pile=logs.pick(ray,nearest)||(hit&&earth.pileAt(hit.point.x,hit.point.z));
             if(pile){garden.pickup(pile);look=null;return;}
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
-            if(!tree&&!nearFloat&&litter.tap(ray,hit,resident.position)){look=null;return;}
+            const visible=distance=>distance<willow&&!treeHits.some(v=>v.distance<distance&&standing(v)&&!fadedTree(v));
+            if(!nearFloat&&litter.tap(ray,hit,resident.position,tree?visible:null)){look=null;return;}
             if(!tree&&!frozen&&!nearFloat&&berries.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!frozen&&!nearFloat&&mushrooms.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!frozen&&!nearFloat&&flowers.tap(ray,hit,resident.position)){look=null;return;}
@@ -2625,13 +2712,17 @@ ${bedLight('terrainPoint.y')}
     }
     function lookCancel(){
         if(look?.furn)furniture.drop?.();
-        if(look?.selection&&garden.selection===look.selection)garden.cancel();
+        if(look?.selection&&garden.selection===look.selection)garden.abort();
         look=null;
     }
+    let pinchTwist=0;
     const sceneTouched=bindScenePointers(canvas,{down:lookDown,move:lookMove,up:lookUp,cancel:lookCancel},(dx,dy,twist,zoom)=>{
         if(freeCam){
             focusGoal=null;yawGoal=null;
-            panBy(dx,dy);yaw+=twist;adjustZoom(1/zoom);
+            // Щипок почти всегда чуть крутит пальцы. Поворачиваем только при явном повороте, а потом
+            // встаём вдоль участка: под углом «квадрат» пальцем выходит узкой полосой (T3 №17).
+            pinchTwist+=twist;const turning=Math.abs(pinchTwist)>.2;
+            panBy(dx,dy);if(turning)yaw+=twist;adjustZoom(1/zoom);
             hint.hidden=true;return;
         }
         turnView(dx,dy,twist);
@@ -2641,6 +2732,15 @@ ${bedLight('terrainPoint.y')}
         input.release();keys.clear();spaceHeld=false;
         sceneTouched.cancel();motionState.stop();
     }
+    for(const type of ['pointerup','pointercancel'])canvas.addEventListener(type,()=>{
+        if(freeCam&&!cityDev.active&&Math.abs(pinchTwist)>.2)yawGoal=squareYaw(yaw);
+        pinchTwist=0;
+    });
+    // Точка мира → точка экрана: подсказка-рука (kid-guide.js) встаёт прямо над фундаментом.
+    globalThis.buildScreen=(x,y,z)=>{
+        const v=new THREE.Vector3(x,y,z).project(camera),r=canvas.getBoundingClientRect();
+        return freeCam&&v.z<1?{x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height}:null;
+    };
     bindWalkKeys(keys,()=>{
         if(!garden.building&&!freeCam){
             target=null;garden.cancel();fishing.interrupt();
@@ -2926,8 +3026,10 @@ ${bedLight('terrainPoint.y')}
         perf?.part(1);
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
-        oddJobs.update(p);
-        if(!oddJobs.active&&goalTrail)questTrail(p);
+        oddJobs.update(p,!!guided);
+        lockers.update(p,dt,tractor.driving||ride.riding||!!city.room||garden.building);
+        if(guided)updateGuide(p);
+        else if(!oddJobs.active&&goalTrail)questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);

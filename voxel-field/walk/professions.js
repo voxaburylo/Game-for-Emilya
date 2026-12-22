@@ -2,17 +2,21 @@
 // Each action builds a draft for one family. The whole draft and the wallet
 // travel through the same earth.save, including the last step of a contract.
 const Professions=(()=>{
+    // Оплата — GameBalance.professions (prices.js); без него те же числа.
+    const wage=globalThis.GameBalance?.professions||{level:{farmer:2,builder:1,driver:1/3,doctor:1/3,cook:1/3},
+        driver:{trip:24,step:4,master:8},doctor:{room:8,call:14,call4:3,call7:6,master:5},
+        cook:{dish:17,step:1,heat:2,star:1,tip4:1,tip7:2,master:2,food:[6,5,4,3]}};
     const roles={
         farmer:['Фермер','🚜','#347149','Соломенная шляпа','Плуг · сеялка · серп',
             ['Трактор','Семена дешевле на ₵ 1','Второе поле','Быстрый рост','Двойная сеялка','Третье поле','Урожай +2','Парная жатка','Бесплатные семена','Урожай +4']],
         builder:['Строитель','🏗️','#965027','Каска','Нивелир · ковш · кран',
             ['План участка','Материалы дешевле на ₵ 2','Широкий ковш','Экономная доставка','Парная заливка','Парная кладка','Скидка ₵ 5','Секции крыши','Бесплатные материалы','Премия за объект ₵ 20']],
         driver:['Дальнобойщик','🚚','#385e97','Кепка водителя','Грузовик · лебёдка · домкрат',
-            ['Аренда','Бак +2 л','Бережная подвеска','Аренда за ₵ 3','Ремонт за ₵ 2','Бак +5 л','Страховка груза','Бесплатная заправка','Усиленные колёса','Премия за рейс ₵ 25']],
+            ['Аренда','Бак +2 л','Бережная подвеска','Аренда за ₵ 3','Ремонт за ₵ 2','Бак +5 л','Страховка груза','Бесплатная заправка','Усиленные колёса','Премия за рейс ₵ '+wage.driver.master]],
         doctor:['Врач','🩺','#167875','Медицинская шапочка','Фонендоскоп · термометр · скорая',
-            ['Приём','Быстрый осмотр','Запас топлива','Выезд +₵ 6','Экспресс-осмотр','Усиленная скорая','Выезд +₵ 12','Мгновенный осмотр','Бесплатная заправка','Премия за смену ₵ 15']],
+            ['Приём','Быстрый осмотр','Запас топлива','Выезд +₵ '+wage.doctor.call4,'Экспресс-осмотр','Усиленная скорая','Выезд +₵ '+wage.doctor.call7,'Мгновенный осмотр','Бесплатная заправка','Премия за выезд ₵ '+wage.doctor.master]],
         cook:['Повар','🍳','#993e52','Колпак','Нож · плита · поднос',
-            ['Кухня','Скидка ₵ 1','Уверенный огонь','Чаевые +₵ 3','Скидка ₵ 3','Быстрый нагрев','Чаевые +₵ 7','Запас времени','Скидка ₵ 5','Блюдо дня +₵ 12']]
+            ['Кухня','Скидка ₵ 1','Уверенный огонь','Чаевые +₵ '+wage.cook.tip4,'Скидка ₵ 2','Быстрый нагрев','Чаевые +₵ '+wage.cook.tip7,'Запас времени','Скидка ₵ 3','Блюдо дня +₵ '+wage.cook.master]]
     };
     const crops={carrot:'🥕',tomato:'🍅',wheat:'🌾'};
     const cropNames={carrot:'Морковь',tomato:'Томат',wheat:'Пшеница'};
@@ -83,7 +87,7 @@ const Professions=(()=>{
                     bonus:0,fees:0,route,fuel:12,wear:0};
             }
             function finish(label,base){
-                const pay=Math.max(1,base+j.bonus+2*(l-1)-j.fees);
+                const pay=Math.max(1,base+j.bonus+Math.floor((l-1)*wage.level[id]+1e-9)-j.fees);
                 v.reward=pay;
                 option('finish',label+' · +₵ '+pay,()=>{
                     r.done++;r.job=null;amount=-pay;
@@ -159,8 +163,8 @@ const Professions=(()=>{
                 const size=6+3*(r.fields-1),cost=[12,40,65][r.fields];
                 v.stats=['🚜 Поля '+r.fields+' / '+cap,...r.stock.map((a,i)=>crops[ingredients[i]]+' '+a)];
                 if(!j){
-                    if(r.fields<cap)option('field','🌱 Купить поле '+(r.fields+1),()=>r.fields++,cost);
-                    if(!r.fields){v.hint='Купи первое поле. Трактор и инвентарь входят в стоимость.';return;}
+                    if(r.fields<cap)option('field','🌱 Взять поле '+(r.fields+1),()=>r.fields++,cost);
+                    if(!r.fields){v.hint='Возьми первое поле. Трактор и инвентарь входят в стоимость.';return;}
                     v.hint='Выбери контракт. Для поставки нужно 6 единиц со склада.';
                     ingredients.forEach((c,i)=>option('order'+i,crops[c]+' '+orders[id][i]+' · '+cropNames[c],()=>{
                         const a=start(i,r.stock[i]>=6?'sell':'plough');a.grid=Array(size).fill(0);
@@ -253,7 +257,7 @@ const Professions=(()=>{
                     },r.truck?0:l>=4?3:7));
                 }else{
                     v.hint='Груз принят. Расходы в пути ₵ '+j.fees;
-                    finish('📦 Получить оплату',35+k*10+(l===10?25:0));
+                    finish('📦 Получить оплату',wage.driver.trip+k*wage.driver.step+(l===10?wage.driver.master:0));
                 }
             }
             function medical(){
@@ -289,17 +293,17 @@ const Professions=(()=>{
                     }:null}));
                 }else{
                     v.hint='«Мне уже лучше, спасибо!»';
-                    finish('📋 Закрыть карту',12+(j.field?24+(l>=7?12:l>=4?6:0):0)+(l===10?15:0));
+                    finish('📋 Закрыть карту',wage.doctor.room+(j.field?wage.doctor.call+(l>=7?wage.doctor.call7:l>=4?wage.doctor.call4:0)+(l===10?wage.doctor.master:0):0));
                 }
             }
             function kitchen(){
-                const price=l>=9?1:l>=5?3:l>=2?5:6;
+                const pay=wage.cook,price=pay.food[l>=9?3:l>=5?2:l>=2?1:0];
                 const dishes=['🍲','🍕','🍞'];
-                v.stats=[r.stars?'⭐'.repeat(r.stars)+' Мой ресторан':'☕ Кафе','🧾 '+r.done+' заказов'];
+                v.stats=[r.stars?'⭐'.repeat(r.stars)+' Место повара':'☕ Кафе','🧾 '+r.done+' заказов'];
                 if(!j){
                     v.hint='Прими заказ. Для блюда можно купить продукты или взять их с фермы и из огорода.';
                     orders[id].forEach((name,i)=>option('order'+i,dishes[i]+' '+name,()=>start(i,'buy')));
-                    if(r.stars<3)option('upgrade',['🏡 Открыть свой ресторан','🪑 Добавить столики','🌷 Открыть террасу'][r.stars],()=>r.stars++,[35,70,115][r.stars]);
+                    if(r.stars<3)option('upgrade',['🍳 Новая плита для работы','🔪 Хорошие ножи','🧑‍🍳 Фартук шеф-повара'][r.stars],()=>r.stars++,[35,70,115][r.stars]);
                     return;
                 }
                 const recipe=recipes[k],dish=dishes[k],item=recipe[j.n];
@@ -326,7 +330,7 @@ const Professions=(()=>{
                     option('heat','🔥 Снять с огня',()=>{
                         const elapsed=now-j.time;
                         if(elapsed<warm)return say('Ещё немного. Дождись зелёной зоны.');
-                        if(elapsed<=end)j.bonus=4;
+                        if(elapsed<=end)j.bonus=wage.cook.heat;
                         go('serve');
                     });
                 }else if(stage==='serve'){
@@ -336,8 +340,8 @@ const Professions=(()=>{
                         go('finish');
                     }}));
                 }else{
-                    v.hint='«Очень вкусно!» '+(j.bonus?'За точный нагрев +₵ 4.':'')+' Доход ресторана +₵ '+r.stars*5;
-                    finish('🧾 Рассчитать гостя',24+k*2+r.stars*5+(l>=7?7:l>=4?3:0)+(l>=10?12:0));
+                    v.hint='«Очень вкусно!» '+(j.bonus?'За точный нагрев +₵ '+pay.heat+'.':'')+' За звёзды кухни +₵ '+r.stars*pay.star;
+                    finish('🧾 Рассчитать гостя',pay.dish+k*pay.step+r.stars*pay.star+(l>=7?pay.tip7:l>=4?pay.tip4:0)+(l>=10?pay.master:0));
                 }
             }
             if(stage==='road')route();

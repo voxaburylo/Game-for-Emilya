@@ -88,9 +88,15 @@ function clinicVisits({services,city,earth,health,pets,shift,react,message,playe
             action();
         },primary]));
         v.panel=services.panel;
+        // Все кнопки с картинкой — показываем плитками, как в пожарной.
+        box?.querySelector('.svc-acts')?.classList.toggle('svc-tiles',actions.every(a=>a[3]));
         box?.querySelectorAll('.svc-acts button').forEach((button,i)=>{
             const art=actions[i][3];
             if(!art)return;
+            if(art==='door'){
+                button.insertAdjacentHTML('afterbegin','<svg viewBox="0 0 40 40" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 34H8V6h10"/><path d="M17 20h18M29 13l7 7-7 7"/></svg>');
+                return;
+            }
             const picture=document.createElement('img');
             picture.alt='';
             picture.src=art==='hero'?ResidentChoice.card.portrait:'../ui/toys/'+art+'.webp';
@@ -117,9 +123,9 @@ function clinicVisits({services,city,earth,health,pets,shift,react,message,playe
         if(v.station==='counter'){
             actions.push(['Смена помощника врача · ₵ '+shiftPay,()=>{
                 visit=null;shift();
-            }]);
+            },false,'ambulance']);
         }
-        actions.push(['Закрыть',cancel]);
+        actions.push(['Закрыть',cancel,false,'door']);
         const title={counter:'Регистратура',exam:'Кабинет врача',vet:'Ветеринар'}[v.station];
         const complaint=health.unwell?health.label+'.':'Можно пройти профилактический осмотр.';
         const text=v.station==='vet'?(others.length?'Кому нужна помощь?':'Больных питомцев нет.'):
@@ -216,6 +222,11 @@ function createClinic(services,{city,earth,message,react,player,move}){
 
     // ---------- the badge on screen ----------
     const css=document.createElement('style');css.textContent=`
+.svc-acts.svc-tiles{grid-auto-rows:1fr;grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.svc-tiles button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:140px;padding:10px 6px;text-align:center}
+.svc-tiles button .clinic-patient{width:78px;height:78px;margin:0}
+.svc-tiles button img[src*="toys/"]{border-radius:0;object-fit:contain}
+.svc-tiles button svg{width:56px;height:56px}
 .svc-acts .clinic-patient{width:34px;height:34px;object-fit:cover;border-radius:50%;vertical-align:middle;margin:-5px 9px -5px 0}
 #health-badge{position:fixed;z-index:3;left:var(--inset-l,max(10px,env(safe-area-inset-left)));top:calc(var(--top,max(10px,env(safe-area-inset-top))) + 58px);
  display:flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:7px 13px 7px 9px;min-height:40px;background:#fff4d6;color:#5a3d12;

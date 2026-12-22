@@ -16,7 +16,7 @@ function litterDumpClear(x,z,m=0){
     return Math.abs(u)<D.w/2+1+m&&Math.abs(v)<D.d/2+2.5+m;
 }
 
-function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute,message,react}){
+function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute,message,react,guide=()=>{}}){
     const storage='riverside.walk.litter.v1',hintKey='riverside.walk.litter.hint';
     const loader=THREE.GLTFLoader?new THREE.GLTFLoader():null;
     const kinds={
@@ -205,8 +205,25 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     const chip=document.createElement('button');chip.type='button';chip.id='litter-bag';chip.className='ui-chip';
     chip.style.cssText='position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 86px);z-index:6;border-radius:999px;min-height:34px;padding:5px 13px;font-size:14px';
     document.body.append(chip);
-    chip.onclick=()=>message(st.bag.length?'В мешке '+st.bag.length+' из '+litterBagSize+'. Отнеси к урне в городе (₵ '+litterBinPay+' за штуку) или на свалку у дороги на «Ольховая слобода» (₵ '+litterDumpPay+'). Место сдачи отмечено жёлтым кругом.':'Мешок пустой.');
-    function renderChip(){chip.style.display=st.bag.length||st.job?'':'none';chip.textContent='🗑 Мусор '+st.bag.length+'/'+litterBagSize+(st.job?' · уборка '+st.job.got+'/'+litterJobNeed:'');}
+    // Указатель (стрелки на земле, goal-trail.js): к ближней урне или свалке, а с пустым мешком — к мусору.
+    const binPic='../ui/toys/bin.webp',bagPic='../ui/toys/bag.webp';
+    let here=null,led=false;
+    function dropSpot(p){
+        let best={x:gate.x,z:gate.z},d=Math.hypot(gate.x-p.x,gate.z-p.z);
+        for(const b of bins()){const g=Math.hypot(b.x-p.x,b.z-p.z);if(g<d){d=g;best=b;}}
+        return {x:best.x,z:best.z};
+    }
+    function lead(){
+        if(!here)return;
+        if(st.bag.length)return guide(dropSpot(here),binPic,1.4);
+        const s=nearest(here.x,here.z,Infinity);
+        if(s)guide({x:s.x,z:s.z},bagPic,2);
+    }
+    chip.onclick=()=>{const menu=document.getElementById('life-menu');if(menu)menu.open=false;lead();tell();};
+    const tell=()=>message(st.bag.length?'В мешке '+st.bag.length+' из '+litterBagSize+'. Отнеси к урне в городе (₵ '+litterBinPay+' за штуку) или на свалку у дороги на «Ольховая слобода» (₵ '+litterDumpPay+'). Место сдачи отмечено жёлтым кругом.':'Мешок пустой.');
+    function renderChip(){chip.style.display=st.bag.length||st.job?'':'none';chip.textContent=st.bag.length+' / '+litterBagSize;
+        chip.setAttribute?.('data-full',String(st.bag.length>=litterBagSize));
+        chip.title='Мешок с мусором '+st.bag.length+' / '+litterBagSize+(st.job?' · уборка '+st.job.got+' / '+litterJobNeed:'');chip.setAttribute?.('aria-label',chip.title);}
     renderChip();
 
     // ---------- подработка «Уборка» на доске объявлений ----------
@@ -232,7 +249,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     function deliver(where,load){
         const n=load===undefined?st.bag.length:load,each=where==='dump'?litterDumpPay:litterBinPay;
         if(!n||!earth.pay(-n*each))return false;
-        if(load===undefined)st.bag=[];
+        if(load===undefined){st.bag=[];led=false;guide(null,binPic);}
         let text=(load===undefined?'Мусор сдан: ':'Прицеп разгружен: ')+n+' шт. · +₵ '+n*each;
         if(st.job){
             st.job.got=Math.min(litterJobNeed,st.job.got+n);
@@ -262,6 +279,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     // Забрать только то, что помещается в прицеп. Без лимита отдаём весь мешок.
     function takeBag(max=st.bag.length){
         const taken=st.bag.splice(0,max);
+        if(taken.length&&st.bag.length<litterBagSize){led=false;guide(null,binPic);}
         if(taken.length){save();renderChip();}
         return taken;
     }
@@ -270,14 +288,16 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     let pending=null,picking=null,approach=null,hinted=false;
     try{hinted=!!localStorage.getItem(hintKey);}catch{}
     function nearest(x,z,limit){let best=null,d=limit;for(const s of spots){if(!s.obj)continue;const g=Math.hypot(s.x-x,s.z-z);if(g<d){d=g;best=s;}}return best;}
-    function tap(ray,hit,from){
+    function tap(ray,hit,from,visible){
         const objs=spots.filter(s=>s.obj).map(s=>s.obj);
         const direct=ray.intersectObjects(objs,true)[0];
         let s=null;
-        if(direct&&(!hit||direct.distance<hit.distance+.5)){let o=direct.object;while(o&&!o.userData.litter)o=o.parent;s=o?.userData.litter||null;}
-        else if(hit)s=nearest(hit.point.x,hit.point.z,.8);
+        if(direct&&(!hit||direct.distance<hit.distance+.5)){
+            if(visible&&!visible(direct.distance))return false;
+            let o=direct.object;while(o&&!o.userData.litter)o=o.parent;s=o?.userData.litter||null;
+        }else if(hit&&!visible)s=nearest(hit.point.x,hit.point.z,.8); // Рядом с деревом нужно попасть в сам предмет.
         if(!s)return false;
-        if(st.bag.length>=litterBagSize){message('Мешок полон. Отнеси мусор к урне в городе или на свалку.');return true;}
+        if(st.bag.length>=litterBagSize){message('Мешок полон. Отнеси мусор к урне в городе или на свалку.');lead();return true;}
         approach=pickupRoute(from,s.x,s.z,.41);
         pending=approach?s:null;picking=null;
         return true;
@@ -285,6 +305,9 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     let lastCheck=0,lastNear=0;
     function update(p,dt,busy){
         refreshSign?.();
+        here=p;
+        // Мешок полон — стрелки сами ведут к урне (в меню заглядывать не нужно).
+        if(!led&&!picking&&st.bag.length>=litterBagSize){led=true;lead();}
         const now=Date.now();
         // Мусор возвращается: раз в 5 секунд проверяем, не пора ли.
         if(now-lastCheck>5000){lastCheck=now;for(const s of spots)if(!s.obj&&present(s))show(s);}

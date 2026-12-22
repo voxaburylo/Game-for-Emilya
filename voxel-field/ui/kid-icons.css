@@ -10,6 +10,9 @@
 [data-art="kid-garage"]{--sheet:url(../walk/icons/rooms/garage.webp)}
 [data-art="kid-clear-land"]{--sheet:url(../walk/icons/sitework/clear.webp)}
 [data-art="kid-friends"]{--sheet:url(icons/friends.webp)}
+[data-art="kid-bin"]{--sheet:url(toys/bin.webp);--grid:contain;--col:50%;--row:50%}
+/* Полный мешок с мусором: жёлтая плитка, пора к урне */
+html body #life-hud #life-menu>div.kid-grid>#litter-bag[data-art][data-full=true]{background:#ffe9a8!important;border-color:#e8a92e!important}
 /* 21.12 (T1/T8): «Горожане» — своя картинка (улица города с киоском), не два лица как у «Друзей». */
 [data-art="kid-town"]{--sheet:url(icons/town-folk.webp);--grid:contain;--col:50%;--row:50%}
 [data-art="kid-look"]{--sheet:url(icons/look.webp)}
