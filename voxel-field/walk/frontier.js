@@ -613,8 +613,9 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             }
             const stones=slopeStones(field,c);
             if(stones.length){
-                if(!scree)scree={geometry:new THREE.IcosahedronGeometry(1,0),
+                if(!scree){scree={geometry:new THREE.IcosahedronGeometry(1,0),
                     material:new THREE.MeshLambertMaterial({map:templates.get('wild_rock').material.map,color:0xe8e5dc})};
+                    globalThis.WorldWeather?.patchSnow?.(scree.material);}
                 patches.set('scree',stones);
             }
             for(const [type,plants] of patches){

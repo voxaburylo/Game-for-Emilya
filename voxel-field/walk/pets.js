@@ -13,8 +13,9 @@
 //  - нажми на питомца — откроется окно: покормить, поиграть, погладить,
 //    «Идём со мной» / «Домой», переименовать;
 //  - если долго не кормить и не играть, питомец заболеет (вылечит врач, clinic.js);
-//  - если убежать от питомца далеко, он потеряется в лесу (найдёт полиция, police.js,
-//    или найди сам и нажми на него).
+//  - «Идём со мной» — питомец бежит следом. Уехал на машине или вернулся «Додому» —
+//    он едет с тобой и появляется рядом, когда ты остановишься. Потеряться может, только
+//    если уйти далеко пешком, а он где-то застрял (найдёт полиция, police.js, или найди сам).
 //
 // Модели (реалистичные, Sketchfab CC BY, авторы в models/CREDITS.md):
 //   кошка — models/pet-cat.glb (сфинкс, свои анимации ходьбы, бега, прыжка);
@@ -41,6 +42,7 @@ const petRules=Object.freeze({max:3,foodPack:5,foodPrice:15,bowlPortions:3,
     hunger:1.1,boredom:1.4,tiredness:.9,rest:5,lonely:.25,
     sickAfter:5,           // минут подряд в плохом состоянии — и питомец заболел
     lostAt:38,             // м: так далеко убежать от питомца, который идёт за тобой, — потеряется
+    rideSpeed:5,           // м/с: так быстро пешком не ходят — значит, хозяин едет или перенёсся
     offlineRate:.15,offlineHours:12});
 const petCharacters={
     playful:{label:'игривый',play:1.4,sleep:.8,wander:1.1},
@@ -400,7 +402,9 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         const stopAt=last?p.goal.near:.12;
         if(d<=stopAt+.02){p.path.shift();if(!p.path.length)arrive(p,h);return;}
         const far=p.goal?.fast||d>4||p.mode==='follow'&&Math.hypot(h.x-p.x,h.z-p.z)>4;
-        const speed=(far?K.run:K.walk)*(p.sick?.55:1);
+        // Сильно отстал от хозяина — догоняет вдвое быстрее.
+        const chase=p.mode==='follow'&&!p.lost?1+Math.min(1,Math.max(0,Math.hypot(h.x-p.x,h.z-p.z)-6)/6):1;
+        const speed=(far?K.run:K.walk)*(p.sick?.55:1)*chase;
         const want=Math.atan2(dx,dz);let turn=want-p.yaw;turn=Math.atan2(Math.sin(turn),Math.cos(turn));
         p.yaw+=Math.sign(turn)*Math.min(Math.abs(turn),dt*(d<.6?10:6));
         // Сильно не туда смотрит — сначала разворот на месте, иначе кружит вокруг цели.
@@ -430,7 +434,50 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
 
     // ---------- кадр ----------
     let clock=0,saveClock=0;
+    // Как двигается хозяин: едет/перенёсся (riding) или стоит (still, секунды).
+    const lead={x:NaN,z:NaN,speed:0,riding:0,still:0};
+    function watchHero(dt,h){
+        const step=Number.isFinite(lead.x)?Math.hypot(h.x-lead.x,h.z-lead.z):0,speed=dt>0?step/dt:0;
+        lead.x=h.x;lead.z=h.z;
+        lead.speed+=(speed-lead.speed)*Math.min(1,dt*4);
+        lead.riding=step>5||lead.speed>petRules.rideSpeed?1.5:Math.max(0,lead.riding-dt);
+        lead.still=speed<.6?lead.still+dt:0;
+    }
+    // Свободное сухое место рядом с хозяином.
+    function besideHero(p,h){
+        const r=petKinds[p.kind].body,y=floor(h.x,h.z);
+        for(const d of [1.4,2.2,3.2,4.5])for(let k=0;k<10;k++){
+            const a=p.id*1.7+k*.628,x=h.x+Math.cos(a)*d,z=h.z+Math.sin(a)*d;
+            if(collision.free(x,z,r)&&Math.abs(floor(x,z)-y)<1)return {x,z};
+        }
+        return null;
+    }
+    // Хозяин уехал — питомец «ехал с ним»: ставим рядом, как только хозяин остановился.
+    function catchUp(p,h){
+        const s=besideHero(p,h);if(!s)return;
+        p.x=s.x;p.z=s.z;p.path=null;p.goal=null;p.carried=false;p.grounded=true;p.y=floor(s.x,s.z);
+        p.doing='look';p.until=now()+1500;faceTo(p,h);play(p,petKinds[p.kind].idle);dirty=true;
+    }
+    // Питомец с хозяином или ждёт на месте тоже ест из миски рядом и спит, когда устал.
+    function selfCare(p,h,heroD){
+        const following=p.mode==='follow';
+        if(p.doing==='walk')return p.caring;
+        if(p.doing==='eat'){if(now()<p.until)return true;p.doing='look';}
+        if(p.doing==='sleep'){
+            if(p.energy<98&&!(following&&heroD>4))return true;
+            p.until=0;p.doing='look';p.caring=false;
+        }
+        if(following&&(heroD>4||lead.still<4)){p.caring=false;return false;}
+        const bowl=p.food<45&&bowlFood>0?nearest(items('pet_bowl'),p.x,p.z):null;
+        if(bowl&&Math.hypot(bowl.x-p.x,bowl.z-p.z)<14&&now()>(p.tried||0)){
+            p.tried=now()+20e3;if(!p.post&&!following)p.post={x:p.x,z:p.z};
+            p.caring=true;go(p,{x:bowl.x,z:bowl.z,near:.32,then:'eat'});return true;
+        }
+        if(p.energy<22){p.caring=true;p.doing='sleep';p.until=now()+30e3;play(p,petKinds[p.kind].sleep,{hold:petKinds[p.kind].sleepAt,fade:.6});return true;}
+        p.caring=false;return false;
+    }
     function update(dt,h,treatment){
+        watchHero(dt,h);
         dt=Math.min(dt,.1);clock+=dt;saveClock+=dt;
         const minutes=dt/60;
         for(const p of pets){
@@ -457,20 +504,36 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             const bad=p.food<8||p.fun<8&&p.energy<12;
             p.bad=bad?p.bad+minutes:Math.max(0,p.bad-minutes);
             if(!p.sick&&p.bad>petRules.sickAfter){p.sick=true;p.bad=0;dirty=true;message('🤒 '+p.name+' заболел'+(K===petKinds.cat?'а':'')+'! Вызови врача в телефоне или отведи в больницу.');}
-            // потерялся: убежал от питомца, который шёл следом
-            if(p.mode==='follow'&&!p.lost&&heroD>petRules.lostAt)lose(p);
+            // Хозяин уехал или перенёсся — питомец с ним. Отстал пешком (застрял далеко) — потерялся.
+            if(p.mode==='follow'&&!p.lost){
+                if(lead.riding&&heroD>6)p.carried=true;
+                if(p.carried){if(heroD<5)p.carried=false;else if(lead.still>.6)catchUp(p,h);}
+                else if(heroD>petRules.lostAt)lose(p);
+            }
+            // Ждёт на месте, проголодался, а миска далеко — сам идёт домой, туда, где его корм.
+            if(p.mode==='stay'&&p.food<25&&!p.caring&&bowlFood>0&&items('pet_bowl').length&&p.doing!=='walk'){
+                const b=nearest(items('pet_bowl'),p.x,p.z),d=Math.hypot(b.x-p.x,b.z-p.z);
+                if(d>=14&&d<80){p.mode='home';p.post=null;p.until=0;dirty=true;message('🏠 '+p.name+' побежал'+(p.kind==='cat'?'а':'')+' домой.');}
+            }
             if(p.invited&&!p.invited())p.invited=null;
             if(p.invited){
                 faceTo(p,h);
             }else if(p.lost){
                 if(p.doing!=='walk'&&now()>p.until){const a=Math.random()*6.28;go(p,{x:p.lostX+Math.cos(a)*4,z:p.lostZ+Math.sin(a)*4,then:'look'});}
+            }else if(p.mode==='follow'&&p.carried){
+                if(p.doing==='walk'){p.path=null;p.goal=null;p.doing='look';p.until=0;play(p,K.idle);}
             }else if(p.mode==='follow'){
+                if(p.caring&&heroD>4&&p.doing==='walk'){p.caring=false;p.goal=null;}
+                if(selfCare(p,h,heroD)){}else
                 if(heroD>1.6&&(!p.goal||Math.hypot(p.goal.x-h.x,p.goal.z-h.z)>1)){go(p,{x:h.x,z:h.z,near:1.2,then:'look'});}
                 else if(heroD<=1.6&&p.doing==='walk'){p.path=null;p.goal=null;p.doing='look';p.until=now()+1500;play(p,K.idle);faceTo(p,h);}
                 else if(p.doing!=='walk'&&now()>p.until){p.doing='look';p.until=now()+2e3;play(p,K.idle);}
             }else if(p.mode==='stay'){
-                if(p.doing==='walk')arrive(p,h);
-                if(now()>p.until){p.doing='sit';p.until=now()+8e3;play(p,K.sit,{hold:K.sitAt});}
+                if(selfCare(p,h,heroD)){}
+                // Поел — обратно туда, где велели ждать.
+                else if(p.post&&p.doing!=='walk'&&now()>p.until){const q=p.post;p.post=null;if(Math.hypot(q.x-p.x,q.z-p.z)>.6){p.caring=true;go(p,{...q,near:.2,then:'look'});}}
+                else if(p.doing==='walk')arrive(p,h);
+                else if(now()>p.until){p.doing='sit';p.until=now()+8e3;play(p,K.sit,{hold:K.sitAt});}
             }else{
                 // дома: думаем, когда закончили прошлое дело
                 if(p.doing==='sleep'&&p.energy>=98)p.until=0;
@@ -533,6 +596,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
 #pet-shop button b{font-size:22px;line-height:1}#pet-shop button small{font:600 12px var(--ui-font,system-ui);color:var(--ui-muted,#5d6f62)}
 #pet-shop p{margin:0;font:600 13px var(--ui-font,system-ui);color:var(--ui-muted,#5d6f62)}
 #pet-name-dlg{border:0;border-radius:18px;padding:18px;width:min(360px,92vw);background:var(--ui-paper,#fffbf2);color:var(--ui-ink,#22362b);font-family:var(--ui-font,system-ui)}
+#pet-name-dlg .face{display:block;width:110px;height:110px;margin:0 auto 6px;object-fit:contain}
 #pet-name-dlg::backdrop{background:#0003}#pet-name-dlg h2{margin:0 0 10px;font-size:19px}
 #pet-name-dlg input{width:100%;box-sizing:border-box;font:700 17px var(--ui-font,system-ui);padding:10px 12px;border-radius:12px;border:1px solid var(--ui-line,#e2dccb);margin-bottom:10px}
 #pet-name-dlg .names{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}#pet-name-dlg .names button{border:0;border-radius:99px;padding:6px 10px;background:var(--ui-paper-2,#f3efe2);font:700 13px var(--ui-font,system-ui)}
@@ -619,9 +683,9 @@ ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</but
             }))closePanel();
             return;
         }
-        if(act==='follow'||act==='find'){p.mode='follow';p.lost=false;p.doing='look';p.until=0;dirty=true;message('🐾 '+p.name+' идёт за тобой.');}
-        if(act==='home'){p.mode='home';p.doing='look';p.until=0;go(p,{...homeSpot(p),then:'look'});dirty=true;message('🏠 '+p.name+' побежал'+(p.kind==='cat'?'а':'')+' домой.');}
-        if(act==='stay'){p.mode='stay';p.path=null;p.goal=null;p.doing='look';p.until=0;dirty=true;message('✋ '+p.name+' ждёт здесь.');}
+        if(act==='follow'||act==='find'){p.mode='follow';p.lost=false;p.post=null;p.caring=false;p.doing='look';p.until=0;dirty=true;message('🐾 '+p.name+' идёт за тобой.');}
+        if(act==='home'){p.mode='home';p.post=null;p.caring=false;p.doing='look';p.until=0;go(p,{...homeSpot(p),then:'look'});dirty=true;message('🏠 '+p.name+' побежал'+(p.kind==='cat'?'а':'')+' домой.');}
+        if(act==='stay'){p.mode='stay';p.post=null;p.caring=false;p.path=null;p.goal=null;p.doing='look';p.until=0;dirty=true;message('✋ '+p.name+' ждёт здесь.');}
         renderPanel();
     });
 
@@ -629,12 +693,14 @@ ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</but
     const nameDlg=document.createElement('dialog');nameDlg.id='pet-name-dlg';document.body.append(nameDlg);
     function askName(kind,current,done){
         const K=petKinds[kind];
-        nameDlg.innerHTML=`<h2>Как назовёшь ${current?'питомца':K.baby+'а'}?</h2><input maxlength="20" value="${esc(current||'')}" placeholder="Имя"><div class="names">${K.names.map(n=>`<button type="button">${n}</button>`).join('')}</div><button type="button" class="ok">Готово</button>`;
+        // Имя уже вписано: ребёнку, который не читает, хватит одного касания «Готово».
+        const first=current||K.names[Math.floor(Math.random()*K.names.length)];
+        nameDlg.innerHTML=`<img class="face" src="../ui/toys/${kind}.webp" alt=""><h2>${current?'Как назовёшь питомца?':kind==='cat'?'Как назовёшь котёнка?':'Как назовёшь щенка?'}</h2><input maxlength="20" value="${esc(first)}" placeholder="Имя"><div class="names">${K.names.map(n=>`<button type="button">${n}</button>`).join('')}</div><button type="button" class="ok">✓ Готово</button>`;
         const input=nameDlg.querySelector('input');
         nameDlg.querySelector('.names').onclick=e=>{if(e.target.tagName==='BUTTON')input.value=e.target.textContent;};
         const finish=()=>{const v=input.value.trim().slice(0,20)||K.names[Math.floor(Math.random()*K.names.length)];nameDlg.close();done(v);};
         nameDlg.querySelector('.ok').onclick=finish;input.onkeydown=e=>{if(e.key==='Enter')finish();};
-        nameDlg.showModal();input.focus();
+        nameDlg.showModal();if(current)input.focus();else nameDlg.querySelector('.ok').focus();
     }
 
     // ---------- зоомагазин в телефоне ----------

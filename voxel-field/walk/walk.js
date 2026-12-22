@@ -1434,6 +1434,7 @@ ${paint.bedShader}
                 n.colorSpace=THREE.NoColorSpace;n.needsUpdate=true;
                 mat.normalMap=n;mat.normalScale.setScalar(.69);mat.needsUpdate=true;
             });
+            globalThis.WorldWeather?.patchSnow?.(mat);   // зимой — шапка снега
         }
         templates.set(type,mesh);
         mesh.material.alphaToCoverage=isTree&&smoothLeaves;

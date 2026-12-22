@@ -36,6 +36,13 @@ html body [data-art="kid-remove-room"]{--sheet:url(icons/remove-room.webp)}
 html body [data-art="kid-remove-edge"]{--sheet:url(icons/remove-edge.webp)}
 /* 20.12 (F1): «Автоповорот камеры» — фотоаппарат игры и стрелка по кругу */
 html body [data-art="kid-follow"]{--sheet:url(toys/camera-follow.webp);--grid:contain;--col:50%;--row:50%}
+/* 22.12: укус крокодила — «болею» и скорая; питомцы; замёрзшая река */
+html body :is([data-art="kid-croc-bite"],[data-art="kid-cat"],[data-art="kid-dog"],[data-art="kid-pet"],[data-art="kid-ice"]){--grid:contain;--col:50%;--row:50%}
+html body [data-art="kid-croc-bite"]{--sheet:url(toys/croc-bite.webp)}
+html body [data-art="kid-cat"]{--sheet:url(toys/cat.webp)}
+html body [data-art="kid-dog"]{--sheet:url(toys/dog.webp)}
+html body [data-art="kid-pet"]{--sheet:url(toys/paw.webp)}
+html body [data-art="kid-ice"]{--sheet:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 60 60'%3E%3Cpath d='M3 40L14 20h32l11 20-9 14H12z' fill='%23bfe3f5' stroke='%23fff' stroke-width='3' stroke-linejoin='round'/%3E%3Cpath d='M12 33l12 5 6-9 12 8 10-3M24 38l-4 11' fill='none' stroke='%237fb9d8' stroke-width='2.2'/%3E%3Cg stroke='%232f86c4' stroke-width='3.2' stroke-linecap='round'%3E%3Cpath d='M30 3v22M20.500 8.500l19 11M39.500 8.500l-19 11'/%3E%3C/g%3E%3C/svg%3E")}
 
 /* ---------- Меню ☰: плитки «большая картинка + одно слово» ---------- */
 html body #life-menu>div.kid-grid{display:grid!important;grid-template-columns:repeat(3,96px);gap:6px!important;padding:10px!important;width:max-content;max-width:calc(100vw - 20px)}

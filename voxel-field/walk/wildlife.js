@@ -46,14 +46,17 @@ const forestSpecies={
 };
 // Как зовут, чем угощать (сколько доверия даёт угощение), можно ли приручить.
 // herd — с кем зверь держится вместе. trust — доверие при первой встрече.
+// Хищники едят любую речную рыбу: и из старой рыбалки, и из мини-игры (fishStock в earth.js).
+const riverFish=(trust,best=trust)=>({fish:trust,perch:trust,trout:trust,salmon:best,catfish:trust,
+    bream:trust,carp:trust,pike:trust,zander:trust,roach:trust,crucian:trust});
 const animalKinds={
-    husky:{name:'Хаски',she:false,tame:true,trust:60,herd:[],food:{fish:30,perch:30,trout:30,salmon:30,catfish:30,egg:20}},
+    husky:{name:'Хаски',she:false,tame:true,trust:60,herd:[],food:{...riverFish(30),egg:20}},
     horse:{name:'Дикая лошадь',tameName:'Лошадь',she:true,tame:true,trust:0,herd:[],food:{carrot:25,apple:20,corn:18,pear:15,wheat:12,lettuce:10,cabbage:10,strawberry:15}},
     deer:{name:'Косуля',she:true,tame:true,trust:0,herd:['deer','stag'],food:{cabbage:22,lettuce:22,apple:20,carrot:18,pear:15,bilberry:12,raspberry:12}},
     stag:{name:'Олень',she:false,tame:true,trust:0,herd:['deer'],food:{cabbage:15,lettuce:15,apple:15,carrot:12,corn:12,pear:12}},
-    fox:{name:'Лиса',she:true,tame:true,trust:0,herd:[],food:{egg:25,fish:20,perch:20,trout:20,salmon:20,catfish:20}},
-    bear:{name:'Медведь',she:false,tame:false,trust:0,maxTrust:80,herd:[],food:{bilberry:20,raspberry:20,strawberry:15,fish:20,perch:20,trout:20,salmon:25,catfish:20,apple:12,pear:12,corn:10}},
-    wolf:{name:'Волк',she:false,tame:false,trust:0,maxTrust:60,herd:['wolf'],food:{fish:15,perch:15,trout:15,salmon:15,catfish:15}},
+    fox:{name:'Лиса',she:true,tame:true,trust:0,herd:[],food:{egg:25,...riverFish(20)}},
+    bear:{name:'Медведь',she:false,tame:false,trust:0,maxTrust:80,herd:[],food:{bilberry:20,raspberry:20,strawberry:15,...riverFish(20,25),apple:12,pear:12,corn:10}},
+    wolf:{name:'Волк',she:false,tame:false,trust:0,maxTrust:60,herd:['wolf'],food:riverFish(15)},
 };
 // Трюк, которому можно научить ручного зверя. clip — своё движение модели (есть у лошади),
 // иначе зверь кружится на месте.
@@ -828,7 +831,7 @@ function createWildlife(world,surface){
     function memories(a){
         const out=[];
         if(strongest(a,'food'))out.push(he(a,'помнит, где её кормили','помнит, где его кормили'));
-        if(a.places.some(p=>p.kind==='danger'&&weight(p)>.15))out.push('обходит место, где его напугали'.replace('его',he(a,'её','его')));
+        if(a.places.some(p=>p.kind==='danger'&&weight(p)>.15))out.push(he(a,'обходит место, где её напугали','обходит место, где его напугали'));
         if(strongest(a,'graze')||strongest(a,'rest'))out.push('есть любимые места');
         if(a.kind.herd.length&&!a.tamed){const b=leader(a);if(b!==a)out.push('держится за '+(b.type==='stag'?'оленем':'вожаком'));else if(animals.some(c=>c!==a&&!c.sleeping&&a.kind.herd.includes(c.type)&&near(a,c)<25))out.push('ведёт стадо');}
         return out;

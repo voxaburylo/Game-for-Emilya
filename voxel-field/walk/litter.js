@@ -48,7 +48,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
             const box=new THREE.Box3().setFromObject(s),c=box.getCenter(new THREE.Vector3());
             const wrap=new THREE.Group();s.position.set(-c.x,-box.min.y,-c.z);wrap.add(s);
             wrap.userData.size=box.getSize(new THREE.Vector3());
-            s.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;}});
+            s.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;for(const m of [].concat(o.material))globalThis.WorldWeather?.patchSnow?.(m);}});
             done(wrap);
         },undefined,()=>done(null));
     }
@@ -160,6 +160,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
             for(let i=0;i<mp.count;i++){const u=mp.getX(i),v=mp.getZ(i),w=toWorld(u,v),h=moundAt(u,v);mp.setXYZ(i,w.x,ground(w.x,w.z)+(h>0?h+.05:-.3),w.z);}
             mg.computeVertexNormals();
             const mm=new THREE.MeshStandardMaterial({map:tex('models/ground-dirt.webp'),roughness:1,color:0xa89a86});mm.map.repeat.set(5,4);
+            for(const m of [padMat,mm,wood])globalThis.WorldWeather?.patchSnow?.(m);
             const mound=new THREE.Mesh(mg,mm);mound.receiveShadow=true;dump.add(mound);
         }
         const piles=[];
