@@ -2268,6 +2268,10 @@ ${bedLight('terrainPoint.y')}
             if(camp&&Math.hypot(x+150,z+90)<3){
                 const [sx,sz]=pine.places.start;
                 yaw=Math.atan2(sx-x,sz-z);pitch=.32;camp.entry();
+            }
+            // Автодром: арка въезда и значок гонок сразу перед глазами.
+            if(typeof raceGate==='object'&&Math.hypot(x-raceGate.arrive.x,z-raceGate.arrive.z)<6){
+                yaw=raceGate.yaw;resident.rotation.y=yaw+Math.PI;pitch=.32;followCamera.pause();
             }}});
     // E2: стрелки на земле к цели задания и круглый значок над целью (goal-trail.js).
     // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).

@@ -35,10 +35,10 @@ def drive(page):
 
     wait("document.querySelector('#status')?.hidden && window.walkAutos && !walkAutos.active")
     print('loaded',read("walkResident.position.toArray()"))
-    tap('#autoOffer')
-    wait('walkAutos.active && walkAutos.physics')
-    tap('#cup-key')
-    tap('[data-cup="type-ring"]')
+    # Пешком у арки: один значок, он же сажает в прокатную машину.
+    wait("walkAutos && document.querySelector('#race-gate-pin') && !document.querySelector('#race-gate-pin').hidden")
+    tap('#race-gate-pin')
+    tap('[data-cup="ring"]')
     tap('[data-cup="solo"]')
     tap('[data-cup="start"]')
     wait("RaceTrack.active==='ring'")
@@ -57,7 +57,8 @@ def drive(page):
     send('touchEnd')
     tap('#race-hud .rh-cancel')
     wait('!RaceTrack.active && !RaceTrack.hold')
-    tap('#cup-key')
+    assert read('Math.hypot(walkAutos.car.x-raceGate.back.x,walkAutos.car.z-raceGate.back.z)<2'), 'back at the gate'
+    tap('#race-gate-pin')
     tap('#cup .cup-heading button')
     wait('!RaceTrack.hold')
     tap('#autoDash button')
@@ -74,8 +75,8 @@ def run():
     with ThreadingHTTPServer(('127.0.0.1',0),partial(QuietServer,directory='voxel-field')) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever,daemon=True).start()
         origin='http://127.0.0.1:'+str(server.server_port)
-        browser=pw.chromium.launch(executable_path=shutil.which('chromium'),
-                                   args=['--enable-unsafe-swiftshader','--disable-background-networking'])
+        browser=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),
+                                   args=['--enable-unsafe-swiftshader','--disable-background-networking','--no-sandbox'])
         ctx=browser.new_context(viewport={'width':390,'height':844},device_scale_factor=1,
                                 is_mobile=True,has_touch=True,service_workers='block')
         ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/')
@@ -83,10 +84,10 @@ def run():
         ctx.route_web_socket('**/*',lambda ws:ws.close())
         p=ctx.new_page()
         p.set_default_timeout(180000)
-        # Use the game's own wardrobe return point beside the rental lot.
+        # Use the game's own wardrobe return point at the race gate.
         p.add_init_script(SETUP+"""
             localStorage.setItem('riverside.graphics.v1','eco');
-            sessionStorage.setItem('riverside.return',JSON.stringify({x:237.5,y:13,z:-204,r:0}));
+            sessionStorage.setItem('riverside.return',JSON.stringify({x:184,y:13.5,z:-121,r:0}));
         """)
         errors=[]
         p.on('pageerror',lambda e:errors.append(str(e)))

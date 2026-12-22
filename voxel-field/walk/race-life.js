@@ -292,25 +292,6 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
         a.play(m.anim,m.anim==='walk'?24*walkSpeed/1.4:24,dt);
     }
 
-    // ---------- значок «Погоняться» над гонщиком ----------
-    const dare=document.createElement('button');
-    dare.id='race-life-dare';dare.type='button';dare.hidden=true;dare.setAttribute('aria-label','Погонятися');
-    // Общий вид значков над вещами (ui/world-pins.js): круг с картинкой клетчатого флажка.
-    document.body.append(dare);
-    let dareTrack=null;
-    dare.onclick=()=>{if(dareTrack&&!raceTrack.active){dare.hidden=true;raceTrack.begin(dareTrack,'npc');}};
-    function offer(me,walker){
-        let best=null,bd=20;
-        if(me&&!raceTrack.active&&!raceTrack.hold)for(const d of drivers){
-            if(!d.car?.mesh.visible)continue;
-            const dist=Math.hypot(d.car.x-me.x,d.car.z-me.z);if(dist<bd){bd=dist;best=d;}
-        }
-        if(!best||!camera){if(!dare.hidden)dare.hidden=true;dareTrack=null;return;}
-        globalThis.WorldPins?.set(dare,{icon:'flag',race:true,label:'Погонятися',
-            at:{x:best.car.x,y:best.car.mesh.position.y+2.3,z:best.car.z}});
-        dareTrack=best.track;dare.hidden=false;
-    }
-
     // ---------- кадр ----------
     const A={x:(raceArea.x0+raceArea.x1)/2,z:(raceArea.z0+raceArea.z1)/2};
     let wasRacing=false;
@@ -320,7 +301,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
         const far=Math.hypot(p.x-A.x,p.z-A.z);
         const near=far<230,racing=!!raceTrack.active;
         root.visible=near;
-        if(!near){dare.hidden=true;for(const m of people)if(m.actor)m.actor.body.visible=false;return;}
+        if(!near){for(const m of people)if(m.actor)m.actor.body.visible=false;return;}
         buildPit();
         dt=Math.min(dt,.1);
         // Во время заезда тренировочные машины уезжают «в бокс» (прячутся): там свои соперники.
@@ -349,8 +330,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             if(d>95)continue;
             think(m,dt,me);showPerson(m,dt);
         }
-        offer(me,walker);
     }
-    return {update,drivers,people,pit,get dare(){return dareTrack;}};
+    return {update,drivers,people,pit};
 }
 if(typeof module!=='undefined')module.exports={raceLifeClear,raceLifeDriver,raceLifeAhead,raceLifePit,raceLifePitPoint,raceLifeBays,createRaceLife};
