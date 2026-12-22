@@ -1809,15 +1809,21 @@ function fitGardenContacts(actor,job,t,ground){
         pelvis.y+=lift*fold;
         // Reach downhill with a small forward weight shift, keeping
         // both heels planted. The hole itself never lowers the support.
-        const drop=Number.isFinite(job.x)&&Number.isFinite(job.z)?
-            THREE.MathUtils.clamp(support-ground(job.x,job.z),0,.12*size):0;
+        const depth=Number.isFinite(job.x)&&Number.isFinite(job.z)?support-ground(job.x,job.z):0;
+        const drop=THREE.MathUtils.clamp(depth,0,.12*size);
+        // У глибокій борозні згинаємо коліна й корпус, не подовжуючи руку.
+        const targetHeight=job.contactHeight??(typeof gardenFruitHeight==='function'?gardenFruitHeight(job):0);
+        const smooth=THREE.MathUtils.smoothstep;
+        const deep=job.bed&&stance?smooth((depth-targetHeight)/size,.06,.20)*
+            smooth(t,.35,.46)*(1-smooth(t,.51,.65)):0;
+        pelvis.y-=.095*size*deep;
         pelvis.addScaledVector(forward,(-.16*size+drop*.61)*squat);
         hip.position.copy(hip.parent.worldToLocal(pelvis));
         hip.updateWorldMatrix(false,true);
         // Hinge the torso over the planting hand, keeping the neck free.
         const spine=joints.spine;
         const axis=side.clone().applyQuaternion(spine.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
-        spine.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,-lean*squat));
+        spine.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,-lean*squat-.19*deep));
     }
     for(const [i,s] of ['l','r'].entries()){
         const foot=joints['foot'+s],p=foot.getWorldPosition(v());

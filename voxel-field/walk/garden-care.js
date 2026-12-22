@@ -287,6 +287,9 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
         fitGardenContacts(actor,act.reach,t,ground);
         return true;
     }
+    // Одна точка для кореня в сцені та руки під час прополювання.
+    const weedX=(b,k)=>b.x+(hash(b.x,b.z,k+3)-.5)*.75;
+    const weedZ=(b,k)=>b.z+(hash(b.z,b.x,k+5)-.5)*.75;
     const current=b=>owns(b)&&earth.bedAt(b.x,b.z)===b;
     const still=(kind,b)=>!globalThis.WorldWeather?.winter&&current(b)&&(kind==='weed'?b.weeds:kind==='bugs'?b.bugs:kind==='clear'?b.dead:kind==='loosen'?b.hard:!b.fed&&!b.dead);
     function run(kind,beds){
@@ -313,11 +316,13 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
             while(i<list.length){
                 const b=list[i++];
                 if(!still(kind,b)){busy.delete(b);continue;}
-                const stance=garden.careSpot(b.x,b.z);
+                const weed=kind==='weed';
+                const x=weed?weedX(b,0):b.x,z=weed?weedZ(b,0):b.z;
+                const stance=garden.careSpot(x,z);
                 if(!stance){busy.delete(b);continue;}
                 const {stand,yaw,pitch,roll}=stance;
                 const spot={...stand,yaw,pitch,roll,pose:'stand'};
-                const reach={x:b.x,z:b.z,kind:'harvest',contactHeight:.055};
+                const reach={bed:b,x,z,kind:'harvest',contactHeight:weed?.10:.055};
                 const accepted=acts.perform(motion[kind],{spot,approach:spot,seconds:seconds[kind],
                     pose:carePose,reach,label:words[kind],careLabel:words[kind],done:()=>{
                     busy.delete(b);
@@ -371,7 +376,7 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
             for(let k=0;k<(b.weeds||0)&&weedMeshes.length;k++){
                 const m=weedMeshes[Math.floor(hash(b.x,b.z,k)*weedMeshes.length)];
                 if(m.count>=m.instanceMatrix.count)continue;
-                const x=b.x+(hash(b.x,b.z,k+3)-.5)*.75,z=b.z+(hash(b.z,b.x,k+5)-.5)*.75;
+                const x=weedX(b,k),z=weedZ(b,k);
                 tmp.position.set(x,ground(x,z)-.01,z);
                 tmp.rotation.set(0,hash(b.x,b.z,k+9)*6.28,0);tmp.scale.setScalar(.8+.5*hash(b.x,b.z,k+11));tmp.updateMatrix();
                 m.setMatrixAt(m.count++,tmp.matrix);

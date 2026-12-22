@@ -133,16 +133,18 @@ test('Cancelled watering immediately restores the hint and releases its old ring
 });
 test('Weeding uses the harvest reach, stops at a blocked bed and reports the right action',async()=>{
     const actor=await c.loadForestActor('resident',1.76,'mark');
-    const {care,ground,bed,acts,garden}=await plot();
+    const {care,ground,bed,acts,garden,weeds,update}=await plot();update();
     const [x,,z]=require('../walk/models/tool-poses.json').mark.plantRelease.origin;
-    garden.careSpot=()=>({stand:{x:-x,z:-z},floor:ground(-x,-z),yaw:0,pitch:0,roll:0});
+    garden.careSpot=(a,b)=>({stand:{x:a-x,z:b-z},floor:ground(a-x,b-z),yaw:0,pitch:0,roll:0});
     assert.ok(care.run('weed',[bed]));
     const job=acts.job;
     assert.match(job.careLabel,/Прополює/);
-    actor.body.position.set(-x,ground(-x,-z),-z);
+    actor.body.position.set(job.spot.x,ground(job.spot.x,job.spot.z),job.spot.z);
+    const matrix=new T.Matrix4();weeds.getMatrixAt(0,matrix);
+    const root=new T.Vector3().setFromMatrixPosition(matrix);root.y+=.14;
     for(let i=0;i<=33;i++)job.pose(actor,{...job,t:i/30,from:{yaw:0}},1/30);
     const hand=actor.joints.seedr.getWorldPosition(new T.Vector3());
-    assert.ok(hand.distanceTo(new T.Vector3(0,.08,0))<.08,'hand '+hand.toArray());
+    assert.ok(hand.distanceTo(root)<.08,'hand '+hand.toArray());
     garden.careSpot=()=>null;
     assert.equal(care.run('weed',[bed]),false);
 });
@@ -153,4 +155,14 @@ test('The floating nest image itself opens the coop, even above the roof',async(
     assert.equal(y.farm.tap({ray},{x:.5,z:3}),true);
     assert.equal(elements['farm-panel'].hidden,false);
     y.click('eggs');assert.equal(y.harvest.egg,3);
+});
+
+test('A fence completed behind a hen does not strand it as an untouchable home hen',async()=>{
+    const y=await yard(),h=y.farm.hens[1];
+    h.x=1;h.z=3.2;h.wait=5;y.tick();
+    assert.equal(h.state,'loose');
+    const ray=new T.Ray(new T.Vector3(1,6,h.z),new T.Vector3(0,-1,0));
+    assert.ok(y.farm.tap({ray},{x:1,z:3.2}));assert.equal(h.state,'follow');
+    for(let i=0;i<80;i++)y.farm.update(1/30,{x:1,z:0});
+    assert.equal(h.state,'home');assert.ok(h.z<2.5);
 });

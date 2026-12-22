@@ -595,7 +595,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     }
     function updateHen(hen,dt,hero,followIndex,traffic){
         const i=hen.coop,closed=enclosed(i);
-        if(hen.state==='home'&&!closed){hen.state='loose';hen.loose=0;hen.goal=null;dirtyAt=now();}
+        if(hen.state==='home'&&(!closed||!inside(i,hen.x,hen.z))){hen.state='loose';hen.loose=0;hen.goal=null;dirtyAt=now();}
         if(hen.state==='loose'){
             if(closed&&inside(i,hen.x,hen.z)){hen.state='home';hen.loose=0;hen.goal=null;dirtyAt=now();}
             else if(!closed){hen.loose+=dt;if(hen.loose>farmRules.wanderMinutes*60){hen.state='gone';hen.goal=null;dirtyAt=now();}}
@@ -720,9 +720,17 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
 #farm-panel .fp-hens{display:flex;flex-wrap:wrap;justify-content:center;gap:0}#farm-panel .fp-hens img{width:38px;height:38px;object-fit:contain;filter:drop-shadow(0 0 1px #5a3d1c) drop-shadow(0 0 1px #5a3d1c)}
 #farm-panel .fp-hens img.away{opacity:.28;filter:grayscale(1)}#farm-panel .fp-hens i{font:800 14px system-ui;align-self:center}
 #farm-panel .row button{font-size:18px!important;font-weight:800}#farm-panel .row button img{width:38px;height:38px;object-fit:contain}
-#farm-panel [data-farm-panel=feed]::before{display:none}
+html body #farm-panel [data-farm-panel=feed]::before{display:none}
 #farm-panel [data-farm-panel=feed] img.fp-wheat{width:38px;height:38px}
-#farm-panel{max-height:calc(100dvh - 16px);overflow:auto}`;
+@media(max-height:460px) and (min-width:520px){
+  #farm-panel{width:500px;padding:4px 8px}
+  #farm-panel .fp-grid{grid-template-columns:repeat(4,minmax(0,1fr));margin-bottom:4px}
+  #farm-panel h2{margin-bottom:4px}
+  #farm-panel .fp-hens img{width:30px;height:30px}
+  #farm-panel .fp-state{min-height:64px}
+  #farm-panel .eggs .fp-hens img{width:27px;height:27px}
+  #farm-panel .fp-state>b{top:-3px;right:-3px}
+}`;
     document.head.append(css);
     const bar=document.createElement('div');bar.id='farm-bar';bar.hidden=true;document.body.append(bar);
     const panel=document.createElement('section');panel.id='farm-panel';panel.hidden=true;panel.setAttribute('role','dialog');

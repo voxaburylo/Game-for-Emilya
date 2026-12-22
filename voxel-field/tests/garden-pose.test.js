@@ -77,3 +77,27 @@ test('При посадке на грядке опора под обеими п�
         }
     }
 });
+
+test('Пальці дістають до кореня у глибокій борозні, коліна залишаються нижче обличчя',async()=>{
+    for(const model of ['resident','mark','lina','ilya','elina']){
+        const actor=await context.loadForestActor('resident',1.76,model);
+        const [x,,z]=poses[model].plantRelease.origin;
+        const ground=(a,b)=>-.20*Math.max(0,1-Math.hypot(a-x,b-z)/.18);
+        const at=name=>actor.joints[name].getWorldPosition(v());
+        const job={x,z,kind:'harvest',crop:'carrot',bed:{x,z},surface:ground(x,z)};
+        for(let frame=0;frame<=60;frame++){
+            const t=frame/60;
+            actor.play('harvest',24,1/30,t);
+            context.fitGardenContacts(actor,job,t,ground);
+            for(const side of ['l','r']){
+                assert.ok(at('head').y-at('shin'+side).y>.04*actor.height,model+' knee '+t);
+                const foot=at('foot'+side);
+                assert.ok(foot.y-ground(foot.x,foot.z)>.015,model+' foot '+t);
+            }
+            if(frame===30){
+                const gap=at('seedr').distanceTo(v(x,job.surface+.084,z));
+                assert.ok(gap<.075,model+' gap '+gap);
+            }
+        }
+    }
+});
