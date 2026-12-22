@@ -441,8 +441,22 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const now=snapshot(),news=!sameHouse(data,local);
         if(news)await apply(now===sent?data:byOwner(data,JSON.parse(now)));
         synced=now===sent?(news?synced:sent):'';
-        if(Object.keys(told).length)channel.send({type:'broadcast',event:'house',payload:{id,parts:told}});
+        tellSoon(told);
         return true;
+    }
+    // Сообщить соседям, какие участки поменялись. Когда людей много, несколько сохранений подряд
+    // уходят одним сообщением (до 6 с): каждое сообщение сервер рассылает всем в районе.
+    const untold={};
+    let tellTimer=null;
+    function tellSoon(told){
+        Object.assign(untold,told);
+        if(tellTimer||!Object.keys(untold).length)return;
+        const tell=()=>{
+            tellTimer=null;
+            channel.send({type:'broadcast',event:'house',payload:{id,parts:{...untold}}});
+            for(const k in untold)delete untold[k];
+        };
+        if(others.size<4||document.visibilityState==='hidden')tell();else tellTimer=setTimeout(tell,Math.min(6000,others.size*150));
     }
     const denied=new Set();
     // Сосед сохранил дом. Когда людей мало, дочитываем сразу. Когда много — вразброс (до 6 с), чтобы
