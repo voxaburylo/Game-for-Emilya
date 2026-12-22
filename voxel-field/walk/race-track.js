@@ -634,8 +634,16 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             if(!zone.mesh&&dx<54&&dz<54){
                 layer=zone.mesh=new T.Group();root.add(layer);
                 build(zone);layer=root;
+                // Как части города (city-parts.js): кольцо показываем, когда видеокарта уже
+                // собрала его программы. Иначе первый кадр у автодрома замирал (телефон 22.12:
+                // 10 программ прямо в кадре, 0,5–0,9 с). Строится за 54 м, видно с 90 м.
+                const prepare=globalThis.prepareForScreen;
+                if(typeof prepare==='function'){
+                    const group=zone.mesh;zone.waiting=true;group.visible=false;group.updateMatrixWorld(true);
+                    Promise.resolve().then(()=>prepare(group)).catch(()=>{}).then(()=>{if(zone.mesh===group)zone.waiting=false;});
+                }
             }
-            if(zone.mesh)zone.mesh.visible=dx<90&&dz<90;
+            if(zone.mesh)zone.mesh.visible=!zone.waiting&&dx<90&&dz<90;
         }
     }
     const zones=[{x:235,z:-208,w:78,h:95,roads:[ring,dirt,drift]},
