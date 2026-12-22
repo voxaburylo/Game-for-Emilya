@@ -75,7 +75,7 @@ function carRig(T,c){
         bulb.position.set(side*(spec.lampX||.69)*sign,spec.lampY||(sign<0?.86:.65),sign*end*(c.hd-.08));
         bulb.scale.set(1.6,.7,1.5);
         const own=spec.lamps?.[end>0?0:1];
-        if(own){bulb.position.set(side*own[0],own[1],own[2]);bulb.scale.set(1,.5,.6);}
+        if(own){bulb.position.set(side*own[0],own[1],own[2]);bulb.scale.set(own[3]||1,own[4]||.5,own[5]||.6);}
         mesh.add(bulb);bulb.visible=false;
         lamps.push({side,end,bulb});
     }

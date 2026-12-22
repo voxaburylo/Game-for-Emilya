@@ -60,6 +60,12 @@ for(const [model,want] of Object.entries(cars)){
         for(const {bulb} of rig.lamps){
             assert.ok(bulb.position.z<all.max.z&&bulb.position.z>all.min.z&&Math.abs(bulb.position.x)<all.max.x);
             assert.ok(bulb.position.y>.45&&bulb.position.y<1);
+            // Огонь не шире стекла: пятно целиком лежит на стекле этой фары.
+            const glass=[];mesh.traverse(o=>{if(o.isMesh&&/^Lamp/.test(o.material.name)){const P=o.geometry.attributes.position,v=new THREE.Vector3();
+                for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i).applyMatrix4(o.matrixWorld);if(v.distanceTo(bulb.position)<.4)glass.push(v.clone());}}});
+            const p=bulb.position,side=glass.filter(v=>v.x*p.x>0),lens=new THREE.Box3().setFromPoints(side);assert.ok(side.length,'рядом нет стекла');
+            const r=.085*bulb.scale.x,h=.085*bulb.scale.y;
+            assert.ok(p.x-r>lens.min.x-.01&&p.x+r<lens.max.x+.01&&p.y-h>lens.min.y-.01&&p.y+h<lens.max.y+.01,'огонь выходит за фару '+p.toArray());
         }
     });
     test(model+': название, цена, физика, сеть, значок и автор на месте',()=>{
