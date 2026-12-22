@@ -175,7 +175,8 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
         function home(msg=''){
             const menu=[node('div','aa-player',art('house'),node('strong','',nick)),
                 choice('change','gear','Змінити пароль','Потрібен чинний пароль',change)];
-            if(!managed&&admin)menu.push(choice('players','police','Гравці','Паролі, ніки, ділянки та вхід',players));
+            if(!managed&&admin)menu.push(choice('players','police','Гравці','Паролі, ніки, ділянки та вхід',players),
+                choice('reports','help','Скарги','Хто на кого поскаржився',reports));
             if(!managed)menu.push(hint('Запам’ятай свій нік. Пароль нікому не кажи.'));
             else if(me.admin)menu.push(choice('team','police','Гравці','Пошук, допомога й блокування',search));
             else if(me.mailEnabled||me.email)menu.push(choice('mail','mail','Пошта для відновлення',
@@ -291,6 +292,22 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
                 screen('Гравці · '+people.length,()=>home(),
                     hint('Угорі ті, хто найдовше не заходив у гру. '+(stale?'Мають ділянку й не заходили понад два тижні: '+stale+'.':'Покинутих ділянок немає.')),
                     search,list);
+                notice.textContent=msg;
+            });
+        }
+        // Скарги гравців (walk/safety.js, supabase/safety.sql): найновіші зверху, розглянуті зникають.
+        function reports(msg=''){
+            const why={rude:'обзиває або грубіянить',personal:'питає адресу, телефон або пароль',name:'погане ім’я',scary:'лякає або просить про дивне',other:'інше'};
+            run(async()=>{
+                const list=(await rpc('admin_reports'))||[];
+                await reload();
+                const rows=list.map(r=>node('div','aa-row',
+                    node('div','',node('strong','',(r.reported_nick||'?')+' — '+(why[r.reason]||r.reason)),
+                        node('small','',' · скаржиться '+(r.reporter_nick||'?')+' · '+ago(r.created)+' · усього скарг на гравця: '+r.total)),
+                    btn('open','Гравець',()=>card(r.reported)),
+                    btn('done','Розглянуто',()=>run(async()=>{await rpc('admin_report_done',{p_id:r.id});}).then(()=>reports('Готово.')))));
+                screen('Скарги · '+list.length,()=>home(),
+                    hint(list.length?'Перевір скаргу. Порушникові можна закрити вхід у картці гравця.':'Нових скарг немає.'),...rows);
                 notice.textContent=msg;
             });
         }

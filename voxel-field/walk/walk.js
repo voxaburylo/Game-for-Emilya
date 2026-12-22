@@ -500,7 +500,7 @@ async function mapWalk(world,earth,poses) {
     const heroMotion=elina?new Image():motion;
     if(elina){
         const look=PersonLook.mine();
-        heroMotion.src=look?.base==='elina'&&look.costume==='rumi'?'models/elina-rumi-map.webp':'models/elina-map.webp';
+        heroMotion.src=look?.base==='elina'&&look.costume==='rumi'?'models/elina-rumi-map.webp?v=2':'models/elina-map.webp';
     }
     loadingStep(68,'Завантажуємо карту…');
     const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode(),elina&&heroMotion.decode()]);
@@ -1070,7 +1070,7 @@ async function play() {
     const wildFloor={value:null};
     // One surface for streamed tiles and district estates. With the old slope
     // cutoff (.29) even the steep sides of the 49 m summit (.24) were lawn.
-    const wildGroundShader=()=>`
+    const wildGroundShader=(quarry=false)=>`
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
             // Sample the grain at metre and ridge scales. All masks stay in world
             // space when a chunk changes detail or the resident crosses a seam.
@@ -1081,6 +1081,7 @@ async function play() {
             float cliff=smoothstep(.105,.27,incline);
             float exposure=cliff*.27+upland*.57+relief;
             float stone=smoothstep(.34,.82,exposure);
+            ${quarry?'stone=max(stone,smoothstep(1.,1.12,digMask));':''}
             float heath=smoothstep(.14,.58,exposure);
             vec3 lowland=meadowMean*mix(vec3(.57,.84,.93),vec3(1.08,1.03,.76),smoothstep(-.21,.18,region+.46*pocket));
             lowland=mix(lowland,vec3(.169,.218,.094),upland*.72);
@@ -1283,12 +1284,12 @@ ${paint.bedShader}
             onSurge:({x,z})=>waves.disturb(x,z,elapsed,.17),
             onBite:({x,z,dir})=>{
                 // Импульс по ходу броска, даже если нос прошёл чуть дальше героя.
-                crocKnock.x=Math.cos(dir)*4;crocKnock.z=Math.sin(dir)*4;crocKnock.t=.35;
+                crocKnock.x=Math.cos(dir)*2.4;crocKnock.z=Math.sin(dir)*2.4;crocKnock.t=.28;
                 waves.disturb(x,z,elapsed,.3);
                 flash();
                 globalThis.Wellbeing?.sick('bite',true);
                 person.react?.('open');globalThis.AnimLayers?.emote('sad');
-                try{navigator.vibrate?.(180);}catch{}
+                try{navigator.vibrate?.(45);}catch{}
             }});
     })():null;
     globalThis.walkCrocodile=crocodile;
@@ -1323,10 +1324,12 @@ ${paint.bedShader}
             #include <beginnormal_vertex>
             riverXZ=(modelMatrix*vec4(position,1.)).xz;
             surfaceWind=length(airAt(riverXZ));
-            float elevation=riverWave(riverXZ);
+            // На сухій кромці сітки frontier хвиля має згаснути за 12 см.
+            float rawElevation=riverWave(riverXZ);
+            float elevation=rawElevation*(1.-smoothstep(0.,.12,-riverBed));
             waterColumn=riverBed+elevation;
-            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-elevation)/.13;
-            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-elevation)/.13;
+            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-rawElevation)/.13;
+            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-rawElevation)/.13;
             objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
         `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
         shader.uniforms.sunView=sunView;
@@ -1378,7 +1381,7 @@ ${paint.bedShader}
             float closeWater=1.-smoothstep(9.,28.,length(vViewPosition));
             float lens=min(abs(ripple.z+.37*ripple.x),abs(ripple.y-.43*ripple.x+.06));
             float caustic=(1.-smoothstep(.004,.052,lens))*smoothstep(.05,.29,abs(ripple.z)+abs(ripple.y));
-            float waveDepth=waterColumn+.068*ripple.x+.032*ripple.z;
+            float waveDepth=waterColumn+(.068*ripple.x+.032*ripple.z)*smoothstep(0.,.14,waterColumn);
             float lace=1.-smoothstep(.006,.036,abs(waveDepth-.073));
             float foam=lace*smoothstep(.08,.32,abs(ripple.y)+.12*gust)*closeWater;
             outgoingLight+=vec3(.012,.106,.092)*shallow*sunlit;
@@ -1652,15 +1655,22 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
-${wildGroundShader()}
+${wildGroundShader(true)}
             groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
             vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
-            diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
+            // Карьер (quarry-ground.js): внизу не речной песок, а щебень и каменная пыль.
+            float pit=step(300.,soilXZ.x)*step(12.,soilXZ.y)*step(soilXZ.x,480.)*step(soilXZ.y,160.);
+            diffuseColor.rgb=mix(riverSand(groundColor,soilXZ,shore),groundColor,pit*smoothstep(.4,.9,digMask));
 ${paint.lawnShader}
-            float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6));
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.198,.102,.047)*(1.+weathering*.55),bare);
+            float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6))*(1.-smoothstep(1.,2.,digMask));
+            vec3 bareColor=vec3(.198,.102,.047)*(1.+weathering*.55);
+            if(pit>.5&&bare>.01){
+                float chips=texture2D(soilDetail,soilXZ*.61).r-.5,dust=texture2D(soilDetail,soilXZ*.017+.2).r-.5;
+                bareColor=mix(vec3(.205,.182,.148),vec3(.292,.270,.232),smoothstep(-.2,.2,dust+weathering*.5))*(1.+chips*.42+weathering*.3);
+            }
+            diffuseColor.rgb=mix(diffuseColor.rgb,bareColor,bare);
             float turf=green*(1.-bare)*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
 ${groundDetailShader('terrainPoint.y','turf')}
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
@@ -1705,6 +1715,7 @@ ${bedLight('terrainPoint.y')}
             lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z,true)*3);
             if(lawn<=0)return 0;
         }
+        if(typeof pitClear==='function'&&pitClear(x,z))return 0;
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
         if(typeof townBuildClear==='function'&&townBuildClear(x,z))return 0;
@@ -2484,6 +2495,13 @@ ${bedLight('terrainPoint.y')}
             damage.stakes=estate?.knock?.(x,z,r,dx,dz,contact);
             return damage;
         }});
+    // Большой карьер: комнаты двора — здесь, остальное — часть города 'quarry' (quarry-world.js).
+    const quarryRooms=createQuarryRooms(THREE,scene,{city});
+    collision.add((x0,z0,x1,z1,out)=>{
+        if(x1<296||x0>470||z1<20||z0>150)return;
+        for(const s of quarryRooms.solids)if(x0<s.x+s.hw&&x1>s.x-s.hw&&z0<s.z+s.hd&&z1>s.z-s.hd)out.push(s);
+        for(const m of CityParts.quarryMovers||[])if(m.on&&x0<m.x+4&&x1>m.x-4&&z0<m.z+4&&z1>m.z-4)out.push(m);
+    });
     tractor.camera=camera;   // значки «сесть/выйти» висят у самой машины
     tractor.walkTo=(x,z)=>{fishing.interrupt();const spot=target=new THREE.Vector3(x,ground(x,z),z);return ()=>target===spot;};
     tractor.onExit=spot=>{
@@ -2532,10 +2550,12 @@ ${bedLight('terrainPoint.y')}
     const moved=(p,x,z)=>Math.abs(p.x-x)>1e-4||Math.abs(p.z-z)>1e-4;
     wildlife.setObstacles({
         traffic:tractor.animalHazard,
+        felled:earth.felled,
         // Где люди живут: 2 — город (улицы, площади, дома), 1 — двор (занятый участок или
         // рядом с фундаментом), 0 — дикая природа. Дикие звери туда не ходят (wildlife.js).
         settled(x,z){
             if(typeof cityPlan!=='undefined'&&cityPlan.town?.(x,z))return 2;
+            if(typeof pitClear==='function'&&pitClear(x,z,8))return 2;   // карьер: там ездят самосвалы
             // T5: автодром — тоже место людей. Медведь и волки не гуляют у трасс и проката (дети пугались,
             // а на гонке в зверя можно было въехать).
             if(typeof raceWildFree==='function'&&raceWildFree(x,z))return 2;
@@ -2551,7 +2571,7 @@ ${bedLight('terrainPoint.y')}
                 const px=k<0?x:x+Math.cos(k*Math.PI/4)*r,pz=k<0?z:z+Math.sin(k*Math.PI/4)*r;
                 if(earth.foundationAt(px,pz))return true;
             }
-            return !collision.free(x,z,r*.8);
+            return !collision.free(x,z,r);
         },
         cross(x0,z0,x1,z1){
             return moved(earth.wallMove(x0,z0,x1,z1),x1,z1)||moved(farm.blockMove(x0,z0,x1,z1),x1,z1)||moved(estate.blockMove(x0,z0,x1,z1),x1,z1);
@@ -2563,7 +2583,7 @@ ${bedLight('terrainPoint.y')}
             return {x:a.x+Math.sin(a.yaw)*h*.15,y:(a.y??floor(a.x,a.z))+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
         }});
     // Кормушка для лесных зверей (wild-feeder.js) и рюкзак: звери, которые доверяют, приходят за угощением.
-    const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
+    const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,collision,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
     wildlife.setPantry(id=>earth.quantity(id));
     // Косули приходят к грядкам без забора (wildlife.js): только с подросшим урожаем.
     wildlife.setGarden({
@@ -2991,7 +3011,7 @@ ${bedLight('terrainPoint.y')}
     // грузятся чуть позже, чтобы не задерживать старт игры.
     const creatureModels=createCreatureModels(THREE,scene,{mobile,camera,prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     setTimeout(()=>['sparrow','pigeon','crow','butterfly'].forEach(k=>creatureModels.load(k)),2500);
-    const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,models:creatureModels,
+    const birds=createBirds(THREE,scene,{ground,riverLevel,waterHeight:waves.height,earth,mobile,treeMeshes,models:creatureModels,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
     globalThis.walkBirds=birds;   // для проверки
     // Альбом находок (album.js): зверь или птица рядом с жителем — картинка стала цветной.
@@ -3058,7 +3078,7 @@ ${bedLight('terrainPoint.y')}
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     // Парки, рынок и новые улицы (city-parts.js) строятся, когда житель подходит: им нужны люди, часы и погода.
-    city.parts?.provide({scene,camera,guide:guideNow,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
+    city.parts?.provide({scene,camera,guide:guideNow,tractor,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
         time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
@@ -3277,6 +3297,7 @@ ${bedLight('terrainPoint.y')}
         else if(!oddJobs.active&&goalTrail&&!globalThis.CityBuild?.lead(goalTrail,p))questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
+        quarryRooms.update(p,weather);
         noteOutdoors(p);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         perf?.part(2);

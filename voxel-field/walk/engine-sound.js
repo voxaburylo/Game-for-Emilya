@@ -12,7 +12,7 @@ function engineMotion(){
         const speed=Math.abs(car.v),reverse=car.v<-.18;
         const gas=car.brake?0:Math.min(1,Math.abs(car.throttle??car.gas??0));
         const slip=Math.min(1,Math.abs(car.slip||0));
-        const diesel=['raptor','canyon','suv'].includes(model);
+        const diesel=model==='suv';
         const idle=diesel?730:860,limit=diesel?4950:6700;
         const old=gear;
         lock=Math.max(0,lock-dt);cut=Math.max(0,cut-dt);
@@ -45,8 +45,7 @@ function engineMotion(){
 function exhaustBuffer(ctx,model){
     const impulses={
         hatchback:[1,.85,.94,.81],Hybrid:[.78,.76,.8,.79],niva:[1,.72,.92,.8],
-        suv:[1,.75,.86,.92,.74,.88],canyon:[1,.71,.92,.76,.98,.77],
-        raptor:[1,.86,.72,1,.75,.94,.8,.68],
+        suv:[1,.75,.86,.92,.74,.88],
         tractor:[1,.69,.85,.63],jcb:[1,.73,.93,.65],tipper:[1,.69,.94,.82,.78,.92]
     };
     const order=impulses[model]||impulses.hatchback;

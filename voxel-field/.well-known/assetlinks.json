@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "ua.pribrezhnyrayon.game",
+      "sha256_cert_fingerprints": [
+        "AA:3D:B5:2B:69:4F:7B:1C:E2:BC:1F:67:0E:3D:10:33:A3:A9:87:67:7F:CB:D3:80:70:4E:66:B6:06:13:50:90"
+      ]
+    }
+  }
+]
