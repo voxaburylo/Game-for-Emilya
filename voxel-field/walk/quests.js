@@ -164,8 +164,8 @@ const dailyPool=[
     {id:'shopVisit',title:n=>n>1?'Зайди в '+n+' здания города':'Зайди в любое здание города',count:'insideVisits',needs:[1,2],pic:'../ui/toys/bag.webp',open:'map'},
     // Только зимой: зимний праздник у дома (winter-fest.js).
     {id:'snowman',title:()=>'Слепи снеговика',count:'snowmen',needs:[1],requires:'fest',pic:'icons/pics/snowman.webp',open:'fest'},
-    {id:'firTree',title:()=>'Наряди ёлку',count:'firTrees',needs:[1],requires:'fest',pic:'icons/album/fir-tree.webp',open:'fest'},
-    {id:'iceFish',title:n=>'Поймай '+n+' '+questWord(n,'рыбу','рыбы','рыб')+' в лунке',count:'iceFish',needs:[2,3],requires:'fest',pic:'icons/pics/fish.webp',open:'fest'}
+    {id:'firTree',title:()=>'Наряди ёлку',count:'firTrees',needs:[1],requires:'fest',spot:'firTree',pic:'icons/album/fir-tree.webp',open:'fest'},
+    {id:'iceFish',title:n=>'Поймай '+n+' '+questWord(n,'рыбу','рыбы','рыб')+' в лунке',count:'iceFish',needs:[2,3],requires:'fest',spot:'iceFish',pic:'icons/pics/fish.webp',open:'fest'}
 ];
 // В приключениях засчитывается всё, что уже сделано: дважды строить и кормить не просим.
 for(const chain of questChains)for(const step of chain.steps)step.own=true;
@@ -211,7 +211,7 @@ const seasonalCounters=new Set(['dug','carrotSown','picked','sown','jobs','caugh
     'got:bilberry','mushrooms','amanitaSeen','got:porcini','got:carrot']);
 const questPaused=step=>!!(globalThis.WorldWeather?.winter&&step&&seasonalCounters.has(step.count));
 function availableDailies(has){
-    return dailyPool.filter(t=>(!t.requires||has[t.requires])&&!questPaused(t)&&
+    return dailyPool.filter(t=>(!t.requires||has[t.requires])&&(!t.spot||!has.spots||!!has.spots[t.spot])&&!questPaused(t)&&
         !(globalThis.WorldWeather?.winter&&['soldVeg','soldFish','cooked'].includes(t.count)));
 }
 
@@ -488,6 +488,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
             dig:earth.canDig?.(8)??true,   // есть лопата, место для грядок и не зима
             // Праздник стоит в 3D-мире у дома, на простой карте его нет.
             fest:!!globalThis.WorldWeather?.winter&&location.hash!=='#map'};
+        // Не у каждого участка есть лунка или место для ёлки (winter-fest.js spots): там таких заданий нет.
+        has.spots=globalThis.winterFest?.spots;
         const yesterday=(state.daily?.tasks||[]).map(t=>t.id);
         const tasks=pickDailies(availableDailies(has),yesterday,random).map(t=>({id:t.id,need:t.need,base:counter(t.count)}));
         state.daily={day:today,tasks,opened:false};save();

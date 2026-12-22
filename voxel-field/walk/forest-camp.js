@@ -246,7 +246,7 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
     function setup(on){
         if(on&&['tent','fire','seat'].some(id=>dist(nodes[id])<(id==='tent'?1.89:1.12))){
             const spot={x:-193,z:-86,y:ground(-193,-86),yaw:0,pose:'stand'};
-            acts.perform('pick',{spot,approach:spot,seconds:1.5,done:()=>setup(true)});return;
+            acts.perform('pick',{spot,approach:spot,seconds:1.5,as:'camp',done:()=>setup(true)});return;   // as: не огород (skills.js)
         }
         pitched=on;lit=on;
         globalThis.GameAudio?.placement();

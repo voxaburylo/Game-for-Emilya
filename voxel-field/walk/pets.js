@@ -455,6 +455,17 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         dirty=true;
     }
     function faceTo(p,o){if(o)p.yaw=Math.atan2(o.x-p.x,o.z-p.z);}
+    // Ответ на нажатие в открытом окне питомца или в телефоне: строку-подсказку внизу за окном не видно.
+    function tell(text){
+        const phone=document.getElementById('sale-phone');
+        if(phone?.open&&typeof walkFeedback==='function')return walkFeedback(phone,text,2600);
+        if(!panel.hidden){
+            panel.querySelector('.hud-feedback')?.remove();
+            const note=document.createElement('p');note.className='hud-feedback';note.setAttribute('role','status');note.textContent=text;
+            panel.prepend(note);setTimeout(()=>note.remove(),2600);
+        }
+        message(text);
+    }
     function say(p,text){if(now()-p.said<60e3)return;p.said=now();message(p.name+': '+text);}
 
     // Temporary activities never enter the save. Only finished actions count.
@@ -932,7 +943,7 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
             if(act==='feed'&&food<=0||(ball||act==='leash')&&p.sick)return;
             const bowl=act==='feed'&&items('pet_bowl').sort((a,b)=>
                 Math.hypot(h.x-a.x,h.z-a.z)-Math.hypot(h.x-b.x,h.z-b.z))[0];
-            if(bowl&&bowlFood>=petRules.bowlPortions){message('Миска и так полная.');return;}
+            if(bowl&&bowlFood>=petRules.bowlPortions){tell('Миска и так полная.');return;}
             let request;
             const available=()=>(!request||request===p.request)&&pets.includes(p)&&!p.lost&&(!bowl||items('pet_bowl').includes(bowl)&&bowl.obj.visible);
             const feed=act==='feed',cat=p.kind==='cat';
@@ -1005,7 +1016,7 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
 
     // ---------- зоомагазин в телефоне ----------
     function pay(cost){
-        const f=earth.family;if(f.coins<cost){message('Не хватает ₵ '+(cost-f.coins)+'.');return false;}
+        const f=earth.family;if(f.coins<cost){tell('Не хватает ₵ '+(cost-f.coins)+'.');return false;}
         f.coins-=cost;earth.touch();return true;
     }
     const shop=document.createElement('section');shop.id='pet-shop';
@@ -1037,8 +1048,8 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
                 }});
             return;
         }
-        if(pets.length>=petRules.max){message('Пока можно держать не больше '+petRules.max+' питомцев.');return;}
-        const K=petKinds[k];if(earth.family.coins<K.price){message('Не хватает ₵ '+(K.price-earth.family.coins)+'.');return;}
+        if(pets.length>=petRules.max){tell('Пока можно держать не больше '+petRules.max+' питомцев.');return;}
+        const K=petKinds[k];if(earth.family.coins<K.price){tell('Не хватает ₵ '+(K.price-earth.family.coins)+'.');return;}
         document.getElementById('sale-phone')?.close?.();
         askName(k,'',name=>{
             if(!pay(K.price))return;
