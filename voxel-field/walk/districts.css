@@ -54,6 +54,8 @@ html body dialog#district-map[open]{
 #district-map .dm-caption small{color:#50675e;font-size:12px;line-height:1.2}
 #district-map .dm-pick button{flex:none;height:44px;border-radius:13px;font-size:14px}
 #district-map .dm-pick .dm-travel{background:#176c50;color:white;padding:0 12px}
+#district-map .dm-pick .dm-guide{width:52px;display:grid;place-items:center;background:#ffc83a;color:#5a3c00}
+#district-map .dm-pick .dm-guide svg{width:28px;height:28px}
 #district-map .dm-clear{width:40px;display:grid;place-items:center}
 html body #district-map a.dm-credit{position:absolute;right:var(--right);bottom:max(4px,env(safe-area-inset-bottom));
     padding:2px 6px!important;border:0!important;min-height:0!important;background:#153c33b8!important;

@@ -2247,7 +2247,7 @@ ${bedLight('terrainPoint.y')}
             target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);
         }});
     // Покупка земли у дома и участки под бизнес (land.js).
-    const estate=createLand(THREE,scene,{earth,ground,world,guide,message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    const estate=createLand(THREE,scene,{earth,ground,world,guide:(...a)=>guideNow(...a),message:t=>{hint.textContent=t;hint.hidden=!t;}});
     globalThis.walkEstate=estate;   // для проверки
     const properties=createPropertySites(THREE,scene,{earth,ground,collision,city,plan:cityPlan,position:()=>resident.position});
     const atlas=createWorldAtlas({...mapSources(earth,properties.sites),estate,shops:landRules.shops,
@@ -2255,6 +2255,13 @@ ${bedLight('terrainPoint.y')}
     const districtMap=createDistrictMap({atlas,quarries:gate,field:world.frontier,free:(x,z)=>collision.free(x,z),
         plants:world.plants.filter(([, ,type])=>type.startsWith('forest_')||type==='wild_rock'),position:()=>resident.position,people:()=>net.people||[],friendIds:()=>net.friendIds,
         // Где стоят своя машина и трактор (кто бросил машину и забыл где — видно на карте).
+        guide:o=>{
+            // «Липовая аллея» и 🏠 — к своему участку, как и при переходе.
+            const h=o.home&&homestead.spawn();
+            wayGuide.go(h?{...o,x:h.x,z:h.z}:o);
+            if(!tractor.driving&&!autos.active)wayTurn=true;
+        },
+        routeLine:()=>wayGuide.line(resident.position),
         vehicles:()=>{
             const out=Object.values(earth.family.cars||{}).filter(c=>Number.isFinite(c.x)).map(c=>({name:'🚗',x:c.x,z:c.z,vehicle:true}));
             const t=globalThis.walkTractor;
@@ -2277,6 +2284,18 @@ ${bedLight('terrainPoint.y')}
     // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
     const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
     const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY,{collision}):null;
+    // Дорога к месту, выбранному на карте (way-guide.js): по дорогам и мостам, пешком и за рулём.
+    let wayTurn=false;
+    const wayView=new THREE.Vector3();
+    const wayGuide=createWayGuide({trail:goalTrail,view:()=>camera.getWorldDirection(wayView),
+        roads:createRoadWay({wet:(x,z)=>floor(x,z)<riverLevel+.04,lines:()=>[...(cityPlan.roads||[]),...(cityPlan.live?.roads||[])].map(r=>r.samples)
+            .concat([typeof raceSpur==='object'?raceSpur.line:null]).filter(Array.isArray)}),
+        wheels:()=>tractor.driving||autos.active,
+        hidden:()=>!!city.room||city.busy||garden.building||freeCam||!!globalThis.FishingGame?.open_||!!globalThis.RaceTrack?.active,
+        ended:()=>{questTarget=null;}});
+    globalThis.walkWay=wayGuide;   // для проверки
+    // Ребёнок сам нажал «показать дорогу» к другому месту: прежняя дорога с карты уступает.
+    const guideNow=(...a)=>{wayGuide.stop();guide(...a);};
     // A chosen destination temporarily replaces the automatic town hint.
     let guided=null;
     // Камера один раз плавно повернётся к цели: стрелки должны быть впереди, а не за спиной.
@@ -2284,10 +2303,10 @@ ${bedLight('terrainPoint.y')}
     function guide(spot,picture,radius){
         if(!goalTrail)return;
         // Без места — снять свой указатель (мешок уже сдан в другую урну).
-        if(!spot){if(guided&&(!picture||guided.picture===picture)){guided=null;goalTrail.hide();}return;}
+        if(!spot){if(guided&&(!picture||guided.picture===picture)){guided=null;if(!wayGuide.active)goalTrail.hide();}return;}
         guided={spot,picture,radius};
         questTarget=null;
-        goalTrail.show(spot,{picture});
+        if(!wayGuide.active)goalTrail.show(spot,{picture});
     }
     function updateGuide(p){
         const {spot,picture,radius}=guided;
@@ -2353,7 +2372,7 @@ ${bedLight('terrainPoint.y')}
     // Нажали в «Задачах» на «показать дорогу» (quests.js) или закончились монеты (economy.js).
     addEventListener('quest-guide',e=>{
         const spot=questSpot(e.detail?.count);
-        if(spot)guide({x:spot.x,z:spot.z},spot.picture,3);
+        if(spot)guideNow({x:spot.x,z:spot.z},spot.picture,3);
     });
     globalThis.questSpot=questSpot;
     // Стрелки сами появляются у новичка («Новый житель») и в городе («Зайди в магазин / в кафе»).
@@ -2481,7 +2500,7 @@ ${bedLight('terrainPoint.y')}
         if(e.pointerId===centerPointer){centerPointer=null;centerDrive.click();}
     };
     document.body.append(centerDrive);
-    const careers=createProfessionPanel({earth,city,tractor,services,person,guide,stop:()=>{stopInput();target=null;},
+    const careers=createProfessionPanel({earth,city,tractor,services,person,guide:guideNow,stop:()=>{stopInput();target=null;},
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     const propertyMenu=createPropertyMenu({earth,estate,homestead,sites:properties,quarries:gate,
         pickHome:()=>homePicker.show(),rest:()=>globalThis.Mood?.sleep(),
@@ -3026,7 +3045,7 @@ ${bedLight('terrainPoint.y')}
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     // Парки, рынок и новые улицы (city-parts.js) строятся, когда житель подходит: им нужны люди, часы и погода.
-    city.parts?.provide({scene,camera,guide,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
+    city.parts?.provide({scene,camera,guide:guideNow,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
         time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
@@ -3227,9 +3246,13 @@ ${bedLight('terrainPoint.y')}
         perf?.part(1);
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
-        oddJobs.update(p,!!guided);
+        oddJobs.update(p,!!guided||wayGuide.active);
         lockers.update(p,dt,tractor.driving||ride.riding||!!city.room||garden.building);
-        if(guided)updateGuide(p);
+        if(wayGuide.active){
+            wayGuide.update(p);
+            // Камера один раз повернётся вдоль дороги: стрелки должны быть впереди.
+            if(wayTurn){wayTurn=false;const line=wayGuide.line(p);if(line)aimAt=WayGuide.ahead(p,line.slice(1),9);}
+        }else if(guided)updateGuide(p);
         else if(!oddJobs.active&&goalTrail&&!globalThis.CityBuild?.lead(goalTrail,p))questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
