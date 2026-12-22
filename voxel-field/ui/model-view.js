@@ -10,7 +10,8 @@ globalThis.ModelView=(()=>{
         return Math.round(255*(v<=.0031308 ? 12.92*v : 1.055*Math.pow(v,1/2.4)-.055));
     });
     function attach(r,p){renderer=r;person=p;}
-    function view(canvas,model,actor=false){
+    // shot — крупный план вместо фигуры целиком: {span, yaw, at(вектор), front()} (портрет ребёнка, family.js).
+    function view(canvas,model,actor=false,shot=null){
         if(!renderer||renderer.getContext().isContextLost())return;
         const width=canvas.width,height=canvas.height,ctx=canvas.getContext('2d');
         const linear=renderer.capabilities.isWebGL2===false;
@@ -20,7 +21,7 @@ globalThis.ModelView=(()=>{
         scene.add(new THREE.HemisphereLight(0xfffdfa,0xd2cbc0,2),light);
         const centre=new THREE.Vector3(),pixels=new Uint8Array(width*height*4),img=ctx.createImageData(width,height);
         const copies=[];
-        let angle=actor ? .12 : .57,span,frame=0,anchor=null,done=false;
+        let angle=shot?.yaw??(actor ? .12 : .57),span,frame=0,anchor=null,done=false;
         if(actor){
             // Reuse the chosen resident's real clothes, skeleton and face.
             // No reparenting or posing the playable character for the preview.
@@ -32,7 +33,7 @@ globalThis.ModelView=(()=>{
                 if(src.isSkinnedMesh){dst.skeleton=src.skeleton;dst.bindMatrix.copy(src.bindMatrix);}
                 scene.add(dst);copies.push({src,dst});
             });
-            span=person.height*1.13;
+            span=shot?.span||person.height*1.13;
         }else{
             // Furniture is a detached instance from the existing model cache.
             scene.add(model);
@@ -48,13 +49,14 @@ globalThis.ModelView=(()=>{
             frame=0;
             if(done||renderer.getContext().isContextLost())return;
             if(actor){
-                model.updateWorldMatrix(true,true);model.getWorldPosition(centre);centre.y+=person.height*.5;
+                model.updateWorldMatrix(true,true);
+                if(shot)shot.at(centre);else{model.getWorldPosition(centre);centre.y+=person.height*.5;}
                 for(const {src,dst} of copies){
                     dst.matrixWorld.copy(src.matrixWorld);
                     if(src.isSkinnedMesh)dst.bindMatrixInverse.copy(src.bindMatrixInverse);
                 }
             }
-            const yaw=angle+(actor?model.rotation.y+Math.PI:0);
+            const yaw=angle+(shot?shot.front():actor?model.rotation.y+Math.PI:0);
             camera.position.set(Math.sin(yaw),actor ? .045 : .32,Math.cos(yaw)).multiplyScalar(span*3).add(centre);
             camera.lookAt(centre);
             light.position.set(Math.sin(yaw+.55),1.45,Math.cos(yaw+.55));

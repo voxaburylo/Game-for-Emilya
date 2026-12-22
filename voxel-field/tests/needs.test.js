@@ -30,7 +30,7 @@ function play(hero='resident',data=new Map()){
         pause(){ctx.document.hidden=true;listeners.visibilitychange?.();time+=12*3600000;tick();
             ctx.document.hidden=false;listeners.visibilitychange?.();},
         leave(){listeners.pagehide();},
-        act(act,completed,phase='end'){listeners['walk:act']({detail:{act,phase,completed,seconds:5}});}
+        act(act,completed,phase='end',seconds=5){listeners['walk:act']({detail:{act,phase,completed,seconds}});}
     };
 }
 
@@ -148,4 +148,17 @@ test('Прежние блюда, улов и продажа урожая раб�
     assert.equal(earth.satiety('ilya'),before+30);
     assert.equal(earth.satiety('lina'),45);
     assert.equal(earth.quantity('fish'),0);
+});
+
+test('Лёг и сразу встал — бодрость не прибавляется; желания не повторяются через одно',()=>{
+    const {m,act,advance}=play('resident',new Map([[mood,JSON.stringify({energy:40})]]));
+    act('sleep',false,'end',1);act('nap',false,'end',1);
+    assert.ok(m.energy<=40);
+    act('sleep',true);assert.equal(m.energy,100);
+    const seen=[];
+    for(let i=0;i<8;i++){
+        m.state.wish=null;m.state.nextWishAt=0;advance(.5);
+        assert.ok(!seen.slice(-2).includes(m.state.wish.id),seen+' → '+m.state.wish.id);
+        seen.push(m.state.wish.id);
+    }
 });
