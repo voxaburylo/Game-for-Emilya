@@ -50,7 +50,8 @@ Object.assign(window.trip,{
             S.add(g);await wait(delay);g.updateMatrixWorld(true);
             const b=box||new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3()),r=b.getSize(new THREE.Vector3()).length()/2*pad;
             cam.position.copy(c).add(new THREE.Vector3(...dir).normalize().multiplyScalar(r/Math.sin(12*Math.PI/180)));cam.lookAt(c);
-            R.render(S,cam);out[name]=R.domElement.toDataURL('image/png');S.remove(g);
+            R.render(S,cam);await wait(60);R.render(S,cam);   // первый кадр новой картинки выходит пустым
+            out[name]=R.domElement.toDataURL('image/png');S.remove(g);
         };
         const group=f=>{const g=new THREE.Group();f(g);return g;};
         const cake=(...a)=>group(g=>BizRooms.cake(THREE,D,g,a));
@@ -59,10 +60,12 @@ Object.assign(window.trip,{
         for(const k of ['strawberry','lemon','cherry','candles'])await shot('cake-'+k,cake('vanilla','white',k));
         for(const k of ['red','blue','green'])await shot('box-'+k,group(g=>BizRooms.box(THREE,D,g,k)));
         for(const k of ['gold','white','pink'])await shot('bow-'+k,group(g=>BizRooms.box(THREE,D,g,k==='gold'?'blue':'red',k)));
-        for(const [k,mix] of [['tulipRed',['tulipRed']],['tulipYellow',['tulipYellow','tulipPink','tulip']],['narcissus',['narcissus','anemone2']]])
-            await shot('bouquet-'+k,group(g=>{for(let i=0;i<9;i++){const a=i*2.4,r=.022*Math.sqrt(i),f=BizRooms.thing(THREE,mix[i%mix.length],.46);
-                f.position.set(Math.cos(a)*r,0,Math.sin(a)*r);f.rotation.set(Math.sin(a)*r*5,a,-Math.cos(a)*r*5,'YXZ');g.add(f);}BizRooms.wrap(D,g);}),{dir:[.3,.35,1],delay:2500});
-        await shot('feed-fish',BizRooms.thing(THREE,'fishGold',.1),{dir:[1,.3,.15]});
+        // Букеты — та же вещь, что потом стоит дома (tools/bouquets.mjs).
+        for(const [k,id] of Object.entries(BizStreet.bouquets)){
+            const {scene:m}=await new Promise((r,j)=>{const L=new THREE.GLTFLoader();L.setMeshoptDecoder?.(globalThis.MeshoptDecoder);L.load('furniture/'+id+'/'+id+'.glb',r,undefined,j);});
+            await shot('bouquet-'+k,m,{dir:[.3,.35,1],delay:900});
+        }
+        await shot('feed-fish',BizRooms.thing(THREE,'fishGold',.1),{dir:[1,.3,.15],delay:1500});
         await shot('feed-bone',group(g=>{const b=D.batch(),s=new THREE.SphereGeometry(1,20,14);b.can(0xf3e6c8,0,0,0,.03,.2,.03,0,0,Math.PI/2);
             for(const x of [-1,1])for(const y of [-1,1])b.add(s,0xf3e6c8,x*.11,y*.026,0,.038,.036,.034);b.finish(g);g.rotation.z=.5;}),{dir:[.1,.3,1]});
         const bowl=(colors,n,shape,size)=>group(g=>{const b=D.batch(),rnd=i=>((Math.sin(i*127.1)*43758.5)%1+1)%1;
@@ -75,6 +78,11 @@ Object.assign(window.trip,{
             if(tint)m.traverse(o=>o.isMesh&&o.material.color.set(tint));
             const mix=new THREE.AnimationMixer(m);mix.clipAction(animations[0]).play();mix.update(.4);m.updateMatrixWorld(true);m.traverse(o=>o.skeleton?.update());
             await shot('pet-'+id,m,{dir,pad:.8,box:new THREE.Box3().setFromObject(m,true),delay:500});
+        }
+        for(const [id,file] of [['cat','pet-cat'],['dog','pet-dog']]){
+            const {scene:m,animations}=await new Promise((r,j)=>{const L=new THREE.GLTFLoader();L.setMeshoptDecoder?.(globalThis.MeshoptDecoder);L.load('models/'+file+'.glb',r,undefined,j);});
+            const mix=new THREE.AnimationMixer(m);mix.clipAction(animations.find(a=>/idle|stand/i.test(a.name))||animations[0]).play();mix.update(.4);m.updateMatrixWorld(true);m.traverse(o=>o.skeleton?.update());
+            await shot('friend-'+id,m,{dir:[.6,.3,1],pad:.8,box:new THREE.Box3().setFromObject(m,true),delay:900});
         }
         await shot('pet-fish',BizRooms.thing(THREE,'fishBlue',.1),{dir:[1,.3,.15]});
         // Причёски: одна голова, восемь стрижек, шесть красок.
@@ -109,6 +117,7 @@ def run(page, out, args):
             from PIL import Image
             im = Image.open(io.BytesIO(base64.b64decode(data.split(',')[1]))).convert('RGBA')
             if not name.startswith(('hair', 'dye')):   # вещь — во всю картинку
+                assert im.getbbox(), 'пустой снимок ' + name
                 x0, y0, x1, y1 = im.getbbox()
                 n = round(max(x1 - x0, y1 - y0) * 1.06)
                 whole = Image.new('RGBA', (n, n))

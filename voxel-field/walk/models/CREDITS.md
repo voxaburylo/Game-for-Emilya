@@ -224,3 +224,7 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 
 ## Мастерская у пенька (22.12.2026, `walk/wood-shop.js`)
 Poly Haven, лицензия CC0 (https://polyhaven.com/license): models/wood-shop.glb — tree_stump_01, handsaw_wood, wooden_hammer_01, wooden_axe_03, упрощены и сжаты (`tools/woodshop.mjs`, `tools/ktx2-compress.sh`). Кора и доски — bark_brown_02 и brown_planks_09 из furniture/tex. Верстак и поленница — собственная геометрия игры.
+
+# Букеты для дома
+
+`furniture/bouquet_*/` (`tools/bouquets.mjs`): цветы из `models/flowers/` (assetfactory, Sketchfab Standard, см. выше) в вазе `ceramic_vase_04` (Poly Haven, CC0).

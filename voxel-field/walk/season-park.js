@@ -207,7 +207,9 @@ function seasonStars(day,count=8){
         // Вечерний свет без новых ламп: светлые пятна на земле и огоньки в плафонах.
         const glowMat=new THREE.MeshBasicMaterial({map:haloTex,color:0xffb765,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-3});
         const pools=batch(new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2),glowMat,
-            [...lamps.map(([u,v])=>[u,.17,v,0,10,1,10]),[-7.2,.17,6.6,0,9,1,8],[0,R.rise+.02,R.v,0,32,1,20]],false);
+            [[-7.2,.17,6.6,0,9,1,8],[0,R.rise+.02,R.v,0,32,1,20]],false);
+        // Фонари освещают землю и людей сами (night-lamps.js).
+        g.userData.nightLamps=lamps.map(([u,v])=>{const w=W(u,v);return {...w,head:{...w,y:3.35},ownHalo:true};});
         pools.receiveShadow=false;pools.renderOrder=3;pools.raycast=()=>{};
         const heads=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(lamps.flatMap(([u,v])=>[u,3.35,v]),3)),
             new THREE.PointsMaterial({map:haloTex,color:0xffc985,size:2.2,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending}));
