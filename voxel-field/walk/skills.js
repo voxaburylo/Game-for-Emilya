@@ -82,7 +82,7 @@ const Skills=(()=>{
         const before=level(id);
         mine().xp[id]=xp(id)+gain;save();
         const after=level(id);
-        pill(skillBook[id].icon+' +'+gain);
+        pill(skillBook[id].icon+' +'+gain+(globalThis.Mood?.cared?' ⭐':''));
         if(after>before){
             celebrate(id,after);
             try{dispatchEvent(new CustomEvent('skill-levelup',{detail:{id,level:after}}));}catch{}

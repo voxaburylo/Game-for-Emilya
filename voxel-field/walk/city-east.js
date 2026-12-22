@@ -17,6 +17,11 @@ const cityLots=Object.freeze({
     spare1:{x:142,z:-4.5,w:14,d:9,r:0,bare:true},
     spare2:{x:171,z:90,w:12,d:14,r:-Math.PI/2,bare:true},
     spare3:{x:246,z:60,w:12,d:9,r:0,bare:true},
+    // Указатели и гирлянды (city-ways.js) стоят по всему городу; площадка — во дворе квартала apt.
+    ways:{x:165,z:50,w:210,d:110,r:0,open:true},
+    yard:{x:187,z:29,w:14,d:10,r:-Math.PI/2,open:true},
+    // Перед воротами аттракционов без деревьев: их видно с аллеи.
+    gate:{x:260,z:66,w:15,d:11,r:0,bare:true},
     quarry:{x:195,z:-40,w:42,d:46,r:0,reserved:true},
 });
 // Ровные площадки: x0, x1, z0, z1 и за сколько метров они переходят в обычный склон.
@@ -46,39 +51,48 @@ function cityLotAt(x,z,m=0,busy=false){
     for(const [id,l] of cityLotList)if(!(busy&&l.bare)&&Math.abs(x-l.x)<l.w/2+m&&Math.abs(z-l.z)<l.d/2+m)return id;
     return null;
 }
-function extendCityEast(l,{dims,smoothLine,styles}){
-    if(l.east||!l.park||!l.streets)return l;
+// Кварталы выходят по очереди. l.east — сумма уже добавленных: 1 — двор, аллея и парк аттракционов,
+// 2 — дорожки к рынку, 4 — Дом культуры. Рынок и Дом культуры появляются вместе со своим кодом.
+function extendCityEast(l,{dims,smoothLine,styles,has=()=>true}){
+    if(!l.park||!l.streets)return l;
+    const want=1|(has('market')?2:0)|(styles.culture?4:0),todo=want&~(l.east|0);
+    // Пока парка по сезонам нет, через его лужайку к аллее ведёт простая дорожка.
+    const through=l.items.some(o=>o.id==='east-through');
+    if(!todo&&!(through&&has('season')))return l;
     // Свои постройки разработчика на этих местах не трогаем.
     const own=/^(sin-|park-|dt-|rl-|urban-|south-|north-|biz-)/;
-    if(l.items.some(o=>{
+    if(!l.east&&l.items.some(o=>{
         if(o.id.startsWith('east-')||o.id.startsWith('apt-')||o.id==='culture')return true;
         if(own.test(o.id))return false;
         if(o.t==='road')return smoothLine(o.pts).some(p=>cityLotAt(p.x,p.z,1));
         const s=['building','area','model'].includes(o.t)?dims(o):{w:0,d:0};
         return cityLotAt(o.x,o.z,Math.hypot(s.w,s.d)/2);
     }))return l;
-    const items=l.items.slice(),plants=l.plants.filter(([,x,z])=>!cityLotAt(x,z));let n=0;
-    const add=(t,x,z,r=0,more={})=>items.push({id:'east-'+(++n),t,x,z,r,...more});
+    const items=l.items.filter(o=>!(o.id==='east-through'&&has('season'))),plants=l.plants.filter(([,x,z])=>!cityLotAt(x,z));let n=0,group='';
+    const add=(t,x,z,r=0,more={})=>items.push({id:'east-'+group+(++n),t,x,z,r,...more});
     const road=(id,k,pts)=>items.push({id:'east-'+id,t:'road',k,pts});
     const area=(x,z,w,d,k='pavers',r=0)=>add('area',x,z,r,{w,d,k});
     const plant=(...list)=>{for(const p of list)plants.push(p);};
 
-    // Двор с многоэтажками за Виконкомівською: улица, стоянка, дорожки к подъездам.
-    road('street','lane',[[159.4,10.2],[165.5,6.4],[170.4,8],[172,13],[172,47]]);
-    road('street2','lane',[[171.2,9.4],[172.6,3],[172.8,-1]]);
-    for(const [i,x,z,r,w,d,h,wall] of [[0,186,16,0,20,10,17,'brick_wall_001'],[1,186,42,Math.PI,20,10,17,'beige_wall_001'],[2,203,28,-Math.PI/2,16,11,30,'white_stucco']])
-        items.push({id:'apt-'+i,t:'building',s:'house',name:'Новий двір',x,z,r,w,d,h,wall});
-    items.push({id:'east-parking',t:'area',k:'asphalt',x:177.2,z:28,w:10.4,d:5.4,r:Math.PI/2});
-    area(185.2,22.4,21.2,2.6);area(185.2,35.6,21.2,2.6);area(195.9,28,3,17.8);
-    for(const [z,d] of [[16,8],[41.6,9.2]])area(175.1,z,1.5,d);
-    for(const [x,z] of [[175.3,20.9],[175.3,38.2],[169.3,28],[169.3,44]])add('lamp',x,z);
-    for(const [x,z] of [[183.5,24.4],[191.5,24.4],[183.5,33.4],[191.5,33.4]]){
-        const up=z<28;add('bench',x,z,up?0:Math.PI);add('bin',x+1.5,z);
-        plant(['birch',x-2.4,z+(up?1.6:-1.6)],['flowers',x+2.6,z+(up?.9:-.9)],['bush',x+3.4,z+(up?.6:-.6)]);
+    if(todo&1){
+        if(!has('season'))items.push({id:'east-through',t:'area',k:'pavers',x:195.2,z:70,w:26.4,d:3.4,r:0});
+        // Двор с многоэтажками за Виконкомівською: улица, стоянка, дорожки к подъездам.
+        road('street','lane',[[159.4,10.2],[165.5,6.4],[170.4,8],[172,13],[172,47]]);
+        road('street2','lane',[[171.2,9.4],[172.6,3],[172.8,-1]]);
+        for(const [i,x,z,r,w,d,h,wall] of [[0,186,16,0,20,10,17,'brick_wall_001'],[1,186,42,Math.PI,20,10,17,'beige_wall_001'],[2,203,28,-Math.PI/2,16,11,30,'white_stucco']])
+            items.push({id:'apt-'+i,t:'building',s:'house',name:'Новий двір',x,z,r,w,d,h,wall});
+        items.push({id:'east-parking',t:'area',k:'asphalt',x:177.2,z:28,w:10.4,d:5.4,r:Math.PI/2});
+        area(185.2,22.4,21.2,2.6);area(185.2,35.6,21.2,2.6);area(195.9,28,3,17.8);
+        for(const [z,d] of [[16,8],[41.6,9.2]])area(175.1,z,1.5,d);
+        for(const [x,z] of [[175.3,20.9],[175.3,38.2],[169.3,28],[169.3,44]])add('lamp',x,z);
+        for(const [x,z] of [[183.5,24.4],[191.5,24.4],[183.5,33.4],[191.5,33.4]]){
+            const up=z<28;add('bench',x,z,up?0:Math.PI);add('bin',x+1.5,z);
+            if(x<187)plant(['birch',x-2.4,z+(up?1.3:-1.3)]);
+            plant(['flowers',x+2.6,z+(up?.9:-.9)],['bush',x+3.4,z+(up?.6:-.6)]);
     }
-    add('lamp',187.5,28.9);
+    add('lamp',187.7,24.3);
     add('container',168.6,40,Math.PI/2);
-    plant(['oak',187.4,26.4],['oak',187.4,31.3],['bush',181.5,29],['flowers',189.4,29]);
+    plant(['birch',193.3,31.9],['birch',193.3,26.2]);
     for(const z of [6.6,49.6])for(const x of [183,188,193])plant([x%4?'spruce':'birch',x,z-(z>40?.4:0)]);
 
     // От нынешнего парка — ко входу парка по сезонам.
@@ -96,17 +110,23 @@ function extendCityEast(l,{dims,smoothLine,styles}){
     for(const x of [240,248,254.2])add('lamp',x,67.4);
     for(const x of [244,251.4]){add('bench',x,67.6);add('bin',x+1.4,67.5);}
     for(const x of [238,242,246,250])plant(['oak',x,65.7],['flowers',x+1.4,66.9],['bush',x-1.5,66.2]);
-    for(const x of [266.4,253.6])plant(['spruce',x,68.6]);
 
-    // Дорожка к рынку: от южной улицы и от дороги на Ольховую слободу.
-    road('market','path',[[78.4,68.4],[84,70.4],[92,74.8]]);
-    road('market2','path',[[92,74.8],[99,73.2],[104.6,70.2]]);
-    for(const [x,z] of [[84.4,72.2],[98.6,75.4]])add('lamp',x,z);
-    for(const x of [81,87,97.5,103])plant([x%2?'birch':'oak',x,94.4],['bush',x+1.8,94.2]);
+    }
+    if(todo&2){
+        group='m';n=0;
+        // Дорожка к рынку: от южной улицы и от дороги на Ольховую слободу.
+        road('market','path',[[78.4,68.4],[84,70.4],[92,74.8]]);
+        road('market2','path',[[92,74.8],[99,73.2],[104.6,70.2]]);
+        for(const [x,z] of [[84.4,72.2],[98.6,75.4]])add('lamp',x,z);
+        for(const x of [81,87,97.5,103])plant([x%2?'birch':'oak',x,94.4],['bush',x+1.8,94.2]);
 
-    // К Дому культуры.
-    if(styles.culture)items.push({id:'culture',t:'building',s:'culture',name:'Дом культуры',x:124.5,z:-11,r:0,w:18,d:14,h:6.4});
-    road('culture','path',[[124.5,1.2],[124.5,2.7]]);
-    for(const s of [-1,1]){add('lamp',124.5+s*6.4,.6);plant(['birch',124.5+s*8.4,-1.4],['flowers',124.5+s*7.4,-.6]);}
-    return {...l,items,plants,east:1};
+    }
+    if(todo&4){
+        group='c';n=0;
+        // К Дому культуры.
+        items.push({id:'culture',t:'building',s:'culture',name:'Дом культуры',x:124.5,z:-11,r:0,w:18,d:14,h:6.4});
+        road('culture','path',[[124.5,1.2],[124.5,2.7]]);
+        for(const s of [-1,1]){add('lamp',124.5+s*6.4,.6);plant(['birch',124.5+s*8.4,-1.4],['flowers',124.5+s*7.4,-.6]);}
+    }
+    return {...l,items,plants,east:(l.east|0)|want};
 }

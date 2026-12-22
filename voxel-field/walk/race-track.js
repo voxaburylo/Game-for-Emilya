@@ -1035,7 +1035,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function finish(now){
         const t=race.t,total=now-race.startTime;
         if(t.time&&Math.round(race.score)>(saved[t.id]||0)){saved[t.id]=Math.round(race.score);keep();}
-        globalThis.Skills?.addXp?.('driving',t.time?3:5);
+        globalThis.Skills?.addXp?.('sport',t.time?3:5);
         if(race.mode==='online'){
             // Последний финиш может синхронно вызвать race-end.
             race.phase='waiting';hold=true;hud.hidden=true;menu?.wait(0,true);
