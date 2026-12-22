@@ -1866,7 +1866,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // что поиск пути к этой конкретной цели дважды не удался.
     function skipBlocked(target){
         if(target&&plan?.target===target&&(plan.door||plan.chairItem)){
-            cancel();message('Проход занят. Подойди с другой стороны');return true;
+            cancel();globalThis.GameAudio?.cue?.('error');message('Проход занят. Подойди с другой стороны');return true;
         }
         if(!target||!plan?.waterBed||plan.target!==target||currentTarget())return false;
         const next=plan.nextWater;

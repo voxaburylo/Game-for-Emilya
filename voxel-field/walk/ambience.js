@@ -96,6 +96,13 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         filter.connect(gain);
         return {gain,filter,stereo};
     }
+    // Запис уже відфільтрований, моно і завжди посередині. Не створюємо
+    // окремі вузли фільтра і панорами для музики на телефоні.
+    function musicBus(){
+        const gain=audio.createGain();
+        gain.connect(master);
+        return {gain};
+    }
     // One decoder per recording. Inactive loops fade away before being released.
     function release(id,b){
         b.src?.stop();b.gain.disconnect();b.stereo?.disconnect();tracks.delete(id);
@@ -110,7 +117,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         const now=audio.currentTime;
         if(!b&&(level<.002||now<(retryAt.get(name)||0)))return;
         if(!b){
-            b=bus(freq,pan);tracks.set(id,b);b.gain.gain.value=0;
+            b=song?musicBus():bus(freq,pan);tracks.set(id,b);b.gain.gain.value=0;
             bufferFor(name).then(buffer=>{
                 if(tracks.get(id)!==b)return;
                 if(!buffer){release(id,b);return;}
@@ -121,20 +128,23 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
                 b.gain.gain.setTargetAtTime(b.level,t,b.fade);
                 const s=b.src=audio.createBufferSource();
                 s.buffer=buffer;s.loop=true;s.playbackRate.value=b.rate;
-                s.connect(b.filter);s.start(audio.currentTime,song?0:Math.random()*buffer.duration);
+                s.connect(b.filter||b.gain);s.start(t,song?0:Math.random()*buffer.duration);
             });
         }
         if(level<.002){
             if(b.since!=null)return;
             b.since=now;
         }else b.since=null;
-        b.rate=rate;
-        b.level=level;
-        b.fade=fast?.035:song?(level?.65:.36):.23;
-        b.gain.gain.setTargetAtTime(level,now,b.fade);
-        b.filter.frequency.setTargetAtTime(freq,now,fast?.045:.2);
-        b.stereo?.pan.setTargetAtTime(pan,now,.16);
-        b.src?.playbackRate.setTargetAtTime(rate,now,fast?.034:.09);
+        // Не дублюємо події Web Audio для незмінних параметрів.
+        if(b.level!==level){
+            b.level=level;
+            b.fade=fast?.035:song?(level?.65:.36):.23;
+            if(b.src)b.gain.gain.setTargetAtTime(level,now,b.fade);
+        }
+        if(b.freq!==freq)b.filter?.frequency.setTargetAtTime(freq,now,fast?.045:.2);
+        if(b.pan!==pan)b.stereo?.pan.setTargetAtTime(pan,now,.16);
+        if(b.rate!==rate)b.src?.playbackRate.setTargetAtTime(rate,now,fast?.034:.09);
+        b.rate=rate;b.freq=freq;b.pan=pan;
     }
     function play(name,gain,rate=1,pan=0,delay=0,cut=6500){
         const at=audio.currentTime+delay;
@@ -247,7 +257,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         const lesson=document.getElementById?.('school')?.open;
         wanted=lesson||night||state.minute==null||activity==='sleep'||activity==='nap'||activity==='tv'?'':
             winter?'music-winter':evening?'music-evening':'music-morning';
-        volume=car||fishing?.054:room?.083:.098;
+        volume=Math.SQRT1_2*((car||fishing)?.054:room?.083:.098);
         music();
         if(state.treating&&audio.currentTime>=nextPulse){
             const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
@@ -361,7 +371,6 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         }
         master=audio.createGain();master.gain.value=muted?0:.8;
         master.connect(fx?.output||audio.destination);
-
     }
     if(!fx){
         window.addEventListener('pointerdown',start,{passive:true});

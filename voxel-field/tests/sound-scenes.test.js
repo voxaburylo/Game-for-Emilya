@@ -48,9 +48,10 @@ test('Вода у раковині, книга, клавіатура й двер
 test('Ранок, вечір, зима, сон і окремий вимикач музики',async()=>{
     const s=game();s.emit('pointerdown');await s.tick();
     const first=s.started('music-morning');assert.ok(first?.loop);
+    assert.equal(first.out.out.out,s.fx.output); // музика → гучність → середовище → загальний звук
     assert.equal(s.loads.filter(n=>n.startsWith('music')).length,1);
     await s.tick({minute:1090});assert.ok(s.started('music-evening'));
-    assert.equal(first.out.out.gain.value,0);assert.ok(first.out.out.gain.fade>.2);
+    assert.equal(first.out.gain.value,0);assert.ok(first.out.gain.fade>.2);
     s.ctx.WorldWeather.winter=true;await s.tick({},4);
     assert.ok(first.stopped);assert.ok(!s.a.loaded.includes('music-morning'));
     assert.ok(s.started('music-winter'));
