@@ -168,7 +168,9 @@ function seasonStars(day,count=8){
         const steel=new THREE.MeshStandardMaterial({color:0x59626a,metalness:.6,roughness:.45});
         // ---------- столбы и гирлянды ----------
         const posts=[[-12.6,-15.9],[0,-16.1],[12.6,-15.9],[-12.6,-1],[-3.2,-1],[3.2,-1],[12.6,-1]],H=4.5;
-        batch(new THREE.CylinderGeometry(.045,.065,H,8),steel,posts.map(([u,v])=>[u,H/2,v]));
+        const postMat=new THREE.MeshStandardMaterial({color:0x59626a,metalness:.6,roughness:.45});
+        if(typeof sightFade==='function')sightFade(postMat,[0,-H/2,0],[0,H/2,0],kit.sight);   // столб не закрывает катающегося героя
+        batch(new THREE.CylinderGeometry(.045,.065,H,8),postMat,posts.map(([u,v])=>[u,H/2,v]));
         for(const [u,v] of posts)solid(u,v,{r:.09});
         const bulbs=[],wires=[];
         const cable=(a,b)=>{
@@ -266,7 +268,7 @@ function seasonStars(day,count=8){
             if(pay){prize.n++;try{localStorage.setItem(saveKey,JSON.stringify(prize));}catch{}}
             pop(pay?'../ui/toys/coins.webp':'../ui/toys/medal.webp',pay?'+8':'');
             [523,659,784,1047].forEach((f,i)=>chime(f,.3,.06,i*.11));joy('Усі зірки!');
-            globalThis.walkResidentActor?.react?.('laugh');
+            hero?.react?.('laugh');globalThis.AnimLayers?.emote?.('laugh');
         }
         function pop(img,text){
             document.getElementById('season-pop')?.remove();
