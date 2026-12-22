@@ -60,7 +60,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
     const A=typeof Account!=='undefined'?Account:null;
     const client=testClient||A?.client||null,me=testMe||(A?.signedIn&&A.id)||null;
     const params=new URLSearchParams(location.search);
-    const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
+    const room=globalThis.HomeHood?.room||(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     // Грубое слово или номер в фамилии и имени не показываем и не принимаем (safety.js).
     const safe=(t,n=16,d='')=>{const s=String(t||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,n);return (s&&!globalThis.Safety?.bad(s)?s:'')||d;};
     const okId=v=>typeof v==='string'&&/^[0-9a-f-]{36}$/.test(v);

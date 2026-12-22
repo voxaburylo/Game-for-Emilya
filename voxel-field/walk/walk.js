@@ -872,6 +872,8 @@ function warmStart(){
 async function play() {
     warmStart();
     const chosen=await ResidentChoice.choose();
+    // Свой район домов (hood.js) нужен до мира: в гостях строится усадьба друга, а не своя.
+    await globalThis.HomeHood?.start(typeof Account!=='undefined'?Account:null);
     // Кем играем — для мини-игр (рыбалка берёт ту же модель и внешность).
     globalThis.walkHero={model:chosen,look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;}};
     loadingStep(14,'Загружаем участок…');window.walkDiagnostics?.mark?.(0);
@@ -2251,6 +2253,8 @@ ${bedLight('terrainPoint.y')}
     let buoySpeed=0,floatSpeed=0,lastCast=null,lastStroke=-1,lastBite=false;
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
     const homestead=createHomestead({world});globalThis.Homestead=homestead;earth.bindPlots(homestead);
+    // «Домой» из чужого района: сохранить всё и открыть свой.
+    const goHome=()=>globalThis.HomeHood.goHome();
     function reset() {
         acts.clearQueue();acts.cancel();
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
@@ -2259,7 +2263,7 @@ ${bedLight('terrainPoint.y')}
         yaw=-1.17;pitch=.58;zoomScale=1;viewBlend=0;followDistance=11.5;focusHeight=null;followCamera.pause();target=null;
     }
     // «Додому» из меню ☰: меню закрывается, чтобы ребёнок увидел, что герой уже дома.
-    reset(); document.querySelector('#center').onclick=()=>{const m=document.getElementById('life-menu');if(m?.open)m.open=false;reset();};
+    reset(); document.querySelector('#center').onclick=()=>{const m=document.getElementById('life-menu');if(m?.open)m.open=false;if(homestead.visiting){goHome();return;}reset();};
     // Игрушки с настоящей физикой у дома: мяч, ящики, ведро, шина (toys.js, cannon-es).
     const toys=typeof createToys==='function'?createToys(THREE,scene,{ground,collision,home:()=>homestead.spawn()}):null;
     globalThis.walkToys=toys;
@@ -2304,6 +2308,7 @@ ${bedLight('terrainPoint.y')}
         // Где стоят своя машина и трактор (кто бросил машину и забыл где — видно на карте).
         guide:o=>{
             // «Липовая аллея» и 🏠 — к своему участку, как и при переходе.
+            if(o.home&&homestead.visiting){goHome();return;}
             const h=o.home&&homestead.spawn();
             wayGuide.go(h?{...o,x:h.x,z:h.z}:o);
             if(!tractor.driving&&!autos.active)wayTurn=true;
@@ -2315,9 +2320,9 @@ ${bedLight('terrainPoint.y')}
             if(t?.state?.tractor?.owned&&!t.driving){const b=t.box;out.push({name:'🚜',x:b.x,z:b.z,vehicle:true});}
             return out;
         },
-        travel:(x,z)=>{
+        travel:globalThis.walkTravel=(x,z)=>{
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
-            if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
+            if(x===-4&&z===36){if(homestead.visiting){goHome();return;}const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
             stopInput();garden.resumeWalk();reset();body.reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
             if(camp&&Math.hypot(x+150,z+90)<3){
                 const [sx,sz]=pine.places.start;
