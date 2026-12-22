@@ -1,0 +1,9 @@
+{"size":1024,"jobs":[
+ ["ukulele", "Ukulele_01", 900, 256],
+ ["boombox", "boombox", 900, 256],
+ ["elephant", "carved_wooden_elephant", 700, 256],
+ ["projector", "filmstrip_projector_8mm", 3600, 256],
+ ["goblet", "brass_goblets", 500, 256, [0]],
+ ["bust", "marble_bust_01", 1400, 256],
+ ["spray", "spray_paint_bottles", 900, 128]
+]}

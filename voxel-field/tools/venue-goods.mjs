@@ -16,7 +16,7 @@ const own=list?JSON.parse(readFileSync(list,'utf8')):{};
 const quiet=new Logger(Logger.Verbosity.ERROR);
 const io=new NodeIO().setLogger(quiet).registerExtensions(ALL_EXTENSIONS);await MeshoptSimplifier.ready;
 // [имя, модель, треугольников, размер клетки, какие сетки взять (номера) или все]
-const jobs=own.jobs||[
+const goods=[
  ['apple','food_apple_01',200,128],['pear','food_pears_asian_01',180,128,[0]],['lime','food_lime_01',140,128],
  ['kiwi','food_kiwi_01',140,128],['lemon','lemon',140,128],['onion','yellow_onion',180,128],
  ['pomegranate','food_pomegranate_01',200,128],
@@ -37,13 +37,14 @@ const jobs=own.jobs||[
  ['croissant','croissant',300,128],['bun','hamburger_buns',260,128,[0]],
  ['carrotcake','carrot_cake',700,256],['chococake','strawberry_chocolate_cake',1100,256],['teaset','tea_set_01',3000,256]
 ];
-const SIZE=2048,GUTTER=6,layers=[];
+// Другой набор вещей: третий параметр, JSON {size, jobs} (Дом культуры: tools/culture-props.json).
+const jobs=own.jobs||goods,SIZE=own.size||2048,ROW=SIZE/256,GUTTER=6,layers=[];
 // Клетки: сначала 256, потом по четыре 128 в одной.
 let big=0,small=0,quad=null,huge=false;
 function cell(s){
-    const next=()=>{const i=big++;if(i>=(huge?54:64))throw Error('Атлас полон');return [i%8*256,Math.floor(i/8)*256];};
+    const next=()=>{const i=big++;if(i>=ROW*ROW-(huge?10:0))throw Error('Атлас полон');return [i%ROW*256,Math.floor(i/ROW)*256];};
     // Одна крупная вещь на атлас, в нижнем правом углу.
-    if(s===512){if(huge)throw Error('Клетка 512 уже занята');huge=true;return [1536,1536];}
+    if(s===512){if(huge||ROW!==8)throw Error('Клетка 512 уже занята');huge=true;return [1536,1536];}
     if(s===256)return next();
     if(small%4===0)quad=next();
     const k=small++%4;return [quad[0]+k%2*128,quad[1]+(k>>1)*128];
