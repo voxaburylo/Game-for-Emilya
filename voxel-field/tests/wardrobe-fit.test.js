@@ -247,6 +247,16 @@ test('Поділ спідниці не утворює виступу на кро
                     tip=Math.max(tip,(q.getZ(i)-knee.z)/length);
                 hem=Math.min(hem,(q.getY(i)-knee.y)/length);
             }
+            // Side pressure from the wrist must not expose skin beneath the skirt.
+            const {position,aHide}=p.scene.getObjectByName('worn-skinLegs').geometry.attributes;
+            let covered=0;
+            for(let i=0;i<position.count;i++){
+                const y=position.getY(i)-hip.y;
+                if(Math.abs(position.getX(i))>.22||y<-.07||y>(slug==='toigo_tiered_mini_skirt'?.10:-.03))continue;
+                assert.equal(aHide.getX(i),1,id+' '+slug+' hip');
+                covered++;
+            }
+            assert.ok(covered>0);
             if(slug==='elvs_pencil_skirt')assert.ok(tip>.12&&tip<.32,id+' '+tip);
             else assert.ok(hem>0&&hem<.18,id+' '+hem);
             const shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,

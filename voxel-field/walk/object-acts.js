@@ -32,7 +32,7 @@ const objectActGroups={
     toys:['toy_box'],
 };
 // Запасные клипы, пока нет своих анимаций (их делает задача «Анимации»).
-const objectActFallback={sit:'sit',tv:'sit',read:'sit',eat:'sit',computer:'sit',nap:'idle',sleep:'idle',
+const objectActFallback={sit:'sit',tv:'sit',read:'idle',eat:'sit',computer:'sit',nap:'idle',sleep:'idle',
     cook:'idle',wash:'idle',shower:'idle',water:'idle',pick:'harvest',shake:'idle',plant:'plant',warm:'idle',mirror:'idle',play:'harvest',fridge:'idle'};
 
 // Seat the pelvis first. The legs swing onto the mattress independently of
