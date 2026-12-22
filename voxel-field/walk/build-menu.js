@@ -405,9 +405,14 @@
     for(const id of ['build-demolish','build-demolish-room']){const b=$('#'+id+' b');if(b){b.innerHTML=ICON[id==='build-demolish'?'wallX':'roomX'];b.classList.add('bm-bar-big');}}
     const cat0=$('#build-catalog');if(cat0)cat0.lastChild.textContent='Меню';
     // Полка мебели по ключу из FURN: «самочувствие» героя ведёт прямо к унитазу, душу или кровати.
-    function shelf(key){
+    // want — вещь, которую показать первой: плита для того, кто захотел готовить.
+    function shelf(key,want){
         cat.furn=key;
         openFurn();
+        if(want)setTimeout(()=>{
+            const i=lastItems.findIndex(it=>it.img?.includes('/'+want+'.')),card=itemsEl.querySelector('.bm-card[data-i="'+i+'"]');
+            if(card)itemsEl.scrollLeft+=card.getBoundingClientRect().left-itemsEl.getBoundingClientRect().left-12;
+        },80);
     }
     globalThis.buildMenu={shelf,bathroom:()=>shelf('bath'),get open(){return shown;},get roofOpen(){return shown&&tab==='build'&&cat.build==='roof';},get tab(){return tab;},setTab,setCat,fold,exit:exitBuild,refresh:()=>shown&&renderItems()};
 

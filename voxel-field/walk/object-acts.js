@@ -806,7 +806,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         near.sort((a,b)=>Number(kitchenReady(b))-Number(kitchenReady(a))||dist(a,p)-dist(b,p));
         if(near[0]){kitchen(near[0],innerWidth/2,innerHeight/2,food);return 'open';}
         if(cookPlace()){dispatchEvent(new CustomEvent('quest-guide',{detail:{count:'cooked'}}));return 'guide';}
-        globalThis.buildMenu?.shelf('kitchen');return 'shop';
+        globalThis.buildMenu?.shelf('kitchen','electric_stove');return 'shop';
     }
     function repairRow(item){
         const A=globalThis.Appliances,price=A.repairCost();

@@ -53,11 +53,11 @@ test('Рыба из рюкзака готовится на плите',()=>{
 
 test('«Приготовить» без плиты открывает полку, далеко от плиты — показывает дорогу',async()=>{
     const {api,items,resident}=await kitchen(),sent=[],shelves=[];
-    context.dispatchEvent=e=>{sent.push(e);return true;};context.buildMenu={shelf:s=>shelves.push(s)};
+    context.dispatchEvent=e=>{sent.push(e);return true;};context.buildMenu={shelf:(...a)=>shelves.push(...a)};
     resident.position.set(50,0,0);
     assert.equal(api.cookHelp('pike'),'guide');assert.equal(sent[0].detail.count,'cooked');
     items.length=0;
-    assert.equal(api.cookPlace(),null);assert.equal(api.cookHelp('pike'),'shop');assert.deepEqual(shelves,['kitchen']);
+    assert.equal(api.cookPlace(),null);assert.equal(api.cookHelp('pike'),'shop');assert.deepEqual(shelves,['kitchen','electric_stove']);
 });
 
 test('Сломанная плита предлагает починку картинкой',async()=>{
