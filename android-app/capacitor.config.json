@@ -1,0 +1,17 @@
+{
+  "appId": "ua.pribrezhnyrayon.game",
+  "appName": "Прибережжя",
+  "webDir": "www",
+  "backgroundColor": "#263e34",
+  "zoomEnabled": false,
+  "loggingBehavior": "debug",
+  "server": {
+    "androidScheme": "https",
+    "hostname": "pribrezhny-rayon.vercel.app",
+    "errorPath": "error.html"
+  },
+  "android": { "minWebViewVersion": 105 },
+  "plugins": {
+    "SystemBars": { "hidden": true, "insetsHandling": "css" }
+  }
+}

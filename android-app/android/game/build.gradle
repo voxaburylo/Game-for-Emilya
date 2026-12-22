@@ -1,0 +1,9 @@
+apply plugin: 'com.android.asset-pack'
+
+// Файлы игры кладёт сюда prepare.mjs (npm run prepare-game).
+assetPack {
+    packName = "game"
+    dynamicDelivery {
+        deliveryType = "install-time"
+    }
+}

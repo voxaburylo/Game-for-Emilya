@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Прибережжя</string>
+    <string name="title_activity_main">Прибережжя</string>
+    <string name="package_name">ua.pribrezhnyrayon.game</string>
+    <string name="custom_url_scheme">ua.pribrezhnyrayon.game</string>
+</resources>
