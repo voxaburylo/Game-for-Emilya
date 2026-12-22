@@ -77,3 +77,41 @@ test('Клавиша S: на ходу тормоз, со стоящей маши
     for(let i=0;i<5;i++)k.update(true,0,1/60);
     assert.ok(k.active,'со стоящей машиной — сразу назад');
 });
+
+test('Гоночный разгон: 60 км/ч за 4 с, потолок около 70, переключает передачи',async()=>{
+    const m=await make();let t=0,gears=new Set();
+    m.run(12,1,0,c=>{if(c.v<16.7)t+=1/60;gears.add(c.gear);});
+    assert.ok(t<4.2,'60 км/ч за '+t.toFixed(1)+' с');
+    assert.ok(m.car.v>19&&m.car.v<22.5,'потолок '+(m.car.v*3.6).toFixed(0)+' км/ч');
+    assert.ok(gears.size>=4);
+});
+test('Поворот на скорости: шины держат больше 8 м/с², боком не срывает',async()=>{
+    const m=await make();while(m.car.v<15)m.run(1/60,1);
+    let rot=m.car.rot,best=0,slide=0;
+    m.run(1.5,.6,.8,c=>{const d=c.rot-rot;rot=c.rot;best+=Math.abs(Math.atan2(Math.sin(d),Math.cos(d))*60*c.v)/90;slide=Math.max(slide,c.drift);});
+    assert.ok(best>8&&slide<.35,best.toFixed(1)+' м/с², занос '+(slide*57.3).toFixed(0)+'°');
+});
+test('Тормоз с 60 км/ч — не дальше 22 м, ручник в повороте разворачивает',async()=>{
+    const m=await make();while(m.car.v<16.7)m.run(1/60,1);
+    const z=m.car.z;for(let i=0;i<240;i++)m.P.step(1/60,0,0,true);
+    assert.ok(m.car.z-z<22&&Math.abs(m.car.v)<.2,(m.car.z-z).toFixed(1)+' м');
+    const turned=async hand=>{const n=await make();while(n.car.v<13)n.run(1/60,1);const r=n.car.rot;for(let i=0;i<60;i++)n.P.step(1/60,0,1,hand,hand);return Math.abs(n.car.rot-r);};
+    const plain=await turned(false),hand=await turned(true);
+    assert.ok(hand>plain+.25,'поворот за 1 с: ручник '+hand.toFixed(2)+', без него '+plain.toFixed(2));
+});
+test('Тонкий отбойник на 100 км/ч не пролетает насквозь',async()=>{
+    for(const deg of [15,35,60,90]){
+        const a=deg*Math.PI/180,m=await make({shapes:[{x:0,z:22,hw:60,hd:.14,rot:Math.PI/2-a}]});
+        m.P.body.velocity.z=28;
+        // сторона стены: до удара отрицательная, после — тоже
+        const side=()=>m.car.x*Math.cos(a)+(m.car.z-22)*Math.sin(a);
+        m.run(3,1);
+        assert.ok(side()<0&&Number.isFinite(m.car.x),deg+'°: сторона '+side().toFixed(1));
+    }
+});
+test('Карта высот под машиной совпадает с землёй после переезда на 60 м',async()=>{
+    const ground=(x,z)=>.25*Math.sin(x*.4)+.3*Math.sin(z*.3),m=await make({ground});
+    m.run(7,1,.1);
+    const q=m.P.pose();
+    assert.ok(m.car.z>50&&Math.abs(q.y-ground(m.car.x,m.car.z))<.35,'высота '+q.y.toFixed(2)+' земля '+ground(m.car.x,m.car.z).toFixed(2));
+});
