@@ -1,8 +1,9 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
 const code=fs.readFileSync(__dirname+'/../walk/diagnostics.js','utf8');
-function run(){
-    const nodes={},listeners={},data=new Map(),sent=[];
+// Отчёты уходят только после согласия (Google Play, детская игра): в тестах отправки оно дано заранее.
+function run(consent='yes'){
+    const nodes={},listeners={},data=new Map(consent?[['walk.perf.send.v1',consent]]:[]),sent=[];
     let t=0;
     const addEventListener=(type,fn)=>listeners[type]=fn;
     const document={getElementById:k=>nodes[k]??={replaceChildren(){},append(){}},createElement:()=>({}),addEventListener};
@@ -20,7 +21,7 @@ function run(){
     const read=()=>{listeners.pagehide();return JSON.parse(data.get('walk.perf.v1')||'[]');};
     return {frame,read,nodes,sent,ctx,listeners,data,perf};
 }
-test('Долгий кадр связан с предыдущей загрузкой мира. По умолчанию с отправкой',()=>{
+test('Долгий кадр связан с предыдущей загрузкой мира. С согласием отчёт уходит',()=>{
     const {frame,read,sent}=run();
     frame(16,550);frame(600);
     const [s]=read();
@@ -58,11 +59,16 @@ test('Сервер принимает только техническую схе
     assert.equal(send({...s,ms:[null]}),400);
     assert.equal(send(s,{...headers,origin:'https://other.test'}),403);
 });
-test('Новый профиль включает сводки, сохранённое отключение действует после перезапуска',()=>{
-    const {ctx,frame,nodes,data,sent}=run();
+test('Новый профиль ничего не отправляет, пока отправку не включили; отключение действует после перезапуска',()=>{
+    const {ctx,frame,nodes,data,sent}=run(null);
     nodes['perf-dialog'].showModal=()=>{};
+    frame(16,550);frame(600);
+    assert.equal(sent.length,0);
     nodes['perf-open'].onclick();
-    assert.equal(nodes['perf-share'].checked,true);
+    assert.equal(nodes['perf-share'].checked,false);
+    nodes['perf-share'].checked=true;
+    nodes['perf-share'].onchange();
+    assert.equal(data.get('walk.perf.send.v1'),'yes');
     nodes['perf-share'].checked=false;
     nodes['perf-share'].onchange();
     assert.equal(data.get('walk.perf.send.v1'),'no');

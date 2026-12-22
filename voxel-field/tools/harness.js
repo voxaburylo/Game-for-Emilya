@@ -12,6 +12,7 @@ function load({roads=true}={}){
     run('city-models.js');
     run('city-east.js');
     run('city.js');
+    if(fs.existsSync(path.join(WALK,'quarry-ground.js')))run('quarry-ground.js');
     run('frontier.js');
     run('river.js');
     run('bog.js');

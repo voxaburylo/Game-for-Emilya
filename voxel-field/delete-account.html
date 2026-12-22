@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Видалення акаунта · Прибережний район</title><link rel="icon" href="favicon.png">
+<style>body{margin:0;background:#f4f1e8;color:#24302a;font:17px/1.55 system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:24px 18px 60px}
+h1{font-size:28px;margin:8px 0 4px}h2{font-size:20px;margin:28px 0 6px}
+a{color:#1f5c38}.top{font-size:14px;color:#5b6a60}
+nav{display:flex;flex-wrap:wrap;gap:6px 16px;margin:0 0 18px;font-size:15px}
+table{border-collapse:collapse;width:100%;margin:8px 0}td,th{border:1px solid #d5d9cc;padding:6px 8px;text-align:left;vertical-align:top;font-size:15px}
+label{display:grid;gap:4px;margin:12px 0;font-weight:600}input{min-height:44px;border-radius:10px;border:1px solid #cfd6c6;padding:0 12px;font:16px system-ui}
+button{min-height:46px;border-radius:12px;border:0;background:#c8483a;color:#fff;font:600 16px system-ui;padding:6px 18px}
+.box{background:#fff;border-radius:14px;padding:14px 16px;margin:14px 0;box-shadow:0 1px 4px #0002}.err{color:#b3352a;font-weight:600}.ok{color:#1f5c38;font-weight:600}</style></head>
+<body><main>
+<nav><a href="walk/index.html">← До гри</a><a href="privacy.html">Конфіденційність</a><a href="safety.html">Правила безпеки</a><a href="delete-account.html">Видалення акаунта</a><a href="sources.html">Джерела та ліцензії</a></nav>
+<h1>Видалення акаунта</h1>
+<p class="top">Гра «Прибережний район» (ua.pribrezhnyrayon.game).</p>
+<p>Тут можна назавжди видалити свій акаунт гри, навіть якщо гру не встановлено. Те саме можна зробити в грі: меню ☰ → «Видалити акаунт».</p>
+<p><b>Що видаляється одразу:</b> нік, пароль, вигляд героя, збережена гра, дім і ділянка, монети гри, крамничка, друзі, заблоковані, родина та скарги. Повернути це неможливо.</p>
+<p><b>Що може залишитися:</b> технічні звіти без ніка, не пов’язані з акаунтом, і журнали хостингу.</p>
+<div class="box"><form id="f">
+<label>Нік<input id="nick" required minlength="2" maxlength="16" autocomplete="username"></label>
+<label>Пароль<input id="pass" type="password" required minlength="6" maxlength="72" autocomplete="current-password"></label>
+<label style="display:flex;gap:8px;font-weight:400"><input id="sure" type="checkbox" required style="min-height:0">Я розумію, що акаунт буде видалено назавжди.</label>
+<p id="msg" role="alert"></p>
+<button id="go" type="submit">Видалити акаунт назавжди</button>
+</form></div>
+<p>Не пам’ятаєте пароль або не виходить? Напишіть на пошту нижче з темою «Видалення акаунта» й укажіть нік — ми видалимо акаунт упродовж 30 днів.</p>
+<h2>Зв’язок</h2>
+<p>Розробник гри «Прибережний район». Пошта: <a href="mailto:voxaburylo@gmail.com">voxaburylo@gmail.com</a></p>
+</main><script src="walk/supabase.js"></script>
+<script>
+(()=>{
+const URL_='https://wvbqkedzsijveyhuldqp.supabase.co',KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn',MAIL='players.riverside-game.app';
+const f=document.getElementById('f'),msg=document.getElementById('msg'),go=document.getElementById('go');
+const clean=t=>String(t||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16);
+async function mailFor(n){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(clean(n).toLowerCase())));
+  return 'p'+[...h].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,32)+'@'+MAIL;}
+const say=(t,ok)=>{msg.textContent=t;msg.className=ok?'ok':'err';};
+f.onsubmit=async e=>{
+  e.preventDefault();go.disabled=true;say('Зачекайте…',true);
+  try{
+    const client=supabase.createClient(URL_,KEY,{auth:{persistSession:false,autoRefreshToken:false,storageKey:'riverside.delete'}});
+    const pass=document.getElementById('pass').value;
+    const {error}=await client.auth.signInWithPassword({email:await mailFor(document.getElementById('nick').value),password:pass});
+    if(error){say(/invalid/i.test(error.message)?'Нік або пароль не підходить.':'Не вдалося увійти. Перевірте інтернет.');go.disabled=false;return;}
+    const res=await client.functions.invoke('delete-account',{body:{password:pass}});
+    if(res.error||!res.data||!res.data.ok){say('Не вдалося видалити акаунт. Спробуйте пізніше або напишіть нам.');go.disabled=false;return;}
+    try{for(const k of Object.keys(localStorage))if(k.startsWith('riverside.'))localStorage.removeItem(k);}catch{}
+    f.reset();say('Акаунт видалено.',true);
+  }catch{say('Не вдалося видалити акаунт. Перевірте інтернет.');go.disabled=false;}
+};
+})();
+</script></body></html>

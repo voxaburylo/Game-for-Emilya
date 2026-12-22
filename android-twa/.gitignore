@@ -1,0 +1,10 @@
+# сборка и подпись — не в git
+.gradle/
+build/
+app/build/
+*.apk
+*.aab
+*.idsig
+*.jks
+*.keystore
+local.properties

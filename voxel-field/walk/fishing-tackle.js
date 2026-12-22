@@ -85,7 +85,7 @@ const FishingTackle=(()=>{
         if(!b.keep)state.baits[id]--;
         save();return true;
     }
-    function loseBait(){const id=current().baitId;if(baits[id]?.keep){state.baits[id]=Math.max(0,(state.baits[id]||0)-1);save();}}
+    function loseBait(id=current().baitId){if(baits[id]?.keep){state.baits[id]=Math.max(0,(state.baits[id]||0)-1);save();}}
     function current(){
         load();
         // Блесна только на спиннинг: на поплавочную ставим червя.

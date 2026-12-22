@@ -18,7 +18,7 @@ function districtLanding(place,available){
 // minute on foot). A chip at the top shows where the resident is; tapping it opens a
 // 3D model of the whole neighbourhood: real relief, rivers, forests, district colours,
 // the players online. Drag to look around, pinch or wheel to zoom, tap to go somewhere.
-function createDistrictMap({field,position,travel,people,quarries,atlas,plants,free=()=>true,vehicles=()=>[],friendIds=()=>null}){
+function createDistrictMap({field,position,travel,people,quarries,atlas,plants,free=()=>true,vehicles=()=>[],friendIds=()=>null,guide=null,routeLine=()=>null}){
     // The offline road builder reads the initial targets here before roads exist.
     // In the game use the actual endpoints, including new destinations.
     const D=[
@@ -33,6 +33,7 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants,f
         {name:'Грибная гора',x:-60,z:-192,color:'#8c6239',icon:'🍄'},   // площадка у подножия, тропа ведёт на макушку (frontier.js mushroomMount)
         {name:'Дальние луга',x:220,z:-20,color:'#c8b45a',icon:'🌼'},
         {name:'Западная ферма',x:-220,z:30,color:'#c98f4a',icon:'🚜'},
+        {name:'Карьер',x:333,z:62,color:'#a39a8a',icon:'⛏️'},   // quarry-world.js
     ];
     // Места-значки (не районы, своей дороги не ждут): автодром (race-track.js) — клетчатый флаг.
     // Отметка стоит у арки въезда: кто пришёл по карте, сразу видит значок гонок.
@@ -77,7 +78,7 @@ ${control('me','Де я',icon('M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 1v4M12 19
 ${control('dismiss','Закрити карту',cross)}
 <div class="dm-zoom">${control('plus','Наблизити','+')}${control('minus','Віддалити','−')}</div>
 <a class="dm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap · ODbL</a>
-<div class="dm-pick" hidden><div class="dm-caption" aria-live="polite"><b></b><small></small></div><button type="button" class="dm-travel"></button>${control('clear','Зняти вибір',cross)}</div>
+<div class="dm-pick" hidden><div class="dm-caption" aria-live="polite"><b></b><small></small></div>${guide?control('guide','Показати дорогу','<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M21 3 14 21l-3-8-8-3z"/></svg>'):''}<button type="button" class="dm-travel"></button>${control('clear','Зняти вибір',cross)}</div>
 <div class="dm-search" id="dm-search" hidden><input type="search" autocomplete="off" placeholder="Місце або гравець" aria-label="Пошук на карті"><div class="dm-kinds"></div><div class="dm-results"></div></div>`;
     document.body.append(dlg);
     const el=cls=>dlg.querySelector('.dm-'+cls),view=el('view'),labels=el('labels');
@@ -134,6 +135,14 @@ ${control('dismiss','Закрити карту',cross)}
         const target=o.guest?{x:o.guest.x+1.5,z:o.guest.z+1.5}:o.vehicle?{x:o.x+2.6,z:o.z+2.6}:o;   // рядом с машиной, не в ней
         return districtLanding(target,(x,z)=>field.within(x,z)&&!wet(x,z)&&free(x,z));
     }
+    // Картинка места для кружка «веди меня» и значка над целью.
+    function iconOf(o){
+        if(o.guest)return '🙂';
+        if(o.vehicle)return o.name;
+        if(o.home)return '🏠';
+        if(o.site)return '⛏️';
+        return o.icon||o.address?.icon||(o.kind&&placeIcon(o))||'📍';
+    }
     function select(o,center=false){
         setSearch(false);clearSelection();selected=o;
         if(center){
@@ -146,6 +155,16 @@ ${control('dismiss','Закрити карту',cross)}
         pickBox.querySelector('small').textContent=distance(o)+' м'+(at?'':wet(o.x,o.z)?' · Вода':' · Зайнято');
         const go=el('travel');
         go.hidden=!at;go.textContent=o.site?'До кар’єру':o.guest?'У гості':'Перейти';
+        if(guide){
+            const lead=el('guide');lead.hidden=!at;
+            lead.onclick=()=>{
+                const dest=landing(o);
+                if(!dest){select(o);return;}
+                dlg.close();
+                guide({x:dest.x,z:dest.z,home:!!o.home,icon:iconOf(o),
+                    at:o.guest?()=>people().find(q=>o.guest.uid?q.uid===o.guest.uid:q.name===o.name)||null:null});
+            };
+        }
         go.onclick=()=>{
             const dest=landing(o);
             if(!dest){select(o);return;}
@@ -429,6 +448,27 @@ ${control('dismiss','Закрити карту',cross)}
         const m=new T.Mesh(g,new T.MeshBasicMaterial({color:0xffc83a,side:T.DoubleSide,depthTest:false,transparent:true,opacity:.95}));
         m.renderOrder=5;model.plots=m;model.group.add(m);
     }
+    // Путь «веди меня» — голубая лента по карте.
+    function paintRoute(){
+        const line=routeLine(),key=line?line.length+':'+line[0].x.toFixed(0)+','+line[0].z.toFixed(0)+':'+line.at(-1).x+','+line.at(-1).z:'';
+        if(key===(model.routeKey||''))return;
+        model.routeKey=key;lastView='';
+        if(model.route){dispose(model.route);model.route=null;}
+        if(!line)return;
+        const T=THREE,pos=[],idx=[],band=1.6;
+        for(let i=1;i<line.length;i++){
+            const a=line[i-1],b=line[i],len=Math.hypot(b.x-a.x,b.z-a.z);if(len<.01)continue;
+            const n=Math.ceil(len/3),nx=-(b.z-a.z)/len*band,nz=(b.x-a.x)/len*band,base=pos.length/3;
+            for(let k=0;k<=n;k++){
+                const x=a.x+(b.x-a.x)*k/n,z=a.z+(b.z-a.z)*k/n,y=Math.max(field.mapHeight(x,z),riverLevel)+.8;
+                pos.push(x-nx,y,z-nz,x+nx,y,z+nz);
+                if(k){const j=base+2*k;idx.push(j-2,j-1,j,j-1,j+1,j);}
+            }
+        }
+        const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);
+        model.route=new T.Mesh(g,new T.MeshBasicMaterial({color:0x2f8cff,side:T.DoubleSide,depthTest:false,transparent:true,opacity:.9}));
+        model.route.renderOrder=6;model.group.add(model.route);
+    }
     let autoFit=true,lastView='',frame;
     function render(){
         if(!dlg.open||!model?.renderer)return;
@@ -443,6 +483,7 @@ ${control('dismiss','Закрити карту',cross)}
             for(const e of labelEls.values())e._w=e._hh=0;
         }
         if(overview&&autoFit){fit(W,H);autoFit=false;}
+        paintRoute();
         const p=position(),ps=people(),vs=vehicles(),seen=new Set();
         const key=[cam.tx,cam.tz,cam.yaw,cam.pitch,cam.dist,p.x,p.z,selected,citizen?.x,citizen?.z,citizen?.name,
             ...vs.map(o=>[o.x,o.z,o.name]),

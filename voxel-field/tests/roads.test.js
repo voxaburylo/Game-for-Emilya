@@ -3,7 +3,7 @@
 // мосты, нет крутых обрывов и дороги не идут сквозь дома.
 // Запуск: node voxel-field/tests/roads.test.js
 const {load}=require('../tools/harness');
-const {field,plan,riverLevel,D}=load();
+const {field,plan,riverLevel,D,ctx}=load();
 let failed=0,passed=0;
 function check(name,ok,detail=''){
     if(ok){passed++;console.log('  ✓ '+name);}
@@ -25,6 +25,12 @@ for(const d of D.filter(d=>!d.home&&!d.city)){
     check(`к району «${d.name}» есть дорога`,!!r);
     if(!r)continue;
     const end=r.samples[r.samples.length-1];
+    if(d.name==='Карьер'){
+        // Здесь дорога кончается не площадкой, а в воротах двора (quarry-ground.js).
+        const Y=require('node:vm').runInContext('quarryPlan.yard',ctx);
+        check('дорога в «Карьер» доходит до ворот двора',end.x>Y.x0&&end.x<Y.x1&&Math.abs(end.z-Y.z0)<3,`${end.x},${end.z}`);
+        continue;
+    }
     check(`дорога в «${d.name}» доходит до центра района`,dist(end,d)<3,`конец дороги в ${dist(end,d).toFixed(1)} м от центра`);
     const e=plan.ends.find(e=>e.name===d.name);
     check(`в конце дороги в «${d.name}» есть площадка`,!!e&&dist(e,end)<.5);

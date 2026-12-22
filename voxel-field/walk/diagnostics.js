@@ -4,7 +4,7 @@
 (function(){
     const phases=['simulation','vehicle','city','animation','terrain','grass','camera','people','render','wait'];
     const names=['Мир и физика','Техника','Город','Персонаж и действия','Загрузка мира','Свет и трава','Камера и сцена','Горожане','Отрисовка','Между кадрами'];
-    const modes=['Обычная игра','Строительство','Транспорт','Рыбалка','В помещении','Кар’єр · лопата','Кар’єр · JCB','Доставка'];
+    const modes=['Обычная игра','Строительство','Транспорт','Рыбалка','В помещении','Кар’єр · лопата','Кар’єр · екскаватор','Доставка'];
     const causes=['Кадры','Потеря WebGL','Ошибка скрипта','Ошибка задачи','Загрузка ресурса'];
     const scripts=['unknown','walk','city','earth','tractor','furniture','roof','town','city-venues','render-quality','three.min','diagnostics','quarry-yard','quarry-route'];
     const storage='walk.perf.v1',permission='walk.perf.send.v1';
@@ -16,7 +16,7 @@
         if(disabledHere)return false;
         try{
             const choice=localStorage.getItem(permission);
-            return choice==null||choice==='yes';
+            return choice==='yes';
         }catch{return false;}
     }
     const history=[],times=new Float64Array(10),hist=new Uint32Array(501);

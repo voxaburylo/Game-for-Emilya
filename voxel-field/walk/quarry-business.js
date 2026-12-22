@@ -43,7 +43,7 @@ function quarryBusiness(job,earth){
     s.fleet.jcb.owned=b.stage>=1;
     if(deed)b.owned=true;
     const upgrades=[
-        ['loader','Трактор JCB','Ківш до 1 м³ · як 40 повних лопат'],
+        ['loader','Екскаватор-навантажувач','Ківш до 1 м³ · як 40 повних лопат'],
         [rock?'tools':'water',rock?'Дробарка':'Мийка піску',(rock?'Сортування':'Промивання')+' · ₵ '+price.clean+' за м³'],
         ['bag','Стрічка та фасування','Пакувати партії · ₵ '+price.packed+' за м³'],
         ['trailer','Бункер і самоскид','Власні рейси · від ₵ '+(price.load+3)+' за м³'],

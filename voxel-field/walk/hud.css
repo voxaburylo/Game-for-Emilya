@@ -247,3 +247,15 @@ body:has(#build-review:not([hidden])) #build-camera{visibility:hidden}
 #jump[hidden]{display:none}
 @media(max-height:460px){#jump{width:66px;height:66px}}
 @media(min-width:700px) and (min-height:600px) and (pointer:coarse){#jump{width:92px;height:92px}}
+/* Быстрый бег (sprint.js): кольцо дыхания вокруг джойстика, стрелки «потяни дальше». */
+#pad::after{content:"";position:absolute;inset:-7px;border-radius:50%;pointer-events:none;opacity:0;transition:opacity .3s;
+    background:conic-gradient(#8fe08a var(--breath,100%),#0004 0);
+    -webkit-mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));mask:radial-gradient(closest-side,transparent calc(100% - 6px),#000 calc(100% - 5px))}
+#pad.breathing::after{opacity:1}
+#pad.spent::after{background:conic-gradient(#ff9d5c var(--breath,100%),#0004 0)}
+#pad.sprinting i{background:#ffd76a;border-color:#fff}
+#pad .dash{position:absolute;left:50%;top:50%;width:26px;height:28px;margin:-14px -13px;pointer-events:none;opacity:0;transition:opacity .25s;
+    transform:rotate(var(--dash,0deg)) translateY(-82px)}
+#pad .dash svg{width:100%;height:100%;fill:none;stroke:#fff;stroke-width:4;stroke-linecap:round;stroke-linejoin:round;filter:drop-shadow(0 1px 2px #0009)}
+#pad.pull .dash{opacity:.9}
+@media(min-width:700px) and (min-height:600px) and (pointer:coarse){#pad .dash{transform:rotate(var(--dash,0deg)) translateY(-98px)}}

@@ -802,7 +802,9 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
     function dispose(){
         disposed=true;pinStall.remove();pinGuest.remove();if(opened)kitchen()?.closeCard?.();
         for(const q of people){VenueCrewKit.release(THREE,q.actor.body,shared);q.bubble.sprite.material.dispose();}
-        people.length=0;group.removeFromParent();
+        // Группу из сцены убирает city-parts.js вместе с root и освобождает её память:
+        // если оторвать её здесь, освобождение её не найдёт (утечка ~10 МБ за приход).
+        people.length=0;
     }
     return {update,obstacles,pick,dispose,group,plan,people,used,openStall,openGuest,openShelf,light,ready:Promise.all(ready)};
 }

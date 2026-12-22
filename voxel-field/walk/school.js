@@ -16,7 +16,11 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
     const CLASS_MS=3*60e3,LESSON_COOLDOWN=4*60e3;
     let data={kids:{},player:{grades:[],next:{}}};
     try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.kids&&s.player)data=s;}catch{}
-    const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data));}catch{}};
+    const save=(id)=>{if(id){
+        const r=data.kids[id];r.stamp=Math.max(Date.now(),(r.stamp||0)+1);
+        family()?.saveSchool?.(id,r);
+    }
+    try{localStorage.setItem(KEY,JSON.stringify(data));}catch{}};
     const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
     const say=t=>{const h=document.getElementById('hint');if(h){h.textContent=t;h.hidden=!t;clearTimeout(say.t);say.t=setTimeout(()=>{if(h.textContent===(globalThis.ukTr||String)(t))h.hidden=true;},6000);}};
     const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -156,7 +160,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
             const sill=new THREE.Mesh(new THREE.BoxGeometry(.22,.05,1.7),frame);sill.position.set(W/2-.1,1.12,z);scene.add(sill);
         }
         // The big wall board with the lesson written in chalk.
-        writeBoard('Добро пожаловать!',['Выбери урок внизу']);
+        writeBoard('Вітаємо!',['Вибери урок унизу']);
         boardTex=new THREE.CanvasTexture(boardCanvas);boardTex.colorSpace=THREE.SRGBColorSpace;boardTex.anisotropy=8;
         const bw=4.2,bh=bw*440/1024;
         const board=new THREE.Mesh(new THREE.PlaneGeometry(bw,bh),std({map:boardTex,roughness:.95}));board.position.set(0,1.75,-D/2+.04);scene.add(board);
@@ -241,6 +245,10 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
 #school .sc-opts .sc-pic{width:60px;height:60px}#school .sc-opts .num{font-size:34px;font-weight:900;line-height:1}
 #school .sc-opts u{text-decoration:none;color:#c2452d}
 #school .sc-dots{display:flex;flex-wrap:wrap;gap:3px;justify-content:center;max-width:62px}#school .sc-dots i{width:8px;height:8px;border-radius:50%;background:var(--ui-gold,#e8a92e)}
+#school .sc-notes{display:flex;align-items:flex-end;justify-content:space-evenly;gap:6px;background:repeating-linear-gradient(transparent 0 11px,#a4b8a75c 11px 12px);margin-bottom:8px}
+#school .sc-notes b{display:flex;align-items:center;background:#fff9e8;border-radius:15px;padding:2px 9px;font-size:18px}
+#school .sc-notes img{width:30px;height:30px}
+#school .sc-amount{display:grid;justify-items:center;gap:5px}
 #school .sc-lit{outline:4px solid var(--ui-gold,#e8a92e);transform:scale(1.05)}
 #school .sc-ok{background:#d9f0de!important;border-color:#2f7a52!important}#school .sc-bad{opacity:.45}
 #school .sc-bar{position:relative;height:34px;border-radius:17px;background:#e7e2d2;overflow:hidden;margin:6px 0 12px}
@@ -303,18 +311,18 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         return [ids[n%6],ids[(n+2)%6],ids[(n+4)%6]];
     }
     function sendToSchool(k){
-        const r=kidRec(k.id);if(r.day===today()||!spot)return;
-        let sent=true;
-        try{sent=family()?.sendKid?.(k.id,{x:spot.x,z:spot.z,label:'school'})!==false;}catch(e){console.warn('sendKid',e);}
+        const r=kidRec(k.id);if(!schoolAge(k)||k.busy||r.state!=='home'||r.day===today()||!spot)return;
+        let sent=false;
+        try{sent=family()?.sendKid?.(k.id,{x:spot.x,z:spot.z,label:'school'})===true;}catch(e){console.warn('sendKid',e);}
         // Only the parent who looks after the children right now can send them (family.js).
-        if(!sent){say(`${k.name} сейчас с другим родителем: пусть он отправит в школу.`);return;}
-        r.day=today();r.state='going';r.until=Date.now()+90e3;save();
-        say(`🎒 ${k.name} идёт в школу.`);if(dlg.open)render();
+        if(!sent){say(`${k.name} зараз з іншим з батьків. Попросіть відвести дитину до школи.`);return;}
+        r.day=today();r.state='going';r.until=Date.now()+90e3;save(k.id);
+        say(`🎒 ${k.name} йде до школи.`);if(dlg.open)render();
     }
     window.addEventListener('riverside:kid-arrived',e=>{
         const d=e.detail||{};if(d.label!=='school')return;
         const r=data.kids[d.childId];if(!r||r.state!=='going')return;
-        r.state='class';r.until=Date.now()+CLASS_MS;save();if(dlg.open)render();
+        r.state='class';r.until=Date.now()+CLASS_MS;save(d.childId);if(dlg.open)render();
     });
     function finishDay(k,r){
         const marks=[];
@@ -328,10 +336,10 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         r.grades=r.grades.slice(-60);
         // Homework: the subject with the lowest mark today.
         const worst=marks.slice().sort((a,b)=>a.g-b.g)[0];
-        r.hw={subject:worst.s,done:false};r.state='back';r.until=0;save();
+        r.hw={subject:worst.s,done:false};r.state='back';r.until=0;save(k.id);
         try{family()?.kidHome?.(k.id);}catch(e){console.warn('kidHome',e);}
-        say(`🏫 ${k.name} идёт домой: `+marks.map(m=>L.byId[m.s].icon+stars(m.g)).join(' '));
-        if(marks.some(m=>m.g===5))fire('riverside:joy',{kind:'school',text:'Пятёрка в школе!'});
+        say(`🏫 ${k.name} йде додому: `+marks.map(m=>L.byId[m.s].icon+stars(m.g)).join(' '));
+        if(marks.some(m=>m.g===5))fire('riverside:joy',{kind:'school',text:'П’ятірка в школі!'});
     }
     let tick=0;
     function update(dt,p){
@@ -339,21 +347,26 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         tick+=dt;if(tick<1)return;tick=0;
         const now=Date.now(),list=kids();
         for(const k of list){
-            const r=data.kids[k.id];if(!r)continue;
+            const shared=k.school;
+            if(shared&&(!data.kids[k.id]||shared.stamp>(data.kids[k.id].stamp||0))){
+                data.kids[k.id]=JSON.parse(JSON.stringify(shared));save();
+            }
+            const r=data.kids[k.id];if(!r||k.managed===false||!spot)continue;
             // k.here — ребёнок сейчас живёт на экране, и до школы он идёт сам (family.js).
             // Оценки только после того, как дошёл. Время решает, лишь когда смотреть некому.
             if(r.state==='going'&&k.here){if(!k.away)family()?.sendKid?.(k.id,{x:spot.x,z:spot.z,label:'school'});}
-            else if(r.state==='going'&&now>r.until){r.state='class';r.until=now+CLASS_MS;save();}
+            else if(r.state==='going'&&now>r.until){r.state='class';r.until=now+CLASS_MS;save(k.id);}
             else if(r.state==='class'&&k.here&&!k.inside&&now<=r.until)family()?.kidInside?.(k.id,{x:spot.x,z:spot.z});
             else if(r.state==='class'&&now>r.until)finishDay(k,r);
-            else if(r.state==='back'&&!k.busy){r.state='home';save();}
+            else if(r.state==='back'&&k.here&&k.inside)family()?.kidHome?.(k.id);
+            else if(r.state==='back'&&!k.busy){r.state='home';save(k.id);}
         }
         if(dlg.open&&tab==='diary'&&!quiz)render();
     }
     // Что ребёнку сейчас нужно для школы: 'go' — пора идти, 'homework' — помочь с домашкой.
     // Кнопки на главном экране нет: family.js рисует значок над ребёнком и плитку в разговоре.
     function todo(id){
-        const k=kids().find(k=>k.id===id);if(!k||!schoolAge(k)||k.away||k.inside)return null;
+        const k=kids().find(k=>k.id===id);if(!k||k.managed===false||!schoolAge(k)||k.away||k.inside)return null;
         const r=data.kids[id];
         if(r?.hw&&!r.hw.done&&r.state==='home')return 'homework';
         return (!r||r.day!==today()&&r.state==='home')&&!k.busy?'go':null;
@@ -366,7 +379,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
 
     // ---------- rendering the sheet ----------
     function tabs(){
-        return `<div class="sc-tabs"><button type="button" class="ui-chip" data-tab="lesson" aria-pressed="${tab==='lesson'}">📚 Урок</button><button type="button" class="ui-chip" data-tab="diary" aria-pressed="${tab==='diary'}">📒 Дневник</button></div>`;
+        return `<div class="sc-tabs"><button type="button" class="ui-chip" data-tab="lesson" aria-pressed="${tab==='lesson'}">📚 Урок</button><button type="button" class="ui-chip" data-tab="diary" aria-pressed="${tab==='diary'}">📒 Щоденник</button></div>`;
     }
     // Оценка — звёздочки, без красных двоек: 5 — три звезды, 4 — две, 3 и ниже — одна.
     const stars=g=>'⭐'.repeat(Math.max(1,g-2));
@@ -389,19 +402,19 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         const all=kids(),list=all.filter(schoolAge);
         if(!list.length){
             // У Эмилии и Аделины семьи нет: родителями бывают взрослые жители.
-            if(!family())return `<div class="sc-heroes">${['resident','lina','mark','ilya'].map(id=>`<img src="models/${id}-portrait.jpg?v=people6" alt="">`).join('')}</div><p class="sc-note" style="text-align:center">Дети есть у взрослых жителей. А ты пока сама ходишь на уроки!</p>`;
-            return `<div class="sc-heroes">${pic(all.length?'baby':'family')}${pic('backpack')}</div><p class="sc-note" style="text-align:center">${all.length?'Малыш подрастёт и пойдёт в школу.':'Когда в семье появится ребёнок, он будет ходить сюда.'}</p>`;
+            if(!family())return `<div class="sc-heroes">${['resident','lina','mark','ilya'].map(id=>`<img src="models/${id}-portrait.jpg?v=people6" alt="">`).join('')}</div><p class="sc-note" style="text-align:center">Діти є в дорослих мешканців. А ти поки ходиш на уроки!</p>`;
+            return `<div class="sc-heroes">${pic(all.length?'baby':'family')}${pic('backpack')}</div><p class="sc-note" style="text-align:center">${all.length?'Малюк підросте й піде до школи.':'Коли в родині з’явиться дитина, вона ходитиме сюди.'}</p>`;
         }
         return list.map(k=>{
             const r=data.kids[k.id]||{grades:[],hw:null,day:'',state:'home'};
             const place={home:'house',going:'backpack',class:'school',back:'house'}[r.state]||'house';
-            const st={home:'дома',going:'идёт в школу',class:'на уроках · ⏳ '+Math.max(1,Math.ceil((r.until-Date.now())/60e3)),back:'идёт домой'}[r.state]||'дома';
+            const st={home:'вдома',going:'йде до школи',class:'на уроках · ⏳ '+Math.max(1,Math.ceil((r.until-Date.now())/60e3)),back:'йде додому'}[r.state]||'вдома';
             let btns='';
-            if(r.day!==today()&&r.state==='home')btns+=`<button type="button" class="ui-btn ui-btn--primary" data-send="${esc(k.id)}" ${k.busy?'disabled':''}>${pic('backpack')}В школу</button>`;
-            if(r.hw&&!r.hw.done)btns+=`<button type="button" class="ui-btn" data-hw="${esc(k.id)}">${pic('homework')}Домашка ${L.byId[r.hw.subject].icon}</button>`;
-            else if(r.hw?.done&&r.state==='home')btns+=`<span class="sc-note">✅ Домашка сделана</span>`;
+            if(k.managed!==false&&r.day!==today()&&r.state==='home')btns+=`<button type="button" class="ui-btn ui-btn--primary" data-send="${esc(k.id)}" ${k.busy?'disabled':''}>${pic('backpack')}До школи</button>`;
+            if(k.managed!==false&&r.state==='home'&&r.hw&&!r.hw.done)btns+=`<button type="button" class="ui-btn" data-hw="${esc(k.id)}">${pic('homework')}Домашка ${L.byId[r.hw.subject].icon}</button>`;
+            else if(r.hw?.done&&r.state==='home')btns+=`<span class="sc-note">✅ Домашку зроблено</span>`;
             return `<div class="sc-kid"><h3>${pic(place)}<span>${esc(k.name)} · ${st}</span></h3>
-<div class="sc-plan" title="Уроки сегодня" aria-label="Уроки сегодня: ${daySubjects().map(s=>L.byId[s].name).join(', ')}">${daySubjects().map(s=>`<span>${L.byId[s].icon}</span>`).join('')}</div>
+<div class="sc-plan" title="Уроки сьогодні" aria-label="Уроки сьогодні: ${daySubjects().map(s=>L.byId[s].name).join(', ')}">${daySubjects().map(s=>`<span>${L.byId[s].icon}</span>`).join('')}</div>
 <div class="sc-marks">${r.grades.slice(-9).map(mark).join('')}</div><div class="sc-row">${btns}</div></div>`;
         }).join('');
     }
@@ -410,14 +423,14 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         if(b.dataset.tab){tab=b.dataset.tab;render();return;}
         if(b.dataset.subj){startQuiz(b.dataset.subj,{who:'me'});return;}
         if(b.dataset.send){const k=kids().find(k=>String(k.id)===b.dataset.send);if(k)sendToSchool(k);return;}
-        if(b.dataset.hw){const k=kids().find(k=>String(k.id)===b.dataset.hw);const r=k&&data.kids[k.id];if(r?.hw)startQuiz(r.hw.subject,{who:'hw',kid:k});return;}
+        if(b.dataset.hw){const k=kids().find(k=>String(k.id)===b.dataset.hw);const r=k&&data.kids[k.id];if(r?.hw&&todo(k.id)==='homework')startQuiz(r.hw.subject,{who:'hw',kid:k});return;}
         if(b.dataset.opt!=null){answer(+b.dataset.opt);return;}
         if(b.dataset.replay!=null){playTones(quiz.qs[quiz.i].tones);return;}
         if(b.dataset.kick!=null){kick();return;}
         if(b.dataset.done!=null){quiz=null;render();writeBoardIdle();return;}
         if(b.dataset.again!=null){startQuiz(quiz.subject,quiz);return;}
     });
-    const writeBoardIdle=()=>writeBoard('Добро пожаловать!',['Выбери урок внизу']);
+    const writeBoardIdle=()=>writeBoard('Вітаємо!',['Вибери урок унизу']);
 
     // ---------- a lesson: 5 tasks (or 3 for homework) ----------
     function startQuiz(subject,{who,kid}){
@@ -425,7 +438,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         // Три пятёрки подряд — задания чуть труднее.
         const past=data.player.grades.filter(m=>m.s===subject).slice(-3);
         const level=who==='me'&&past.length===3&&past.every(m=>m.g===5)?1:0;
-        quiz={subject,who,kid,qs:L.questions(subject,n,level),i:0,right:0,res:[],locked:false};
+        quiz={subject,who,kid,day:kid&&kidRec(kid.id).day,qs:L.questions(subject,n,level),i:0,right:0,res:[],locked:false};
         showQ();
     }
     function showQ(){
@@ -433,6 +446,13 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         writeBoard(S.name,[Q.q]);
         let body=`<div class="sc-prog">${quiz.qs.map((_,k)=>`<i class="${quiz.res[k]===true?'ok':quiz.res[k]===false?'bad':''}"></i>`).join('')}</div><div class="sc-q">${quiz.kid?esc(quiz.kid.name)+' · ':''}${S.icon} ${esc(Q.q)}</div>`;
         if(Q.show)body+=`<div class="sc-show">${Q.show.map(showPart).join('')}</div>`;
+        if(Q.tones){
+            // One visible note per beat. Its vertical position follows the pitch.
+            const low=Math.min(...Q.tones),span=Math.max(...Q.tones)-low;
+            body+='<div class="sc-notes">'+Q.tones.map((tone,i)=>
+                '<b style="margin-bottom:'+Math.round(26*(tone-low)/(span||1))+'px">'+pic('note')+(Q.lit?i+1:'')+'</b>'
+            ).join('')+'</div>';
+        }
         if(Q.sport){
             body+=`<div class="sc-bar"><div class="sc-zone" style="left:${(Q.zone-.1)*100}%;width:20%"></div><div class="sc-ball"></div></div><div class="sc-row" style="justify-content:center"><button type="button" class="ui-btn ui-btn--primary" data-kick aria-label="Удар" style="min-width:150px;justify-content:center">${pic('ball')}Удар!</button></div>`;
         }else{
@@ -440,11 +460,12 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
             if(Q.tones)body+=`<div class="sc-row" style="justify-content:center;margin-top:8px"><button type="button" class="ui-btn" data-replay aria-label="Послушать ещё раз">${pic('ear')}${pic('retry')}</button></div>`;
         }
         sheet.innerHTML=body;
-        if(Q.tones)setTimeout(()=>playTones(Q.tones),250);
+        if(Q.tones)setTimeout(()=>{if(quiz?.qs[quiz.i]===Q&&!quiz.locked)playTones(Q.tones);},250);
         if(Q.sport)startSport(Q);
     }
     function showPart(x){
         if(x.s)return `<span class="sc-sign">${esc(x.s)}</span>`;
+        if(typeof x.big==='number')return '<span class="sc-amount">'+option({n:x.big})+'</span>';
         if(x.big!=null)return `<span class="sc-letter" translate="no">${esc(x.big)}</span>`;
         const n=x.n||1;
         return `<span class="sc-heap ${n===1?'one':''} ${x.box?'box':''}">${Array.from({length:n},(_,i)=>`<span class="${i>=n-(x.x||0)?'gone':''}">${pic(x.p)}</span>`).join('')}</span>`;
@@ -455,7 +476,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         return (o.p?pic(o.p):'')+word;
     }
     function answer(k){
-        if(!quiz||quiz.locked)return;quiz.locked=true;
+        if(!quiz||quiz.locked||!quiz.qs[quiz.i]?.options?.[k])return;quiz.locked=true;
         const Q=quiz.qs[quiz.i],ok=k===Q.answer;
         const btns=sheet.querySelectorAll('[data-opt]');
         btns.forEach(b=>{const n=+b.dataset.opt;if(n===Q.answer)b.classList.add('sc-ok');else if(n===k)b.classList.add('sc-bad');});
@@ -466,7 +487,8 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         quiz.res[quiz.i]=ok;if(ok)quiz.right++;
         if(view?.actor)view.actor.react?.(ok?'happy':'sad');
         view?.crew?.cheer(ok);
-        setTimeout(()=>{if(!quiz)return;quiz.i++;quiz.locked=false;if(quiz.i<quiz.qs.length)showQ();else finishQuiz();},ok?650:1300);
+        const owner=quiz;
+        setTimeout(()=>{if(quiz!==owner)return;quiz.i++;quiz.locked=false;if(quiz.i<quiz.qs.length)showQ();else finishQuiz();},ok?650:1300);
     }
     function finishQuiz(){
         const q=quiz,S=L.byId[q.subject],n=q.qs.length,g=L.gradeOf(q.right,n),won=q.who==='me'?q.right>0:q.right>=2;
@@ -482,17 +504,19 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
                 gain=`<div class="sc-gain">${S.skills.map(id=>`<img src="${id!=='trade'&&globalThis.Skills?.art?.(id)||'../ui/toys/skills.webp'}" alt="">`).join('')}<span>+${xp}</span></div>`;
                 globalThis.Mood?.happen?.('lesson');
             }
-            if(g>=4)fire('riverside:joy',{kind:'school',text:g===5?'Всё правильно!':'Хорошо поучился!'});
+            if(g>=4)fire('riverside:joy',{kind:'school',text:g===5?'Усе правильно!':'Гарна робота!'});
         }else if(won){
-            const r=kidRec(q.kid.id);r.hw.done=true;
+            const r=kidRec(q.kid.id);
+            if(!r.hw||r.hw.subject!==q.subject||r.day!==q.day||todo(q.kid.id)!=='homework'){quiz=null;render();return;}
+            r.hw.done=true;
             fire('riverside:school',{childId:q.kid.id,subject:q.subject,grade:null,homeworkDone:true});
-            fire('riverside:joy',{kind:'social',text:'Сделали уроки вместе!'});
+            fire('riverside:joy',{kind:'social',text:'Зробили уроки разом!'});
             try{globalThis.Skills?.addXp?.('social',10);}catch{}
         }
-        save();
+        save(q.who==='hw'&&won?q.kid.id:null);
         view?.crew?.grade(q.who==='me'?g:won?5:3);
-        writeBoard(won?'Молодцы!':'Попробуем ещё раз!',['★'.repeat(q.right)]);
-        sheet.innerHTML=`${pic(won?'happy':'hug','sc-face')}<div class="sc-stars" role="img" aria-label="Правильно ${q.right} из ${n}">${Array.from({length:n},(_,i)=>pic('star',i<q.right?'':'off')).join('')}</div>${gain}<div class="sc-row" style="justify-content:center">${won?'':`<button type="button" class="ui-btn ui-btn--primary" data-again aria-label="Ещё раз">${pic('retry')}</button>`}<button type="button" class="ui-btn ${won?'ui-btn--primary':''}" data-done aria-label="Готово"><span style="font-size:30px;line-height:1">✓</span></button></div>`;
+        writeBoard(won?'Молодці!':'Спробуймо ще раз!',['★'.repeat(q.right)]);
+        sheet.innerHTML=`${pic(won?'happy':'hug','sc-face')}<div class="sc-stars" role="img" aria-label="Правильно ${q.right} з ${n}">${Array.from({length:n},(_,i)=>pic('star',i<q.right?'':'off')).join('')}</div>${gain}<div class="sc-row" style="justify-content:center">${won?'':`<button type="button" class="ui-btn ui-btn--primary" data-again aria-label="Ще раз">${pic('retry')}</button>`}<button type="button" class="ui-btn ${won?'ui-btn--primary':''}" data-done aria-label="Готово"><span style="font-size:30px;line-height:1">✓</span></button></div>`;
     }
     // Sport: the ball runs across the bar, press when it is in the green zone.
     let sportRaf=0;
@@ -503,14 +527,14 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
     }
     function stopSport(){cancelAnimationFrame(sportRaf);sportRaf=0;}
     function kick(){
-        if(!quiz||quiz.locked)return;const Q=quiz.qs[quiz.i];if(!Q.sport)return;quiz.locked=true;stopSport();
+        if(!quiz||quiz.locked)return;const Q=quiz.qs[quiz.i];if(!Q.sport||Q.pos==null)return;quiz.locked=true;stopSport();
         const ok=Math.abs((Q.pos??0)-Q.zone)<=.1;
         const bar=sheet.querySelector('.sc-bar');if(bar)bar.style.outline=`3px solid ${ok?'#2f7a52':'#b5523f'}`;
         next(ok);
     }
     function playTones(tones){
         const bus=globalThis.GameAudio;
-        if(!bus?.wake())return;
+        if(!bus?.wake?.())return;
         const Q=quiz?.qs[quiz.i];
         tones.forEach((f,k)=>{
             // Кнопка светится, пока звучит её нота: понятно без слов, где «1», а где «2».

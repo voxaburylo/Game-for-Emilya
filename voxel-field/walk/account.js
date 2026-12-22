@@ -147,7 +147,7 @@ const Account=(()=>{
             for(const [k,v] of [['flex','0 0 44px'],['width','44px'],['min-width','44px'],['max-width','44px'],['padding','0']])eye.style.setProperty(k,v,'important');
             const nickField=field('Ник',nickInput,'👤');
             const left=Object.assign(document.createElement('div'),{className:'acc-col'}),right=Object.assign(document.createElement('div'),{className:'acc-col'});
-            left.append(tabs,nickField,passField,repeat);right.append(note,error,fix,go,forgot,forgotText,guest);
+            left.append(tabs,nickField,passField,repeat);right.append(note,error,fix,go,forgot,forgotText,guest);if(globalThis.Safety)right.append(globalThis.Safety.links());
             form.append(title,left,right);
             box.append(form);document.body.append(box);box.showModal();
             box.addEventListener('cancel',e=>e.preventDefault());
@@ -159,7 +159,7 @@ const Account=(()=>{
                 go.replaceChildren(Object.assign(document.createElement('span'),{className:'kid-emoji acc-pic',textContent:'▶'}),up?' Создать и играть':' Войти');
                 go.setAttribute('aria-label',up?'Создать и играть':'Войти');
                 // Одно короткое напоминание только при создании (раньше «Создать аккаунт» было написано трижды).
-                note.textContent=up?'🧠 Запомни ник и пароль. Пароль никому не говори.':'';note.hidden=!up;
+                note.textContent=up?'🧠 Запомни ник и пароль. Пароль никому не говори. Создавай аккаунт вместе со взрослым. Ник — выдуманное имя, не настоящая фамилия.':'';note.hidden=!up;
                 error.textContent='';fix.innerHTML='';forgot.hidden=up;if(up)forgotText.hidden=true;
             }
             tabIn.onclick=()=>{mode='in';paint();};tabUp.onclick=()=>{mode='up';paint();};
@@ -171,6 +171,7 @@ const Account=(()=>{
                 if(n.length<2){error.textContent='Ник — от 2 до 16 букв';return;}
                 if(pass.value.length<6){error.textContent='Пароль — хотя бы 6 знаков';return;}
                 if(mode==='up'&&pass.value!==pass2.value){error.textContent='Пароли не совпадают';return;}
+                if(mode==='up'&&globalThis.Safety?.bad(n)){error.textContent='Этот ник не подходит. Придумай другой: без грубых слов, фамилии и номеров.';return;}
                 forgot.disabled=guest.disabled=tabIn.disabled=tabUp.disabled=go.disabled=true;go.textContent='⏳';fix.innerHTML='';
                 try{
                     if(mode==='up')await signUp(n,pass.value);else await signIn(n,pass.value);
@@ -281,6 +282,11 @@ body.signed-in .resident-choice .nick-field{display:none}`;
             try{localStorage.setItem('riverside.nick',n);}catch{}
         }});
         b.onclick=()=>signOut();menu.append(b);
+        // Удаление аккаунта (safety.js): вместе с ним на сервере стираются все записи игрока.
+        if(globalThis.Safety&&!document.getElementById('delete-account')){
+            const del=Object.assign(document.createElement('button'),{id:'delete-account',type:'button',textContent:'Удалить аккаунт'});
+            del.onclick=()=>{document.getElementById('life-menu')?.removeAttribute('open');globalThis.Safety.deleteAccount();};menu.append(del);
+        }
     }
 
     return {client,get user(){return user;},get id(){return user?.id||null;},get nick(){return nick;},get signedIn(){return !!user&&!!nick;},signOut,mailFor};
