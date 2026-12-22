@@ -48,7 +48,9 @@ const furnitureKinds={
     tabletop:['Television_01','vintage_microwave','desk_lamp_arm_01','vintage_oil_lamp',
         // Вещи с городского рынка (market.js)
         'lambis_shell','Ukulele_01','concrete_cat_statue','dutch_ship_medium','carved_wooden_elephant','mantel_clock_01','bronze_whale_statue',
-        'chess_set','horse_statue_01','bronze_shark_statue','ceramic_vase_02','ceramic_vase_04','jug_01','brass_vase_02','wooden_lantern_01','tea_set_01','potted_plant_04'],
+        'chess_set','horse_statue_01','bronze_shark_statue','ceramic_vase_02','ceramic_vase_04','jug_01','brass_vase_02','wooden_lantern_01','tea_set_01','potted_plant_04',
+        // Букеты из цветочного (biz-crew.js)
+        'bouquet_tulips','bouquet_spring','bouquet_field'],
 };
 const furnitureOpenings={ // span in wall sections, opening from/to height above the floor
     door_oak_panel:{span:1,bottom:0,top:2.15},door_white_panel:{span:1,bottom:0,top:2.15},door_green_front:{span:1,bottom:0,top:2.15},
@@ -997,6 +999,7 @@ body.furn-drag canvas{cursor:grabbing}
         if(railingIds.includes(id))return 12;
         const it=catalog.find(c=>c.id===id);
         if(it?.market)return 0;   // уже куплено на городском рынке (market.js)
+        if(it?.shop)return globalThis.WalkGifts?.has(id)?0:14;   // букет из цветочного: купленный ставится бесплатно
         return it?furniturePrices[typeOf(it)]??40:40;
     }
     // While a door or window is being placed, the wall already gets its hole, so the
@@ -1094,6 +1097,7 @@ body.furn-drag canvas{cursor:grabbing}
     async function begin(id,from=null,copy=null,riders=null,gift=false){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
+        if(info.shop&&!from&&globalThis.WalkGifts?.has(id))gift=true;
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from,riders,gift:from?from.gift:gift||undefined};
         if(copy)Object.assign(item,{rot:copy.rot,userRot:copy.rot,manual:copy.manual,flip:copy.flip});
         const price=from||gift?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
@@ -1661,7 +1665,7 @@ body.furn-drag canvas{cursor:grabbing}
     function roomsOf(it){return it.rooms||[it.cat];}
     function byOrder(a,b){return (a.order??1e9)-(b.order??1e9);}
     // Вещи одного раздела (комнаты, «Свет», «Декор», «Питомцы»…) по порядку.
-    function inSection(sec){return catalog.filter(c=>!(c.cat in build)&&roomsOf(c).includes(sec)&&(!c.market||globalThis.CityMarket?.owned(c.id))).sort(byOrder);}
+    function inSection(sec){return catalog.filter(c=>!(c.cat in build)&&roomsOf(c).includes(sec)&&(!c.market||globalThis.CityMarket?.owned(c.id))&&(!c.shop||globalThis.WalkGifts?.has(c.id))).sort(byOrder);}
     const shelf=document.createElement('div');shelf.id='furn-shelf';shelf.hidden=true;
     document.body.append(shelf);
     let shopping=false;

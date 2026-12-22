@@ -131,7 +131,9 @@ const BizStreet=(()=>{
     const art=s=>'../walk/icons/biz/shop-'+s+'.webp';
     const catalog=Object.fromEntries(Object.entries(deeds).map(([s,d])=>[s,{name:styles[s].label,art:art(s),place:'Улица заведений',door:s,kind:'shop',...d}]));
     const desks=new Map();   // id здания → открыть окно продавца (biz-crew.js)
-    return {styles,places,extend,plan,works,steps,order,feeds,toys,flowers,cuts,dyes,limit,left,pay,finish,gift,useGift,addToy,shelf,read,prices,catalog,desks,key:KEY,
+    // Букет с витрины → вещь для дома (furniture/<id>, tools/bouquets.mjs).
+    const bouquets={tulipRed:'bouquet_tulips',tulipYellow:'bouquet_spring',narcissus:'bouquet_field'};
+    return {styles,places,extend,plan,works,steps,order,feeds,toys,flowers,cuts,dyes,bouquets,limit,left,pay,finish,gift,useGift,addToy,shelf,read,prices,catalog,desks,key:KEY,
         has:s=>Object.hasOwn(styles,s),desk:o=>desks.get(o?.id)};
 })();
 globalThis.BizStreet=BizStreet;

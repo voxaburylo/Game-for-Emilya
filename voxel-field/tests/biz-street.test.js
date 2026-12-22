@@ -80,7 +80,23 @@ test('Картинка есть у каждого варианта, вещи и 
     for(const [i,p] of ['','box-','bow-'].entries())for(const id of S.steps.toys[i])has(p+id);
     for(const id of S.flowers)has(id);for(const id of S.cuts)has('hair-'+id);S.dyes.forEach((_,i)=>has('dye-'+i));
     for(const [a,f] of Object.entries(S.feeds)){has('pet-'+a);has('feed-'+f);}
-    for(const k of ['tulipRed','tulipYellow','narcissus'])has('bouquet-'+k);
+    for(const [k,id] of Object.entries(S.bouquets)){
+        has('bouquet-'+k);
+        const c=JSON.parse(fs.readFileSync(path.join(WALK,'furniture/catalog.json'),'utf8')).find(c=>c.id===id);
+        assert.ok(c?.shop,id+' есть в каталоге и продаётся только в цветочном');
+        assert.ok(fs.existsSync(path.join(WALK,'furniture',id,id+'.glb')),id);
+        assert.ok(fs.existsSync(path.join(WALK,'icons/furniture',id+'.webp')),id);
+    }
+    has('friend-cat');has('friend-dog');
+});
+test('Букет и причёска: купленное остаётся, за то же самое не платят',()=>{
+    const crew=fs.readFileSync(path.join(WALK,'biz-crew.js'),'utf8'),furn=fs.readFileSync(path.join(WALK,'furniture.js'),'utf8'),pets=fs.readFileSync(path.join(WALK,'pets.js'),'utf8');
+    assert.match(crew,/WalkGifts\.add\(id\)/);
+    assert.match(crew,/wear=\(change,on\)=>on\?\{[^}]*selected:true,fn:\(\)=>\{\}\}/);
+    assert.match(crew,/mine\.adopt\(kind\)/);assert.match(pets,/adopt,max:petRules\.max/);
+    // Букет в меню мебели виден, только пока он есть в подарках, и берётся оттуда.
+    assert.match(furn,/!c\.shop\|\|globalThis\.WalkGifts\?\.has\(c\.id\)/);
+    assert.match(furn,/info\.shop&&!from&&globalThis\.WalkGifts\?\.has\(id\)\)gift=true/);
 });
 test('Комнаты: от двери есть дорога к прилавку и рабочему месту',()=>{
     const {BizStreet:S}=world('biz-street.js');
