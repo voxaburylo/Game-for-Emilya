@@ -2,9 +2,10 @@
 // Движения людей из базы захвата движений CMU (mocap.cs.cmu.edu, свободно и для коммерческих проектов),
 // перенесённые на скелет жителей скриптом retarget.py (project-files/animations/). Грузятся один раз на всех.
 // upper: клип только для верха тела, ноги и таз берутся из стойки Idle.
+// legs: имя клипа, из которого взять ноги и таз (быстрый бег Sprint — руки из записи CC0, ноги из Running_A).
 const ResidentMotions=(()=>{
     let loading=null;
-    const load=()=>loading??=fetch('models/motions.json').then(r=>r.ok?r.json():[]).catch(()=>[]);
+    const load=()=>loading??=fetch('models/motions.json?v=run1').then(r=>r.ok?r.json():[]).catch(()=>[]);
     const legs=/^(hips|thigh[lr]|shin[lr]|foot[lr]|skirt|hem0[0-7])\./;
     // В общих записях CMU ключицы подняты на 30–45° даже у свободной руки,
     // а повороты шеи и головы частично гасят друг друга. Перераспределяем
@@ -71,24 +72,25 @@ const ResidentMotions=(()=>{
     // Для верхних клипов делаем ещё и сидячий вариант «Sit»+имя: ноги и таз из Sit_Chair_Idle.
     // У жителей с одним телом исходные движения общие, значит, и эти наборы общие.
     const sets=new WeakMap();
-    function clips(idle,sit){
-        if(!idle)return build(idle,sit);
+    function clips(idle,sit,run){
+        if(!idle)return build(idle,sit,run);
         if(!sets.has(idle)){
-            const set=build(idle,sit);sets.set(idle,set);set.catch(()=>sets.delete(idle));
+            const set=build(idle,sit,run);sets.set(idle,set);set.catch(()=>sets.delete(idle));
         }
         return sets.get(idle);
     }
-    async function build(idle,sit){
+    async function build(idle,sit,run){
         const list=await load(),out=[];
         const make=(c,base,name)=>{
             const clip=fitGesture(c).clone();
             clip.name=name;
-            if(c.upper&&base)for(const t of base.tracks)if(legs.test(t.name))clip.tracks.push(t.clone());
+            if((c.upper||c.legs)&&base)for(const t of base.tracks)if(legs.test(t.name))clip.tracks.push(t.clone());
             clip.userData={loop:!!c.loop};
             return clip;
         };
         for(const c of list){
-            out.push(make(c,idle,c.name));
+            if(c.legs&&!run)continue;
+            out.push(make(c,c.legs?run:idle,c.name));
             if(c.upper&&sit)out.push(make(c,sit,'Sit'+c.name));
         }
         return out;
@@ -228,7 +230,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     const traits=portraitKey&&typeof PersonLook!=='undefined'?PersonLook.citizen({base:model},portraitKey):null;
     if(type==='resident'){
         if(!person&&!girl&&!elina){refineResident(scene,model,traits?.shape);finishResidentCards(scene);}
-        const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'));
+        const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'),animations.find(c=>c.name==='Running_A'));
         // Только эти два жеста содержат абсолютный перенос таза взрослой модели.
         // Правим копии дорожек, общий кэш движений остаётся неизменным.
         if(elina||girl)for(const clip of extra){
@@ -269,7 +271,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     body.add(scene);
     const mixer=new THREE.AnimationMixer(scene);
     const actions=new Map(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
-    const clips=type==='resident'?{chop:'Fishing',idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig',plant:'Plant',harvest:'Harvest',sit:'Sit_Chair_Idle',
+    const clips=type==='resident'?{chop:'Fishing',idle:'Idle',walk:'Walking_A',run:'Running_A',sprint:'Sprint',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig',plant:'Plant',harvest:'Harvest',sit:'Sit_Chair_Idle',
         wave:'Wave',pick:'PickUp',stretch:'Stretch',yawn:'Stretch',happy:'Happy',sad:'Sad',laugh:'Laugh',lie:'Lie',
         eat:'Eat',cook:'Cook',computer:'Typing',phone:'Phone',wash:'Wash',shower:'Wash',drink:'Drink',hug:'Hug',hand:'HoldHand',
         sit_eat:'SitEat',sit_cook:'SitCook',sit_computer:'SitTyping',sit_phone:'SitPhone',sit_drink:'SitDrink',sit_wave:'SitWave',sit_laugh:'SitLaugh',sit_sad:'SitSad',sit_happy:'SitHappy'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop',trick:'Trick'};
@@ -319,11 +321,12 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     person?.freeze(shapes);
     // Плавное смешивание: у каждого клипа свой вес, веса плавно перетекают к выбранному клипу.
     // Ходьба, бег и стойка смешиваются дольше, чтобы шаг начинался и останавливался мягко.
-    const loco=new Set(['idle','walk','run']);
+    const loco=new Set(['idle','walk','run','sprint']);
     const weights=new Map([[running,1]]);
     const plantFeet=type==='resident'?null:animalFootContacts(body,height,()=>weights.get(actions.get('Idle'))||0);
     let runningName='idle',fade=.22;
     const travelPair=()=>[actions.get(clips.walk),actions.get(clips.run)];
+    const steps=new Set(['walk','run','sprint']);
     // Жест (помахать, обнять, потянуться…): играет один раз вместо стойки и сам заканчивается.
     let gesture=null,transition=null;
     function gestureFn(name){
@@ -407,8 +410,8 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         }
         life?.restore();
         if(action!==running||replay){
-            const travel=name==='walk'||name==='run';
-            const previousTravel=runningName==='walk'||runningName==='run';
+            const travel=steps.has(name);
+            const previousTravel=steps.has(runningName);
             const phase=running.time/running.getClip().duration;
             if(replay||(weights.get(action)||0)<.02){action.reset();weights.set(action,weights.get(action)||0);}
             action.enabled=true;action.play();
@@ -429,7 +432,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         // Не разгоняем взмахи рук быстрее, чем успевает смениться опора.
         // Ровно 2,5 цикла в секунду при 15 Гц дают одни и те же 6 фаз.
         // В зависимости от старта между кадрами может пропадать весь полёт.
-        const limit=(elina||girl)&&(name==='walk'||name==='run')?(name==='run'?2.45:1.86)*action.getClip().duration:2.6;
+        const limit=(elina||girl)&&steps.has(name)?(name==='walk'?1.86:2.45)*action.getClip().duration:2.6;
         // Вход в шаг выбирает свободную ногу один раз. Дальше микшер
         // сам движет клип и при смене темпа синхронизирует ходьбу с бегом.
         if(entryPhase!==undefined)action.time=entryPhase*action.getClip().duration;
@@ -449,10 +452,9 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             if(a.getClip().userData?.fingers)fingerWeight+=w;
         }
         // Ходьба и бег во время смешивания шагают в ногу.
-        const [walkA,runA]=travelPair();
-        if(walkA&&runA&&(running===walkA||running===runA)){
-            const other=running===walkA?runA:walkA;
-            if(weights.has(other)){
+        const [walkA,runA]=travelPair(),sprintA=actions.get(clips.sprint);
+        if(steps.has(name)&&running===action)for(const other of [walkA,runA,sprintA]){
+            if(other&&other!==running&&weights.has(other)){
                 const ratio=other.getClip().duration/running.getClip().duration;
                 other.time=running.time*ratio;other.timeScale=running.timeScale*ratio;
             }
@@ -461,6 +463,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             // На остановке затухает последний взмах, без ещё одного шага в воздухе.
             if(weights.has(walkA))walkA.timeScale=0;
             if(weights.has(runA))runA.timeScale=0;
+            if(weights.has(sprintA))sprintA.timeScale=0;
         }
         mixer.update(dt);expression?.update(dt);
         restoreContacts=keepPose||name==='chop'||name==='harvest'||name==='plant'||name==='dig';
@@ -468,11 +471,11 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
         }
-        const travelWeight=((weights.get(walkA)||0)+(weights.get(runA)||0))/sum;
+        const runWeight=(weights.get(runA)||0)+(weights.get(sprintA)||0),travelWeight=((weights.get(walkA)||0)+runWeight)/sum;
         if(life){
             // У Элины движение ключиц, запястий и пальцев уже записано в клипах.
             const free=!girl&&!elina&&loco.has(name)?getGrip():null;
-            life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight,(weights.get(runA)||0)/sum,free,name,getGrip);
+            life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight,runWeight/sum,free,name,getGrip);
         }
         // Смешиваем и исходящий жест. Захват реального предмета вызывается
         // позже и имеет приоритет даже вдали от камеры.
@@ -1022,7 +1025,7 @@ function createResidentGait(actor,physics){
     const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
     const settleStep=.18,stopTime=settleStep*2;
     let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
-    let release=0,phase=0,runMix=0,stopping=0,look=0,grade=0,distance=0;
+    let release=0,phase=0,runMix=0,sprintMix=0,sprinting=false,stopping=0,look=0,grade=0,distance=0;
     let torsoPitch=0,turnRate=0,lastX=0,lastZ=0,brake=0;
     const course=vec();
     let lastY=body.position.y,descent=0,impactAge=0,joy=0;
@@ -1035,7 +1038,7 @@ function createResidentGait(actor,physics){
         descent=impactAge=joy=0;lastY=body.position.y;
         cutTime=release=tired=softness=torsoPitch=turnRate=brake=pathGrade=across=0;previousHip=null;
         for(const {joint} of hems)joint.scale.y=1;
-        running=walking=active=false;speed=bank=lean=fall=landing=phase=runMix=look=grade=distance=0;
+        running=walking=active=sprinting=false;speed=bank=lean=fall=landing=phase=runMix=sprintMix=look=grade=distance=0;
         releaseFeet();
     }
     function turn(bone,direction,angle){
@@ -1310,7 +1313,7 @@ function createResidentGait(actor,physics){
         }
         // На тесном повороте шаг короткий, но ботинку всё равно нужен просвет.
         const clearance=Math.max(leg.starting?.88*step(pace,.3,1.4):0,effort,weight*((child?.62:.35)+.32*step(turnRate,.1,1.2)));
-        const lift=clearance*length*(.119+(child?.137:.17)*runMix+.026*softness+.035*joy-.019*tired)*arch*(1+.14*Math.cos(Math.PI*swing));
+        const lift=clearance*length*(.119+(child?.137:.17)*runMix+.085*sprintMix+.026*softness+.035*joy-.019*tired)*arch*(1+.14*Math.cos(Math.PI*swing));
         // Приближаем свободную стопу к будущей точке касания. На дуге
         // учитываем не только ход, но и поворот туловища до приземления.
         let heading=placeFoot(leg,angle,t,stance,swing,lift);
@@ -1354,11 +1357,11 @@ function createResidentGait(actor,physics){
         groundFoot(leg,heading,t,stance,swing,arch,effort);
     }
     function update(dt,measured,params){
-        const pace=clamp(measured,0,5.5);
+        const pace=clamp(measured,0,8);
         // После перехода по карте старые точки опоры могут остаться в другом районе.
         // Обычный бег и пропуск кадра укладываются в предел скорости с запасом.
         const {x,z}=body.position;
-        if(active&&(x-lastX)**2+(z-lastZ)**2>Math.max(1.1,5.5*dt+.25)**2)reset();
+        if(active&&(x-lastX)**2+(z-lastZ)**2>Math.max(1.1,8*dt+.25)**2)reset();
         course.set(x-lastX,0,z-lastZ);
         if(!active||course.lengthSq()<1e-9)course.set(0,0,0);
         else course.normalize();
@@ -1394,7 +1397,9 @@ function createResidentGait(actor,physics){
         const progress=stairs?clamp(tread.along/tread.depth,0,1):0;
         const u=direction>0?progress:1-progress;
         if(stairs)running=false;
-        const name=running?'run':walking?'walk':'idle';
+        // Быстрый бег: шире шаг, выше колено, руки из отдельной записи.
+        sprinting=running&&pace>(sprinting?5.3:5.7);
+        const name=sprinting&&actor.has('sprint')?'sprint':running?'run':walking?'walk':'idle';
         // Один цикл клипа — два шага. На малой скорости делаем короткие
         // шаги, вместо замедленного переноса ноги на полную длину.
         // На уклоне уменьшаем перепад высоты между ногами более частым
@@ -1410,7 +1415,8 @@ function createResidentGait(actor,physics){
         }else pathGrade=0;
         const hill=step(Math.max(Math.abs(pathGrade),Math.abs(grade)),.07,.48);
         runMix+=(Number(running)-runMix)*smooth;
-        const stride=length*(1.53+.91*runMix)*(1-hill*.34)*(1-.17*runMix*step(cutTime,0,.38))*
+        sprintMix+=(Number(sprinting)-sprintMix)*(1-Math.exp(-dt*6));
+        const stride=length*(1.53+.91*runMix+1.05*sprintMix)*(1-hill*.34)*(1-.17*runMix*step(cutTime,0,.38))*
             (1-.09*tired-.08*softness+.045*joy)*style.stride;
         // За полшага не даём тазу развернуться слишком далеко от опорной
         // ноги. Сглаживание убирает подскоки при рывках джойстика.
@@ -1503,7 +1509,7 @@ function createResidentGait(actor,physics){
         const route=grade*.6+pathGrade*.4;
         const hillLean=route>0?(.65+.1*runMix)*route:.12*route;
         const stairLean=stairs?(direction>0?.148:.018)*step(tread.rise/tread.depth,0,.65):0;
-        const pitch=lean+travel*(.025+.101*runMix+hillLean+stairLean)+(1-travel)*(onTread?0:.12*grade);
+        const pitch=lean+travel*(.025+.101*runMix+.05*sprintMix+hillLean+stairLean)+(1-travel)*(onTread?0:.12*grade);
         torsoPitch+=(pitch-torsoPitch)*(1-Math.exp(-dt*14));
         turn(j.spine,side,-torsoPitch-sink*.9-.095*tired);
         // Небольшой противовес в сторону подъёма при движении вдоль
@@ -1521,7 +1527,7 @@ function createResidentGait(actor,physics){
         const down=stairs?(direction<0?1:0):step(-route,.05,.46);
         turn(j.neck,side,.4*torsoPitch-.06*tired-.14*down*travel);
         // Половина цикла на опору при ходьбе, более короткий контакт и полёт при беге.
-        const stance=Math.min(.5-.21*runMix,.78*length/Math.max(.001,distance));
+        const stance=Math.min(.5-.21*runMix,(.78-.26*sprintMix)*length/Math.max(.001,distance));
         const weight=walking?travel:0;
         const effort=weight*clamp(distance/length,.18,1);
         const cycle=2*Math.PI*phase;

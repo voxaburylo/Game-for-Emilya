@@ -316,7 +316,7 @@ const AnimLayers=(()=>{
         const destination=new THREE.Vector3(),offset=new THREE.Vector3(),pole=new THREE.Vector3(),wrist=new THREE.Quaternion();
         const startUpper=new THREE.Quaternion(),startLower=new THREE.Quaternion();
         function idleHand(dt,still,action,getGrip){
-            if(action!=='idle'&&action!=='walk'&&action!=='run'){
+            if(action!=='idle'&&action!=='walk'&&action!=='run'&&action!=='sprint'){
                 fidget=0;release=1;wait=Math.max(wait,5);return;
             }
             if(!joints.middle1r||typeof fitLimb!=='function')return;

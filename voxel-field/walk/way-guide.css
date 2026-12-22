@@ -1,0 +1,15 @@
+/* «Веди меня» (way-guide.js): один маленький кружок вверху по центру, без надписей. */
+#way-badge{position:fixed;z-index:6;left:50%;top:calc(var(--hud-top,10px) + 72px);width:54px;height:54px;margin-left:-27px;padding:0;
+    border:0;border-radius:50%;background:none;touch-action:manipulation;cursor:pointer}
+#way-badge[hidden]{display:none!important}
+#way-badge .way-pic{position:absolute;inset:7px;display:grid;place-items:center;border-radius:50%;background:#fffaf0ee;
+    box-shadow:0 1px 5px #14291566;font:400 22px/1 system-ui;color:#fff}
+#way-badge .way-arrow{position:absolute;inset:-17px;pointer-events:none}
+#way-badge .way-arrow svg{position:absolute;left:50%;top:0;width:27px;height:27px;margin-left:-13.5px;
+    fill:#ffc83a;stroke:#7a5200;stroke-width:1.6;stroke-linejoin:round;filter:drop-shadow(0 1px 2px #0005)}
+#way-badge .way-x{position:absolute;right:1px;bottom:1px;width:18px;height:18px;border-radius:50%;background:#fffaf0;color:#b3402f;
+    font:900 11px/18px system-ui;text-align:center;box-shadow:0 1px 3px #0005}
+#way-badge.way-done .way-pic{background:#2f9a5a;font-weight:900;font-size:26px}
+#way-badge.way-done :is(.way-arrow,.way-x){display:none}
+/* Уведомления и плашки встают ниже кружка. */
+body.way-on #hud-activity{top:calc(var(--hud-top) + 142px)}
