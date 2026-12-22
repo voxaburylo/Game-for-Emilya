@@ -144,6 +144,41 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
  .viewtools button{font-size:12px;padding:4px}
  header h1{font-size:16px}
 }
+/* Примірка без читання. Усі три зразки кольору теж вдягають комплект. */
+.lookbook{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:4px 0 8px}
+.look-card{display:grid;grid-template-columns:1fr 48px;align-items:center;isolation:isolate;border-radius:20px;background:#dde5e8;position:relative}
+.look-card:has(.look-photo[aria-pressed=true]){box-shadow:inset 0 0 0 3px #177057;background:#dde5e8}
+.look-card button{appearance:none;border:0;padding:0;cursor:pointer;background:transparent;border-radius:17px;touch-action:manipulation}
+.look-photo{display:grid;place-items:center;height:158px}
+.look-photo img{height:150px;max-width:100%;object-fit:contain;pointer-events:none}
+.look-photo[aria-pressed=true]::after{content:"";position:absolute;left:7px;top:7px;width:23px;height:23px;border-radius:50%;background:#17624a url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='m6 12 4 4 8-9' fill='none' stroke='white' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+.look-card button:focus-visible{outline:3px solid #185349;outline-offset:-4px}
+.look-card button:active{transform:scale(.96)}
+.look-colors{display:grid;justify-content:center;gap:2px;margin-right:6px}
+.look-colors button{width:44px;height:44px;display:grid;place-items:center}
+.look-colors button::before{content:"";width:27px;height:27px;border:2px solid white;border-radius:50%;background:var(--dye);box-shadow:0 1px 3px #243e4738}
+.look-colors button[aria-pressed=true]::before{box-shadow:0 0 0 3px #17624a}
+#t-cloth::before{content:"";display:inline-block;width:20px;height:19px;vertical-align:middle;margin-right:6px;background:currentColor;clip-path:polygon(29% 4%,40% 16%,60% 16%,71% 4%,100% 24%,88% 49%,77% 43%,77% 96%,23% 96%,23% 43%,12% 49%,0 24%)}
+@media(max-width:860px){
+ .edit-cloth #view{position:sticky;top:0;z-index:2;height:clamp(222px,35dvh,310px)}
+ .edit-cloth .viewtools{display:grid;left:auto;right:9px;top:10px;gap:6px}
+ .edit-cloth .viewtools button{display:grid;place-items:center;width:44px;height:44px;padding:0;font-size:0;gap:0;line-height:0}
+ .edit-cloth .viewtools button::before{content:"";display:block;width:24px;height:24px;background:currentColor;mask:var(--icon) center/contain no-repeat;-webkit-mask:var(--icon) center/contain no-repeat}
+ .edit-cloth #v-face{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linecap='round' fill='none'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M9 10v1m6-1v1m-6 4q3 3 6 0'/%3E%3C/svg%3E")}
+ .edit-cloth #v-body{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='4' r='2.5'/%3E%3Cpath d='M3 7q9 3 18 0M12 9v5m-4 7 4-7 4 7' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round'/%3E%3C/svg%3E")}
+ .edit-cloth #v-spin{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 16C-2 14 1 6 12 6s14 10 0 11m3-4-4 4 4 4'/%3E%3C/svg%3E")}
+ .edit-cloth .tabs{top:clamp(222px,35dvh,310px)}
+ .edit-cloth #pane button{scroll-margin-top:calc(clamp(222px,35dvh,310px) + 68px)}
+ .edit-cloth .lookbook{grid-template-columns:repeat(auto-fit,minmax(min(135px,45%),1fr))}
+}
+@media(max-width:860px) and (orientation:landscape) and (max-height:540px){
+ main.edit-cloth{display:grid;grid-template-columns:1fr min(50%,390px);height:calc(100dvh - 62px)}
+ .edit-cloth #view{position:relative;height:100%;min-height:0;z-index:0}
+ .edit-cloth aside{overflow:auto}
+ .edit-cloth #pane{flex:none;padding-inline:8px}
+ .edit-cloth .tabs{top:0}
+ .edit-cloth #pane button{scroll-margin-top:68px}
+}
 </style>
 </head>
 <body>
@@ -182,13 +217,14 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 <script src="three.min.js"></script>
 <script src="render-quality.js?v=adapt37-android26-adapt47"></script>
 <script src="gltf-loader.js?v=meshopt1-shared1"></script><script src="vendor/ktx2-loader.min.js"></script>
+<script src="outfit-sets.js?v=1"></script>
 <script src="person-look.js?v=emotions1"></script>
 <script src="emotions.js?v=emotions1-motion24-living1-skin3"></script>
 <script src="resident-expression.js?v=emotions1-living1-skin3-faces1-mem1"></script>
 <script src="elina-look.js?v=elina23-emotions1-motion24-living1-skin3"></script>
 <script src="clothing.js"></script>
 <script src="wardrobe.js?v=motion48-faces1"></script>
-<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1"></script>
+<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1-outfits1"></script>
 <script src="person-motion.js"></script>
 <script src="person-home.js?v=glb1"></script>
 <script src="person-acts.js"></script>
@@ -341,9 +377,22 @@ function slider([key,label,min,max,step,lo,hi,,who]){
 }
 const swatches=(id,list,cur,none)=>`<div class="sw" data-sw="${id}">${none?`<button class="none" data-v="" aria-pressed="${!cur}" aria-label="${none}" title="${none}"></button>`:''}${list.map(c=>`<button data-v="${c}" style="background:${c}" aria-pressed="${cur===c}" aria-label="Цвет ${c}"></button>`).join('')}</div>`;
 const chips=(id,names,cur,none,offset=0)=>`<div class="chips" data-ch="${id}"><button data-v="-1" aria-pressed="${cur===-1}">${none}</button>${names.map((n,i)=>`<button data-v="${i+offset}" aria-pressed="${cur===i+offset}">${n}</button>`).join('')}</div>`;
+function lookbook(o){
+ const cards=OutfitSets.sets.map((set,i)=>{
+  const selected=OutfitSets.selected(set,o),color=Math.max(0,selected);
+  const buttons=set.colors.map((hex,n)=>`<button style="--dye:${hex}" data-color="${n}" aria-label="${set.label}, колір ${n+1}" aria-pressed="${n===selected}"></button>`).join('');
+  return `<div class="look-card" data-set="${i}">
+   <button class="look-photo" data-color="${color}" aria-label="${set.label}" aria-pressed="${selected>=0}">
+    <img src="mh/previews/${state.base}-${set.id}-${color}.webp" width="75" height="150" alt="" draggable="false">
+   </button>
+   <div class="look-colors">${buttons}</div>
+  </div>`;
+ }).join('');
+ return `<div class="lookbook" role="group" aria-label="Готові образи">${cards}</div>`;
+}
 function clothPane(){
  const o=state.outfit,girl=!!GIRL[state.base];
- let h=`<h3>Что надето</h3><div class="chips" data-of="mode"><button data-v="hero" aria-pressed="${!o}">Как у героя</button><button data-v="own" aria-pressed="${!!o}">Готовая одежда</button><button data-v="winter">❄ Зимовий комплект</button></div>`;
+ let h=lookbook(o)+`<h3>Что надето</h3><div class="chips" data-of="mode"><button data-v="hero" aria-pressed="${!o}">Как у героя</button><button data-v="own" aria-pressed="${!!o}">Готовая одежда</button><button data-v="winter">❄ Зимовий комплект</button></div>`;
  if(!o)return h+`<h3>Цвет одежды</h3>${swatches('cloth',CLOTH,state.cloth,'Как у героя')}`;
  const avail=PIECES.filter(([k])=>girl||k!=='dress');
  h+=`<h3>Что выбираем</h3><div class="chips" data-of="piece">${avail.map(([k,n])=>`<button data-v="${k}" aria-pressed="${piece===k}">${n}</button>`).join('')}</div>`;
@@ -410,6 +459,7 @@ function elinaPane(){
 function renderPane(){
  const pane=$('#pane');
  if(preview)previewEmotion('');
+ $('main').classList.toggle('edit-cloth',mode==='look'&&tab==='cloth'&&!person.elina);
  $('main').classList.toggle('edit-face',mode==='look'&&tab==='face');
  if(mode==='home'){renderActs();return;}
  let h='';
@@ -450,6 +500,20 @@ function renderPane(){
 }
 $('#pane').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ const card=b.closest('[data-set]');
+ if(card){
+  const set=OutfitSets.sets[+card.dataset.set],index=+b.dataset.color;
+  if(OutfitSets.selected(set,state.outfit)===index)return;
+  const focused=b.matches(':focus-visible'),target=b.classList.contains('look-photo')?'.look-photo':'.look-colors [data-color="'+index+'"]';
+  change(s=>{
+   s.outfit=OutfitSets.outfit(set,index,s.outfit?.glasses);
+   piece=s.outfit.suit?'suit':'top';
+  });
+  renderPane();
+  if(focused)$('#pane').querySelector('[data-set="'+card.dataset.set+'"] '+target).focus({preventScroll:true});
+  aimCamera('body');
+  return;
+ }
  if(b.dataset.emotion||b.id==='emotion-clear'){
   const kind=b.dataset.emotion;
   previewEmotion(kind&&kind!==preview?kind:'');
