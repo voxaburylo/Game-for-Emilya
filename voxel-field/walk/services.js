@@ -211,10 +211,13 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
         const G=roadGraph();
         if(!G?.nodes.length)return null;
         const a=G.nearest(from.x,from.z),b=G.nearest(to.x,to.z);
-        const clear=q=>Math.hypot(q.x-to.x,q.z-to.z)>=stop&&q.y==null;
+        const clear=q=>q.y==null&&Math.hypot(q.x-to.x,q.z-to.z)>=stop;
         const road=G.route(a.i,b.i,clear);
         if(!road)return null;
         // Далі працівник іде пішки. Не змінюємо вузли спільного графа.
+        // Для виклику посеред вулиці зупиняємося з боку під’їзду.
+        const near=road.findIndex(q=>Math.hypot(q.x-to.x,q.z-to.z)<stop);
+        if(near>0&&clear(road[near-1]))road.length=near;
         let s=0;
         return road.map((p,i)=>{
             if(i)s+=Math.hypot(p.x-road[i-1].x,p.z-road[i-1].z);
@@ -278,7 +281,7 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
         const g=T.v.group;
         if(Math.hypot(ahead.x-behind.x,ahead.z-behind.z)>.05){
             let dy=yaw-g.rotation.y;dy=Math.atan2(Math.sin(dy),Math.cos(dy));
-            g.rotation.y+=dt?dy*Math.min(1,dt*6):dy;
+            if(T.phase!=='stay')g.rotation.y+=dt?dy*Math.min(1,dt*6):dy;
         }
         g.position.set(a.x,a.y+.02,a.z);
         g.rotation.x=-Math.atan2(ahead.y-behind.y,Math.hypot(ahead.x-behind.x,ahead.z-behind.z))*.8;
@@ -299,12 +302,18 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
                 T.s=total;T.phase='stay';T.t=0;place(dt);siren.stop();
                 message(serviceKinds[T.kind].emoji+' '+serviceKinds[T.kind].label+' '+serviceKinds[T.kind].came+'!');
                 T.fallback=!crew;
-                crew?.arrive(T.kind,T.v.group,T.target).then(c=>{if(trip===T&&!c)T.fallback=true;});
+                if(crew){
+                    T.loading=true;
+                    const current=()=>trip===T&&!T.leaving;
+                    crew.arrive(T.kind,T.v.group,T.target,current).then(c=>{
+                        if(current()){T.loading=false;T.fallback=!c;}
+                    }).catch(()=>{if(current())sendBack(T);});
+                }
                 return;
             }
         }else if(T.phase==='stay'){
             // Не замінюємо відкритий діалог і не лікуємо на відстані за таймером.
-            if(crew?.crew?.blocked&&!T.leaving){
+            if((crew?.blocked||T.loading&&T.t>30)&&!T.leaving){
                 message('👣 Вийди на вільне місце та зателефонуй ще раз.');
                 sendBack(T);
             }
@@ -342,7 +351,7 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
         return {start,stop};
     })();
 
-    // ---------- the phone: «Экстренные службы» ----------
+    // ---------- the phone: «Екстрені служби» ----------
     const css=document.createElement('style');css.textContent=`
 #sos-phone{display:grid;gap:8px;margin:0 18px 12px}
 #sos-phone h3{margin:2px 0 0;font:800 15px var(--ui-font,system-ui)}
@@ -355,12 +364,17 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
 .svc-dlg h2{margin:0 0 8px;font-size:20px}.svc-dlg p{margin:0 0 12px;font-size:15px;line-height:1.4}
 .svc-dlg .svc-acts{display:grid;gap:8px}
 .svc-dlg button{border:0;border-radius:999px;padding:11px 18px;min-height:46px;background:var(--ui-paper-2,#f3efe2);color:var(--ui-ink,#22362b);font:800 15px var(--ui-font,system-ui)}
+.svc-picture{display:inline-grid;place-items:center;font-size:42px;line-height:1.2;vertical-align:middle}
+.svc-picture img{width:58px;height:58px;object-fit:contain}
+.svc-dlg .svc-acts.svc-tiles:has(.svc-picture){grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.svc-dlg .svc-tiles button:has(.svc-picture){min-height:116px;padding:8px 4px;font-size:14px;overflow-wrap:anywhere;border-radius:16px}
+.svc-dlg .svc-acts.svc-tiles:has(button:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
 .svc-dlg button.go{background:var(--ui-primary,#2f7a52);color:#fff}
 .svc-dlg .svc-tip{background:#fff4d6;border-radius:12px;padding:9px 11px;font-size:14px}
 .svc-bar{height:10px;border-radius:99px;background:#e6e1d2;overflow:hidden;margin:4px 0 12px}.svc-bar i{display:block;height:100%;width:0;background:var(--ui-primary,#2f7a52);transition:width .2s linear}`;
     document.head.append(css);
     const sos=document.createElement('section');sos.id='sos-phone';
-    sos.innerHTML=`<h3>Экстренные службы</h3><div class="sos-row">${Object.entries(serviceKinds).map(([k,K])=>`<button type="button" data-k="${k}"><b>${K.emoji}</b>${K.label}<small>${K.phone}</small></button>`).join('')}</div><p>Звони, если кому-то нужна помощь. Машина приедет к тебе.</p>`;
+    sos.innerHTML=`<h3>Екстрені служби</h3><div class="sos-row">${Object.entries(serviceKinds).map(([k,K])=>`<button type="button" data-k="${k}"><b>${K.emoji}</b>${K.label}<small>${K.phone}</small></button>`).join('')}</div><p>Потрібна допомога? Вибери машину й зачекай у безпечному місці.</p>`;
     const phone=document.getElementById('sale-phone');
     if(phone){const h=phone.querySelector('header');h?h.after(sos):phone.prepend(sos);const t=phone.querySelector('#phone-title');if(t)t.textContent='Телефон';}
     sos.onclick=e=>{
@@ -376,7 +390,18 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
     function show(title,text,actions=[],extra=''){
         dlg.innerHTML=`<h2>${title}</h2><p>${text}</p>${extra}<div class="svc-acts"></div>`;
         const box=dlg.querySelector('.svc-acts');
-        for(const [label,fn,go] of actions){const b=document.createElement('button');b.type='button';b.textContent=label;if(go)b.className='go';b.onclick=()=>fn(b);box.append(b);}
+        if(actions.length>1&&actions.every(a=>a[3]))box.className+=' svc-tiles';
+        for(const [label,fn,go,art] of actions){
+            const b=document.createElement('button');b.type='button';
+            if(art){
+                const icon=document.createElement('span');icon.className='svc-picture';icon.setAttribute('aria-hidden','true');
+                if(/^[a-z_]+$/.test(art)){
+                    const img=document.createElement('img');img.src='../ui/toys/'+art+'.webp';img.alt='';icon.append(img);
+                }else icon.textContent=art;
+                b.append(icon);
+            }
+            b.append(label);if(go)b.className='go';b.onclick=()=>fn(b);box.append(b);
+        }
         if(!dlg.open)dlg.showModal();
         return dlg;
     }

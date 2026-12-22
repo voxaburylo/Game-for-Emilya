@@ -72,7 +72,7 @@ function createAppliances(services,{scene,furniture,earth,message,react}){
 body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:none}`;
     document.head.append(css);
     const act=document.createElement('button');act.type='button';act.id='appl-act';act.hidden=true;document.body.append(act);
-    const fireBtn=document.createElement('button');fireBtn.type='button';fireBtn.id='fire-act';fireBtn.hidden=true;fireBtn.textContent='🚒 Допомога · 101';document.body.append(fireBtn);
+    const fireBtn=document.createElement('button');fireBtn.type='button';fireBtn.id='fire-act';fireBtn.hidden=true;fireBtn.textContent='🚒 101';fireBtn.ariaLabel='Пожежники · 101';document.body.append(fireBtn);
     act.onclick=()=>{if(near)menu(near);};
     fireBtn.onclick=()=>fireMenu();
 
@@ -151,7 +151,7 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         services.show('🚒 Допомога · 101',bin?'Димить урна. Відійди, поклич дорослого та набери 101.':'Вийди з кімнати, поклич дорослого та набери 101. Не лий воду на прилад.',acts);
     }
     function extinguish(how,from,finish){
-        const f=st.fire;if(!f)return;
+        const f=st.fire;if(!f||spraying||(how==='ext'&&st.ext<=0))return;
         const src=from||(hero?{x:hero.x,y:hero.y+1.1,z:hero.z}:{x:f.x+1.5,y:f.y,z:f.z});
         alarm.stop();spraying={from:src,t:0,how,finish};
         if(how==='ext'){st.ext--;save();}
@@ -299,7 +299,11 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         }
         const cityBtn=document.getElementById('city-act');
         act.hidden=!near||(cityBtn&&!cityBtn.hidden);
-        fireBtn.hidden=!st.fire||!!spraying||services.trip?.kind==='fire';
+        const showFire=!!st.fire&&!spraying&&services.trip?.kind!=='fire';
+        if(fireBtn.hidden===showFire){
+            fireBtn.hidden=!showFire;
+            if(showFire&&fireBtn.parentElement?.id==='top-chips')fireBtn.parentElement.scrollLeft=0;
+        }
         const f=st.fire;
         if(f){
             f.t+=dt;f.size=Math.min(1,f.size+dt/90);   // grows slowly, never beyond a small fire

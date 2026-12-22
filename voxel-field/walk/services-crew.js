@@ -92,11 +92,17 @@ function createServiceCrew(THREE,scene,{heightAt,collision,wet=()=>false}){
             c.steps=c.nav.route(c.x,c.z,part.x,part.z,radius);
         }
         c.goal=c.steps.shift();
+        // Якщо пошук не знайшов виходу, collision.route повертає пряму до цілі.
+        // Гравця зупиняє фізика. Для працівника перевіряємо відрізок до першого кроку.
+        if(c.goal&&!c.nav.clearInteraction(c.x,c.z,c.goal.x,c.goal.z)){
+            c.blocked=true;leave();
+            return false;
+        }
         return !!c.goal;
     }
-    async function arrive(kind,car,target){
+    async function arrive(kind,car,target,current=()=>true){
         const actor=await load(kind);
-        if(!actor||!car.parent)return null;
+        if(!actor||!car.parent||!current())return null;
         const size=car.userData.size||{len:5,width:2},nav=navigation(car,size);
         const u=Math.cos(car.rotation.y),v=Math.sin(car.rotation.y);
         const side=Math.sign(u*(target.x-car.position.x)-v*(target.z-car.position.z))||1;
@@ -124,12 +130,16 @@ function createServiceCrew(THREE,scene,{heightAt,collision,wet=()=>false}){
         c.t+=dt;
         let walking=false;
         if(c.state==='go'){
-            if((c.recheck-=dt)<=0&&gap(c.dest,c.target)>.7&&c.t<60){
-                c.trail.push({x:c.x,z:c.z});approach(c);next(c);
+            c.recheck-=dt;
+            if(c.recheck<=0){
+                c.recheck=.8;
+                if(gap(c.dest,c.target)>.7&&c.t<60){
+                    c.trail.push({x:c.x,z:c.z});approach(c);next(c);
+                }
             }
-            if(c.goal&&serviceCrewStep(c,dt)){
+            if(c.state==='go'&&c.goal&&serviceCrewStep(c,dt)){
                 c.trail.push(c.goal);
-                if(!next(c)){
+                if(!next(c)&&!c.blocked){
                     if(gap(c,c.target)>(c.kind==='fire'?2.65:1.7)){
                         c.blocked=true;leave();
                     }else{
@@ -165,5 +175,5 @@ function createServiceCrew(THREE,scene,{heightAt,collision,wet=()=>false}){
         j.getWorldPosition(tmp);
         return {x:tmp.x,y:tmp.y,z:tmp.z};
     }
-    return {load,arrive,leave,update,hand,get crew(){return crew;},get ready(){return !!crew?.ready;},get away(){return !crew;}};
+    return {load,arrive,leave,update,hand,get crew(){return crew;},get blocked(){return !!crew?.blocked;},get ready(){return !!crew?.ready;},get away(){return !crew;}};
 }
