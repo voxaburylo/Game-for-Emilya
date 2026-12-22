@@ -369,12 +369,12 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     jobButton.onclick=()=>{
         const claiming=family.workStart!==null;
         const ok=claiming?earth.collectPay():earth.takeWork();
-        find('job-note').textContent=ok?(claiming?'Оплата получена · ₵ '+gardenContract.pay:'Заказ принят.'):'Действие недоступно.';
+        find('job-note').textContent=ok?(claiming?'Оплата получена · ₵ '+ok:'Заказ принят.'):'Действие недоступно.';
         updateJob();
     };
     function updateJob(){
         const active=family.workStart!==null,count=earth.workProgress(),total=gardenContract.cells;
-        find('job-progress').textContent=active?'Вскопано '+count+' из '+total+' · ₵ '+gardenContract.pay:'Вскопать '+total+' новые клетки · ₵ '+gardenContract.pay;
+        find('job-progress').textContent=active?'Вскопано '+count+' из '+total+' · ₵ '+earth.dailyPay('garden',gardenContract.pay):'Вскопать '+total+' новые клетки · ₵ '+earth.dailyPay('garden',gardenContract.pay);
         jobButton.disabled=active&&count<total;
         jobButton.textContent=active?(count===total?'Получить оплату':'Заказ в работе'):'Взять заказ';
     }
