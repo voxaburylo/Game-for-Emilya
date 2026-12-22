@@ -950,6 +950,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // the whole game froze for a moment each time a TV was switched.
     const tvLights=new Map(),tvLight=new THREE.PointLight(0x9fc4ff,0,4,1.6);
     scene?.add(tvLight);
+    // Спільне точкове світло. Біля вогню телевізора немає, а ще одне
+    // джерело вимагало б перекомпіляції всіх матеріалів світу.
+    function fireLight(position,power){
+        tvLight.position.copy(position);tvLight.color.set(0xff993f);tvLight.intensity=power;
+    }
     function toggleTv(item){
         if(tvOn.has(item)){tvOn.delete(item);tvLights.delete(item);if(!tvLights.size)tvLight.intensity=0;return;}
         tvOn.add(item);
@@ -1498,7 +1503,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         cancel(true);
         const spot=o.spot;if(!spot)return;
         plan={kind,item,...o,spot,owner:hero?.()};
-        if(item?.obj&&groupOf(item.id)&&!homePlan(plan)){
+        if(item?.obj&&(groupOf(item.id)||o.outdoorSeat)&&!homePlan(plan)){
             const who=plan.chairItem&&occupant(plan.chairItem);
             plan=null;message(who?'Здесь сидит '+who:'С этой стороны тесно. Освободи проход или выбери другое место');return;
         }
@@ -1942,7 +1947,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
-    return {carryPose,schedule,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
+    return {carryPose,schedule,fireLight,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
         get soundKind(){
             if(!act||act.leaving||act.k<.48)return null;
             return act.recipe?'cook':act.kind;

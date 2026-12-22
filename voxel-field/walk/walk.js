@@ -1003,7 +1003,8 @@ async function play() {
     // Пол под ногами: пол дома, настил мостков для рыбалки (fishing-piers.js) или земля.
     let city;
     const levels=cottageLevels(earth);
-    const deckAt=(x,z)=>earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??-Infinity;
+    const pine=globalThis.ForestCamp;
+    const deckAt=(x,z)=>pine?.deckAt(x,z)??earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??-Infinity;
     const frozen=!!globalThis.WorldWeather?.winter;
     // Keep the riverbed for shoreline geometry and earthworks. All motion uses the ice surface.
     const terrainSurface=frozen?(x,z)=>Math.max(ground(x,z),riverLevel):ground;
@@ -1684,6 +1685,7 @@ ${bedLight('terrainPoint.y')}
         return lawn*Math.max(0,1-paint.cover(x,z,true)*3);
     }
     const wildAllow=(x,z)=>{
+        if(pine?.clearing(x,z))return 0;
         let lawn=1;
         if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return 0;
         if(earth.foundationAt(x,z))return 0;   // пол дома/гаража — и за пределами двора
@@ -2253,7 +2255,11 @@ ${bedLight('terrainPoint.y')}
         travel:(x,z)=>{
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
             if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
-            stopInput();garden.resumeWalk();reset();body.reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
+            stopInput();garden.resumeWalk();reset();body.reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
+            if(camp&&Math.hypot(x+150,z+90)<3){
+                const [sx,sz]=pine.places.start;
+                yaw=Math.atan2(sx-x,sz-z);pitch=.32;camp.entry();
+            }}});
     // E2: стрелки на земле к цели задания и круглый значок над целью (goal-trail.js).
     // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
     const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
@@ -2383,6 +2389,12 @@ ${bedLight('terrainPoint.y')}
         pickupRoute,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.walkMushrooms=mushrooms;   // для проверки
+    const camp=pine&&weather?createForestCamp(THREE,{scene,ground,texture,oak:templates.get('forest_oak'),
+        collision,acts,earth,resident,weather,mobile,hero:()=>ResidentChoice.selected,
+        guide:(q,pic,r)=>{aimAt=q;guide(q,pic,r);},stop(){target=null;stopInput();},
+        blocked:()=>!!(acts.busy||acts.queued||garden.enabled||garden.building||garden.action||freeCam||
+            ride.riding||ride.boarding.state||tractor.driving||autos.active||fishing.cast||social.open||body.falling||body.climbing),
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):null;
     const input=bindWalkStick(()=>{
         if(look)look.cameraOnly=true;
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
@@ -2813,6 +2825,7 @@ ${bedLight('terrainPoint.y')}
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
             const visible=distance=>distance<willow&&!treeHits.some(v=>v.distance<distance&&standing(v)&&!fadedTree(v));
             if(!nearFloat&&litter.tap(ray,hit,resident.position,tree?visible:null)){look=null;return;}
+            if(!nearFloat&&typeof camp!=='undefined'&&camp?.tap(ray,hit,visible)){look=null;return;}
             if(!tree&&!frozen&&!nearFloat&&berries.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!frozen&&!nearFloat&&mushrooms.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!frozen&&!nearFloat&&flowers.tap(ray,hit,resident.position)){look=null;return;}
@@ -3506,6 +3519,7 @@ ${bedLight('terrainPoint.y')}
         camera.lookAt(armFocus.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,armFocus.z+Math.cos(fishHeading)*ahead);
         autos.view();
         globalThis.carGarage?.farmView(camera);
+        camp?.cameraView(camera,dt);
         camera.updateMatrixWorld();
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView(dt);
@@ -3562,6 +3576,7 @@ ${bedLight('terrainPoint.y')}
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish?0:Math.min(9,measured),
             !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
         birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        camp?.update(dt,elapsed);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';
