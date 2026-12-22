@@ -2328,6 +2328,7 @@ ${bedLight('terrainPoint.y')}
         case 'inPineForest':return at(place('Сосновый бор'),'map_pin');
         case 'inCity':return at(door('shop'),'map_pin');
         case 'atHome':return at(homestead.spawn(),'house');
+        case 'crafted':return at(woodShop?.spot,'icons/furniture/wooden_stool_01.webp');
         case 'logsGot':return at(nearestTo([...earth.piles.values()]),'logs');
         case 'horseTrust':case 'horseTamed':return at(beasts(true),'paw');
         case 'tamed':return at(beasts(false),'paw');
@@ -2412,6 +2413,14 @@ ${bedLight('terrainPoint.y')}
         clear:(x,z)=>!earth.dirtRoad?.(x,z)&&!earth.foundationAt?.(x,z)&&!earth.bedAt?.(Math.round(x),Math.round(z)),
         own:(x,z)=>globalThis.landFurnitureOk?.(Math.round(x),Math.round(z))??true,
         collision,home:()=>homestead.spawn(),spruce:templates.get('forest_spruce'),earth,acts,guide,camera,react:(...a)=>person.react(...a),hero:()=>resident.position}):null;
+    // Мастерская у пенька: мебель из срубленных деревьев (wood-shop.js).
+    const woodShop=typeof createWoodShop==='function'?createWoodShop(THREE,scene,{earth,ground:terrainSurface,wet:(x,z)=>ground(x,z)<riverLevel+.15,
+        clear:(x,z)=>!earth.dirtRoad?.(x,z)&&!earth.foundationAt?.(x,z)&&!earth.bedAt?.(Math.round(x),Math.round(z))&&!earth.landscapeAt?.(Math.round(x),Math.round(z)),
+        own:(x,z)=>globalThis.landFurnitureOk?.(Math.round(x),Math.round(z))??true,
+        avoid:Object.values(winterFest?.spots||{}).filter(Boolean),collision,home:()=>homestead.spawn(),garden,guide,
+        react:(...a)=>person.react(...a),message:t=>{hint.textContent=t;hint.hidden=!t;},hero:()=>resident.position,
+        blocked:()=>tractor.driving||ride.riding||garden.enabled}):null;
+    globalThis.woodShop=woodShop;
     globalThis.walkSpruce=templates.get('forest_spruce');   // ёлка для фотостудии значков
     globalThis.winterFest=winterFest;
     const cityTree=typeof createCityTree==='function'?createCityTree(THREE,scene,{spot:{x:69.6,z:-2.9},height:floor,camera,
@@ -2498,7 +2507,7 @@ ${bedLight('terrainPoint.y')}
             if(typeof cityPlan!=='undefined'&&cityPlan.town?.(x,z))return 2;
             // T5: автодром — тоже место людей. Медведь и волки не гуляют у трасс и проката (дети пугались,
             // а на гонке в зверя можно было въехать).
-            if(typeof raceArea!=='undefined'&&x>raceArea.x0-raceArea.edge&&x<raceArea.x1+raceArea.edge&&z>raceArea.z0-raceArea.edge&&z<raceArea.z1+raceArea.edge)return 2;
+            if(typeof raceWildFree==='function'&&raceWildFree(x,z))return 2;
             for(const l of homestead.lots)if(x>=l.x0-1&&x<=l.x1+1&&z>=l.z0-1&&z<=l.z1+1&&homestead.taken(l.id))return 1;
             for(let k=-1;k<8;k++){
                 const px=k<0?x:x+Math.cos(k*Math.PI/4)*6,pz=k<0?z:z+Math.sin(k*Math.PI/4)*6;
@@ -2993,11 +3002,12 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor:deckAt,terrain:terrainSurface,steps:()=>furniture.steps?.()||[]});
-    const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground:terrainSurface,floor,riverLevel,keys,camera,limit:field.limit,
+    const autos=createStreetCars(THREE,{night:()=>!!weather?.night,tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground:terrainSurface,floor,riverLevel,keys,camera,limit:field.limit,
         blocked:(inputOnly=false)=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||(!inputOnly&&!!globalThis.RaceTrack?.hold),
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     // Автодром на «Дальних лугах»: трассы, ворота, светофор, заезд на время и призрак (race-track.js).
-    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{ground,texture,collision,autos,earth,riverLevel}):null;
+    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{ground,texture,collision,autos,earth,riverLevel,
+        onFoot(){if(ride.riding&&!ride.boarding.state)ride.dismount('',true);else if(tractor.driving)tractor.onExit?.(tractor.exit());}}):null;
     globalThis.RaceTrack=raceTrack;
     globalThis.walkAutos=autos;   // для проверки
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
@@ -3428,7 +3438,7 @@ ${bedLight('terrainPoint.y')}
         }
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
         const freeHands=!garden.building&&!garden.enabled&&!tractor.driving&&!autos.active&&!ride.riding&&!acts.acting;
-        winterFest?.update(dt,freeHands);cityTree?.update(dt,freeHands);
+        winterFest?.update(dt,freeHands);woodShop?.update(dt,freeHands&&!garden.action&&!furniture.active);cityTree?.update(dt,freeHands);
         animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         animalFrame++;
         // На технике и над водой герой недоступен, даже если дно под ним глубокое.

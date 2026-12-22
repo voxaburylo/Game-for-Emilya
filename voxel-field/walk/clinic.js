@@ -421,7 +421,8 @@ function createClinic(services,{city,earth,message,react,player,move}){
         W.tick(dt);
         if(visits.active)return;
         const home=Math.hypot(p.x+4,p.z-36),town=Math.hypot(p.x-60,p.z-5);
-        const inWild=home>45&&town>55;
+        const inWild=home>45&&town>55&&!globalThis.walkAutos?.active&&!globalThis.walkTractor?.driving&&!globalThis.walkRide?.riding&&
+            !(typeof raceTrackClear==='function'&&raceTrackClear(p.x,p.z,6));   // за рулём и на автодроме о корень не споткнёшься
         forestTime=inWild?forestTime+dt:0;
         if(!W.unwell&&W.roll()){
             // Every 8–15 minutes of play there is a small chance of a cold; tiredness comes from mood.js energy.

@@ -165,7 +165,7 @@ Object.assign(furnitureSpecial,{bath_toilet:70,bath_tub:140,bath_basin:60,bath_t
         },
         hall_doormat(THREE,{wood}){
             const g=new THREE.Group(),mat=tex2(THREE,'hessian_380',0xd2b48e,wood,[2,1.3]),edge=tex2(THREE,'hessian_380',0x5a4632,wood,[2,.15]);
-            g.add(at(new THREE.Mesh(new THREE.BoxGeometry(.8,.014,.5),mat),0,.007,0));
+            g.add(at(new THREE.Mesh(new THREE.BoxGeometry(.796,.014,.496),mat),0,.007,0));
             for(const s of[-1,1]){g.add(at(new THREE.Mesh(new THREE.BoxGeometry(.8,.016,.04),edge),0,.008,s*.23));g.add(at(new THREE.Mesh(new THREE.BoxGeometry(.04,.016,.5),edge),s*.38,.008,0));}
             return g;
         },

@@ -486,7 +486,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(Object.hasOwn(handTools,id)){
             action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
         }
-        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
+        if(id==='log'){
+            action('Сделать мебель',()=>{hidePantry();globalThis.woodShop?.open();},true,!globalThis.woodShop);
+            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(earth.nutrition(id)>0){
             const gain=Math.min(100-visibleSatiety,earth.nutrition(id));
@@ -576,6 +578,8 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     find('open-phone').onclick=openPhone;find('menu-phone').onclick=openPhone;
     find('phone-close').onclick=()=>phone.close();
+    // «Люди» открывают своё окно: телефон перед этим убираем.
+    find('phone-people')?.addEventListener('click',e=>{if(e.target.closest('button'))phone.close();},true);
     const thought=find('hero-thought'), picture=find('thought-picture'), smile=find('harvest-smile');
     const reducedMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     const thoughtDuration=1650;
