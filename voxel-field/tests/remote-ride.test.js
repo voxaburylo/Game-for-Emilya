@@ -17,7 +17,7 @@ function room(ride){
     const ctx=vm.createContext({URLSearchParams,location:{search:''},performance:{now:()=>now},
         document:{createElement:()=>({getContext:()=>pen}),head:{append:noop},body:{append:noop}},
         window:{},setInterval:noop,addEventListener:noop,Account:{client},supabase:{},console});
-    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/net.js'),'utf8'),ctx);
+    vm.runInContext(['net-crowd.js','net.js'].map(f=>fs.readFileSync(path.join(__dirname,'../walk',f),'utf8')).join('\n'),ctx);
     const net=ctx.createNet(THREE,scene,{earth:{},furniture:{},floor:()=>0,ride,self:()=>player,
         names:{mark:'Марк',lina:'Лина'},
         loadResident(model){

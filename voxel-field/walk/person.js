@@ -1427,7 +1427,8 @@ bool covers(vec3 p,vec4 g){
         }
         const expression=typeof residentExpressions==='function'?residentExpressions(scene,skin):null;
         function dispose(){
-            disposed=true;release(dressGroup);
+            // wardrobeRequest: причёска, которая ещё грузится, уже никому не нужна.
+            disposed=true;wardrobeRequest++;release(dressGroup);wear?.dispose();outfit?.dispose();
             mixer.stopAllAction();mixer.uncacheRoot(scene);
             expression?.dispose();
             // These are the editor's own cloned surfaces. Wardrobe textures

@@ -364,7 +364,27 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     // на каждую часть тела (ПК пользователя 19.12, больница). До входа в игру
     // prepareForScreen ещё нет — там всё готовит экран загрузки.
     if(typeof globalThis.prepareForScreen==='function')await Promise.resolve(globalThis.prepareForScreen(body)).catch(()=>{});
-    return {body,joints,life,height,model,plantFeet,expression,rideFeet,
+    // Чужой игрок ушёл (net-crowd.js): отпускаем его сетки, кости и обёртки картинок. Сами картинки
+    // (Source), одежда и движения общие, ими пользуются другие: видеокарта ведёт им счёт сама.
+    function dispose(){
+        mixer.stopAllAction();mixer.uncacheRoot(scene);
+        body.removeFromParent();
+        if(person){person.dispose();return;}
+        portrait?.dispose?.();
+        const own=new Set();
+        scene.traverse(m=>{
+            if(!m.isMesh)return;
+            own.add(m.geometry);
+            if(m.skeleton)own.add(m.skeleton);
+            if(m.isInstancedMesh)own.add(m);
+            for(const material of [].concat(m.material)){
+                own.add(material);
+                for(const v of Object.values(material))if(v?.isTexture)own.add(v);
+            }
+        });
+        for(const x of own)x.dispose();
+    }
+    return {body,joints,life,height,model,plantFeet,expression,rideFeet,dispose,
         get stridePhase(){return running.time/running.getClip().duration;},
         get strideFrequency(){return running.timeScale/running.getClip().duration;},
         get grip(){return getGrip();},morph:person&&shapes.length?((k,v)=>person.set(k,v)):null,

@@ -2218,6 +2218,7 @@ ${bedLight('terrainPoint.y')}
     const net=createNet(THREE,scene,{earth,cottage,furniture,floor,ride,
         loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
         look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
+        shade:o=>peopleShadow(o),   // круглая тень лёгкого жителя в толпе (net-crowd.js)
         names:ResidentChoice.names,uniform:()=>careers.uniform,
         self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:sprint.winded&&selfAnim==='idle'?'winded':selfAnim,rate:selfRate,model:chosen})});
     globalThis.walkFriendIds=()=>net.friendIds;   // object-acts.js: в доме друга можно всё, кроме перестановки
