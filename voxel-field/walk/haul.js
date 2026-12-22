@@ -48,17 +48,18 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
     }
     const start=.8; // к этому моменту кузов наклонён примерно на 34°
     const blocked='Оставь за самосвалом свободное место для разгрузки.';
-    function unload(speed){
+    // hopper(volume) — высыпать не на землю, а в приёмную кучу карьера.
+    function unload(speed,hopper){
         if(job||!truck.owned||state.drive!=='tipper')return false;
         if(!Number.isFinite(speed)||Math.abs(speed)>=.3){message('Останови самосвал для разгрузки.','Сначала остановись');return false;}
         if(!truck.soil){message('Кузов пуст. Загрузи его ковшом JCB.','Кузов пуст');return false;}
         const sx=Math.sin(truck.yaw),sz=Math.cos(truck.yaw);
         const x=truck.x-3.6*sx,z=truck.z-3.6*sz;
-        if(earth.requestPermit?.(x,z))return false;
-        if(!clear(x,z)){message(blocked,'Нет места за кузовом');return false;}
+        if(!hopper&&earth.requestPermit?.(x,z))return false;
+        if(!hopper&&!clear(x,z)){message(blocked,'Нет места за кузовом');return false;}
         const portions=Math.ceil(truck.soil/.5);
         job={x,z,sx,sz,fromX:truck.x,fromZ:truck.z,yaw:truck.yaw,total:truck.soil,
-            time:0,portions,step:0,period:Math.max(.24,.55/portions),emitted:0,lowering:false};
+            time:0,portions,step:0,period:Math.max(.24,.55/portions),emitted:0,lowering:false,hopper};
         return true;
     }
     function pour(){
@@ -66,12 +67,13 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
         // Прерывание или перезагрузка в любой момент не требует повторять выгрузку.
         while(job.time>=start+(job.step+1)*job.period){
             const last=++job.step===job.portions;
-            if(!clear(job.x,job.z)){job.lowering=true;break;}
+            if(!job.hopper&&!clear(job.x,job.z)){job.lowering=true;break;}
             const amount=last?truck.soil:job.total/job.portions;
-            const taken=earth.dumpBlade(job.x,job.z,amount,bed.halfWidth*2,truck.density);
+            const taken=job.hopper?amount:earth.dumpBlade(job.x,job.z,amount,bed.halfWidth*2,truck.density);
             if(!(taken>0)){job.lowering=true;break;}
             truck.soil-=taken;
-            earth.bladeCommit(true);save();
+            if(!job.hopper)earth.bladeCommit(true);
+            save();
             if(last||taken<amount){job.lowering=true;break;}
         }
     }
@@ -141,7 +143,8 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
             if(job.lowering){
                 lift=Math.max(0,lift-lowerTime);
                 if(!lift){
-                    if(!job.interrupted){
+                    if(job.hopper){if(!truck.soil)job.hopper(job.total);}
+                    else if(!job.interrupted){
                         const dumped='Выгружено '+Math.round(job.total*1000)+' л';
                         message(truck.soil?blocked:'Кузов пуст. '+dumped+'.',truck.soil?'Нет места за кузовом':dumped);
                     }

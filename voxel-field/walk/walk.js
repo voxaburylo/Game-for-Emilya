@@ -1064,7 +1064,7 @@ async function play() {
     const wildFloor={value:null};
     // One surface for streamed tiles and district estates. With the old slope
     // cutoff (.29) even the steep sides of the 49 m summit (.24) were lawn.
-    const wildGroundShader=()=>`
+    const wildGroundShader=(quarry=false)=>`
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
             // Sample the grain at metre and ridge scales. All masks stay in world
             // space when a chunk changes detail or the resident crosses a seam.
@@ -1075,6 +1075,7 @@ async function play() {
             float cliff=smoothstep(.105,.27,incline);
             float exposure=cliff*.27+upland*.57+relief;
             float stone=smoothstep(.34,.82,exposure);
+            ${quarry?'stone=max(stone,smoothstep(1.,1.12,digMask));':''}
             float heath=smoothstep(.14,.58,exposure);
             vec3 lowland=meadowMean*mix(vec3(.57,.84,.93),vec3(1.08,1.03,.76),smoothstep(-.21,.18,region+.46*pocket));
             lowland=mix(lowland,vec3(.169,.218,.094),upland*.72);
@@ -1645,15 +1646,22 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
-${wildGroundShader()}
+${wildGroundShader(true)}
             groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
             vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
-            diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
+            // Карьер (quarry-ground.js): внизу не речной песок, а щебень и каменная пыль.
+            float pit=step(300.,soilXZ.x)*step(12.,soilXZ.y)*step(soilXZ.x,480.)*step(soilXZ.y,160.);
+            diffuseColor.rgb=mix(riverSand(groundColor,soilXZ,shore),groundColor,pit*smoothstep(.4,.9,digMask));
 ${paint.lawnShader}
-            float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6));
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.198,.102,.047)*(1.+weathering*.55),bare);
+            float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6))*(1.-smoothstep(1.,2.,digMask));
+            vec3 bareColor=vec3(.198,.102,.047)*(1.+weathering*.55);
+            if(pit>.5&&bare>.01){
+                float chips=texture2D(soilDetail,soilXZ*.61).r-.5,dust=texture2D(soilDetail,soilXZ*.017+.2).r-.5;
+                bareColor=mix(vec3(.205,.182,.148),vec3(.292,.270,.232),smoothstep(-.2,.2,dust+weathering*.5))*(1.+chips*.42+weathering*.3);
+            }
+            diffuseColor.rgb=mix(diffuseColor.rgb,bareColor,bare);
             float turf=green*(1.-bare)*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
 ${groundDetailShader('terrainPoint.y','turf')}
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
@@ -1698,6 +1706,7 @@ ${bedLight('terrainPoint.y')}
             lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z,true)*3);
             if(lawn<=0)return 0;
         }
+        if(typeof pitClear==='function'&&pitClear(x,z))return 0;
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
         if(typeof townBuildClear==='function'&&townBuildClear(x,z))return 0;
@@ -2444,6 +2453,13 @@ ${bedLight('terrainPoint.y')}
             damage.stakes=estate?.knock?.(x,z,r,dx,dz,contact);
             return damage;
         }});
+    // Большой карьер: комнаты двора — здесь, остальное — часть города 'quarry' (quarry-world.js).
+    const quarryRooms=createQuarryRooms(THREE,scene,{city});
+    collision.add((x0,z0,x1,z1,out)=>{
+        if(x1<296||x0>470||z1<20||z0>150)return;
+        for(const s of quarryRooms.solids)if(x0<s.x+s.hw&&x1>s.x-s.hw&&z0<s.z+s.hd&&z1>s.z-s.hd)out.push(s);
+        for(const m of CityParts.quarryMovers||[])if(m.on&&x0<m.x+4&&x1>m.x-4&&z0<m.z+4&&z1>m.z-4)out.push(m);
+    });
     tractor.camera=camera;   // значки «сесть/выйти» висят у самой машины
     tractor.walkTo=(x,z)=>{fishing.interrupt();const spot=target=new THREE.Vector3(x,ground(x,z),z);return ()=>target===spot;};
     tractor.onExit=spot=>{
@@ -3016,7 +3032,7 @@ ${bedLight('terrainPoint.y')}
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     // Парки, рынок и новые улицы (city-parts.js) строятся, когда житель подходит: им нужны люди, часы и погода.
-    city.parts?.provide({scene,camera,guide,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
+    city.parts?.provide({scene,camera,guide,tractor,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
         time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
@@ -3223,6 +3239,7 @@ ${bedLight('terrainPoint.y')}
         else if(!oddJobs.active&&goalTrail&&!globalThis.CityBuild?.lead(goalTrail,p))questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
+        quarryRooms.update(p,weather);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         perf?.part(2);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;

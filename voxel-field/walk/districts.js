@@ -33,6 +33,7 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants,f
         {name:'Грибная гора',x:-60,z:-192,color:'#8c6239',icon:'🍄'},   // площадка у подножия, тропа ведёт на макушку (frontier.js mushroomMount)
         {name:'Дальние луга',x:220,z:-20,color:'#c8b45a',icon:'🌼'},
         {name:'Западная ферма',x:-220,z:30,color:'#c98f4a',icon:'🚜'},
+        {name:'Карьер',x:333,z:62,color:'#a39a8a',icon:'⛏️'},   // quarry-world.js
     ];
     // Места-значки (не районы, своей дороги не ждут): автодром (race-track.js) — клетчатый флаг.
     // Отметка стоит у арки въезда: кто пришёл по карте, сразу видит значок гонок.
