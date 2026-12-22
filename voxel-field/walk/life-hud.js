@@ -451,12 +451,12 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         (tiles.get(last)||find('pantry-close')).focus();
     }
     find('pantry-back').onclick=showShelf;
-    function use(id,action){
-        const before=earth.satiety(hero),paid=action==='sell'?sellPrice(id):0,ok=earth.useFood(id,action,hero);
+    function use(id,action,count=1,paid=0){
+        const before=earth.satiety(hero),ok=action==='sell'?earth.sellMany(id,count,hero,paid):earth.useFood(id,action,hero);
         if(!ok)globalThis.GameAudio?.cue?.('error');
         else if(action==='cook')globalThis.GameAudio?.cue?.('item');
         if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
-        const result=action==='sell'?'Продано · +₵ '+paid:
+        const result=action==='sell'?'Продано'+(count>1?' × '+count:'')+' · +₵ '+paid:
             action==='cook'?'Блюдо готово.':
             'Сытость +'+(earth.satiety(hero)-before);
         (action==='sell'?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
@@ -543,18 +543,16 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     const sell=document.createElement('button'),price=document.createElement('b');
                     sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;
                     price.textContent='₵ '+sellPrice(id)+(globalThis.Economy?.badge(id)||'');sell.append(price);sell.onclick=()=>{
-                        const amount=sellPrice(id);
-                        const sellOne=()=>{
-                            if(!phone.open||!earth.quantity(id))return;
-                            if(amount!==sellPrice(id)){
+                        const sellSome=(n,total)=>{
+                            if(!phone.open||earth.quantity(id)<n)return;
+                            if(total!==earth.saleTotal(id,n)){
                                 find('sale-note').textContent='Цена изменилась. Проверь её и выбери товар ещё раз.';
                                 stockKey=null;inventory();return;
                             }
-                            use(id,'sell');
+                            use(id,'sell',n,total);
                         };
-                        if(!globalThis.confirmItem)return sellOne();
-                        globalThis.confirmItem({label:spec.name,art:art[id],action:'Продать за ₵ '+amount,
-                            detail:'Продать одну штуку? Останется '+(earth.quantity(id)-1)+'.',run:sellOne});
+                        if(!globalThis.sellAmount)return sellSome(1,earth.saleTotal(id,1));
+                        globalThis.sellAmount({label:spec.name,art:art[id],have:earth.quantity(id),total:n=>earth.saleTotal(id,n),run:sellSome});
                     };
                     sales.append(sell);
                 }

@@ -250,6 +250,27 @@ html body #life-hud #hero-panel:not([hidden]){width:min(390px,var(--hud-width));
 #item-view footer{display:grid;grid-template-columns:1fr 2fr;gap:8px}
 #item-view footer button{border:0;border-radius:15px;min-height:52px;background:#eee8da;color:var(--ui-ink);font:850 16px/1.15 var(--ui-font)}
 #item-view footer .accept{background:#21785e;color:white;box-shadow:0 3px #15593f}
+/* Сколько продать: быстрые кнопки и ползунок. «Всё» — с рюкзаком. */
+#item-view .item-amount{display:grid;gap:8px;margin-bottom:10px}
+#item-view .item-amount button{border:0;border-radius:15px;min-height:48px;background:#eee8da;color:var(--ui-ink);font:850 18px/1 var(--ui-font)}
+#item-view .item-amount button:disabled{opacity:.4}
+#item-view .amount-picks{display:flex;gap:8px}
+#item-view .amount-picks button{flex:1;min-width:0;padding:0 4px}
+#item-view .amount-picks .all{flex:1.6;display:inline-flex;align-items:center;justify-content:center;gap:6px}
+#item-view .amount-picks .all::before{content:'';width:32px;height:32px;background:url(toys/bag.webp) center/contain no-repeat}
+#item-view .amount-picks [aria-pressed=true]{background:#fff1cb;box-shadow:inset 0 0 0 3px #21785e}
+#item-view .amount-step{display:grid;grid-template-columns:52px 1fr 52px;gap:10px;align-items:center}
+#item-view .amount-step button{font-size:28px}
+#item-view .amount-step input{width:100%;min-width:0;height:44px;margin:0;accent-color:#21785e;touch-action:pan-y}
+/* Две строки всегда: иначе окно прыгает под пальцем на «+». */
+#item-view .item-amount:not([hidden])+p{min-height:2.5em}
+/* Телефон лёжа: картинка слева, иначе зелёная кнопка уходит под край. */
+@media(max-height:480px) and (min-width:560px){
+    #item-view[open]:has(.item-amount:not([hidden])){display:grid;grid-template-columns:150px 1fr;column-gap:14px;width:min(540px,var(--hud-width));height:max-content}
+    #item-view:has(.item-amount:not([hidden])) :is(header,footer){grid-column:1/-1}
+    #item-view:has(.item-amount:not([hidden])) .item-model{grid-row:2/4;height:auto;min-height:0}
+    #item-view:has(.item-amount:not([hidden])) .item-amount{margin-top:10px}
+}
 #item-view.danger .accept{background:#b84630;box-shadow:0 3px #833524}
 /* G2: «Назад» и «Выбрать» понятны без чтения — красный крестик и белая галочка (как в примерке мебели и гараже). */
 #item-view footer button{display:inline-flex;align-items:center;justify-content:center;gap:8px}

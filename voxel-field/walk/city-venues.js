@@ -537,17 +537,22 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         dialog.querySelector('p').textContent='Баланс ₵ '+family.coins+(['post','office','police'].includes(s)?'':' · '+(selling?'Городской склад':'Сытость '+full+'%'));
         const section=dialog.querySelector('section');section.replaceChildren();
         // Плитка с картинкой вещи: дети не читают. Подробности словами — в подсказке и для голоса.
-        function row(text,detail,price,disabled,action,success,art){
+        // many — вместо сделки сразу: окно «сколько продать» (ui/play.js sellAmount).
+        function row(text,detail,price,disabled,action,success,art,many){
             const btn=document.createElement('button'),title=document.createElement('span'),cost=document.createElement('b');
             btn.type='button';btn.dataset.art=art||'kitchen-meal';btn.title=text+' · '+detail;btn.setAttribute('aria-label',btn.title+' · ₵ '+price);
             title.textContent=text;cost.textContent='₵ '+price;btn.append(title,cost);
             btn.disabled=disabled;
             btn.onclick=()=>{
                 if(!btn.isConnected||!dialog.open||!active||!atCounter||hero()!==id)return;
-                const ok=action();
+                if(many)return many(finish);
+                finish(action());
+            };
+            function finish(ok){
+                if(!dialog.open||!active||!atCounter||hero()!==id)return;
                 if(selling)globalThis.GameAudio?.cue?.(ok?(success?'item':'success'):'error');
                 menu(ok?text+' · '+(success||(selling?'Продано':'Приятного аппетита!')):'Сделка отменена. Проверьте цену и запасы.');
-            };
+            }
             section.append(btn);
         }
         if(selling){
@@ -557,7 +562,10 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
             if(!available.length){const p=document.createElement('p');p.textContent='Принеси урожай, улов, готовую еду или брёвна.';section.append(p);}
             for(const q of available.sort((a,b)=>b.premium-a.premium)){
                 const detail=q.buyer+' · в рюкзаке '+earth.quantity(q.id)+(q.need?' · доплата +'+q.premium+' включена':' · на складе '+q.n);
-                row(q.name+' × '+earth.quantity(q.id),detail,'+'+q.price,q.n>=99,()=>earth.deliver(q.id,id,q.price),undefined,pic(q.id));
+                const have=Math.min(earth.quantity(q.id),99-q.n);   // на складе города место на 99 штук
+                row(q.name+' × '+earth.quantity(q.id),detail,'+'+q.price,q.n>=99,()=>earth.deliver(q.id,id,q.price),undefined,pic(q.id),
+                    have>1&&globalThis.sellAmount?done=>sellAmount({label:q.name,art:pic(q.id),have,left:earth.quantity(q.id),
+                        total:n=>earth.saleTotal(q.id,n),run:(n,total)=>done(earth.deliver(q.id,id,total,n))}):undefined);
             }
             heading('Стройматериалы');
             const price=earth.timberPrice(),logs=earth.supply('log');

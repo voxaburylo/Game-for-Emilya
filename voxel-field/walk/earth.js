@@ -62,9 +62,9 @@ function buildPrice(cost){return cost>0?priceRound(cost*(globalThis.Skills?.bonu
 function cropSeconds(id){return Math.max(1,Math.round(gardenCrops[id].seconds*(globalThis.Skills?.bonus('garden')??1)));}
 // Цена продажи сейчас: живой рынок и товар дня (economy.js) плюс навык «Торговля».
 // Без economy.js — обычная цена с бонусом торговли.
-function salePrice(id){
+function salePrice(id,ahead=0){
     const base=id==='log'?logSale:foodStock[id]?.sale??0;
-    if(globalThis.Economy?.price)return globalThis.Economy.price(id,base);
+    if(globalThis.Economy?.price)return globalThis.Economy.price(id,base,ahead);
     return Math.max(1,Math.round(base*(globalThis.Skills?.bonus('trade')??1)));
 }
 // Each edge has one address, independent of which adjacent tile was touched.
@@ -418,46 +418,59 @@ function forestEarth(world,{district=false,job=null}={}){
         const used=ready?{[recipe]:1}:ingredients&&Object.entries(ingredients).every(([id,n])=>supply(id)>=n)?ingredients:null;
         return {...meal,used,price:used?Math.round(meal.price*.75):meal.price};
     }
-    function deliver(id,hero,expected){
+    // Продажа сразу нескольких штук (22.12): сумма ровно та же, что если продавать по одной, —
+    // цена так же понемногу падает, доплата за дефицит кончается, когда город получил своё.
+    function saleTotal(id,count=1){
         const q=quote(id);
-        return !!q&&q.price===expected&&q.n<99&&useFood(id,'sell',hero,q.price);
+        if(!q)return count*salePrice(id);
+        const target=id==='log'?6:3;let total=0;
+        for(let i=0;i<count;i++){
+            const base=salePrice(id,i),need=Math.max(0,target-q.n-i);
+            total+=base+(need?Math.ceil(base*.25*need/target):0);
+        }
+        return total;
+    }
+    function sellMany(id,count,hero,expected=saleTotal(id,count)){
+        const log=id==='log';
+        if(!Number.isInteger(count)||count<1||quantity(id)<count||saleTotal(id,count)!==expected)return false;
+        if(!log&&(!Object.hasOwn(foodStock,id)||!Object.hasOwn(family.satiety,hero)))return false;
+        return takeSale(id,count,expected);
+    }
+    // Одна запись на всю продажу: либо проданы все штуки, либо ничего не изменилось.
+    function takeSale(id,count,income){
+        const log=id==='log',raw=Object.hasOwn(fishStock,id);
+        const stack=raw?family.fishUsed:Object.hasOwn(family.cooked,id)?family.cooked:family.harvest;
+        const depot=family.depot,coins=family.coins,before=log?family.logs:stack[id];
+        const put=n=>{if(log)family.logs=n;else stack[id]=n;};
+        adjustStock(id,count);put(before+(raw?count:-count));family.coins+=income;
+        if(!save()){family.depot=depot;put(before);family.coins=coins;return false;}
+        globalThis.Economy?.sold(id,count);
+        globalThis.Skills?.addXp('trade',(log?1:2)*count);
+        revision++;return true;
+    }
+    function deliver(id,hero,expected,count=1){
+        const q=quote(id);
+        return !!q&&q.n+count<=99&&sellMany(id,count,hero,expected);
     }
 
     function useFood(id,action,hero,localPrice){
-        const beforeDepot=family.depot;
         if(action==='cook')return Object.hasOwn(fishStock,id)&&cook(id+'Cooked',hero);
-        if(id==='log'){
-            if(action!=='sell'||family.logs<1)return false;
-            const price=localPrice??salePrice('log');adjustStock('log',1);family.logs--;family.coins+=price;
-            if(!save()){family.depot=beforeDepot;family.logs++;family.coins-=price;return false;}
-            globalThis.Economy?.sold('log');
-            globalThis.Skills?.addXp('trade',1);
-            revision++;return true;
-        }
+        if(id==='log')return action==='sell'&&family.logs>0&&takeSale(id,1,localPrice??salePrice(id));
         if(!Object.hasOwn(foodStock,id)||!Object.hasOwn(family.satiety,hero)||quantity(id)<1)return false;
+        if(action==='sell')return takeSale(id,1,localPrice??salePrice(id));
+        if(action!=='eat'||!nutrition(id)||satiety(hero)>=100)return false;
         const raw=Object.hasOwn(fishStock,id),ready=Object.hasOwn(family.cooked,id);
-        if(action==='eat'&&(!nutrition(id)||satiety(hero)>=100))return false;
-        if(!['eat','sell'].includes(action))return false;
         const stack=raw?family.fishUsed:ready?family.cooked:family.harvest;
-        const before=stack[id],balance=family.coins,full=family.satiety[hero],time=family.mealTime[hero];
+        const before=stack[id],full=family.satiety[hero],time=family.mealTime[hero];
         stack[id]+=raw?1:-1;
-        if(action==='eat'){
-            family.satiety[hero]=fed(satiety(hero),nutrition(id));
-            family.mealTime[hero]=Math.max(time+1,Date.now());
-        }
-        const price=action==='sell'?(localPrice??salePrice(id)):0;
-        if(action==='sell')adjustStock(id,1);
-        if(action==='sell')family.coins+=price;
+        family.satiety[hero]=fed(satiety(hero),nutrition(id));
+        family.mealTime[hero]=Math.max(time+1,Date.now());
         if(!save()){
-            family.depot=beforeDepot;stack[id]=before;family.coins=balance;family.satiety[hero]=full;family.mealTime[hero]=time;
+            stack[id]=before;family.satiety[hero]=full;family.mealTime[hero]=time;
             return false;
         }
-        if(action==='eat'){
-            needs(hero).elapsed=0;
-            saveNeeds(hero);
-        }
-        if(action==='sell')globalThis.Skills?.addXp('trade',2);
-        if(action==='sell')globalThis.Economy?.sold(id);
+        needs(hero).elapsed=0;
+        saveNeeds(hero);
         revision++;return true;
     }
     const cols=2*(world.width-1)+1,rows=2*(world.depth-1)+1;
@@ -2770,7 +2783,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildPurse,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,balconyFits,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildPurse,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,balconyFits,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,saleTotal,sellMany,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
