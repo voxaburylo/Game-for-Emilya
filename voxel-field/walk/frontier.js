@@ -357,13 +357,13 @@ function createFrontier(world){
         if(p&&p.x===x&&p.z===z)return p;
         return extras(gx,gz).find(e=>e.x===x&&e.z===z)||null;
     }
-    function collide(x,z,felled,oldX=x,oldZ=z){
+    function collide(x,z,felled,oldX=x,oldZ=z,radius=.28){
         const gx=Math.floor(x/8),gz=Math.floor(z/8),p=prop(gx,gz);
         const near=p&&!felled.has(p.x+','+p.z)?[p]:[];
         if(groveMask(x,z)>.02)for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)
             for(const e of extras(gx+i,gz+j))if(!felled.has(e.x+','+e.z)&&Math.abs(e.x-x)<1.5&&Math.abs(e.z-z)<1.5)near.push(e);
         for(const t of near){
-            const slide=slideAround(x,z,oldX,oldZ,t.x,t.z,(t.kind===4?.62:.34)*t.scale+.28);
+            const slide=slideAround(x,z,oldX,oldZ,t.x,t.z,(t.kind===4?.62:.34)*t.scale+radius);
             if(slide){x=slide.x;z=slide.z;}
         }
         return {x,z};

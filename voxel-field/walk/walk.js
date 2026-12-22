@@ -1276,12 +1276,12 @@ ${paint.bedShader}
             onSurge:({x,z})=>waves.disturb(x,z,elapsed,.17),
             onBite:({x,z,dir})=>{
                 // Импульс по ходу броска, даже если нос прошёл чуть дальше героя.
-                crocKnock.x=Math.cos(dir)*4;crocKnock.z=Math.sin(dir)*4;crocKnock.t=.35;
+                crocKnock.x=Math.cos(dir)*2.4;crocKnock.z=Math.sin(dir)*2.4;crocKnock.t=.28;
                 waves.disturb(x,z,elapsed,.3);
                 flash();
                 globalThis.Wellbeing?.sick('bite',true);
                 person.react?.('open');globalThis.AnimLayers?.emote('sad');
-                try{navigator.vibrate?.(180);}catch{}
+                try{navigator.vibrate?.(45);}catch{}
             }});
     })():null;
     globalThis.walkCrocodile=crocodile;
@@ -1316,10 +1316,12 @@ ${paint.bedShader}
             #include <beginnormal_vertex>
             riverXZ=(modelMatrix*vec4(position,1.)).xz;
             surfaceWind=length(airAt(riverXZ));
-            float elevation=riverWave(riverXZ);
+            // На сухій кромці сітки frontier хвиля має згаснути за 12 см.
+            float rawElevation=riverWave(riverXZ);
+            float elevation=rawElevation*(1.-smoothstep(0.,.12,-riverBed));
             waterColumn=riverBed+elevation;
-            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-elevation)/.13;
-            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-elevation)/.13;
+            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-rawElevation)/.13;
+            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-rawElevation)/.13;
             objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
         `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
         shader.uniforms.sunView=sunView;
@@ -1371,7 +1373,7 @@ ${paint.bedShader}
             float closeWater=1.-smoothstep(9.,28.,length(vViewPosition));
             float lens=min(abs(ripple.z+.37*ripple.x),abs(ripple.y-.43*ripple.x+.06));
             float caustic=(1.-smoothstep(.004,.052,lens))*smoothstep(.05,.29,abs(ripple.z)+abs(ripple.y));
-            float waveDepth=waterColumn+.068*ripple.x+.032*ripple.z;
+            float waveDepth=waterColumn+(.068*ripple.x+.032*ripple.z)*smoothstep(0.,.14,waterColumn);
             float lace=1.-smoothstep(.006,.036,abs(waveDepth-.073));
             float foam=lace*smoothstep(.08,.32,abs(ripple.y)+.12*gust)*closeWater;
             outgoingLight+=vec3(.012,.106,.092)*shallow*sunlit;
@@ -2505,6 +2507,7 @@ ${bedLight('terrainPoint.y')}
     const moved=(p,x,z)=>Math.abs(p.x-x)>1e-4||Math.abs(p.z-z)>1e-4;
     wildlife.setObstacles({
         traffic:tractor.animalHazard,
+        felled:earth.felled,
         // Где люди живут: 2 — город (улицы, площади, дома), 1 — двор (занятый участок или
         // рядом с фундаментом), 0 — дикая природа. Дикие звери туда не ходят (wildlife.js).
         settled(x,z){
@@ -2524,7 +2527,7 @@ ${bedLight('terrainPoint.y')}
                 const px=k<0?x:x+Math.cos(k*Math.PI/4)*r,pz=k<0?z:z+Math.sin(k*Math.PI/4)*r;
                 if(earth.foundationAt(px,pz))return true;
             }
-            return !collision.free(x,z,r*.8);
+            return !collision.free(x,z,r);
         },
         cross(x0,z0,x1,z1){
             return moved(earth.wallMove(x0,z0,x1,z1),x1,z1)||moved(farm.blockMove(x0,z0,x1,z1),x1,z1)||moved(estate.blockMove(x0,z0,x1,z1),x1,z1);
@@ -2536,7 +2539,7 @@ ${bedLight('terrainPoint.y')}
             return {x:a.x+Math.sin(a.yaw)*h*.15,y:(a.y??floor(a.x,a.z))+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
         }});
     // Кормушка для лесных зверей (wild-feeder.js) и рюкзак: звери, которые доверяют, приходят за угощением.
-    const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
+    const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,collision,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
     wildlife.setPantry(id=>earth.quantity(id));
     // Косули приходят к грядкам без забора (wildlife.js): только с подросшим урожаем.
     wildlife.setGarden({

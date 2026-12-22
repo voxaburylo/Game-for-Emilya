@@ -1,0 +1,117 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm'),T=require('../walk/three.min.js');
+const read=name=>fs.readFileSync(__dirname+'/../walk/'+name+'.js','utf8');
+const ctx={};vm.createContext(ctx);vm.runInContext(read('fishing-tackle')+';this.gear=FishingTackle;'+read('fishing-fish')+';this.species=FishSpecies;',ctx);
+const source=read('fishing-game');
+const code=source.slice(source.indexOf('function fight(dt)'),source.indexOf('function lost(why)'));
+function run(id,kg,rod,seed,hz=30,z=-16,height=2.8){
+ const gear={rod:ctx.gear.rods[rod],reel:ctx.gear.reels.r4000};
+ const noop=()=>{},v=()=>new T.Vector3(),tipW=v().set(0,height,-1.5),stand=v(),f={id,kg,len:ctx.species.length(id,kg),pos:v().set(0,-.8,z),vel:v(),runDir:v(),stamina:1,burst:0};
+ f.boss=!!ctx.species[id].monster;
+ f.pull=f.boss?gear.rod.power*.6:Math.min(kg*ctx.species[id].power,gear.rod.power*1.1);
+ const G={cast:{lure:false},hook:v(),floatPos:v(),fish:f,tension:f.pull*.6,lineOut:f.pos.distanceTo(tipW),slack:0,reelTurns:0,lastClick:0};
+ const action={dataset:{}};
+ let state='pending';
+ const math=Object.create(Math);
+ math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+ const env={G,gear,THREE:T,FishSpecies:ctx.species,tmp:v(),tmp2:v(),stand,tipW,reelApi:{spin:noop},world:{ring:noop,bedHeight:()=>-4,surface:()=>0},ui:{action,dist:{},ring:{style:{}}},float:{position:v(),rotation:new T.Euler()},RING:280,S:{drag:noop,splash:noop,click:noop},Math:math,bossBar:noop,lost:why=>state=why,landed:()=>state='ok'};
+ const fight=Function(...Object.keys(env), 'return (dt,time,pressing)=>{'+code+';fight(dt)}')(...Object.values(env));
+ let t=0;
+ for(;t<120&&state==='pending';t+=1/hz)fight(1/hz,t,action.dataset.level!=='red');
+ return {state,t:+t.toFixed(2),d:+G.lineOut.toFixed(2)};
+}
+test('Виважування від окуня до осетра звичайною котушкою з паузою на червоному',()=>{
+    for(const [id,kg,rod] of [['perch',.24,'bamboo'],['carp',8.8,'carp'],['catfish',24,'carp'],['sturgeon',82,'monster']]){
+        for(const hz of [20,30,60])for(let seed=1;seed<=4;seed++)
+            assert.equal(run(id,kg,rod,seed,hz).state,'ok',[id,kg,hz,seed].join(' '));
+    }
+});
+const section=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)));
+const noop=()=>{};
+function inputs(){
+    const listeners={},on=(name,fn)=>listeners[name]=fn;
+    const action={dataset:{kind:'reel'},addEventListener:on};
+    const panel=()=>({hidden:true});
+    const ui={action,shop:panel(),goals:panel(),bucketPanel:panel()},G={state:'fight'};
+    const env={ui,G,document:{addEventListener:on},addEventListener:on,S:{wake:noop},canvas:{addEventListener:noop},close:noop,strike(){G.state='fight';}};
+    vm.runInNewContext(section('let pressing=',"$('.fg-close').onclick")+';this.held=()=>pressing;',env);
+    return {G,ui,held:env.held,send(type,pointerId,code){listeners[type]({type,pointerId,code,stopPropagation:noop,stopImmediatePropagation:noop,preventDefault:noop});}};
+}
+test('Другий палець і пробіл не скидають котушку, скасування дотику та згортання скидають',()=>{
+    const {send,held}=inputs();
+    send('pointerdown',3);send('pointerdown',4);send('pointerup',4);
+    assert.ok(held());send('keyup',undefined,'Space');assert.ok(held());
+    send('pointercancel',3);assert.ok(!held());
+    send('pointerdown',7);send('blur');assert.ok(!held());
+});
+test('Підсічку можна продовжити утриманням, вкладки блокують підсікання і зупиняють час',()=>{
+    for(const name of ['shop','goals','bucketPanel']){
+        const {send,held,G,ui}=inputs();
+        G.state='bite';ui.action.dataset.kind='hook';ui[name].hidden=false;send('pointerdown',3);
+        assert.equal(G.state,'bite');ui[name].hidden=true;send('pointerdown',3);
+        assert.equal(G.state,'fight');assert.ok(held());
+    }
+    assert.match(section('function frame(now)','function stepGame(dt)'),/menuOpen\(\)\?0:/);
+});
+test('Натяг та сигнал клювання не переходять на наступну дію',()=>{
+    const action={dataset:{level:'red'},classList:new Set(['pulse']),setAttribute:noop};
+    action.classList.remove=action.classList.delete;
+    const ui={action,ic:{},ring:{style:{}}};
+    vm.runInNewContext(section('function setAction(kind)','function say(')+"setAction('reel')",{ui,RING:42,icons:{}});
+    assert.ok(!action.classList.has('pulse'));assert.equal(action.dataset.level,undefined);
+    assert.equal(ui.ring.style.strokeDashoffset,42);
+});
+test('Відмова рюкзака не створює уявного улову, повторний дотик зараховує один раз',()=>{
+    const fish={id:'carp',kg:5,model:{position:new T.Vector3(),scale:{x:1}}};
+    const card={hidden:false,querySelector:()=>({})};
+    let ok=false,n=0;
+    const env={showcase:{fish},fishStock:{carp:{}},fishes:[fish],ui:{card},FishSpecies:ctx.species,earth:{recordCatch:()=>ok},
+        FishingTackle:{addToday(){n++;}},flights:[],checkGoals:noop};
+    vm.runInNewContext(section('function settleCatch','function finishCatch')+'this.keep=()=>settleCatch(true);',env);
+    assert.equal(env.keep(),false);assert.equal(n,0);assert.equal(card.hidden,false);assert.equal(env.flights.length,0);
+    ok=true;env.keep();assert.equal(n,1);assert.equal(env.showcase,null);assert.equal(env.flights.length,1);
+});
+test('Покупка під час закиду не підміняє наживку й поплавець у воді',()=>{
+    assert.doesNotMatch(section('function stepGame(dt)','function close(){'),/FishingTackle.current\(\)\.(bait|float)/);
+    const c={};vm.runInNewContext(read('fishing-tackle')+';this.t=FishingTackle',c);
+    const st=c.t.state;st.bait='worm';st.baits.lure=1;
+    c.t.loseBait('lure');assert.equal(st.baits.lure,0);
+});
+test('Спільні деталі однієї мініатюри звільняються один раз, оточення залишається',()=>{
+    const root=new T.Group(),g=new T.BoxGeometry(),m=new T.MeshStandardMaterial({map:new T.Texture(),envMap:new T.Texture()});
+    root.add(new T.Mesh(g,m),new T.Mesh(g,[m]));
+    let n=0;
+    for(const object of [g,m,m.map])object.addEventListener('dispose',()=>n++);
+    m.envMap.addEventListener('dispose',()=>assert.fail());
+    vm.runInNewContext(section('function disposeGear','async function buildGear')+'disposeGear(root);',{root});
+    assert.equal(n,3);
+});
+test('Улов цілком у кадрі на вузькому екрані й не за плечем героя',()=>{
+    const c={};
+    vm.runInNewContext(section('function catchFrame','function landed'),c);
+    for(const [aspect,fov] of [[390/844,68],[768/1024,68],[1920/1080,52]]){
+        for(const len of [.19,.75,2.6]){
+            const {x,size,depth}=c.catchFrame(aspect,fov,len);
+            const width=2*depth*Math.tan(fov*Math.PI/360)*aspect;
+            assert.ok(x+size/2<width/2);
+            if(aspect<.8)assert.ok(x-size/2>-.2*width);
+        }
+    }
+});
+test('Після зміни наживки у зграйці є кому клювати, чисельність не росте',async()=>{
+    const fishes=Array.from({length:7},()=>({id:'perch',state:'roam',model:{},pos:new T.Vector3()}));
+    const G={state:'waiting',cast:{}},gear={baitId:'corn'};
+    const env={G,gear,fishes,FishSpecies:ctx.species,THREE:T,weatherId:'sunny',stockReady:Promise.resolve(),
+        scene:{add:noop,remove:noop},world:{bedHeight:()=>-2},fishDepth:()=>-1,pickTarget:noop,area:{x0:-5,x1:5,z0:-10,z1:-2},
+        FishModels:{get:async()=>({scale:new T.Vector3(),traverse:noop})}};
+    vm.runInNewContext(section('async function spawnFish','function fishDepth')+section('async function attract(','function maybeBite('),env);
+    const at=new T.Vector3(0,-1,-8);
+    await env.attract(at);
+    assert.equal(fishes.length,7);
+    const likes=fishes.filter(f=>ctx.species[f.id].baits.corn);
+    assert.equal(likes.length,1);
+    assert.ok(likes[0].pos.distanceTo(at)<4);
+    await env.attract(at);
+    assert.ok(fishes.includes(likes[0]));assert.equal(fishes.length,7);
+});

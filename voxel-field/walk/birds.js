@@ -45,9 +45,11 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
     const water=(x,z)=>ground(x,z)<riverLevel-.22;
     // Open ground where a bird may stand: not water, not inside a house, not a steep slope.
     function landable(x,z){
-        if(water(x,z))return false;
+        const h=ground(x,z);
+        if(h<riverLevel+.04)return false;
         if(earth?.foundationAt?.(x,z))return false;
-        const h=ground(x,z);return Math.abs(ground(x+.7,z)-h)<.45&&Math.abs(ground(x,z+.7)-h)<.45;
+        return Math.abs(ground(x+.7,z)-h)<.45&&Math.abs(ground(x-.7,z)-h)<.45&&
+            Math.abs(ground(x,z+.7)-h)<.45&&Math.abs(ground(x,z-.7)-h)<.45;
     }
     function standY(x,z){
         // town streets and squares lie a little above the ground (cobbles, asphalt)
@@ -198,7 +200,7 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
             }else if(home.perch&&Math.random()<(kind==='pigeon'?.35:.65)){
                 const s=seat(home.perch);if(s)goal={...s,land:'perch'};
             }
-            if(!goal){const s=spotNear(home,0,home.spread||3,landable,10)||home;goal={x:s.x,y:standY(s.x,s.z),z:s.z,land:'ground'};}
+            if(!goal){const s=spotNear(home,0,home.spread||3,landable,10);if(!s)continue;goal={x:s.x,y:standY(s.x,s.z),z:s.z,land:'ground'};}
             const b=addBird(kind,g,goal.x,goal.y,goal.z);
             if(arrive){
                 b.x=p.x+Math.cos(a)*(REACH+15)+rand(-3,3);b.z=p.z+Math.sin(a)*(REACH+15)+rand(-3,3);b.y=ground(b.x,b.z)+rand(12,18);
@@ -209,6 +211,7 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
     }
     function land(b,how,spot){
         b.x=spot.x;b.y=spot.y;b.z=spot.z;b.path=null;b.spread=Math.min(b.spread,1);
+        b.hopY=0;b.walk=0;b.dab=0;b.goalYaw=null;
         b.state=how==='water'?'swim':'stand';b.high=how==='perch';b.timer=rand(1,4);
         if(spot.face!=null)b.yaw=spot.face+rand(-.3,.3);
     }
@@ -294,6 +297,14 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
         for(let i=birds.length-1;i>=0;i--){
             const b=birds[i],H=habits[b.kind],dx=b.x-p.x,dz=b.z-p.z,dist=Math.hypot(dx,dz);
             // ---- fear ----
+            if(b.state==='swim'&&!water(b.x,b.z))escape(b,p);
+            if(b.state==='stand'&&!b.high){
+                const y=standY(b.x,b.z);
+                if(y!==b.y||earth?.foundationAt?.(b.x,b.z)){
+                    if(!landable(b.x,b.z)){escape(b,p);}
+                    else b.y=y;
+                }
+            }
             if(b.state!=='fly'){
                 const height=b.y-ground(b.x,b.z);
                 const fear=(b.high?Math.max(1.5,H.fear*.55-height*.25):H.fear)*(running?1.7:1);
@@ -339,10 +350,13 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
                     if(b.goalYaw!=null)b.yaw+=(b.goalYaw-b.yaw)*Math.min(1,dt*1.2);
                     if(b.dab<=0){
                         const sp=.18,nx=b.x+Math.sin(b.yaw)*sp*dt,nz=b.z+Math.cos(b.yaw)*sp*dt;
-                        if(water(nx+Math.sin(b.yaw)*.8,nz+Math.cos(b.yaw)*.8)){b.x=nx;b.z=nz;}else b.goalYaw=b.yaw+Math.PI*rand(.6,1.2);
+                        if(water(nx,nz)&&water(nx+Math.sin(b.yaw)*.8,nz+Math.cos(b.yaw)*.8)){b.x=nx;b.z=nz;}else b.goalYaw=b.yaw+Math.PI*rand(.6,1.2);
                     }
                     // keep a little away from the partner
-                    for(const o of b.group.birds)if(o!==b&&o.state==='swim'){const ox=b.x-o.x,oz=b.z-o.z,d=Math.hypot(ox,oz);if(d<.7&&d>1e-3){b.x+=ox/d*.2*dt;b.z+=oz/d*.2*dt;}}
+                    for(const o of b.group.birds)if(o!==b&&o.state==='swim'){const ox=b.x-o.x,oz=b.z-o.z,d=Math.hypot(ox,oz);if(d<.7&&d>1e-3){
+                        const x=b.x+ox/d*.2*dt,z=b.z+oz/d*.2*dt;
+                        if(water(x,z)){b.x=x;b.z=z;}
+                    }}
                     b.y=riverLevel-.035+Math.sin(t*1.3+b.flapPhase)*.008;
                     b.head+=((b.timer%3<.4?.35:0)-b.head)*Math.min(1,dt*4);
                 }else{

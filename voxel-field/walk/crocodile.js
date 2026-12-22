@@ -19,7 +19,7 @@ const crocodileTune={
     give:9,            // с, догоняет не дольше
     reach:2.9,         // м перед мордой, когда начинается подготовка к броску
     bite:.64,          // м от отрезка пасти до оси персонажа при смыкании
-    snap:.52,          // с от начала замаха до смыкания
+    snap:.70,          // с от начала замаха до смыкания
     cooldown:[120,200],// с после укуса крокодил уплывает надолго
     cruise:.7,stalk:3.65,flee:2.6, // м/с
 };
@@ -150,8 +150,8 @@ function crocodileBrain({depth,rand=Math.random,tune=crocodileTune}){
         const x=c.x+ux*ds,z=c.z+uz*ds;
         if(ds>0&&depth(x,z)>.35&&waterPath(x,z)){c.x=x;c.z=z;}
         c.turn*=Math.exp(-dt*5);
-        c.jaw=(.15+.85*smooth(f/.54))*(1-smooth((f-.71)/.29));
-        c.rise=c.startRise+(.56-c.startRise)*smooth(f/.58)-.43*smooth((f-.58)/.42)-.34*smooth(f-1);
+        c.jaw=(.12+.48*smooth(f/.54))*(1-smooth((f-.71)/.29));
+        c.rise=c.startRise+(.34-c.startRise)*smooth(f/.58)-.21*smooth((f-.58)/.42)-.34*smooth(f-1);
         if(c.bitten||f<1)return null;
         c.bitten=true;
         // Контакт со всей пастью от основания до носа, а не кругом вокруг тела.
@@ -276,9 +276,9 @@ function createCrocodile({scene,depth,water,onBite,onSurge,sound}){
 function crocodileSound(){
     return ev=>{
         const bus=globalThis.GameAudio;
-        bus?.burst(1440,320,.78,.32,{type:'noise',attack:.025});
-        bus?.burst(194,54,.15,ev==='bite'?.24:.13,{type:'triangle',delay:.025});
-        bus?.burst(2640,840,.1,.085,{type:'noise',delay:.053});
+        bus?.burst(1440,320,.62,.10,{type:'noise',attack:.055});
+        bus?.burst(194,54,.15,ev==='bite'?.09:.05,{type:'triangle',delay:.025});
+        bus?.burst(2640,840,.1,.025,{type:'noise',delay:.053});
     };
 }
 
@@ -286,7 +286,7 @@ function crocodileSound(){
 function crocodileFlash(){
     const el=document.createElement('div');el.id='croc-flash';el.setAttribute('aria-hidden','true');
     el.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;transition:opacity .6s ease-out;'+
-        'background:radial-gradient(ellipse at center,transparent 45%,rgba(200,20,10,.55) 100%)';
+        'background:radial-gradient(ellipse at center,transparent 45%,rgba(175,227,232,.24) 100%)';
     document.body.append(el);
     return ()=>{el.style.transition='none';el.style.opacity='1';requestAnimationFrame(()=>requestAnimationFrame(()=>{el.style.transition='opacity 1.2s ease-out';el.style.opacity='0';}));};
 }
