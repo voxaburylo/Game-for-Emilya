@@ -13,7 +13,7 @@ test('the first loading scene can paint before game scripts and has a fallback w
     assert.ok(start>0&&start<html.indexOf('<script'),'render the splash before blocking scripts');
     assert.ok(html.indexOf('id="load-stage"')<html.indexOf('<script'));
     assert.match(html,/id="load-stage" role="status"/);
-    const backgrounds=[...read('loading.css').matchAll(/url\((loading-[\w-]+\.webp)\)/g)];
+    const backgrounds=[...read('loading.css').matchAll(/url\((loading-(?:valley|river)\.webp)\?v=\d+\)/g)];
     assert.equal(backgrounds.length,2);
     for(const [,file] of backgrounds){
         const data=readFileSync(path.join(__dirname,'../walk',file));
@@ -70,4 +70,40 @@ test('the splash uses the theme colour underneath the image and covers fractiona
     const art=css.match(/\.valley-start::before\s*\{([^}]*)\}/)[1];
     assert.match(art,/inset:\s*-[1-9]\d*px/);
     assert.match(art,/cover/);
+});
+
+function splash({reduced=false,net={},tall=false}={}){
+    const calls=[],handlers={};let watcher=null;
+    const video={src:'',classList:{add:c=>calls.push('+'+c),remove(){}},addEventListener(n,f){handlers[n]=f;},
+        play(){calls.push('play');return Promise.reject(new Error('blocked'));},pause(){calls.push('pause');},
+        removeAttribute(){this.src='';},load(){},remove(){calls.push('remove');}};
+    const box={hidden:false,querySelector:()=>video};
+    vm.runInNewContext(read('loading.js'),{document:{getElementById:()=>box},navigator:{connection:net},
+        matchMedia:q=>({matches:/reduced/.test(q)?reduced:tall}),
+        MutationObserver:class{constructor(f){watcher=f;}observe(){}disconnect(){}}});
+    return {box,video,calls,handlers,change:()=>watcher()};
+}
+
+test('the living picture appears only when it plays and frees its memory when the game starts',async()=>{
+    const s=splash();
+    assert.match(s.video.src,/loading-valley\.mp4/);
+    assert.ok(!s.calls.includes('+on'),'the still picture stays until the film really runs');
+    s.handlers.playing();assert.ok(s.calls.includes('+on'));
+    s.change();assert.ok(!s.calls.includes('remove'));
+    s.box.hidden=true;s.change();s.change();
+    assert.equal(s.calls.filter(c=>c==='remove').length,1);assert.equal(s.video.src,'');
+    assert.match(splash({tall:true}).video.src,/loading-river\.mp4/);
+    await new Promise(r=>setImmediate(r)); // a refused play() must not throw
+});
+
+test('no film for reduced motion, data saving or a slow connection',()=>{
+    for(const o of [{reduced:true},{net:{saveData:true}},{net:{effectiveType:'3g'}}]){
+        const s=splash(o);assert.equal(s.video.src,'');assert.ok(!s.calls.includes('play'));assert.ok(s.calls.includes('remove'));
+    }
+});
+
+test('every picture and film of the loading scene is in place',()=>{
+    const fs=require('node:fs');
+    for(const f of ['loading-valley.mp4','loading-river.mp4','loading-logo.webp','loading-dog.webp','../ui/logo-house.webp','../ui/logo-180.png'])
+        assert.ok(fs.statSync(path.join(__dirname,'../walk',f)).size>1000,f);
 });
