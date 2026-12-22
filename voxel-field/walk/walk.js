@@ -2967,7 +2967,7 @@ ${bedLight('terrainPoint.y')}
     // грузятся чуть позже, чтобы не задерживать старт игры.
     const creatureModels=createCreatureModels(THREE,scene,{mobile,camera,prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     setTimeout(()=>['sparrow','pigeon','crow','butterfly'].forEach(k=>creatureModels.load(k)),2500);
-    const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,models:creatureModels,
+    const birds=createBirds(THREE,scene,{ground,riverLevel,waterHeight:waves.height,earth,mobile,treeMeshes,models:creatureModels,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
     globalThis.walkBirds=birds;   // для проверки
     // Альбом находок (album.js): зверь или птица рядом с жителем — картинка стала цветной.

@@ -656,7 +656,7 @@ const FishingGame=(()=>{
             G.shake=.35;
         }
         function reelIn(lostBait){
-            release();clearTimeout(G.pullOut);
+            release();G.bareHook=false;
             G.state='ready';G.bite=null;G.nibble=null;G.fish=null;G.cast=null;float.visible=false;lure.visible=false;
             setAction(null);ui.meter.hidden=true;G.tension=0;
             for(const f of fishes)if(f.state!=='roam')f.state='roam';
@@ -1033,6 +1033,9 @@ const FishingGame=(()=>{
 
         function stepGame(dt){
             G.t+=dt;
+            if(G.state==='waiting'&&G.bareHook&&time>=G.pullOut){
+                reelIn(true);say('Риба з’їла наживку. Закинь ще раз!','eaten');return;
+            }
             if(G.state==='casting'){
                 const c=G.cast,dur=.85;
                 const k=Math.min(1,G.t/dur);
@@ -1063,8 +1066,7 @@ const FishingGame=(()=>{
                     dip=b.dip;tilt=Math.min(tilt,b.tilt);
                     if(a.end&&b.t>a.t+.4){// не подсёк — рыба съела наживку и ушла
                         b.fish.state='roam';b.fish.interest=-6;G.bite=null;G.state='waiting';flash('release','fg-miss');
-                        if(!gear.bait.keep){G.bareHook=true;// голый крючок: сами вытаскиваем снасть
-                            clearTimeout(G.pullOut);G.pullOut=setTimeout(()=>{if(G.state==='waiting'&&G.bareHook){reelIn(true);G.bareHook=false;say('Риба з’їла наживку. Закинь ще раз!','eaten');}},1400);}
+                        if(!gear.bait.keep){G.bareHook=true;G.pullOut=time+1.4;}
                     }
                     if(Math.floor(b.t*8)!==Math.floor((b.t-dt)*8)&&dip>.01)world.ring(G.floatPos.x,G.floatPos.z,.5);
                     const signal=!!G.bite&&b.ready;
@@ -1386,7 +1388,6 @@ const FishingGame=(()=>{
             if(session!==current)return;
             // Вышли, не нажав кнопку на карточке улова (✕, Escape, сбой графики): рыба всё равно наша.
             if(showcase&&settleCatch(true)===false&&!gl.isContextLost())return;
-            clearTimeout(G.pullOut);
             cancelAnimationFrame(raf);
             canvas.removeEventListener('webglcontextlost',close);
             removeEventListener('pointerup',release);

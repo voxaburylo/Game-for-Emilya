@@ -59,10 +59,10 @@ test('Повторне наповнення годівниці не створю
     list()[0].take(['carrot']);put();
     assert.ok(holder.children.every(o=>o.children[0].geometry===g));
 });
-function flock(ground){
+function flock(ground,waterHeight){
     const ctx=vm.createContext({THREE:T,Math});
     vm.runInContext(src('bird-shapes')+'\n'+src('birds').replace('return {update,get birds','return {landable,addBird,land,update,get birds'),ctx);
-    const f=ctx.createBirds(T,new T.Scene(),{ground,riverLevel:4,mobile:true,treeMeshes:[],call:noop});
+    const f=ctx.createBirds(T,new T.Scene(),{ground,waterHeight,riverLevel:4,mobile:true,treeMeshes:[],call:noop});
     return f;
 }
 test('Птахи не сідають у воду чи на край обриву з жодного боку',()=>{
@@ -131,4 +131,37 @@ test('Стіна будинку та живе дерево перекриваю�
 test('Перелік корму показує кількість, яку справді можна покласти',()=>{
     const {label,put}=feeder();
     assert.match(label(),/×1$/);put();assert.match(label(),/×0$/);
+});
+test('Качка залишається на поверхні хвилі, а не на середньому рівні води',()=>{
+    let level=4.23;
+    const f=flock(()=>3,()=>level),p={x:-15,z:-3},group={kind:'duck',birds:[]};
+    f.update(.03,0,p,0);
+    const duck=f.addBird('duck',group,0,4,0);duck.state='swim';
+    for(level of [4.23,3.94]){
+        f.update(.03,1,p,0);
+        assert.ok(Math.abs(duck.y-(level-.035))<.01);
+    }
+});
+test('Справжня перевірка колізій не пропускає коня через повернуту стіну чи вузький паркан',()=>{
+    const c=vm.createContext({});
+    vm.runInContext(src('collision'),c);
+    for(const rot of [0,.4])for(const hd of [.04,1]){
+        const {h,a,step}=herd(),collision=c.createCollision();
+        collision.add((x,z,X,Z,shapes)=>shapes.push({x:0,z:3.5,hw:3,hd,rot}));
+        h.setObstacles({blocked:(x,z,r)=>!collision.free(x,z,r),cross:()=>false});
+        for(let i=0;i<60;i++){
+            step(1/30);
+            assert.ok(collision.free(a.x,a.z,a.spec.body));
+            assert.ok(a.z<3.5);
+        }
+        assert.ok(a.z>0);
+    }
+});
+test('Укус супроводжують тихий сплеск і легке блакитне підсвічування',()=>{
+    const sounds=[],el={style:{},setAttribute:noop};
+    const c={GameAudio:{burst(...a){sounds.push(a);}},document:{createElement:()=>el,body:{append:noop}}};
+    vm.runInNewContext(src('crocodile')+";crocodileSound()('bite');crocodileFlash();",c);
+    assert.ok(sounds.length&&sounds.every(a=>a[3]<=.10));
+    assert.match(el.style.cssText,/rgba\(175,227,232,\.24\)/);
+    assert.match(src('walk'),/navigator\.vibrate\?\.\(45\)/);
 });

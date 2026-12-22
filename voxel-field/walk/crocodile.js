@@ -282,7 +282,7 @@ function crocodileSound(){
     };
 }
 
-// Красная вспышка по краям экрана при укусе.
+// М’який відблиск води по краях екрана під час укусу.
 function crocodileFlash(){
     const el=document.createElement('div');el.id='croc-flash';el.setAttribute('aria-hidden','true');
     el.style.cssText='position:fixed;inset:0;pointer-events:none;z-index:4;opacity:0;transition:opacity .6s ease-out;'+

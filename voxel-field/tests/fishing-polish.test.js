@@ -4,31 +4,42 @@ const fs=require('node:fs'),vm=require('node:vm'),T=require('../walk/three.min.j
 const read=name=>fs.readFileSync(__dirname+'/../walk/'+name+'.js','utf8');
 const ctx={};vm.createContext(ctx);vm.runInContext(read('fishing-tackle')+';this.gear=FishingTackle;'+read('fishing-fish')+';this.species=FishSpecies;',ctx);
 const source=read('fishing-game');
-const code=source.slice(source.indexOf('function fight(dt)'),source.indexOf('function lost(why)'));
-function run(id,kg,rod,seed,hz=30,z=-16,height=2.8){
- const gear={rod:ctx.gear.rods[rod],reel:ctx.gear.reels.r4000};
- const noop=()=>{},v=()=>new T.Vector3(),tipW=v().set(0,height,-1.5),stand=v(),f={id,kg,len:ctx.species.length(id,kg),pos:v().set(0,-.8,z),vel:v(),runDir:v(),stamina:1,burst:0};
- f.boss=!!ctx.species[id].monster;
- f.pull=f.boss?gear.rod.power*.6:Math.min(kg*ctx.species[id].power,gear.rod.power*1.1);
- const G={cast:{lure:false},hook:v(),floatPos:v(),fish:f,tension:f.pull*.6,lineOut:f.pos.distanceTo(tipW),slack:0,reelTurns:0,lastClick:0};
- const action={dataset:{}};
- let state='pending';
- const math=Object.create(Math);
- math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
- const env={G,gear,THREE:T,FishSpecies:ctx.species,tmp:v(),tmp2:v(),stand,tipW,reelApi:{spin:noop},world:{ring:noop,bedHeight:()=>-4,surface:()=>0},ui:{action,dist:{},ring:{style:{}}},float:{position:v(),rotation:new T.Euler()},RING:280,S:{drag:noop,splash:noop,click:noop},Math:math,bossBar:noop,lost:why=>state=why,landed:()=>state='ok'};
- const fight=Function(...Object.keys(env), 'return (dt,time,pressing)=>{'+code+';fight(dt)}')(...Object.values(env));
- let t=0;
- for(;t<120&&state==='pending';t+=1/hz)fight(1/hz,t,action.dataset.level!=='red');
- return {state,t:+t.toFixed(2),d:+G.lineOut.toFixed(2)};
+const section=(from,to)=>{
+    const start=source.indexOf(from),end=source.indexOf(to,start);
+    assert.ok(start>=0&&end>start,from+' → '+to);
+    return source.slice(start,end);
+};
+const noop=()=>{};
+const fightCode=section('function hooked(f)','function reelIn')+section('function fight(dt)','function lost(why)');
+// Фіксовані берег, глибина та кінчик вудки. Ривки й натяг обчислює сама мінігра.
+function run(id,kg,rod,seed,hz){
+    const gear={rod:ctx.gear.rods[rod],reel:ctx.gear.reels.r4000};
+    const v=()=>new T.Vector3(),tipW=v().set(0,2.8,-1.5);
+    const fish={id,kg,len:ctx.species.length(id,kg),pos:v().set(0,-.8,-16),vel:v()};
+    const G={cast:{lure:false},hook:v(),floatPos:v(),lineOut:0,slack:0,reelTurns:0,lastClick:0};
+    const action={dataset:{}};
+    let state='pending';
+    const math=Object.create(Math);
+    math.random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    const env={G,gear,THREE:T,FishSpecies:ctx.species,tmp:v(),tmp2:v(),stand:v(),tipW,
+        reelApi:{spin:noop},world:{ring:noop,bedHeight:()=>-4,surface:()=>0},
+        ui:{action,meter:{},dist:{},ring:{style:{}}},float:{position:v(),rotation:new T.Euler()},
+        RING:280,S:{drag:noop,splash:noop,click:noop},Math:math,setAction:noop,showBoss:noop,
+        bossBar:noop,lost:why=>state=why,landed:()=>state='ok'};
+    vm.runInNewContext(fightCode,env);
+    env.hooked(fish);
+    for(let i=0;i<120*hz&&state==='pending';i++){
+        env.time=i/hz;env.pressing=action.dataset.level!=='red';
+        env.fight(1/hz);
+    }
+    return state;
 }
 test('Виважування від окуня до осетра звичайною котушкою з паузою на червоному',()=>{
     for(const [id,kg,rod] of [['perch',.24,'bamboo'],['carp',8.8,'carp'],['catfish',24,'carp'],['sturgeon',82,'monster']]){
         for(const hz of [20,30,60])for(let seed=1;seed<=4;seed++)
-            assert.equal(run(id,kg,rod,seed,hz).state,'ok',[id,kg,hz,seed].join(' '));
+            assert.equal(run(id,kg,rod,seed,hz),'ok',[id,kg,hz,seed].join(' '));
     }
 });
-const section=(from,to)=>source.slice(source.indexOf(from),source.indexOf(to,source.indexOf(from)));
-const noop=()=>{};
 function inputs(){
     const listeners={},on=(name,fn)=>listeners[name]=fn;
     const action={dataset:{kind:'reel'},addEventListener:on};
@@ -114,4 +125,13 @@ test('Після зміни наживки у зграйці є кому клю�
     assert.ok(likes[0].pos.distanceTo(at)<4);
     await env.attract(at);
     assert.ok(fishes.includes(likes[0]));assert.equal(fishes.length,7);
+});
+test('Після промаху повернення гачка чекає на ігровий час',()=>{
+    const G={t:0,state:'waiting',bareHook:true,pullOut:11.4};
+    let returned=0;
+    const c={G,time:10,reelIn:()=>returned++,say:noop};
+    vm.runInNewContext(section('function stepGame(dt)','const surf=')+'}',c);
+    c.stepGame(.01);assert.equal(returned,0);
+    c.time=11.41;c.stepGame(.01);assert.equal(returned,1);
+    assert.doesNotMatch(source,/G.pullOut=setTimeout/);
 });

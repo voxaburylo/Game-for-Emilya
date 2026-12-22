@@ -13,7 +13,7 @@
 // вороны рисуются настоящими 3D-моделями (creature-models.js), дальние — кодом.
 //
 // Distances in metres, speeds in m/s, times in seconds.
-function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call,models}){
+function createBirds(THREE,scene,{ground,riverLevel,waterHeight,earth,mobile,treeMeshes,call,models}){
     const REACH=mobile?34:46;
     // fear: how close a walking player may come; flap: wing beats per second.
     const habits={
@@ -260,8 +260,8 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
             if(s){
                 s.water=true;const g=spawn('drake',1,s,p,!first);
                 if(g){const b=addBird('duck',g,s.x+rand(-1,1),riverLevel,s.z+rand(-1,1));
-                    if(!water(b.x,b.z)){b.x=s.x+.6;b.z=s.z;}
-                    if(!first){const d=g.birds[0];b.x=d.x+1;b.z=d.z+.5;b.y=d.y;if(d.path)fly(b,{x:s.x+.8,y:riverLevel,z:s.z+.5,land:'water'},{lift:2});else land(b,'water',{x:b.x,y:riverLevel,z:b.z});}
+                    if(!water(b.x,b.z)){b.x=s.x;b.z=s.z;}
+                    if(!first){const d=g.birds[0];b.x=d.x+1;b.z=d.z+.5;b.y=d.y;if(d.path)fly(b,{x:s.x,y:riverLevel,z:s.z,land:'water'},{lift:2});else land(b,'water',{x:b.x,y:riverLevel,z:b.z});}
                     else land(b,'water',{x:b.x,y:riverLevel,z:b.z});
                     if(Math.random()<.5){const b2=addBird(Math.random()<.5?'duck':'drake',g,s.x,riverLevel,s.z);land(b2,'water',{x:s.x-rand(.6,1.2),y:riverLevel,z:s.z+rand(-1,1)});if(!water(b2.x,b2.z))removeBird(b2);}
                 }
@@ -357,7 +357,7 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
                         const x=b.x+ox/d*.2*dt,z=b.z+oz/d*.2*dt;
                         if(water(x,z)){b.x=x;b.z=z;}
                     }}
-                    b.y=riverLevel-.035+Math.sin(t*1.3+b.flapPhase)*.008;
+                    b.y=(waterHeight?.(b.x,b.z,t)??riverLevel)-.035+Math.sin(t*1.3+b.flapPhase)*.008;
                     b.head+=((b.timer%3<.4?.35:0)-b.head)*Math.min(1,dt*4);
                 }else{
                     if(b.timer<=0){
