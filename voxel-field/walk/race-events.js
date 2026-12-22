@@ -121,18 +121,22 @@ function raceAward(r,places,earth){
     if(r.settled)return r.award;
     r.settled=true;
     const me=places.find(o=>o.me),balance=globalThis.GameBalance?.race;
-    let coins=0;
+    let coins=0,key='';
     if(me&&Number.isFinite(me.ms)&&me.ms>0&&(!r.t.time||me.score>0)){
         if(r.mode==='solo'){
             if(r.t.time){
                 const tier=[500,1500,3000].filter(n=>me.score>=n).length;
-                coins=(balance?.drift||[20,40,70])[tier-1]||0;
-            }else if(r.recordLap)coins=balance?.record??30;
+                coins=(balance?.drift||[20,40,70])[tier-1]||0;key='drift';
+            }else if(r.recordLap){coins=balance?.record??30;key='record';}
         }else if(places.length>=2&&places.length<=4&&places.some(o=>!o.me&&Number.isFinite(o.ms))){
             coins=globalThis.raceGarage?.prize(me.place)??[90,60,40,25][me.place-1]??0;
         }
     }
-    const failed=coins>0&&!earth?.pay?.(-coins);
+    let failed;
+    if(coins&&key&&earth?.earnDaily){
+        coins=earth.earnDaily(key,coins);
+        failed=coins<0;
+    }else failed=coins>0&&!earth?.pay?.(-coins);
     return r.award={places,coins:failed?0:coins,failed};
 }
 

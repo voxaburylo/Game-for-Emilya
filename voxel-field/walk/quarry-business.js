@@ -50,7 +50,7 @@ function quarryBusiness(job,earth){
         ['trailer','Збільшений кузов','До 6 м³ за рейс замість 4 м³']
     ];
     function next(){
-        if(!b.owned)return {stage:-1,pic:'house',name:'Купити кар’єр',cost:price.land,detail:'Подвійна ціна та власна техніка'};
+        if(!b.owned)return {stage:-1,pic:'house',name:'Купити кар’єр',cost:price.land,detail:'Краща ціна та власна техніка'};
         if(b.stage>=upgrades.length)return null;
         const [pic,name,detail]=upgrades[b.stage];
         return {stage:b.stage,pic,name,detail,cost:price.prices[b.stage]};
@@ -75,7 +75,7 @@ function quarryBusiness(job,earth){
         const units=contract?o.units:count;
         if(!Number.isSafeInteger(count)||count<1||units>count||contract&&o.kind!==kind)return null;
         const bags=units*(kind?10:1);
-        return {units,bags,pay:job.quoteSale(bags,units*rates()[kind]+(contract?o.bonus:0))};
+        return {units,bags,pay:job.quoteSale(bags,Math.floor(units*rates()[kind])+(contract?o.bonus:0))};
     }
     // One durable save for both sides of every transaction. Keep the live fleet
     // and blade objects by reference when rolling back a failed write.

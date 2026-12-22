@@ -2750,7 +2750,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     let time=0,showAll=false,lastRoom=null;
     function update(dt,p,body){
         homes.update(p,dt);
-        parts?.update(dt,p);
+        if(current?.east)parts?.update(dt,p);   // без кварталов в раскладке и частей нет
         if(visit)runScene(dt,p,body);
         school?.update(dt,p);
         for(const d of doors)if(!d.room)d.hinge.rotation.y=d.open*1.65;

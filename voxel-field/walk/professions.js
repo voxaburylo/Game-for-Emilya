@@ -3,14 +3,14 @@
 // travel through the same earth.save, including the last step of a contract.
 const Professions=(()=>{
     // Оплата — GameBalance.professions (prices.js); без него те же числа.
-    const wage=globalThis.GameBalance?.professions||{level:{farmer:2,builder:1,driver:1/3,doctor:1/3,cook:1/3},
+    const wage=globalThis.GameBalance?.professions||{orders:[0,1,2,3,4,5,6,7,8,9],builder:{house:52,step:8,master:20},level:{farmer:2,builder:1,driver:1/3,doctor:1/3,cook:1/3},
         driver:{trip:24,step:4,master:8},doctor:{room:8,call:14,call4:3,call7:6,master:5},
         cook:{dish:17,step:1,heat:2,star:1,tip4:1,tip7:2,master:2,food:[6,5,4,3]}};
     const roles={
         farmer:['Фермер','🚜','#347149','Соломенная шляпа','Плуг · сеялка · серп',
             ['Трактор','Семена дешевле на ₵ 1','Второе поле','Быстрый рост','Двойная сеялка','Третье поле','Урожай +2','Парная жатка','Бесплатные семена','Урожай +4']],
         builder:['Строитель','🏗️','#965027','Каска','Нивелир · ковш · кран',
-            ['План участка','Материалы дешевле на ₵ 2','Широкий ковш','Экономная доставка','Парная заливка','Парная кладка','Скидка ₵ 5','Секции крыши','Бесплатные материалы','Премия за объект ₵ 20']],
+            ['План участка','Материалы дешевле на ₵ 2','Широкий ковш','Экономная доставка','Парная заливка','Парная кладка','Скидка ₵ 5','Секции крыши','Бесплатные материалы','Премия за объект ₵ '+wage.builder.master]],
         driver:['Дальнобойщик','🚚','#385e97','Кепка водителя','Грузовик · лебёдка · домкрат',
             ['Аренда','Бак +2 л','Бережная подвеска','Аренда за ₵ 3','Ремонт за ₵ 2','Бак +5 л','Страховка груза','Бесплатная заправка','Усиленные колёса','Премия за рейс ₵ '+wage.driver.master]],
         doctor:['Врач','🩺','#167875','Медицинская шапочка','Фонендоскоп · термометр · скорая',
@@ -38,8 +38,13 @@ const Professions=(()=>{
     const names=['Берёзовый лес','Перевал','Горный серпантин'];
     const truckCapacity=l=>l>=6?17:l>=2?14:12;
     const num=(n,max=100000)=>Number.isSafeInteger(n)&&n>=0&&n<=max?n:0;
-    const level=r=>Math.min(10,1+r.done);
-    const blank=()=>({done:0,fields:0,stock:[0,0,0],truck:false,fuel:12,wear:0,stars:0,job:null});
+    // Уровень растёт всё медленнее (GameBalance.professions.orders). r.gift — заказы, подаренные
+    // тем, кто набрал уровень по старому правилу «один заказ — один уровень»: уровень остаётся.
+    const steps=wage.orders,slow=steps[9]>9;
+    const level=r=>{let l=1;while(l<10&&r.done+(r.gift||0)>=steps[l])l++;return l;};
+    // Сколько заказов сделано на этом уровне и сколько нужно до следующего.
+    const climb=r=>{const l=level(r),n=r.done+(r.gift||0);return l>9?null:{have:n-steps[l-1],need:steps[l]-steps[l-1]};};
+    const blank=()=>({done:0,gift:0,fields:0,stock:[0,0,0],truck:false,fuel:12,wear:0,stars:0,job:null});
     const stages={
         farmer:['plough','seed','feed','grow','reap','store','sell'],
         builder:['grade','dig','load','road','unload','base','wall','roof','inspect'],
@@ -48,11 +53,12 @@ const Professions=(()=>{
         cook:['buy','prep','cook','serve','finish']
     };
     function read(raw){
-        const s={version:1,uniform:roles[raw?.uniform] instanceof Array?raw.uniform:'',revision:num(raw?.revision,Number.MAX_SAFE_INTEGER)};
+        const s={version:1,...(slow?{pace:2}:{}),uniform:roles[raw?.uniform] instanceof Array?raw.uniform:'',revision:num(raw?.revision,Number.MAX_SAFE_INTEGER)};
         for(const id of Object.keys(roles)){
             const a=raw?.[id],r=s[id]=blank();
             if(!a)continue;
             r.done=num(a.done,Number.MAX_SAFE_INTEGER);r.fields=num(a.fields,3);r.stars=num(a.stars,3);
+            r.gift=!slow?0:raw.pace===2?num(a.gift):Math.max(0,steps[Math.min(9,r.done)]-r.done);
             r.truck=a.truck===true;r.fuel=num(a.fuel,17);r.wear=num(a.wear,100);
             r.stock=r.stock.map((_,i)=>num(a.stock?.[i],Number.MAX_SAFE_INTEGER));
             const j=a.job;
@@ -87,7 +93,7 @@ const Professions=(()=>{
                     bonus:0,fees:0,route,fuel:12,wear:0};
             }
             function finish(label,base){
-                const pay=Math.max(1,base+j.bonus+Math.floor((l-1)*wage.level[id]+1e-9)-j.fees);
+                const pay=Math.max(1,base+j.bonus+(wage.level[id][l-1]??Math.floor((l-1)*wage.level[id]+1e-9))-j.fees);
                 v.reward=pay;
                 option('finish',label+' · +₵ '+pay,()=>{
                     r.done++;r.job=null;amount=-pay;
@@ -229,7 +235,7 @@ const Professions=(()=>{
                 }
                 if(stage==='inspect'){
                     v.hint='Дом готов. Проверь план и передай ключи заказчику.';
-                    finish('🔑 Сдать объект',52+8*k+(l>=10?20:0));
+                    finish('🔑 Сдать объект',wage.builder.house+k*wage.builder.step+(l>=10?wage.builder.master:0));
                 }else v.hint={grade:'Подровняй участок до отметки 0. Коснись кочки или ямы.',dig:'Выбери грунт под котлован.',base:'Залей фундамент.',wall:'Поставь стены и оставь вход.',roof:'Собери кровлю по плану.'}[stage];
                 const need={grade:1,dig:0,base:1,wall:2,roof:3,inspect:4}[stage];
                 const pair=stage==='dig'&&l>=3||stage==='base'&&l>=5||stage==='wall'&&l>=6||stage==='roof'&&l>=8;
@@ -378,5 +384,5 @@ const Professions=(()=>{
         }
         return {view,get uniform(){return Object.hasOwn(roles,f.professions?.uniform)?f.professions.uniform:'';},get state(){return read(f.professions);}};
     }
-    return {roles,orders,level,create,read};
+    return {roles,orders,level,climb,create,read};
 })();
