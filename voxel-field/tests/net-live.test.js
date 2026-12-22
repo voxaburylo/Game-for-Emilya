@@ -26,8 +26,13 @@ test('Вдвоём и втроём позиции идут так же част�
     }
 });
 
+test('Один в копии почти молчит: 1000 одиночек в разных районах не съедают запас сообщений',async()=>{
+    const one=await measure(1,{seconds:10});
+    assert.ok(one.perSecond<=1,'одиночка шлёт '+one.perSecond+'/с');
+});
+
 test('Частота: стоящего не забывают (порог 8 с), едущий шлёт чаще идущего, копия держит бюджет',()=>{
-    for(let n=1;n<=19;n++)for(const squeeze of [1,.5,.125])assert.ok(lib.netPeriod(n,0,0,squeeze)<7000);
+    for(let n=2;n<=19;n++)for(const squeeze of [1,.5,.125])assert.ok(lib.netPeriod(n,0,0,squeeze)<7000);
     assert.equal(lib.netPeriod(3,3,1),120);
     assert.ok(lib.netPeriod(16,17,2)<lib.netPeriod(16,17,1));
     for(let n=4;n<=16;n++)for(let m=1;m<=n;m++){
@@ -166,6 +171,26 @@ test('Редкие позиции (раз в 1,3 с): чужой идёт ров
     await sim.run(8000,FRAME,()=>{move();const z=see(),v=(z-last)*60;last=z;min=Math.min(min,v);max=Math.max(max,v);});
     assert.ok(max<2.6,'рывок '+max+' м/с');assert.ok(min>=0,'назад '+min);
     assert.ok(Math.abs(last-P.players[7].self.z)<4.5,'отстал на '+(P.players[7].self.z-last));
+});
+
+test('Друзья по закрытому каналу пары говорят, где они; мусор из сети не принимается',async()=>{
+    const el=()=>new Proxy(function(){},{get:(o,k)=>k==='style'||k==='dataset'||k==='classList'?el():k===Symbol.toPrimitive?()=>'':k==='open'?false:k==='offsetWidth'?0:o[k]??el(),set:(o,k,v)=>(o[k]=v,true),apply:()=>el()});
+    const sim=createSim(),ids=['a','b'].map(c=>c.repeat(8)+'-0000-4000-8000-000000000000'),said=[];
+    const make=i=>{
+        const ctx=vm.createContext({console,setInterval(){},clearInterval(){},setTimeout:sim.later,clearTimeout(){},addEventListener(){},Event:class{},Audio:class{},walkFeedback(){},
+            document:{createElement:el,querySelectorAll:()=>[],getElementById(){},head:el(),body:el(),dispatchEvent(){}}});
+        vm.runInContext(read('friends.js'),ctx);
+        const rows={friendships:[{a:ids[0],b:ids[1],requester:ids[0],status:'accepted',secret:'s'}],profiles:[{id:ids[1-i],nick:'Друг'+i}],blocks:[]};
+        const client=Object.assign(sim.client(),{from:t=>({select(){const r=Promise.resolve({data:rows[t]});r.in=()=>r;return r;}})});
+        return ctx.createFriends({client,me:ids[i],people:()=>[],onWhere:p=>said.push([i,p.copy])});
+    };
+    const a=make(0);await sim.run(500);
+    a.tellWhere({zone:'city',hood:'riverside',copy:3,x:60,z:5,model:'mark'});
+    const b=make(1);await sim.run(1000);   // друг зашёл позже — узнал сразу
+    assert.deepEqual(said,[[1,3]]);
+    const w=b.wheres()[0];assert.equal(w.uid,ids[0]);assert.equal(w.zone,'city');assert.equal(w.x,60);
+    a.tellWhere({zone:'home',hood:'<b>',copy:-1,x:NaN,z:5});await sim.run(300);
+    assert.equal(b.wheres()[0].zone,'city','мусор из сети принят');
 });
 
 test('Машина в людной копии (раз в 0,6 с) едет плавно, без замираний',async()=>{

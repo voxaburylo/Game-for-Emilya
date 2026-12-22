@@ -38,7 +38,7 @@ function createSim({latency=60,deliver=true}={}){
                 const spread=()=>{const now=metas();for(const c of list())if(c.watching()){count.presence++;later(()=>list().has(c)&&c.receive(now),latency);}};
                 const ch=me.ch={
                     on(kind,{event},cb){handlers.push({kind,event,cb});return ch;},
-                    subscribe(cb){
+                    subscribe(cb=()=>{}){
                         if(status)throw new Error('второй subscribe: '+name);
                         status=cb;count.joins++;
                         later(()=>{if(left)return;joined=true;list().add(me);cb('SUBSCRIBED');if(watching()){count.presence++;later(()=>!left&&me.receive(metas()),latency);}},latency);

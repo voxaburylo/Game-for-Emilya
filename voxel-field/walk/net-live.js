@@ -31,6 +31,7 @@ function netZone(x,z,was='home'){
 // из них движется (машина считается за двоих); mine — мой вес: 0 стою, 1 иду, 2 еду.
 // Одна отправка стоит people сообщений: сама и по одному на каждого слушателя.
 function netPeriod(people,movers,mine,squeeze=1){
+    if(people<=1)return 5000;   // слушать некому; войдёт человек — позиция с внешностью уйдёт сразу
     if(people<=3&&squeeze===1)return mine?120:1500;
     const rest=(people<=3?1500:3500)/Math.max(.55,squeeze);   // стоящий: другие забывают его через 8 с
     if(!mine)return rest;
@@ -278,10 +279,10 @@ function createNetLive({client,id,hood,where,friends=null,on,server=NET_SERVER,S
         if(to===zone){
             candidate=null;
             if(cur&&!cur.ready&&!seeking&&t>lostAt){const old=cur;cur=null;old.close();}   // канал сам не вернулся
-            if(!cur&&!seeking&&t>retry){retry=t+4000+random()*4000;seek(zone);}
+            if((!cur||cur.zone!==zone)&&!seeking&&t>retry){retry=t+4000+random()*4000;seek(zone);}
             // Один в дальней копии: раз в минуту ищем, не освободилось ли место рядом с людьми.
             if(cur&&cur.members.size>1)alone=0;
-            else if(cur&&!seeking&&cur.copy>1&&!cur.server){alone||=t;if(t-alone>45000+15000*random()){alone=t;seek(zone);}}
+            else if(cur&&!seeking&&cur.copy>1&&!cur.server&&!on.busy?.()){alone||=t;if(t-alone>45000+15000*random()){alone=t;seek(zone);}}
             return;
         }
         if(candidate!==to){candidate=to;since=t;}
