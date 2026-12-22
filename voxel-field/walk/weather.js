@@ -203,12 +203,16 @@ const WorldWeather=(()=>{
     // мигали при движении камеры. liftOverSnow поднимает такую ленту вместе со снегом.
     function liftOverSnow(m){
         const own=m.onBeforeCompile,key=m.customProgramCacheKey;
+        const plain=!Object.prototype.hasOwnProperty.call(m,'onBeforeCompile'),merge=globalThis.StaticMerge;
+        const mergeable=plain||!!merge?.shaderKind?.(m);
         m.onBeforeCompile=function(shader,...args){
             own?.call(this,shader,...args);
             shader.uniforms.wxSnow=uniforms.wxSnow;
             shader.vertexShader='uniform float wxSnow;\n'+shader.vertexShader.replace('#include <begin_vertex>',
                 '#include <begin_vertex>\ntransformed.y+=wxSnow*.085;');
         };
+        // Подъём в координатах куска: склейке (static-merge.js) можно при сдвиге и повороте вокруг вертикали.
+        if(mergeable)merge?.shader?.(m,'yaw');
         m.customProgramCacheKey=function(){return (key?key.call(this):'')+'-over-snow';};
         return m;
     }
