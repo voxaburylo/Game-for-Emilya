@@ -635,7 +635,8 @@ bool covers(vec3 p,vec4 g){
             sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float aHide;varying float vHide;').replace('#include <begin_vertex>','#include <begin_vertex>\nvHide=aHide;');
         };
         material.customProgramCacheKey=()=>'person-v3';material.needsUpdate=true;
-        finishResidentCards(scene);lightResidentFace(scene);
+        finishResidentCards(scene);
+        const eyeColor=lightResidentFace(scene);
         function fabric(spec,g,offset){
             const m=new THREE.MeshStandardMaterial({color:spec.color,roughness:spec.kind==='jeans'?.95:.85,side:THREE.FrontSide});
             const pat={plain:0,stripes:1,check:2,dots:3,knit:4,denim:5}[spec.pattern||'plain']||0;
@@ -1061,6 +1062,7 @@ bool covers(vec3 p,vec4 g){
             },
             get(name){return state[name]||0;},
             height(h){holder.scale.setScalar(h/natural);},
+            eyeColor,
             skinTone(hex){const t=new THREE.Color(hex);u.uSkinGain.value.set(t.r/skinAvg.r,t.g/skinAvg.g,t.b/skinAvg.b);},
             resetSkin(){u.uSkinGain.value.set(1,1,1);},
             hair(hex){hairColor=hex;hairTint();},
