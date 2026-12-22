@@ -767,7 +767,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
     const sign=new THREE.Group();root.add(sign);
     // T5: лицо таблички только спереди. Раньше плоскость была двусторонней, и из кабины трактора
     // надпись читалась задом наперёд. Сзади — изнанка из досок, как у настоящей таблички.
-    const board=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.8),new THREE.MeshLambertMaterial({map:signTexture(['Сельхозтехника','Трактор · ₵ '+R.tractorPrice,'JCB · ₵ '+R.jcbPrice,'Прицеп · ₵ '+R.trailerPrice])}));
+    const board=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.8),new THREE.MeshLambertMaterial({map:signTexture(['Сельхозтехника','Трактор · ₵ '+R.tractorPrice,'Экскаватор · ₵ '+R.jcbPrice,'Прицеп · ₵ '+R.trailerPrice])}));
     board.position.y=1.55;sign.add(board);
     const boardBack=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.8),new THREE.MeshLambertMaterial({color:0x6b5238}));
     boardBack.rotation.y=Math.PI;boardBack.position.set(0,1.55,-.004);sign.add(boardBack);
@@ -1857,7 +1857,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(rear.active){rear.close();resetInput();}
         else{
             if(car.v){whenStopped(toggleRear);return;}
-            if(blade?.debug.pour){driverNotice('Выгрузка','Останови JCB и заверши выгрузку.');return;}
+            if(blade?.debug.pour){driverNotice('Выгрузка','Останови экскаватор и заверши выгрузку.');return;}
             if(!rear.open()){driverNotice('Загрузка','Стрела ещё загружается.');return;}
             suspendDriving();finishTracks();blade?.stop(cur);
         }
@@ -1988,7 +1988,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         const L=[
             {kind:'tractor',picture:'tractor',name:'Трактор',note:'катайся по округе или вези прицеп',price:R.tractorPrice,owned:st.tractor.owned,
                 buy:()=>{st.tractor.owned=true;message('Трактор твой! Нажми «Сесть в трактор».');}},
-            {kind:'jcb',picture:'jcb',name:'Погрузчик JCB с ковшом',note:'передний ковш, задняя стрела и вызов самосвала для карьера',price:R.jcbPrice,owned:st.jcb.owned,
+            {kind:'jcb',picture:'jcb',name:'Экскаватор-погрузчик с ковшом',note:'передний ковш, задняя стрела и вызов самосвала для карьера',price:R.jcbPrice,owned:st.jcb.owned,
                 buy:()=>{st.jcb.owned=true;message('Погрузчик твой! Подойди к нему и нажми «Сесть в погрузчик».');}},
             {kind:'trailer',picture:'trailer',name:'Прицеп',note:'возить мусор на свалку (до '+R.capacity+' штук), ₵ '+(typeof litterDumpPay==='number'?litterDumpPay:6)+' за штуку',price:R.trailerPrice,owned:st.trailer.owned,
                 buy:()=>{st.trailer.owned=true;message(st.tractor.owned?'Прицеп твой! Сядь в трактор и подъедь задом к прицепу.':'Прицеп твой! Без трактора его не сдвинуть.');}}
