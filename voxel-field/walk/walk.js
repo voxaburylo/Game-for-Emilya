@@ -2275,20 +2275,79 @@ ${bedLight('terrainPoint.y')}
         if(goalTrail.target?.x!==spot.x||goalTrail.target?.z!==spot.z)goalTrail.show(spot,{picture});
         goalTrail.update(p);
     }
-    // Задание «Город»: «Зайди в магазин / в кафе» — стрелки к двери, когда житель в городе.
-    const questDoors={'inside:🛒':['shop','../ui/toys/bag.webp'],'inside:☕':['cafe','../ui/toys/dish.webp']};
-    let questTarget=null;
+    // Где выполняется шаг задания (счётчик из quests.js): место и картинка над ним, или null.
+    const toyPic=name=>name.includes('/')?name:'../ui/toys/'+name+'.webp';
+    function nearestTo(list){
+        const p=resident.position;let best=null,far=Infinity;
+        for(const o of list||[]){const d=Math.hypot(o.x-p.x,o.z-p.z);if(d<far){far=d;best=o;}}
+        return best&&{x:best.x,z:best.z};
+    }
+    function questSpot(count){
+        const at=(spot,pic)=>spot&&Number.isFinite(spot.x)&&Number.isFinite(spot.z)?{x:spot.x,z:spot.z,picture:toyPic(pic)}:null;
+        const winter=!!globalThis.WorldWeather?.winter;
+        const place=name=>districtMap.districts.find(d=>d.name===name);
+        const step=d=>d&&{x:d.x+d.ox*1.6,z:d.z+d.oz*1.6};
+        const door=kind=>step(city.doors.find(d=>d.b.s===kind&&d.b.name===cityPlan.styles[kind]?.name)||city.doors.find(d=>d.b.s===kind));
+        const signs=type=>nearestTo(globalThis.riversideLand?.signSpots?.().filter(s=>s.type===type));
+        const beds=test=>nearestTo([...earth.beds.values()].filter(b=>!b.remote&&(!test||test(b))));
+        const coop=()=>{try{const c=JSON.parse(localStorage.getItem('riverside.walk.farm.v1'))?.coops;return nearestTo((c||[]).map(o=>({x:o.x,z:o.z+2})));}catch{return null;}};
+        const beasts=horse=>nearestTo(animals.filter(a=>!a.tamed&&(!horse||a.type==='horse')));
+        switch(count){
+        case 'dug':case 'jobs':return winter?null:at(homestead.spawn(),'spade');
+        case 'carrotSown':case 'sown':return winter?null:at(beds(b=>!b.crop)||homestead.spawn(),'seeds');
+        case 'picked':case 'got:carrot':return at(beds(b=>b.crop)||homestead.spawn(),'garden');
+        case 'caught':return winter?null:at(nearestTo(globalThis.fishingPiers?.piers.map(o=>({x:o.x0-o.dir,z:o.z}))),'rod_shop');
+        case 'got:bilberry':return winter?null:at(nearestTo(berries?.ripeSpots()),'models/harvest-bilberry.png');
+        case 'mushrooms':case 'got:porcini':case 'amanitaSeen':{
+            const kind={'got:porcini':s=>s.kind==='porcini',amanitaSeen:s=>s.kind==='amanita'}[count]||(s=>s.kind!=='amanita');
+            return winter?null:at(nearestTo(mushrooms.spots.filter(s=>s.on&&kind(s)))||place('Грибная гора'),'icons/wild/porcini.webp');
+        }
+        case 'onMountain':return at(place('Грибная гора'),'map_pin');
+        case 'inPineForest':return at(place('Сосновый бор'),'map_pin');
+        case 'inCity':return at(door('shop'),'map_pin');
+        case 'atHome':return at(homestead.spawn(),'house');
+        case 'logsGot':return at(nearestTo([...earth.piles.values()]),'logs');
+        case 'horseTrust':case 'horseTamed':return at(beasts(true),'paw');
+        case 'tamed':return at(beasts(false),'paw');
+        case 'feeds':case 'got:egg':return at(coop(),'egg');
+        case 'inside:🛒':return at(door('shop'),'bag');
+        case 'inside:☕':return at(door('cafe'),'dish');
+        case 'insides':case 'insideVisits':{
+            const seen=quests?.state?.insides||[],kinds=Object.keys(questPlaces);
+            return at(nearestTo(kinds.filter(k=>!seen.includes(questPlaces[k])).map(door).filter(Boolean)),'market');
+        }
+        case 'letters':return at(nearestTo(city.boards),'mail');
+        case 'homeLots':return at(signs('home'),'garden');
+        case 'bizLots':return at(signs('biz'),'market');
+        }
+        return null;
+    }
+    // Нажали в «Задачах» на «показать дорогу» (quests.js) или закончились монеты (economy.js).
+    addEventListener('quest-guide',e=>{
+        const spot=questSpot(e.detail?.count);
+        if(spot)guide({x:spot.x,z:spot.z},spot.picture,3);
+    });
+    globalThis.questSpot=questSpot;
+    // Стрелки сами появляются у новичка («Новый житель») и в городе («Зайди в магазин / в кафе»).
+    let questTarget=null,questSeen=-1e9,questAuto=null;
     function questTrail(p){
-        const chain=typeof questChains!=='undefined'&&questChains.find(c=>c.id==='city');
-        const step=chain&&chain.steps[quests?.state?.chains?.city?.step|0];
-        const want=step&&questDoors[step.count];
-        const door=want&&city.doors.find(d=>d.b.s===want[0]&&d.b.name===cityPlan.styles[want[0]].name);
-        const spot=door&&{x:door.x+door.ox*1.6,z:door.z+door.oz*1.6};
-        if(!spot||Math.hypot(p.x-spot.x,p.z-spot.z)>140||Math.hypot(p.x-spot.x,p.z-spot.z)<1.4){
+        const now=performance.now();
+        // Цель пересчитываем раз в секунду: грядка поспела, лошадь отошла.
+        if(now-questSeen>1000){
+            questSeen=now;
+            const story=quests?.current?.(),chain=questChains.find(c=>c.id==='city');
+            const step=chain?.steps[quests?.state?.chains?.city?.step|0];
+            const own=story&&!tractor.driving&&!garden.building?questSpot(story):null;
+            const near=s=>s&&Math.hypot(p.x-s.x,p.z-s.z)<=140;
+            const town=step&&step.count.startsWith('inside:')?questSpot(step.count):null;
+            questAuto=near(own)?own:near(town)?town:null;
+        }
+        const spot=questAuto;
+        if(!spot||city.room||Math.hypot(p.x-spot.x,p.z-spot.z)<1.6){
             if(questTarget){goalTrail.hide();questTarget=null;}
             return;
         }
-        if(questTarget!==door){questTarget=door;goalTrail.show(spot,{picture:want[1]});}
+        if(!questTarget||Math.hypot(questTarget.x-spot.x,questTarget.z-spot.z)>.5||!goalTrail.target){questTarget=spot;goalTrail.show(spot,{picture:spot.picture});}
         goalTrail.update(p);
     }
     const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),trail:goalTrail,aim:t=>aimAt=t});

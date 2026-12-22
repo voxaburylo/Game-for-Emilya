@@ -2661,7 +2661,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
             const depth=-((p.x-d.x)*d.ox+(p.z-d.z)*d.oz);
             fade.style.opacity=Math.max(0,Math.min(1,(depth+.6)/1.4));
             if(depth>.95||S.t>4){
-                fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;
+                fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;entered(d.b.s);
                 if(d.b.s==='school'&&school){school.enter(leave);return;}
                 const [e,text]=blurbs[d.b.s]||['🚪',''];
                 // City services (clinic.js, police.js, appliances.js…) can show their own room.
@@ -2689,13 +2689,16 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
     }
 
-    let time=0,showAll=false;
+    // Задания (quests.js) узнают, что житель вошёл в здание: в комнату ногами или в окно службы.
+    const entered=kind=>dispatchEvent(new CustomEvent('city-enter',{detail:{kind}}));
+    let time=0,showAll=false,lastRoom=null;
     function update(dt,p,body){
         homes.update(p);
         if(visit)runScene(dt,p,body);
         school?.update(dt,p);
         for(const d of doors)if(!d.room)d.hinge.rotation.y=d.open*1.65;
         venues.update(dt,p,showAll||!!visit);
+        if(venues.active!==lastRoom){lastRoom=venues.active;if(lastRoom)entered(lastRoom.item.s);}
         time+=dt;roadClock.value=time;followRuts();
         const far=!showAll&&Math.hypot(p.x-40,p.z-8)>240;root.visible=!far;
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
@@ -2732,7 +2735,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,homes,
+    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,
         floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
