@@ -78,3 +78,8 @@ test('Новые файлы трассы и след над дорогой: ям
         assert.ok(ctx.raceMudAt(m.x,m.z)>.5,id+': яма вне дороги');
     const p=tracks.ring.line[20];assert.equal(ctx.raceMudAt(p.x,p.z),null);
 });
+
+test('На трамплин можно заехать и с обратной стороны, даже с места',()=>{
+    const t=tracks.dirt,J=t.jump[0]*t.length,h=d=>{const p=ctx.racePoint(t,J+d,0);return ground(p.x,p.z);};
+    for(let d=-9;d<8;d+=.5)assert.ok(Math.abs(h(d+.5)-h(d))/.5<.75,'уклон у '+d+' м: '+((h(d+.5)-h(d))/.5).toFixed(2));
+});
