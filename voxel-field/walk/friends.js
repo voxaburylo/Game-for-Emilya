@@ -99,7 +99,12 @@ function createFriends({client,me,people,onWhere=null}){
         notices=client.channel('notice:'+me,{config:{private:true}});
         notices.on('broadcast',{event:'friends'},()=>load());
         notices.subscribe();
-        load();setInterval(load,60000);
+        load();
+        // О заявках сразу говорит канал notice. Пока он жив, список сверяем раз в 4 минуты, без него — раз в минуту.
+        if(globalThis.Calm){let at=Date.now();Calm.every(60000,async()=>{
+            if(notices.state==='joined'&&!failed&&Date.now()-at<230000)return true;
+            at=Date.now();await load();return !failed;
+        },{hidden:3});}else setInterval(load,60000);
     }
 
     // ---------- friend actions ----------

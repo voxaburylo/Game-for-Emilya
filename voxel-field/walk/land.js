@@ -790,7 +790,14 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
         return syncing;
     }
     Promise.resolve(H?.ready).then(sync);
-    setInterval(()=>{if(!document.hidden&&net?.on())sync();},20000);
+    // Лавки рядом или открыто окно — раз в 20 с, как раньше. Далеко от всех лавок их не видно: раз в минуту.
+    let syncedAt=Date.now(),synced1=true;
+    const atShops=()=>dlg.open||!player||bizLots.some(l=>Math.hypot(player.x-l.x,player.z-l.z)<90);
+    const poll=async()=>{
+        if(document.hidden||!net?.on()||synced1&&!atShops()&&Date.now()-syncedAt<50000)return true;
+        syncedAt=Date.now();return synced1=await sync();
+    };
+    if(globalThis.Calm)Calm.every(20000,poll);else setInterval(poll,20000);
     // Значки товаров: в лавке у другого игрока всё понятно без чтения.
     const goodIcons={lettuce:'🥬',wheat:'🌾',tomato:'🍅',carrot:'🥕',cabbage:'🥬',eggplant:'🍆',strawberry:'🍓',raspberry:'🫐',
         pumpkin:'🎃',corn:'🌽',pepper:'🫑',sunflower:'🌻',beet:'🟣',cucumber:'🥒',peas:'🫛',zucchini:'🥒',garlic:'🧄',watermelon:'🍉',

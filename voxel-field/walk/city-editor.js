@@ -3,7 +3,7 @@
 // Зміни зберігаються на пристрої, доки автор не збереже місто для всіх.
 const cityServer=(()=>{
     const online=new URLSearchParams(location.search).get('online')!=='0';
-    let client=null;
+    let client=null,channel=null;
     function get(){
         if(client||!online)return client;
         if(typeof Account!=='undefined'&&Account.client)client=Account.client;
@@ -12,8 +12,14 @@ const cityServer=(()=>{
     }
     return {
         get online(){return !!get();},
-        async load(){
+        // at — какая версия города уже есть на устройстве: та же самая заново не скачивается.
+        async load(at){
             const c=get();if(!c)return null;
+            if(at){
+                const {data,error}=await c.from('city_layout').select('updated_at').eq('id',1).maybeSingle();
+                if(error)throw error;
+                if(!data||data.updated_at===at)return data;
+            }
             const {data,error}=await c.from('city_layout').select('data,updated_at').eq('id',1).maybeSingle();
             if(error)throw error;return data;
         },
@@ -25,6 +31,7 @@ const cityServer=(()=>{
             const c=get();if(!c)throw new Error('немає зв’язку із сервером');
             const {data,error}=await c.rpc('save_city_layout',{code,layout});
             if(error)throw new Error(/wrong code/.test(error.message)?'неправильний пароль':'сервер відхилив запит');
+            try{channel?.send?.({type:'broadcast',event:'saved',payload:{}});}catch{/* місто вже збережено, решта побачить пізніше */}
             return data;
         },
         // A game account the owner marked as a builder (table city_devs): no password needed.
@@ -40,7 +47,16 @@ const cityServer=(()=>{
         },
         watch(fn){
             const c=get();if(!c)return;
-            try{c.channel('city-layout').on('postgres_changes',{event:'*',schema:'public',table:'city_layout'},m=>{if(m.new?.data)fn(m.new);}).subscribe();}catch{}
+            // Хто зберіг місто, той каже «оновлено», а решта питає в сервера версію. Раніше кожен гравець
+            // підписувався на зміни таблиці, і база заради цього читала всі записи всіх гравців.
+            // Сигнал може надіслати будь-хто, тому питаємо не частіше разу на хвилину і врозкид.
+            let asked=0,timer=null;
+            const ask=()=>{
+                if(timer)return;
+                timer=setTimeout(()=>{timer=null;asked=Date.now();fn();},Math.max(asked+60000-Date.now(),0)+Math.random()*4000);
+            };
+            try{channel=c.channel('city-layout').on('broadcast',{event:'saved'},ask);channel.subscribe();}catch{}
+            globalThis.Calm?.every(600000,()=>{if(!document.hidden)ask();});
         },
     };
 })();
@@ -83,7 +99,7 @@ function createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,messag
         if(!cityServer.online)return Promise.resolve();
         if(loading)return loading;
         const before=shared;
-        loading=cityServer.load().then(row=>{
+        loading=cityServer.load(shared?.at).then(row=>{
             if(row)useShared(row,false);
             else if(shared&&shared===before&&!active){
                 shared=null;try{localStorage.removeItem(CACHE);}catch{}
@@ -93,7 +109,7 @@ function createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,messag
         return loading;
     }
     refresh().catch(()=>{});
-    cityServer.watch(row=>useShared(row,true));
+    cityServer.watch(()=>cityServer.load(shared?.at).then(row=>useShared(row,true)).catch(()=>{}));
 
     // ---------- styles ----------
     const css=document.createElement('style');css.textContent=`

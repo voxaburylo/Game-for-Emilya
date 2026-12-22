@@ -2,7 +2,7 @@
 
 // Прогресс игрока на сервере и отдельно у каждого аккаунта (supabase/progress.sql).
 // Игра, как и раньше, хранит всё в localStorage этого устройства, а этот модуль:
-//  - раз в 20 с (и при сворачивании) отправляет на сервер изменившиеся записи: инструменты,
+//  - раз в 20 с (и при сворачивании; когда игроков сотни — реже, calm.js) отправляет на сервер изменившиеся записи: инструменты,
 //    рюкзак, уровень, навыки, задания, кур, трактор, питомцев, крышу и всё остальное riverside.walk.*;
 //  - при входе сверяет устройство с сервером: на новом телефоне прогресс приходит с сервера;
 //  - второй игрок на том же планшете получает свои вещи, а вещи первого ждут его (stash);
@@ -106,7 +106,9 @@ function createProgress({rpc=null,store,session=Math.random().toString(36).slice
         for(const k of new Set([...Object.keys(local),...Object.keys(server)])){
             if(!cloud(k))continue;
             const l=local[k],s=typeof server[k]==='string'?server[k]:undefined;
-            const hl=l===undefined?undefined:sum(l),hs=s===undefined?undefined:sum(s),was=mark.base[k];
+            const hl=l===undefined?undefined:sum(l),hs=s===undefined?undefined:sum(s);
+            // Сервер записал наше, а ответ до нас не дошёл (обрыв, закрыли игру): это та же наша версия.
+            const was=hs!==undefined&&mark.sent?.[k]?.includes(hs)?hs:mark.base[k];
             if(hs!==undefined)base[k]=hs;
             if(hl===hs||hs===was||(hl!==was&&localWins))continue;
             if(hl!==was)lost[k]=l??null;
@@ -114,7 +116,7 @@ function createProgress({rpc=null,store,session=Math.random().toString(36).slice
             changed=true;
         }
         if(Object.keys(lost).length)try{store.setItem(LOST,JSON.stringify({at:now(),items:lost}));}catch{}
-        earthRaw=null;mark.base=base;
+        earthRaw=null;mark.base=base;delete mark.sent;
         return changed;
     }
     async function call(name,args){
@@ -144,13 +146,52 @@ function createProgress({rpc=null,store,session=Math.random().toString(36).slice
     }
     function guest(){return !!swap(GUEST);}
 
+    // Что изменилось с последней общей версии.
+    function changes(){
+        const all=snapshot(),set={},sums={};
+        for(const [k,v] of Object.entries(all)){sums[k]=sum(v);if(sums[k]!==mark.base[k])set[k]=v;}
+        return {set,sums,del:Object.keys(mark.base).filter(k=>!Object.hasOwn(all,k))};
+    }
+    // Отпечатки того, что ушло без ответа: по ним при входе узнаём свою же запись (merge).
+    function noteSent(set,sums){
+        const sent=mark.sent||={};
+        for(const k of Object.keys(set))sent[k]=[...(sent[k]||[]).filter(h=>h!==sums[k]),sums[k]].slice(-4);
+        try{keep();}catch{}
+    }
+    // Игру сворачивают или закрывают. Отправляем сейчас, даже если прошлая отправка ещё идёт: после
+    // закрытия дождаться её некому. Большое делим: мелкие записи уходят запросом, который
+    // браузер доставит и после закрытия (предел 64 КБ), крупные — следом обычным.
+    const SMALL=40000;
+    function leave(){
+        if(parked||cloudOff||!mark||mark.uid===GUEST)return Promise.resolve(false);
+        if(!ready)return save();
+        if(!busy){const job=send(true);busy=job.finally(()=>{busy=null;});return job;}
+        const {set,sums,del}=changes();
+        if(!Object.keys(set).length&&!del.length)return Promise.resolve(true);
+        noteSent(set,sums);
+        // base не трогаем: какой из двух запросов сервер выполнит последним, неизвестно, и если
+        // игра останется открытой, следующая отправка повторит эти записи.
+        return Promise.all(parts(set,del).map(([s,d])=>call('progress_save',{p_session:session,p_set:s,p_del:d}))).then(()=>true,()=>false);
+    }
+    function parts(set,del){
+        const size=v=>new TextEncoder().encode(JSON.stringify(v)).length;   // запись едет строкой внутри JSON
+        const small={},big={};let room=SMALL;
+        for(const [k,v] of Object.entries(set).sort((a,b)=>a[1].length-b[1].length)){
+            const n=v.length>SMALL?Infinity:size(v)+k.length+8;
+            if(n<=room){small[k]=v;room-=n;}else big[k]=v;
+        }
+        const out=[];
+        if(Object.keys(small).length||del.length)out.push([small,del]);
+        if(Object.keys(big).length)out.push([big,[]]);
+        return out;
+    }
     // Отправить изменения. true — на сервере всё свежее, false — не получилось.
     function save(){
         if(busy)return busy.then(()=>save());
         const job=send();busy=job.finally(()=>{busy=null;});
         return job;
     }
-    async function send(){
+    async function send(leaving=false){
         if(parked||cloudOff||!mark||mark.uid===GUEST)return false;
         try{
             if(!ready){
@@ -160,14 +201,13 @@ function createProgress({rpc=null,store,session=Math.random().toString(36).slice
                 if(got.rev!==mark.rev){park('newer');return false;}
                 ready=true;
             }
-            const all=snapshot(),set={},sums={};
-            for(const [k,v] of Object.entries(all)){sums[k]=sum(v);if(sums[k]!==mark.base[k])set[k]=v;}
-            const del=Object.keys(mark.base).filter(k=>!Object.hasOwn(all,k));
+            const {set,sums,del}=changes();
             if(!Object.keys(set).length&&!del.length)return true;
-            const res=await call('progress_save',{p_session:session,p_set:set,p_del:del});
-            if(res?.taken){park('device');return false;}
-            if(!Number.isSafeInteger(res?.rev)||parked)return false;
-            mark.rev=res.rev;mark.base=sums;
+            noteSent(set,sums);
+            const all=await Promise.all((leaving?parts(set,del):[[set,del]]).map(([s,d])=>call('progress_save',{p_session:session,p_set:s,p_del:d})));
+            if(all.some(r=>r?.taken)){park('device');return false;}
+            if(!all.every(r=>Number.isSafeInteger(r?.rev))||parked)return false;
+            mark.rev=Math.max(...all.map(r=>r.rev));mark.base=sums;delete mark.sent;
             try{keep();}catch{}
             return true;
         }catch{return false;}
@@ -185,7 +225,7 @@ function createProgress({rpc=null,store,session=Math.random().toString(36).slice
         if(t===null||t===session)return false;
         park('tab');return true;
     }
-    return {open,guest,save,own,claimTab,lostTab,park,snapshot,set onPark(f){onPark=f;},
+    return {open,guest,save,leave,own,claimTab,lostTab,park,snapshot,set onPark(f){onPark=f;},
         get parked(){return parked;},get cloud(){return ready&&!cloudOff;},get cloudOff(){return cloudOff;},get mark(){return mark;}};
 }
 
@@ -202,8 +242,16 @@ if(typeof window!=='undefined'&&typeof localStorage!=='undefined'){
             try{changed=user?await p.open(user.id,{born:Date.parse(user.created_at)||0,ms:navigator.onLine===false?1500:7000}):client?p.guest():false;}
             catch(e){console.warn('progress',e);}
             if(user){
-                setInterval(()=>{if(!p.parked)p.save();},20000);
-                const leave=()=>{if(!p.parked)p.save();};
+                // Сервер отвечает дольше 4 секунд или с ошибкой — ему тяжело: следующий раз позже (не реже раза в минуту).
+                const tick=async()=>{
+                    if(p.parked||p.cloudOff)return true;
+                    globalThis.Calm?.load(client);
+                    const start=performance.now(),ok=await p.save();
+                    return ok&&performance.now()-start<4000;
+                };
+                const calm=globalThis.Calm;
+                if(calm)calm.every(()=>calm.hint.saveEvery*1000,tick,{longest:3});else setInterval(tick,20000);
+                const leave=()=>{if(!p.parked)p.leave();};
                 addEventListener('pagehide',leave);
                 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')leave();});
             }
