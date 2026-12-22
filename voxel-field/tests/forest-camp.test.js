@@ -137,8 +137,26 @@ test('Мініатюри походу зберігаються локально,
     const src=fs.readFileSync(path.join(WALK,'index.html'),'utf8');
     assert.ok(src.includes('forest-models.js?')&&src.includes('forest-camp.js?'));
     assert.ok(!src.includes('id="pine-menu"'));
-    for(const id of ['tent','pack','water','fire','sign','tower','spring','hut','bridge','oak','prints','chest','nest','den','owl']){
+    for(const id of ['tent','pack','water','fire','sign','tower','spring','hut','bridge','oak','prints','chest','nest','den','owl','plumage']){
         const data=fs.readFileSync(path.join(WALK,'forest',id+'.webp'));
         assert.equal(data.toString('ascii',8,12),'WEBP');
     }
+});
+
+test('Нічний огляд дуба показує сову в центрі кадру, крок повертає керування',()=>{
+    const {scene,camp,walk}=visit();
+    walk(-199,-86);
+    const trunk=scene.getObjectByName('forest-oak');
+    const ray=new T.Raycaster(trunk.position.clone().add(new T.Vector3(0,3,0)),new T.Vector3(0,-1,0));
+    assert.ok(camp.tap(ray,null,()=>true));
+    const camera=new T.PerspectiveCamera(55,390/844,.05,100);
+    camp.cameraView(camera,.033);
+    camera.updateMatrixWorld();
+    const owl=scene.getObjectByName('forest-owl');
+    const centre=owl.position.clone().add(new T.Vector3(0,.33,0)).project(camera);
+    assert.ok(Math.abs(centre.y)<.1&&Math.abs(centre.x)<.1&&Math.abs(centre.z)<1);
+    walk(-197,-86);
+    camera.position.set(1,2,3);
+    camp.cameraView(camera,.033);
+    assert.deepEqual(camera.position.toArray(),[1,2,3]);
 });

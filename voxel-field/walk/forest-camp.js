@@ -100,7 +100,7 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
         solid('tower',{hw:1.31,hd:1.29});solid('spring',{r:.74});
         for(const id of ['start','fork'])solid(id,{r:.13});
         const oakPos=nodes.oak.position;
-        place('owl',oakPos.x+.37,oakPos.z+1,oakPos.y+1.9);
+        place('owl',oakPos.x+.74,oakPos.z+1.55,oakPos.y+1.9);
         const f=nodes.fire.position;
         place('flames',f.x,f.z,f.y+.19);for(const id of ['roast','fungi'])place(id,f.x,f.z,f.y+.6);
         for(const [id,shape] of [['seat',{hw:.22,hd:.82}],['fire',{r:.56}],['tent',{hw:1.19,hd:1.25}]]){
@@ -144,8 +144,14 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
         flame.setAttribute('color',new T.Float32BufferAttribute(colors,3));
         embers=new T.Points(flame,new T.PointsMaterial({...params,size:.39,vertexColors:true}));
         embers.frustumCulled=false;nodes.flames.add(embers);
+        // Сталі висоти для невеликих орбіт. Не опитуємо рельєф десятки разів на кадр.
         const g=new T.BufferGeometry();
-        g.setAttribute('position',new T.BufferAttribute(new Float32Array((mobile?35:65)*3),3));
+        const count=mobile?35:65;
+        g.setAttribute('position',new T.BufferAttribute(new Float32Array(count*3),3));
+        g.userData.bases=Array.from({length:count},(_,i)=>{
+            const x=-209+i*17%50,z=-113+i*13%31;
+            return {x,z,y:ground(x,z)+.93+.91*Math.cos(i)**2};
+        });
         nightDots=new T.Points(g,new T.PointsMaterial({...params,size:.164,color:0xfff7a1}));
         nightDots.frustumCulled=false;world.add(nightDots);
     }
@@ -164,8 +170,8 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
         if(nightDots.visible){
             const pos=nightDots.geometry.attributes.position;
             for(let i=0;i<pos.count;i++){
-                const x=-209+i*17%50+2*Math.sin(t*.41+i),z=-113+i*13%31+Math.cos(t*.47+i*8);
-                pos.setXYZ(i,x,ground(x,z)+.59+.53*Math.sin(t*1.4+i*3)+.91*Math.cos(i)**2,z);
+                const {x,y,z}=nightDots.geometry.userData.bases[i];
+                pos.setXYZ(i,x+.82*Math.sin(t*.41+i),y+.53*Math.sin(t*1.4+i*3),z+.62*Math.cos(t*.47+i*8));
             }
             pos.needsUpdate=true;
         }
@@ -228,7 +234,7 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
         if(!view)return;
         if((view.seconds-=dt)<=0||view.from.distanceToSquared(p)>.32||blocked()){view=null;return;}
         const {id}=view,node=nodes[id],q=node.position;
-        const offset={tower:[0,6.84,.23,0,8.6,17],owl:[.5,2.41,1.77,0,2.24,0],
+        const offset={tower:[0,6.84,.23,0,8.6,17],owl:[.41,.49,1.55,0,.33,0],
             chest:[.46,.96,1.51,0,.34,0],nest:[.6,1.94,1.16,0,1.12,0],
             den:[.36,.67,1.82*Math.cos(node.rotation.y),0,.2,0],
             hut:[1.22,1.45,-4.4,0,1,0],oak:[1.7,1.22,3.5,0,4.7,0],

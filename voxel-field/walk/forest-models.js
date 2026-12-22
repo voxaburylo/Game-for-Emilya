@@ -5,9 +5,9 @@
 function forestModels(T,{texture,oak}){
     const materials={},geo={},v=(...a)=>new T.Vector3(...a),up=v(0,1,0);
     for(const [name,path] of Object.entries({cloth:'market/canvas.jpg',wood:'decor/oak_wood_planks.jpg',
-        rock:'models/ground-gravel.webp',plain:null,lit:null})){
+        rock:'models/ground-gravel.webp',plume:'forest/plumage.webp',plain:null,lit:null})){
         const M=name==='lit'?T.MeshBasicMaterial:T.MeshLambertMaterial;
-        const mat=materials[name]=new M({vertexColors:true,side:T.DoubleSide});
+        const mat=materials[name]=new M({vertexColors:true,side:name==='cloth'?T.DoubleSide:T.FrontSide});
         if(path)texture(path).then(t=>{mat.map=t;mat.needsUpdate=true;}).catch(()=>{});
     }
     const unit=new T.Object3D(),col=new T.Color(),point=v(),normal=v(),norm=new T.Matrix3();
@@ -185,19 +185,28 @@ function forestModels(T,{texture,oak}){
         }
     }
     function owl(){
-        oval(0,.23,0,.17,.247,.149,0x92674a,'rock');
-        oval(0,.219,.07,.132,.192,.099,0xebce9b,'rock');
-        oval(0,.431,0,.188,.176,.152,0x956944,'rock');
+        // Сіра сова. Темний обідок лицевого диска та світлі брови.
+        oval(0,.247,0,.144,.218,.132,0xb89165,'plume');
+        oval(0,.23,.062,.123,.176,.094,0xffedcc,'plume');
+        oval(0,.431,.014,.165,.143,.143,0x9e7958,'plume');
         for(const s of [-1,1]){
-            oval(.147*s,.204,0,.067,.19,.128,0x745135,'rock');
-            oval(.074*s,.43,.114,.098,.12,.047,0xf1d7ad);
-            oval(.068*s,.45,.158,.039,.039,.018,0xf5b334);
-            oval(.068*s,.45,.17,.026,.026,.012,0x21170d);
-            oval(.062*s,.461,.181,.006,.006,.006,0xffebd6);
-            rod([.072*s,.06,.02],[.072*s,-.006,.083],.014,rope,'plain');
+            oval(.13*s,.226,-.018,.058,.192,.124,0x846144,'plume');
+            oval(.06*s,.43,.114,.092,.111,.051,0x715544,'plume');
+            oval(.06*s,.43,.122,.084,.101,.052,0xe8c298,'plume');
+            oval(.054*s,.438,.166,.042,.039,.019,0x655244,'plume');
+            oval(.053*s,.441,.178,.025,.026,.014,0x413322);
+            oval(.053*s,.442,.183,.02,.021,.012,0x191312);
+            oval(.053*s-.006,.45,.195,.004,.004,.003,0xfff5da);
+            rod([.009*s,.438,.176],[.09*s,.499,.147],.012,0xffefd2,'plume',.005);
+            oval(.05*s,.061,.019,.037,.056,.042,0xd4bb91,'plume');
+            for(let i=-1;i<=1;i++){
+                const x=.05*s+i*.017;
+                rod([x,.042,.046],[x,.005,.091],.008,0x967b5a,'plain',.006);
+                rod([x,.005,.091],[x,-.019,.092],.006,0x34281c,'plain',.001);
+            }
         }
-        rod([0,.422,.161],[0,.352,.19],.026,0xb37e37,'plain',.003);
-        for(let i=0;i<12;i++)oval((i%3-1)*.059,.12+Math.floor(i/3)*.047,.145,.012,.019,.017,0x81573a);
+        rod([0,.413,.167],[0,.394,.201],.016,0xd7c092,'plain',.012);
+        rod([0,.394,.201],[0,.365,.194],.012,0xad8b61,'plain',.002);
     }
     function nest(){
         rod([0,-.12,0],[0,.96,0],.121,bark);
@@ -226,7 +235,7 @@ function forestModels(T,{texture,oak}){
             const a=i*tau/11;
             rod([0,1.11,0],[1.48*Math.cos(a),-.03,1.48*Math.sin(a)],.27,bark,'wood',.052);
         }
-        rod([0,1.75,0],[.42,1.82,1.19],.126,bark,'wood',.064);
+        rod([0,1.75,0],[.86,1.82,1.75],.126,bark,'wood',.064);
     }
     function fire(){
         stones(.51,13,.074,.15);
