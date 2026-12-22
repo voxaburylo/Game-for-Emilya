@@ -23,20 +23,57 @@ const creatureSpecs={
         clips:{idle:'idle',fly:'fly',takeoff:'takeoff',landing:'landing'}}
 };
 
+// Малиновка из 4 частей, бабочка из 8: GLTFLoader даёт каждой части свой скелет
+// (у малиновки по 412 костей), и каждый кадр все кости пересчитывались и
+// копировались в видеокарту отдельно для каждой части (ПК пользователя 19.12:
+// 44 скелета малиновок на экране). Кости у частей одни и те же, а «обратные
+// матрицы» отличаются на одну общую для части матрицу X: B_i = A_i·X. Её можно
+// перенести в bindMatrix части (X·bind), и тогда все части считают один скелет.
+// Картинка та же: вершина двигается по той же формуле.
+function shareSkeletons(THREE,model){
+    const groups=new Map();
+    model.traverse(m=>{
+        if(!m.isSkinnedMesh||!m.skeleton?.bones.length)return;
+        const key=m.skeleton.bones[0],list=groups.get(key)||[];list.push(m);groups.set(key,list);
+    });
+    const inv=new THREE.Matrix4(),x=new THREE.Matrix4(),y=new THREE.Matrix4();
+    for(const meshes of groups.values()){
+        const base=meshes[0].skeleton,A=base.boneInverses;
+        for(const m of meshes.slice(1)){
+            const s=m.skeleton,B=s.boneInverses;
+            if(m.bindMode!=='attached'||meshes[0].bindMode!=='attached')continue;
+            if(s===base||s.bones.length!==base.bones.length||s.bones.some((b,i)=>b!==base.bones[i]))continue;
+            x.copy(A[0]).invert().multiply(B[0]);
+            let same=true;
+            for(let i=1;i<A.length&&same;i++){
+                y.copy(A[i]).invert().multiply(B[i]);
+                for(let j=0;j<16;j++)if(Math.abs(y.elements[j]-x.elements[j])>1e-4*(1+Math.abs(x.elements[j]))){same=false;break;}
+            }
+            if(!same)continue;
+            // bindMatrixInverse прежняя (в режиме attached её и так каждый кадр берут из matrixWorld).
+            const keep=m.bindMatrixInverse.clone();
+            m.bind(base,inv.copy(x).multiply(m.bindMatrix).clone());m.bindMatrixInverse.copy(keep);
+        }
+    }
+}
 function createCreatureModels(THREE,scene,{mobile,shadows=!mobile,prepare=null,camera=null}){
     const loader=new THREE.GLTFLoader(),kinds={};
     // Камера нужна, чтобы реже считать движения дальних и не считать невидимых.
     const view=new THREE.Frustum(),viewMatrix=new THREE.Matrix4(),sphere=new THREE.Sphere();let frame=0;
     // Copy of a skinned model with its own skeleton (as three.js SkeletonUtils.clone).
     function cloneSkinned(source){
-        const src=new Map(),dst=new Map(),copy=source.clone();
+        const src=new Map(),dst=new Map(),made=new Map(),copy=source.clone();
         (function walk(a,b){src.set(b,a);dst.set(a,b);for(let i=0;i<a.children.length;i++)walk(a.children[i],b.children[i]);})(source,copy);
         copy.traverse(node=>{
             if(!node.isSkinnedMesh)return;
             const from=src.get(node);
-            node.skeleton=from.skeleton.clone();node.bindMatrix.copy(from.bindMatrix);
-            node.skeleton.bones=from.skeleton.bones.map(b=>dst.get(b));
-            node.bind(node.skeleton,node.bindMatrix);
+            // Части одной модели с общим скелетом (shareSkeletons) и в копии делят один.
+            let skeleton=made.get(from.skeleton);
+            if(!skeleton){
+                skeleton=from.skeleton.clone();skeleton.bones=from.skeleton.bones.map(b=>dst.get(b));
+                made.set(from.skeleton,skeleton);
+            }
+            node.bind(skeleton,from.bindMatrix.clone());node.bindMatrixInverse.copy(from.bindMatrixInverse);
         });
         return copy;
     }
@@ -51,6 +88,7 @@ function createCreatureModels(THREE,scene,{mobile,shadows=!mobile,prepare=null,c
                     else if(find(c))K.clips[role]=find(c);
                 }
                 const model=gltf.scene;
+                shareSkeletons(THREE,model);
                 model.traverse(m=>{if(m.isMesh){m.frustumCulled=false;m.castShadow=shadows;m.receiveShadow=false;
                     const mat=m.material;if(mat){mat.side=kind==='butterfly'?THREE.DoubleSide:mat.side;}}});
                 // Rest pose: the idle clip at its start.
