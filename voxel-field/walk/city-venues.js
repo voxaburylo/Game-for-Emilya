@@ -3,7 +3,8 @@
 function cityVenuePlan(o,P){
     // Compact custom hospitals retain their dialog, as do GLB service doors.
     const hospital=o.s==='hospital'&&o.w>=14&&o.d>=9&&o.h>=3.6&&typeof clinicRoomPlan==='function';
-    if(o.t!=='building'||(!hospital&&!['shop','cafe','bakery','post','office','police'].includes(o.s)))return null;
+    const culture=!!globalThis.CultureHouse?.fits(o);
+    if(o.t!=='building'||(!hospital&&!culture&&!['shop','cafe','bakery','post','office','police'].includes(o.s)))return null;
     const X=o.w/2,Z=o.d/2,gap=.94,obstacles=[],walls=[],props=[],boxes=[],pots=[];
     const point=(x,z)=>{
         const [dx,dz]=P.rot(x,z,o.r);
@@ -34,7 +35,10 @@ function cityVenuePlan(o,P){
     // Shelving, fridges, lockers and office chairs are made in city-interiors.js, not loaded.
     function built(model,x,z,w,h,d,r=0){place(model,x,z,w,h,d,r);props[props.length-1].built=true;}
     let clinic,counter;
-    if(hospital){
+    if(culture){
+        // Дом культуры: сцена, зал, кружок и игровая (culture-house.js).
+        ({counter}=CultureHouse.layout(o,{solid,place,pots,point}));
+    }else if(hospital){
         clinic=clinicRoomPlan(o,{solid,place});
         counter=point(clinic.counter.x,clinic.counter.z);
     }else if(o.s==='office'||o.s==='police'){
@@ -97,7 +101,7 @@ function cityVenuePlan(o,P){
     // Свои твёрдые вещи комнаты (печь и стол пекарни, venue-kitchen.js).
     globalThis.VenueCrew?.[o.s]?.layout?.(o,{solid,point});
     const threshold=point(0,Z);
-    return {local,point,walls,boxes,pots,props,obstacles,gap,threshold,clinic,counter,exit:point(0,Z+1.5),
+    return {local,point,walls,boxes,pots,props,obstacles,gap,threshold,clinic,culture,counter,exit:point(0,Z+1.5),
         contains(x,z){
             if(Math.abs(x-o.x)>X+Z||Math.abs(z-o.z)>X+Z)return false;
             const [u,v]=local(x,z);
@@ -164,7 +168,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=lambert({color:style.trim}),accent=lambert({color:ink});
         const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
-        const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp'}[s]||floor;
+        const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',culture:'decor/herringbone_parquet.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp'}[s]||floor;
         merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
         merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex(floorOf)}),obj).receiveShadow=true;
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
@@ -221,7 +225,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             mesh.castShadow=mesh.receiveShadow=true;
         }
         if(!plan.clinic)interiors.front(o,front);
-        const pairs=details.storefront(o,plan,front,roof,ink);
+        const pairs=plan.culture?0:details.storefront(o,plan,front,roof,ink);
+        if(plan.culture)CultureHouse.facade(THREE,{o,roof,details,shared});
         const picture=globalThis.WalkSigns?.pictureFor?.(s,b.name)||(plan.clinic?'hospital':'');
         const signW=Math.min(w-1.96,plan.clinic?6.2:4.8),signH=Math.min(signW*.1875,h-2.86);
         const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signH),
@@ -280,7 +285,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             // These parts used to be created before the initial sun pass.
             for(const mesh of inside.children)mesh.castShadow=mesh.receiveShadow=true;
         }
-        if(!plan.clinic&&(w<6||h<3.3)){
+        if(!plan.clinic&&!plan.culture&&(w<6||h<3.3)){
             const panel=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w-1,4),.74),
                 lambert({map:shopfrontSign(({shop:'СВЕЖИЙ УРОЖАЙ',cafe:'КАФЕ   •   МЕНЮ',bakery:'СВЕЖАЯ ВЫПЕЧКА',post:'ПОСИЛКИ   •   ЛИСТИ',office:'ПРИЁМНАЯ',police:'ДЕЖУРНАЯ ЧАСТЬ'})[s],style.sign,false)}));
             panel.position.set(0,2.55,-Z+.26);sides.find(s=>s.nz===-1).side.add(panel);
@@ -345,7 +350,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             holder.updateWorldMatrix(true,true);
         }
         async function furnishAll(){
-            const props=(plan.clinic?plan.props:plan.props.slice(1)).filter(a=>!a.built);
+            const props=(plan.clinic||plan.culture?plan.props:plan.props.slice(1)).filter(a=>!a.built);
             // The counter and dining seats are independent interaction targets.
             // Only rigid repeats without a separate pick identity can share a draw.
             const shelves=props.filter(a=>a.model==='wooden_display_shelves_01');
@@ -372,6 +377,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             if(nearby&&!decor){
                 if(plan.clinic){
                     decor=[...furnishClinicRoom(THREE,{o,plan,inside,sides,details,merger,shared}),...interiors.clinic(o,plan,inside,sides)];
+                }else if(plan.culture){
+                    decor=CultureHouse.fit(THREE,{o,plan,inside,sides,details,merger,lining:interiors.lining,tex,lambert,shared,goods,gltf,mobile});
                 }else{
                     fitShop();
                     decor=interiors.furnish(o,plan,inside,sides);
@@ -513,7 +520,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
     serve.className='pic';serve.replaceChildren(servePic);
     exit.className='pic';exit.setAttribute('aria-label','Выйти');exit.title='Выйти';
     exit.innerHTML='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 34H8V6h10"/><path d="M17 20h18M29 13l7 7-7 7"/></svg>';
-    const servePics={shop:'market',cafe:'dish',bakery:'../../walk/icons/food/croissant',hospital:'heart',police:'police',post:'mail',office:'chat'};
+    const servePics={shop:'market',cafe:'dish',bakery:'../../walk/icons/food/croissant',hospital:'heart',police:'police',post:'mail',office:'chat',culture:'stars'};
     dialog.querySelector('button').onclick=()=>dialog.close();
     function menu(message=''){
         const {s,name}=active.item,id=hero(),selling=s==='shop',family=earth.family;
@@ -579,6 +586,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
     serve.onclick=()=>{
         if(!active)return;
         if(active.plan.clinic)return clinic?.action(active);
+        if(active.plan.culture)return CultureHouse.open();
         if(!atCounter)return walkTo(active.plan.counter);
         // The police keep their own duty-desk menu (police.js): find a lost child, safety rules…
         const desk=globalThis.cityInside?.[active.item.s],box=document.getElementById('city-inside');
@@ -606,7 +614,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         atCounter=!!pos&&Math.hypot(pos.x-p.x,pos.z-p.z)<1.15;
         if(dialog.open&&!atCounter)dialog.close();
         if(!active)return;
-        const label=active.plan.clinic?clinic?.label(active):!atCounter?'К прилавку':active.item.s==='shop'?'Городской склад':active.item.s==='post'?'Окошко':active.item.s==='office'?'Приёмная':active.item.s==='police'?'Дежурный':'Меню';
+        const label=active.plan.clinic?clinic?.label(active):active.plan.culture?'Афиша':!atCounter?'К прилавку':active.item.s==='shop'?'Городской склад':active.item.s==='post'?'Окошко':active.item.s==='office'?'Приёмная':active.item.s==='police'?'Дежурный':'Меню';
         if(serve.title!==label){serve.title=label;serve.setAttribute('aria-label',label);}
         const pic='../ui/toys/'+(servePics[active.item.s]||'market')+'.webp';
         if(servePic.getAttribute('src')!==pic)servePic.src=pic;
@@ -614,7 +622,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
     function floorAt(x,z){
         const box=P.live.box;
         if(!box||x<box[0]||x>box[1]||z<box[2]||z>box[3])return;
-        for(const room of rooms)if(room.plan.contains(x,z))return room.base;
+        for(const room of rooms)if(room.plan.contains(x,z))return room.base+(room.plan.culture?CultureHouse.lift(...room.plan.local(x,z)):0);
         const area=P.liveAt(x,z,0)?.area;
         if(area)return ground(x,z)+area.lift;
     }

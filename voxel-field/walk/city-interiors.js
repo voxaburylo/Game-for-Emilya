@@ -35,7 +35,8 @@ function cityRoomLook(o){
         shop:{top:0xffffff,low:'plain',lowColor:0xd9dee0,line:0x2f8a45,accent:0x2f8a45,floorMat:0x3b4043,window:'blind',cloth:0xf4f4f0,lamp:'tube',front:'white'},
         police:{top:0xfbfbf6,low:'plain',lowColor:0x8fa6b8,line:0x2a4a78,accent:0x24508c,floorMat:0x30363c,window:'slats',cloth:0xe4e6e6,lamp:'tube',front:'white'},
         office:{top:0xffffff,low:'plain',lowColor:0xd5d8d6,line:0x8a9094,accent:0x3f6a8a,floorMat:0x3b4043,window:'slats',cloth:0xeceeee,lamp:'tube',front:'oak'},
-        post:{top:0xffffff,low:'plain',lowColor:0xdcdedf,line:0xc8202a,accent:0xc8202a,floorMat:0x3b4043,window:'blind',cloth:0xf4f4f0,lamp:'tube',front:'white'}
+        post:{top:0xffffff,low:'plain',lowColor:0xdcdedf,line:0xc8202a,accent:0xc8202a,floorMat:0x3b4043,window:'blind',cloth:0xf4f4f0,lamp:'tube',front:'white'},
+        culture:{top:0xf6ecd8}   // свои стены и мебель — в culture-house.js
     }[o.s];
     if(o.s!=='shop')return base;
     if(o.id==='sin-atb')return {...base,line:0x24508d,accent:0x24508d,goods:[['drinks','sweets'],['dry','home']],signs:['signDry','signHome'],back:['dairy','drinks']};
@@ -755,5 +756,5 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods}){
         const look=cityRoomLook(o),cut=Math.min(o.h,CITY_ROOM_CUT)-.01,Z=o.d/2-.24,m=merger();
         m.box(o.w-.48,cut-2.6,.02,0,(cut+2.6)/2,Z-.012,0,2).mesh(surface('plaster',look.top),parent);
     }
-    return {furnish,front,clinic};
+    return {furnish,front,clinic,lining};
 }

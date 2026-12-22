@@ -11,7 +11,7 @@ function cityAddress(o){
         shop:['trade','🛒'],bakery:['trade','🥖'],cafe:['trade','☕'],post:['business','📦'],
         office:['business','🏢'],hospital:['help','🚑','лікарня швидка больница скорая 103'],
         police:['help','👮','поліція полиция 102'],fire:['help','🚒','пожежна пожежники пожарная пожарка 101'],
-        house:['homes','🏡'],school:['culture','🏫']
+        house:['homes','🏡'],school:['culture','🏫'],culture:['culture','🎭','будинок культури кіно сцена гурток']
     };
     const models={
         stone:['homes','🔑','Квартира на Кам’яній'],red:['homes','🔑','Квартира біля ратуші'],
@@ -215,6 +215,8 @@ const cityPlan=(()=>{
             if(r.y>h)w*=smooth(riverLevel+.05,riverLevel+.45,h);
             h+=(r.y-h)*w*fade;
         }
+        // Просёлок «Дальние луга» идёт сразу за Домом культуры: его насыпь не лезет сквозь пол.
+        if(layout?.east)h=cityHallGround(x,z,h,level);
         // The bank never pokes up through the sides of a wooden bridge's deck.
         for(const b of bridges){
             if(b.stone)continue;
@@ -279,6 +281,8 @@ const cityPlan=(()=>{
         school:{label:'Школа',name:'Школа',wall:'beige_wall_001',wallSize:2,trim:0xffffff,sign:0x3a6b35,big:true,w:18,d:11,h:7.6},
         // A post office pavilion: white walls, a red band and a glass front.
         post:{label:'Нова пошта',name:'Нова пошта',wall:'white_plaster_02',wallSize:2,trim:0xc8202a,sign:0xc8202a,vitrine:true,w:8,d:6,h:4.3},
+        // Дом культуры (culture-house.js): портик с колоннами, внутри сцена, кино, кружок и игровая.
+        culture:{label:'Дом культуры',name:'Дом культуры',wall:'yellow_plaster',wallSize:2,trim:0xf1ede2,sign:0x8f2f2c,big:true,w:18,d:14,h:6.4},
         house:{label:'Жилой дом',name:'',wall:'white_plaster_02',wallSize:2,trim:0x6d5a48,sign:null,w:9,d:8,h:7},
     };
     const walls=['painted_brick','yellow_plaster','brick_wall_001','castle_brick_02_white','white_stucco','beige_wall_001','white_plaster_02','blue_plaster_wall','patterned_plaster_wall'];

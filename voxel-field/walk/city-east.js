@@ -39,6 +39,12 @@ function cityEastGround(x,z,h,level){
     }
     return h;
 }
+// Пол Дома культуры ровный и после того, как к нему подвели дороги (city.js, shape).
+const cityHallPad=Object.freeze({x0:115.2,x1:133.7,z0:-17.2,z1:-2});
+function cityHallGround(x,z,h,level){
+    const gap=cityEastGap(cityHallPad,x,z),t=gap/.9;
+    return t>=1?h:h+(level-h)*(1-t*t*(3-2*t));
+}
 // Внутри участка (парк, рынок, дом): там ничего не растёт само. busy — без запасных мест.
 const cityLotList=Object.entries(cityLots).filter(([,l])=>!l.reserved&&!l.open);
 function cityLotAt(x,z,m=0,busy=false){
@@ -105,8 +111,13 @@ function extendCityEast(l,{dims,smoothLine,styles}){
     for(const x of [81,87,97.5,103])plant([x%2?'birch':'oak',x,94.4],['bush',x+1.8,94.2]);
 
     // К Дому культуры.
-    if(styles.culture)items.push({id:'culture',t:'building',s:'culture',name:'Дом культуры',x:124.5,z:-11,r:0,w:18,d:14,h:6.4});
-    road('culture','path',[[124.5,1.2],[124.5,2.7]]);
-    for(const s of [-1,1]){add('lamp',124.5+s*6.4,.6);plant(['birch',124.5+s*8.4,-1.4],['flowers',124.5+s*7.4,-.6]);}
+    if(styles.culture)items.push({id:'culture',t:'building',s:'culture',name:'Будинок культури',x:124.5,z:-10,r:0,w:18,d:14,h:6.4});
+    // Площадка у входа: плитка под портиком, лавочки, вазоны и урна.
+    area(124.5,-.2,17,5.5);
+    for(const s of [-1,1]){
+        add('lamp',124.5+s*7.6,1.6);plant(['birch',124.5+s*10.2,-1.4],['bush',124.5+s*9.6,.8]);
+        add('bench',124.5+s*5.6,1.2,Math.PI);add('planter',124.5+s*7.4,-1.8);
+    }
+    add('bin',124.5-4,1.2);
     return {...l,items,plants,east:1};
 }
