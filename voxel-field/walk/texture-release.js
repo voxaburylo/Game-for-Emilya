@@ -96,6 +96,7 @@
     }
     // Where to take the packed picture from if it is ever needed again.
     let address='';
+    const making=new WeakMap();
     function source(buffer,url){
         if(url&&!/^(blob|data):/.test(url))return ()=>fetch(url).then(r=>{if(!r.ok)throw new Error('ktx2 '+r.status);return r.arrayBuffer();});
         const blob=new Blob([buffer]);
@@ -107,9 +108,14 @@
         file.setPath(this.path);file.setCrossOrigin(this.crossOrigin);
         file.setResponseType('arraybuffer');file.setWithCredentials(this.withCredentials);
         file.load(url,buffer=>{
-            let made;
-            address=(this.path||'')+url;
-            try{made=this._createTexture(buffer);}finally{address='';}
+            // Two requests for one file at once get the same buffer, and the first one hands it
+            // to a worker: the second must wait for that texture instead of sending it again.
+            let made=making.get(buffer);
+            if(!made){
+                address=(this.path||'')+url;
+                try{made=this._createTexture(buffer);}finally{address='';}
+                making.set(buffer,made);
+            }
             made.then(texture=>onLoad?onLoad(texture):null).catch(onError);
         },onProgress,onError);
     };
