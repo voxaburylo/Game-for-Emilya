@@ -219,6 +219,7 @@ function createClinicPatients(THREE,{inside,plan,details,mobile=false}){
                 if(p.state==='happy'&&slot.shown!=='happy')actor.gesture(p.kind==='bed'?'stretch':'happy');
                 actor.play(p.state==='exam'||p.state==='wait'?'idle':'idle',24,dt);
             }
+            globalThis.updateActionPhone?.(actor,sitting&&!p.helped&&p.id===1,dt);
             if(p.state==='happy'&&slot.shown!=='happy')actor.react?.('smile');
             if(p.helped&&slot.shown!=='helped'&&p.state!=='happy')actor.react?.('smile');
             slot.shown=p.state==='happy'?'happy':p.helped?'helped':p.state;

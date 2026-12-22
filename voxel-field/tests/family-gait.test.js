@@ -42,9 +42,10 @@ async function fixture(stage,base,options={}){
     });
     vm.runInContext('Math.random=()=>.5',c);
     vm.runInContext(familySource,c);
-    const family=c.createFamily(THREE,scene,{floor,client,me,player:()=>({x:40,z:40}),collision:options.collision});
+    const family=c.createFamily(THREE,scene,{floor,client,me,player:()=>options.parent||{x:40,z:40},collision:options.collision});
     await new Promise(resolve=>setImmediate(resolve));
     if(stage!=='baby')assert.ok(family.sendKid(id,{x:6,z:20}));
+    if(options.parent)family.useSocialMenu();
     family.update(1/30);
     await loading;
     const holder=scene.getObjectByName('kid');
@@ -186,4 +187,27 @@ test('Для младенца сохраняются колыбельная и �
     assert.ok(!baby.choices().includes('joke'));
     const before=baby.joy();
     assert.equal(baby.act('joke'),undefined);assert.equal(baby.joy(),before);
+});
+
+test('A child approaches the free hand, turns with the parent and steps in front for a hug',async()=>{
+    const parent={x:6,z:10,yaw:0};
+    const g=await fixture('child','lina',{parent});
+    g.run(1);
+    const [kid]=g.family.socialTargets();
+    kid.act('walk');
+    g.run(85);
+    assert.equal(g.family.companion()?.kind,'hand');
+    const pos=g.holder.position;
+    assert.ok(pos.x>6.45&&pos.x<6.75);
+    for(let i=0;i<90;i++){parent.z-=.027;g.run(1);}
+    assert.ok(Math.abs(pos.z-parent.z)<.15);
+    parent.yaw=Math.PI/2;
+    g.run(60);
+    assert.ok(pos.z<parent.z-.45&&Math.abs(pos.x-parent.x)<.15);
+    kid.act('hug');
+    g.run(50);
+    assert.equal(g.family.companion()?.kind,'hug');
+    assert.ok(Math.abs(pos.z-parent.z)<.09&&Math.abs(pos.x-parent.x+.38)<.09);
+    g.family.kidHome(id);
+    assert.equal(g.family.companion(),null);
 });

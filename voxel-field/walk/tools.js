@@ -360,3 +360,12 @@ function groundTimber(scene,earth,ground){
         const hit=ray.intersectObject(mesh)[0];return hit&&hit.distance<limit+.08?owners[hit.instanceId]:null;
     }};
 }
+
+// The crop follows seedr in garden-plants.js. Close around the stem at
+// detachment, then relax before the produce leaves the hand.
+function poseHarvestGrip(actor,work,phase){
+    if(!actor.grip||work.kind!=='harvest')return;
+    const step=THREE.MathUtils.smoothstep;
+    const hold=step(phase,.33,.46)*(1-step(phase,.87,.99));
+    if(hold)actor.grip.r.close(hold,work.crop==='carrot'?.016:.025);
+}

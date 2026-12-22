@@ -54,7 +54,7 @@ const KID_ACTS={
 };
 const KID_SOLO={toddler:['ball','blocks','draw'],child:['ball','draw','read','puzzle','music'],teen:['ball','draw','read','puzzle','music']};
 
-function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:testClient,me:testMe}){
+function createFamily(THREE,scene,{earth,floor,collision,heights,player,approachPartner,client:testClient,me:testMe}){
     // Этот модуль даёт игроку роль родителя. Семья аккаунта остаётся у взрослых героев.
     if(typeof ResidentChoice!=='undefined'&&['elina','girl'].includes(ResidentChoice.selected))return null;
     const A=typeof Account!=='undefined'?Account:null;
@@ -275,9 +275,23 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     async function invite(uid,surname){if(!okId(uid))return;await rpc('invite_to_family',{target:uid,p_surname:safe(surname)});load();}
     async function answer(uid,yes){invitesIn.delete(uid);paint();await rpc('answer_family_invite',{other:uid,yes});load();}
     async function leave(){await rpc('leave_family',{});toast('Ты вышел(ла) из семьи');load();}
-    function hug(uid){
+    // Only the player who pressed the button approaches. Network messages
+    // never move the recipient. Recheck distance and walls on arrival.
+    let waitingHug=null;
+    function hug(uid,arrived=false){
         const p=partnerNear(uid);if(!p){toast('Подойди поближе');return;}
-        send('hug',{kind:'hug',x:player().x,z:player().z});hearts(uid);toast('🤗 Обнимашки!');joy('Обнимашки!');
+        const here=player(),dx=here.x-p.x,dz=here.z-p.z,d=Math.hypot(dx,dz);
+        if(d>.49){
+            const active=!arrived&&approachPartner?.(p.x+.395*dx/d,p.z+.395*dz/d);
+            if(active){waitingHug={uid,active,until:now()+7000};panel.close();}
+            else toast('Подойди поближе');
+            return;
+        }
+        if(d<.19||collision?.clearInteraction&&!collision.clearInteraction(here.x,here.z,p.x,p.z)){
+            toast('Подойди поближе');return;
+        }
+        if(panel.open)panel.close();
+        send('hug',{kind:'hug',x:here.x,z:here.z});hearts(uid);toast('🤗 Обнимашки!');joy('Обнимашки!');
         dispatchEvent(new CustomEvent('riverside:hug',{detail:{withUid:uid,kind:'hug',x:p.x,z:p.z}}));
         globalThis.Skills?.addXp?.('social',2);
     }
@@ -402,8 +416,14 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     const kidAge=k=>{const d=(now()-k.born)/864e5;return 'в семье '+(d<1?Math.max(1,Math.round(d*24))+' ч':Math.floor(d)+' дн.');};
 
     // Родитель что-то делает с ребёнком. Если не управляешь ребёнком сам — просишь того, кто управляет.
+    // The local parent can have only one free hand for a companion. Keep this
+    // visual link out of saves and out of the shared movement controller.
+    let companion=null;
     function act(k,a){
         if(!KID_ACTS[a]?.stages.includes(k.stage))return;
+        if((a==='walk'||a==='hug')&&k.stage!=='baby'&&!live.get(k.id)?.sleep){
+            companion={id:k.id,kind:a==='walk'?'hand':'hug',until:now()+(a==='walk'?120000:6000)};
+        }else if(companion?.id===k.id)companion=null;
         if(!isHost()){send('act',{kid:k.id,act:a});localReact(k,a);return;}
         return doAct(k,a,me);
     }
@@ -431,7 +451,11 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             line=k.stage==='baby'?pick(['Агу! 😊','*улыбается*','*тянет ручки*']):
                 like>.6?pick(['Ура! Моё любимое!','Ещё! Ещё!','Обожаю!']):
                 like>.3?pick(['Давай!','Здорово!','Мне нравится!']):pick(['Ну… ладно','Может, во что-то другое?','Хм, попробую']);
-            if(a==='walk'){L.follow={uid,until:now()+120e3};line=pick(['Пошли! Я с тобой!','А куда пойдём?']);}
+            if(a==='walk'){
+                for(const other of live.values())if(other.follow?.uid===uid)other.follow=null;
+                L.busy=null;L.path=null;L.arrive=null;L.follow={uid,until:now()+120e3};
+                line=pick(['Пошли! Я с тобой!','А куда пойдём?']);
+            }
         }else if(a==='sleep'){L.plan=null;startSleep(k,L);line=k.stage==='baby'?'*зевает*':'Спокойной ночи…';}
         else if(a==='feed')line=k.stage==='baby'?'*чмок-чмок*':pick(['Вкусно!','Спасибо!','Ням!']);
         else if(a==='hug'||a==='rock')line=k.stage==='baby'?'*улыбается*':pick(['Люблю тебя!','Обнимашки!','Тепло…']);
@@ -444,6 +468,8 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         else if(Math.random()<.25)remember(k,`${A.e} ${A.n}${nick?' с '+nick:''}`);
         habit(k,a);
         k.growth+=A.like?3:2;
+        if(a!=='walk')L.follow=null;
+        if(a==='hug'){L.path=null;L.arrive=null;}
         if(a!=='sleep'&&a!=='walk'){L.busy={act:a,until:now()+(A.run?9000:6000),face:uid};L.plan=null;}
         say(k,line);L.act=a;
         if(a==='hug'&&k.stage!=='baby')L.actor?.gesture?.('hug');
@@ -511,7 +537,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         }
         if(L.follow){
             if(t>L.follow.until){L.follow=null;say(k,'Было здорово! Пойду домой');remember(k,'🌳 Гулял'+g(k,'','а')+' вместе с родителем');}
-            else{const q=L.follow.uid===me?p:partnerPos(L.follow.uid);if(q){if(Math.hypot(q.x-L.x,q.z-L.z)>1.6)goTo(k,L,q.x+.9,q.z+.6,true);return;}}
+            else if(L.follow.uid===me||partnerPos(L.follow.uid))return;
         }
         const near=Math.hypot(p.x-home.x,p.z-home.z)<30?{uid:me,...p}:null;
         const canAsk=t>(L.askCool||0)&&!!pickParent(k,'hug',near);
@@ -562,7 +588,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     }
     function partnerPos(uid){
         const ps=typeof window.riversidePeople==='function'?window.riversidePeople():[];
-        const o=ps.find(o=>o.uid===uid);return o?{x:o.x,z:o.z}:null;
+        const o=ps.find(o=>o.uid===uid);return o?{x:o.x,z:o.z,yaw:o.yaw}:null;
     }
     function randomSpot(c,r){
         for(let i=0;i<8;i++){const a=Math.random()*Math.PI*2,d=1+Math.random()*r,x=c.x+Math.cos(a)*d,z=c.z+Math.sin(a)*d;if(!collision||collision.free(x,z,.2))return {x,z};}
@@ -674,6 +700,15 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         const t=now();
         for(let i=heartsList.length-1;i>=0;i--){const h=heartsList[i];h.s.position.y+=dt*.3;if(t>h.until){scene.remove(h.s);heartsList.splice(i,1);}}
         if(!fam)return;
+        if(waitingHug){
+            const {uid,active,until}=waitingHug;
+            if(t>until||!members.has(uid))waitingHug=null;
+            else{
+                const state=active();
+                if(state!=='moving')waitingHug=null;
+                if(state==='arrived')hug(uid,true);
+            }
+        }
         const host=isHost(),home=atHome();
         placeCrib();
         // потребности убывают у того, кто «ведёт» детей (или у любого, если дети в другом доме)
@@ -688,6 +723,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             const oldX=L.x,oldZ=L.z,wasLying=L.lying;
             if(host&&!L.remote){
                 L.think-=dt;if(L.think<=0){L.think=2+Math.random()*1.5;think(k,L);}
+                companionRoute(k,L,dt);
                 stepKid(k,L,dt);
             }else{
                 if(host)L.remote=false;
@@ -713,6 +749,29 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         }
         paintCard();
     }
+    // Refresh just the destination. Move through the existing route and
+    // collision code, never warp a child across a wall to make a pose fit.
+    function companionRoute(k,L,dt){
+        const hug=L.busy?.act==='hug'&&L.busy.until>now();
+        const uid=hug?L.busy.face:L.follow?.uid;
+        if(!uid||L.sleep||(!hug&&L.follow.until<=now()))return;
+        const q=uid===me?player():partnerPos(uid);
+        if(!q)return;
+        const yaw=q.yaw??0,c=Math.cos(yaw),s=Math.sin(yaw);
+        const offset=hug?0:.52+.05*KID_STAGES[k.stage].h;
+        const ahead=hug?.38:.05;
+        const x=q.x+offset*c-ahead*s,z=q.z-offset*s-ahead*c;
+        const d=Math.hypot(x-L.x,z-L.z);
+        if(d<.075){
+            L.path=null;
+            const turn=yaw+(hug?0:Math.PI)-L.yaw;
+            L.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*9);
+        }else if(d<1.5&&(!collision?.clearReach||collision.clearReach(L.x,L.z,x,z))){
+            L.path=[{x,z,paired:true}];L.run=!hug&&d>.39;
+        }else if((L.nextRoute||0)<=now()){
+            L.nextRoute=now()+550;goTo(k,L,x,z,true);
+        }
+    }
     function stepKid(k,L,dt){
         const S=KID_STAGES[k.stage];L.anim='idle';
         if(k.stage==='baby'){
@@ -737,7 +796,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             return;
         }
         const dx=next.x-L.x,dz=next.z-L.z,d=Math.hypot(dx,dz);
-        if(d<.15){L.path.shift();if(!L.path.length&&L.arrive){dispatchEvent(new CustomEvent('riverside:kid-arrived',{detail:{childId:k.id,label:L.arrive}}));L.arrive=null;}return;}
+        if(d<(next.paired?.03:.15)){L.path.shift();if(!L.path.length&&L.arrive){dispatchEvent(new CustomEvent('riverside:kid-arrived',{detail:{childId:k.id,label:L.arrive}}));L.arrive=null;}return;}
         const speed=S.speed*(L.run?2:1)*(k.traits.includes('active')?1.12:1),v=Math.min(d,speed*dt);
         const ox=L.x,oz=L.z;move(L,L.x+dx/d*v,L.z+dz/d*v);
         if(Math.hypot(L.x-ox,L.z-oz)<v*.2){L.stuck=(L.stuck||0)+dt;if(L.stuck>3){L.path=null;L.stuck=0;return;}}else L.stuck=0;
@@ -979,12 +1038,19 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         get surname(){return fam?.surname||'';},
         get id(){return fam?.id||null;},
         get sig(){return JSON.stringify([fam?.id,members.size,invitesIn.size,invitesOut.size]);},
+        companion(){
+            if(!companion||now()>companion.until||!fam||!atHome())return null;
+            const L=live.get(companion.id);
+            if(!L?.actor||L.sleep||L.asleep||L.lying||!L.holder?.visible)return null;
+            if(!L.remote&&(companion.kind==='hand'?L.follow?.uid!==me:L.busy?.act!=='hug'||L.busy.face!==me))return null;
+            return {actor:L.actor,kind:companion.kind};
+        },
         update,open,socialTargets,useSocialMenu(){tapToTalk=true;card.hidden=true;},
         kids:()=>Object.values(data.kids).map(k=>{const L=live.get(k.id)||{};return {id:k.id,name:k.name,sex:k.sex,stage:k.stage,ageDays:(now()-k.born)/864e5,
             x:L.x,z:L.z,busy:!!(L.busy||L.sleep||L.follow),traits:[...k.traits],likes:{...k.likes},skills:{...k.skills}};}),
         sendKid(id,{x,z,label}={}){const k=data.kids[id];if(!k||!isHost()||k.stage==='baby'||!Number.isFinite(x)||!Number.isFinite(z))return false;
-            const L=liveOf(k);L.sleep=null;L.lying=false;L.busy={act:null,until:now()+30*60e3};goTo(k,L,x,z);L.arrive=label||'point';return true;},
-        kidHome(id){const k=data.kids[id],h=homePoint();if(!k||!h)return false;const L=liveOf(k);L.busy=null;goTo(k,L,h.x,h.z);L.arrive='home';return true;},
+            const L=liveOf(k);L.follow=null;L.sleep=null;L.lying=false;L.busy={act:null,until:now()+30*60e3};goTo(k,L,x,z);L.arrive=label||'point';return true;},
+        kidHome(id){const k=data.kids[id],h=homePoint();if(!k||!h)return false;const L=liveOf(k);L.follow=null;L.busy=null;goTo(k,L,h.x,h.z);L.arrive='home';return true;},
         // для окна «Друзья»
         friendButtons(uid,nick){
             if(!me||!okId(uid))return [];
