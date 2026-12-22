@@ -145,7 +145,7 @@
         // G2: фундамент готов, а стен на нём ещё нет — теперь мигают «Стены и пол».
         const bare=ready&&(globalThis.kidGuide?.bareFoundation?.()??false);
         // T3 №13: «Снести» живёт только в разделе «Снос», «Гараж» — только в разделе «Гараж»
-        const extra=list.filter(i=>i!==base&&i!==walls&&!['removeRoom','garage'].includes(i.btn?.dataset.tool));
+        const extra=list.filter(i=>i!==base&&i!==walls&&!['removeRoom','garage'].includes(i.btn?.dataset.tool)).map(i=>i.btn?.dataset.tool==='balcony'&&ready&&!globalThis.walkEarth.balconyFits?.()?{...i,locked:true}:i);
         return [{...base,blink:!ready},{arrow:true},{...walls,locked:!ready,unlock:base,blink:bare},...extra];
     }
     // T3 №3/№4: крыша — свой раздел с картинками формы (домики) и цвета (черепица), а не скрытое окно

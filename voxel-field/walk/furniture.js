@@ -200,7 +200,7 @@ function createDoorMotion(item){
     };
 }
 
-function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild,camera,reveal}){
+function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild,camera,reveal,stepAside}){
     const kindOf=id=>furnitureOpenings[id]?'opening':stepMaterials[id]?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
     const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
     const loader=new THREE.GLTFLoader(),models=new Map(),sizes=new Map();
@@ -385,8 +385,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     }
     function buildParking(){
         const g=new THREE.Group(),w=2.6,l=5;
-        g.add(box(w,.08,l,paint(0x3d3f42,.95),0,.04,0));
-        const line=paint(0xf2f0e8,.6);for(const s of[-1,1])g.add(box(.08,.01,l,line,s*(w/2-.08),.085,0));g.add(box(w,.01,.08,line,0,.085,-l/2+.08));
+        // Асфальт и разметка нарезаны на полоски, чтобы лечь по неровной земле (drape).
+        const strip=(w,h,l,m,x,y,z)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,l,Math.ceil(w/.25),1,Math.ceil(l/.25)),m);o.position.set(x,y,z);g.add(o);};
+        strip(w,.3,l,paint(0x3d3f42,.95),0,-.06,0);
+        const line=paint(0xf2f0e8,.6);for(const s of[-1,1])strip(.08,.02,l,line,s*(w/2-.08),.09,0);strip(w,.02,.08,line,0,.09,-l/2+.08);
         const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');
         x.fillStyle='#2d5fa8';x.fillRect(0,0,128,128);x.fillStyle='#fff';x.font='bold 100px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillText('P',64,70);
         const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
@@ -573,7 +575,16 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     const onFloor=o=>kindOf(o.id)==='tabletop'&&Math.abs(o.y-floorAt(o.x,o.z))<.05;
     // Вещь целиком на одном полу: край не висит за фундаментом и не утоплен в него.
     function levelFloor(item){
-        if(item.id==='parking_pad'||item.id==='carport')return true;
+        if(parkingIds.includes(item.id)){
+            // Только на улице и не на обрыве: машина должна заехать.
+            const f=footprint(item);let low=Infinity,high=-Infinity;
+            for(const a of [-1,0,1])for(const b of [-1,-.5,0,.5,1]){
+                const x=item.x+a*f.w*f.c+b*f.d*f.s,z=item.z-a*f.w*f.s+b*f.d*f.c,y=floorAt(x,z);
+                if(earth.foundationAt(x,z))return false;
+                low=Math.min(low,y);high=Math.max(high,y);
+            }
+            return high-low<1.2;
+        }
         const f=footprint(item),w=Math.max(0,f.w-.13),d=Math.max(0,f.d-.13),mid=earth.foundationAt(item.x,item.z);
         return [[w,d],[w,-d],[-w,d],[-w,-d]].every(([a,b])=>{
             const c=earth.foundationAt(item.x+a*f.c+b*f.s,item.z-a*f.s+b*f.c);
@@ -816,7 +827,23 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(stairIds.includes(item.id)){item.valid=seatStair(item);return;}
         item.valid=!lampClash&&(kind==='ceiling'?hasCeiling(item):levelFloor(item))&&clearsWalls(item)&&!placed.some(o=>occupied(item,o));
     }
+    // Парковка лежит на земле: каждая точка асфальта поднимается или опускается вместе с ней, столбик стоит прямо.
+    function drape(item){
+        const c=Math.cos(item.rot),s=Math.sin(item.rot),rise=(x,z)=>floorAt(item.x+x*c+z*s,item.z-x*s+z*c)-item.y;
+        const pad=item.obj.children[0];
+        for(const o of pad.children){
+            const x=pad.position.x+o.position.x,z=pad.position.z+o.position.z;
+            if(o.geometry.parameters?.depthSegments===undefined||o.geometry.parameters.depthSegments<2&&o.geometry.parameters.widthSegments<2){
+                o.position.y=(o.userData.y??=o.position.y)+rise(x,z);continue;
+            }
+            if(!o.userData.flat){o.userData.flat=o.geometry.attributes.position.array.slice();const p=o.geometry.parameters;o.geometry=o.geometry.clone();o.geometry.parameters=p;}
+            const at=o.geometry.attributes.position,flat=o.userData.flat;
+            for(let i=0;i<at.count;i++)at.setY(i,flat[i*3+1]+rise(x+flat[i*3],z+flat[i*3+2]));
+            at.needsUpdate=true;o.geometry.computeVertexNormals();o.geometry.computeBoundingSphere();o.geometry.computeBoundingBox();
+        }
+    }
     function pose(item){
+        if(parkingIds.includes(item.id))drape(item);
         if(stairIds.includes(item.id))fitIndoor(item);
         if(stepMaterials[item.id])shapeSteps(item.obj.children[0],item);
         item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=1;
@@ -895,10 +922,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
                 if(placed.filter(o=>same(o,to)).length>=ends.filter(([,t])=>t&&same(t,to)).length||to.gift&&!globalThis.WalkGifts?.take(to.id))return;
                 const back={...to,obj,size:obj.userData.size};
                 if(stepMaterials[to.id])refitPorch(back);
-                pose(back);placed.push(back);root.add(obj);if(back.wall)openWall(back);save();
+                pose(back);placed.push(back);root.add(obj);if(back.wall)openWall(back);save();clearHero([back]);
             });
         }
-        save();
+        save();clearHero(work.map(w=>w.to&&w.item));
     }
 
     // ---------- ghost and selection ----------
@@ -1220,6 +1247,16 @@ body.furn-drag canvas{cursor:grabbing}
     // а не у ног жителя в снегу. Нет комнаты рядом или всё занято — как раньше, у жителя.
     function roomSpot(item,c){
         if(stepMaterials[item.id]||railingIds.includes(item.id))return null;
+        if(parkingIds.includes(item.id)){
+            // Парковка — рядом с домом на улице, а не красная посреди комнаты.
+            const keep={x:item.x,z:item.z},dry=(x,z)=>!earth.dirtRoad?.(x,z)&&(!earth.workable||earth.workable(Math.round(x),Math.round(z)));
+            for(let r=0;r<=16;r++)for(let i=0;i<(r?16:1);i++){
+                const x=c.x+Math.sin(i*Math.PI/8)*r,z=c.z+Math.cos(i*Math.PI/8)*r;
+                arrange(item,x,z);
+                if(item.valid&&mineAt(item)&&[[0,0],[-1,-2],[1,-2],[-1,2],[1,2]].every(([a,b])=>dry(item.x+a,item.z+b)))return {x,z};
+            }
+            Object.assign(item,keep);return null;
+        }
         // не ставим новую вещь вплотную к двери — иначе диван закрывает вход
         const doors=placed.filter(p=>p.id?.startsWith('door'));
         const atDoor=(x,z)=>doors.some(d=>Math.hypot(d.x-x,d.z-z)<1.6);
@@ -1320,6 +1357,11 @@ body.furn-drag canvas{cursor:grabbing}
     // (homestead.js / land.js). В гостях можно сидеть, спать и пользоваться вещами (object-acts.js).
     const mineAt=item=>globalThis.landFurnitureOk?globalThis.landFurnitureOk(item.x,item.z):!globalThis.landOwns||globalThis.landOwns(Math.round(item.x),Math.round(item.z));
     const foreign='🔒 Это чужой дом. Здесь можно гостить, но вещи переставляет хозяин.';
+    // Вещь встала прямо на жителя: он отходит рядом, а не остаётся внутри дивана.
+    function clearHero(items){
+        const c=focusPoint(),body={x:c.x,z:c.z,w:.2,d:.2,c:1,s:0};
+        if(items.some(o=>o?.size&&['free','wallBack'].includes(kindOf(o.id))&&o.size.y>.2&&!stairIds.includes(o.id)&&!parkingIds.includes(o.id)&&overlaps(footprint(o),body,0)))stepAside?.();
+    }
     function place(){
         if(!ghost?.obj)return;
         if(stepMaterials[ghost.id]){
@@ -1351,7 +1393,7 @@ body.furn-drag canvas{cursor:grabbing}
             if(item.gift)globalThis.WalkGifts?.add(item.id);else if(price)earth.pay(-price);
             finish();message('Покупка не сохранилась.');return;
         }
-        remember([item,...riders.map(r=>r.o)].map((o,i)=>[before[i],record(o)]),price);
+        remember([item,...riders.map(r=>r.o)].map((o,i)=>[before[i],record(o)]),price);clearHero([item]);
         globalThis.GameAudio?.placement(true);
         selected=null;bar.hidden=true;
         if(!shelfBack())finish();
@@ -1383,7 +1425,7 @@ body.furn-drag canvas{cursor:grabbing}
         if(held){refreshGhost();return;}
         if(!ok){Object.assign(target,was);message('Для поворота не хватает места.');}
         pose(target);if(ok)carry(target,riders);
-        save();if(ok)remember([[was,record(target)],...riders.map(r=>[r.was,record(r.o)])]);
+        save();if(ok){remember([[was,record(target)],...riders.map(r=>[r.was,record(r.o)])]);clearHero([target]);}
     }
     bar.onclick=e=>{
         const k=e.target.closest('button')?.dataset.f;if(!k)return;
@@ -1583,7 +1625,7 @@ body.furn-drag canvas{cursor:grabbing}
         }else message('');
         if(item.wall)openWall(item);
         reveal?.(item);save();
-        remember([[was,record(item)],...(riders||[]).map(r=>[r.was,record(r.o)])]);
+        remember([[was,record(item)],...(riders||[]).map(r=>[r.was,record(r.o)])]);clearHero([item]);
     }
     // Raycaster also hits invisible meshes, including the full door above a cutaway.
     function visibleHit(hit){
