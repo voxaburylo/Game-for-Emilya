@@ -16,6 +16,7 @@ const Account=(()=>{
     const params=new URLSearchParams(location.search);
     const usable=typeof supabase!=='undefined'&&params.get('online')!=='0';
     const client=usable?supabase.createClient(ACCOUNT_URL,ACCOUNT_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'riverside.account'},
+        ...(globalThis.Calm?{global:{fetch:Calm.fetch}}:{}),
         realtime:{params:{eventsPerSecond:20}}}):null;
     let user=null,nick='';
     const GUEST='riverside.account.guest';
@@ -33,9 +34,15 @@ const Account=(()=>{
         nick=res?.data?.nick||user.user_metadata?.nick||cleanNick(localStorage.getItem('riverside.nick'))||'';
         globalThis.ukKeep?.(nick);
     }
-    async function signIn(n,password){
-        const {data,error}=await client.auth.signInWithPassword({email:await mailFor(n),password});
+    // Много детей входят разом (класс за одним адресом): ждём очереди сами, а не показываем ошибку.
+    // turn — {waiting(да), cancelled()} от окна входа.
+    const inTurn=(job,turn)=>globalThis.Calm?Calm.queue(job,turn):job(0);
+    const crowd=()=>new Error('Сейчас заходит очень много игроков. Подожди минутку и нажми ещё раз.');
+    async function signIn(n,password,turn){
+        const email=await mailFor(n);
+        const {data,error}=await inTurn(()=>client.auth.signInWithPassword({email,password}),turn);
         if(error){
+            if(error.status===429||error.status>=500)throw crowd();
             if(error.code==='user_banned')throw new Error('Вход заблокирован. Обратись к создателю игры.');
             if(!/invalid/i.test(error.message))throw new Error('Не получилось войти. Проверь интернет.');
             // Подсказка: такого ника нет (и какой похож) или ник есть, а пароль другой (supabase/login-help.sql).
@@ -44,20 +51,30 @@ const Account=(()=>{
             if(hint&&hint.exists)throw Object.assign(new Error('Ник верный, а пароль не подходит. Проверь раскладку и большие буквы (нажми 👁, чтобы увидеть пароль).'),{code:'badpass'});
             throw new Error('Неверный ник или пароль');
         }
+        // Пока ждали, ребёнок нажал «Играть без аккаунта»: вход уже не нужен.
+        if(turn?.cancelled?.()){await client.auth.signOut({scope:'local'}).catch(()=>{});throw new Error('');}
         user=data.user;await loadProfile();
     }
     async function nickHint(n){
         try{const {data,error}=await client.rpc('nick_hint',{p_nick:cleanNick(n)});return error?null:data;}catch{return null;}
     }
-    async function signUp(n,password){
-        let res;
-        try{res=await client.functions.invoke('signup',{body:{nick:cleanNick(n),password}});}
+    async function signUp(n,password,turn){
+        let res,tries=0;
+        try{res=await inTurn(async()=>{
+            tries++;
+            const r=await client.functions.invoke('signup',{body:{nick:cleanNick(n),password}});
+            if(r.error)r.error.status=r.error.context?.status;
+            return r;
+        },turn);}
         catch{throw new Error('Не получилось создать аккаунт. Проверь интернет.');}
         if(res.error){
             let msg='';try{msg=(await res.error.context?.json())?.error||'';}catch{}
+            // Прошлая попытка могла создать аккаунт, а ответ не дойти: тогда ник занят нами же.
+            if(tries>1&&/занят/.test(msg)){try{return await signIn(n,password,turn);}catch{}}
+            if(res.error.status===429||res.error.status>=500)throw crowd();
             throw Object.assign(new Error(msg||'Не получилось создать аккаунт. Проверь интернет.'),{code:/занят/.test(msg)?'taken':''});
         }
-        await signIn(n,password);
+        await signIn(n,password,turn);
     }
     async function signOut(automatic=false){
         // Перед выходом отдаём серверу всё, что ещё не ушло (ждём не дольше 4 с).
@@ -148,11 +165,18 @@ const Account=(()=>{
             const nickField=field('Ник',nickInput,'👤');
             const left=Object.assign(document.createElement('div'),{className:'acc-col'}),right=Object.assign(document.createElement('div'),{className:'acc-col'});
             left.append(tabs,nickField,passField,repeat);right.append(note,error,fix,go,forgot,forgotText,guest);if(globalThis.Safety)right.append(globalThis.Safety.links());
+            // Очередь на вход: картинка вместо ошибки. «Играть без аккаунта» при этом работает.
+            const line=document.createElement('div');line.className='account-line kid-emoji';line.hidden=true;line.setAttribute('role','img');
+            line.setAttribute('aria-label','Сейчас заходит много игроков. Подожди, игра войдёт сама');
+            for(const c of ['🧒','👦','👧','🚪','🏡'])line.append(Object.assign(document.createElement('span'),{textContent:c}));
+            error.after(line);
             form.append(title,left,right);
             box.append(form);document.body.append(box);box.showModal();
             box.addEventListener('cancel',e=>e.preventDefault());
+            let gone=false;
+            const turn={waiting:on=>{line.hidden=!on;guest.disabled=!on;},cancelled:()=>gone};
             function paint(){
-                const up=mode==='up';
+                const up=mode==='up';line.hidden=true;
                 title.textContent=up?'Новый аккаунт':'Вход в игру';
                 tabIn.setAttribute('aria-selected',String(!up));tabUp.setAttribute('aria-selected',String(up));
                 repeat.hidden=!up;pass2.required=up;pass.autocomplete=up?'new-password':'current-password';
@@ -164,7 +188,7 @@ const Account=(()=>{
             }
             tabIn.onclick=()=>{mode='in';paint();};tabUp.onclick=()=>{mode='up';paint();};
             // Гость: запоминаем выбор, чтобы при следующем запуске окно входа не появлялось снова (T1, 21.12).
-            guest.onclick=()=>{try{localStorage.setItem(GUEST,'1');}catch{}box.close();box.remove();resolve(false);};
+            guest.onclick=()=>{gone=true;try{localStorage.setItem(GUEST,'1');}catch{}box.close();box.remove();resolve(false);};
             form.onsubmit=async e=>{
                 e.preventDefault();error.textContent='';
                 const n=cleanNick(nickInput.value);
@@ -174,10 +198,11 @@ const Account=(()=>{
                 if(mode==='up'&&globalThis.Safety?.bad(n)){error.textContent='Этот ник не подходит. Придумай другой: без грубых слов, фамилии и номеров.';return;}
                 forgot.disabled=guest.disabled=tabIn.disabled=tabUp.disabled=go.disabled=true;go.textContent='⏳';fix.innerHTML='';
                 try{
-                    if(mode==='up')await signUp(n,pass.value);else await signIn(n,pass.value);
+                    if(mode==='up')await signUp(n,pass.value,turn);else await signIn(n,pass.value,turn);
+                    if(gone)return;
                     try{localStorage.setItem('riverside.account.known','1');localStorage.removeItem(GUEST);}catch{}
                     box.close();box.remove();resolve(true);
-                }catch(err){forgot.disabled=guest.disabled=tabIn.disabled=tabUp.disabled=go.disabled=false;paint();showError(err,n);}
+                }catch(err){if(gone)return;forgot.disabled=guest.disabled=tabIn.disabled=tabUp.disabled=go.disabled=false;paint();showError(err,n);}
             };
             paint();
         });
@@ -229,6 +254,11 @@ html body .account-box button.account-guest:not(.account-forgot){display:flex;al
 .account-box .account-eye{flex:0 0 44px;width:44px;max-width:44px;min-height:40px;padding:0;margin:0;border:0!important;border-radius:10px;background:#eef2ea!important;box-shadow:none!important;font-size:20px;line-height:1;cursor:pointer}
 .account-box input{min-height:42px;border-radius:10px;border:1px solid #cfd6c6;padding:0 12px;font:16px system-ui}
 .account-note{font-size:13px;color:#5b6a60;margin:4px 0 8px}.account-note[hidden]{display:none}
+.account-line{display:flex;justify-content:center;gap:6px;margin:4px 0 10px;font-size:34px;line-height:1.2}.account-line[hidden]{display:none}
+.account-line span{animation:acc-line 1.4s ease-in-out infinite}.account-line span:nth-child(2){animation-delay:.2s}.account-line span:nth-child(3){animation-delay:.4s}
+.account-line span:nth-child(n+4){animation:none}
+@keyframes acc-line{0%,60%,100%{transform:none}30%{transform:translateY(-8px)}}
+@media (prefers-reduced-motion:reduce){.account-line span{animation:none}}
 .account-error{color:#b3352a;font-weight:600;min-height:1.2em;margin:4px 0 8px}
 .account-box button[type=submit]{width:100%}
 .account-fix{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.account-fix:empty{display:none}

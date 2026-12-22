@@ -57,6 +57,8 @@ Deno.serve(async (req) => {
   if (error || !data.user) {
     const busy = /already|registered|exists/i.test(error?.message ?? "");
     console.error("signup", error?.message);
+    // Many children at once: the game waits a little and repeats the same request by itself.
+    if (error?.status === 429 || (error?.status ?? 0) >= 500 && !busy) return answer(503, { error: "Сейчас заходит очень много игроков. Подожди минутку и нажми ещё раз." });
     return answer(busy ? 409 : 500, { error: busy ? "Такой ник уже занят. Придумай другой." : "Не получилось создать аккаунт" });
   }
   const { error: profileError } = await admin.from("profiles").insert({ id: data.user.id, nick });

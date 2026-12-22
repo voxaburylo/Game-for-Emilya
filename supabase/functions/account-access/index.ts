@@ -34,6 +34,10 @@ const auth = {
         // Never sign the shared service client into a player's session.
         const check = createClient(url,env('SUPABASE_ANON_KEY'),options);
         const {data,error} = await check.auth.signInWithPassword({email:user.email,password});
+        // Supabase Auth counts this function's own address, so other players can use up its limit.
+        // That is not a wrong password.
+        if (error?.status === 429) throw new AccessError('wait',429);
+        if (error && (error.status || 0) >= 500) throw error;
         if (error || !data.session) return false;
         const result = data.user.id === user.id;
         await check.auth.signOut({scope:'local'});

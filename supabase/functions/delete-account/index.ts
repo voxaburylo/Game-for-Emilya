@@ -36,6 +36,8 @@ Deno.serve(async (req) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
   const { data: signed, error: passError } = await check.auth.signInWithPassword({ email: user.email, password });
+  // The password limit of Supabase Auth counts this function's address, not the player's.
+  if (passError?.status === 429 || (passError?.status ?? 0) >= 500) return answer(503, { error: "Сейчас заходит очень много игроков. Подожди минутку и нажми ещё раз." });
   if (passError || signed.user?.id !== user.id) return answer(403, { error: "Пароль не подходит" });
 
   // Tables without a foreign key to auth.users.
