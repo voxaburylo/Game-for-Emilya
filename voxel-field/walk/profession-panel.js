@@ -151,7 +151,7 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
         }
         if(id==='doctor'&&v.stage==='receive'&&j.field&&!services.busy)html+=button('crew','🚑 Встретить бригаду в мире','tr-soft');
         if(j)html+=button('leave','Отменить заказ','tr-link');
-        if(!j)html+='<small>За каждый выполненный заказ до 10-го уровня открывается новая способность.</small>';
+        if(!j)html+='<small>С каждым новым уровнем открывается новая способность.</small>';
         return html+'</section>';
     }
     function draw(note=''){
