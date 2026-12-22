@@ -2448,7 +2448,8 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
     const lockers=createLockers({plan:cityPlan,jobs:oddJobs,height:ground,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
-    const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    const services=createServices(THREE,scene,{city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
             busy:()=>garden.enabled||garden.building||tractor.driving||ride.riding||acts.acting||fishing.cast||social.open,
@@ -2617,14 +2618,7 @@ ${bedLight('terrainPoint.y')}
     const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,collision,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
     wildlife.setPantry(id=>earth.quantity(id));
     // Косули приходят к грядкам без забора (wildlife.js): только с подросшим урожаем.
-    wildlife.setGarden({
-        beds(){
-            const out=[];
-            for(const b of earth.beds.values())if(b.crop&&!b.dead&&b.covered&&earth.growth(b)>=.4&&!farm.fenced(b.x,b.z))out.push({x:b.x,z:b.z,crop:b.crop});
-            return out;
-        },
-        eat:b=>earth.graze(b.x,b.z)
-    });
+    wildlife.setGarden(farmGarden(earth,farm));
     const canvas=renderer.domElement;
     function fieldPoint(e){
         const r=canvas.getBoundingClientRect();
@@ -3094,7 +3088,7 @@ ${bedLight('terrainPoint.y')}
         blocked:(inputOnly=false)=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||(!inputOnly&&!!globalThis.RaceTrack?.hold),
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     // Автодром на «Дальних лугах»: трассы, ворота, светофор, заезд на время и призрак (race-track.js).
-    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{ground,texture,collision,autos,earth,riverLevel,
+    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{tyres:tractor.tyres,ground,texture,collision,autos,earth,riverLevel,
         onFoot(){if(ride.riding&&!ride.boarding.state)ride.dismount('',true);else if(tractor.driving)tractor.onExit?.(tractor.exit());}}):null;
     globalThis.RaceTrack=raceTrack;
     globalThis.walkAutos=autos;   // для проверки
@@ -3816,7 +3810,16 @@ ${bedLight('terrainPoint.y')}
     const lastDraw=performance.now();gpuWarm.draw();gpuWarm.report(performance.now()-lastDraw);
     window.walkDiagnostics?.mark?.(5);
     let farOff=false;try{farOff=localStorage.getItem('far-memory')==='off';}catch{}
-    const farMemory=globalThis.farMemory=farOff||typeof createFarMemory!=='function'?null:createFarMemory(THREE,renderer,scene,camera);
+    let travelVeil=null;
+    const farMemory=globalThis.farMemory=farOff||typeof createFarMemory!=='function'?null:createFarMemory(THREE,renderer,scene,camera,{veil:on=>{
+        // Дымка после мгновенного переноса: под кнопками, касаний не ловит.
+        if(!on&&!travelVeil)return;
+        if(!travelVeil){
+            travelVeil=document.createElement('div');travelVeil.id='travel-veil';travelVeil.setAttribute('aria-hidden','true');
+            canvas.after(travelVeil);
+        }
+        travelVeil.classList.toggle('on',on);
+    }});
     globalThis.prepareForScreen=async o=>{await farMemory?.restore(o);return prepareObject(renderer,scene,camera,o);};
     if(lost)return;
     gpuWarm.start();

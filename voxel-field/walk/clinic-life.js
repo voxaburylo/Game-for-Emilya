@@ -49,13 +49,16 @@ function clinicRounds(c,rand=Math.random,{absent=[]}={}){
     const faceTo=(a,q)=>{a.yaw=Math.atan2(a.x-q.x,a.z-q.z);};
     function leave(p){
         p.state='leave';p.progress=null;
-        go(p,p.kind==='bed'?[bedStand,hall,door]:[c.exam,hall,door]);
+        go(p,p.kind==='bed'?[bedStand,hall,door]:[hall,door]);
     }
     function step(dt,{hold=false}={}){
         const d=doctor;
         // Игрок у врача: очередь ждёт, начатый осмотр пациента заканчивается.
         if(hold){
-            for(const p of patients)if(p.state==='toExam'||p.state==='exam'){p.icon='😊';leave(p);}
+            for(const p of patients)if(p.state==='toExam'||p.state==='wait'||p.state==='exam'){
+                p.state='enter';p.progress=null;
+                go(p,[front(p),c.seats[p.seat]]);
+            }
             if(d.state==='exam'){d.state='desk';d.progress=null;d.patient=null;d.timer=span(T.rest);}
         }
         for(const p of patients){

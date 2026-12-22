@@ -19,7 +19,7 @@ function card(){
     }};
     return renderer;
 }
-function setup({ktx=false}={}){
+function setup({ktx=false,veil}={}){
     const timers=[];
     class KTX2Loader{_createTexture(){
         const mips=[256,128,64,32].map(n=>({data:new Uint8Array(n).fill(n%251),width:n,height:n}));
@@ -32,7 +32,7 @@ function setup({ktx=false}={}){
     const renderer=card(),scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(52,1,.1,175);
     scene.fog=new THREE.Fog(0,44,63);
     let clock=0;
-    const far=ctx.make(T,renderer,scene,camera,{now:()=>clock});
+    const far=ctx.make(T,renderer,scene,camera,{now:()=>clock,veil});
     const walk=async(x,rounds=4)=>{
         camera.position.set(x,2,0);
         for(let i=0;i<rounds*3;i++){clock+=16;far.update({x,z:0});await wait();}
@@ -131,4 +131,65 @@ test('новая вещь с мелкой картинкой перед пока
     assert.equal(t.image.width,64);
     await far.restore(new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({map:t})));
     assert.equal(t.image.width,256);
+});
+
+test('после мгновенного переноса первым возвращается то, что у героя, а не за дымкой',async()=>{
+    const {renderer,scene,walk}=setup(),near=[],away=[];
+    for(let i=0;i<12;i++){const t=picture();away.push(t);thing(scene,150,t);}
+    for(let i=0;i<4;i++){const t=picture();near.push(t);thing(scene,2,t);}
+    for(const t of [...away,...near])renderer.initTexture(t);
+    await walk(600);
+    assert.ok([...away,...near].every(t=>!renderer.properties.get(t).__webglTexture));
+    renderer.uploads.length=0;
+    await walk(0,1);
+    assert.ok(near.every(t=>renderer.properties.get(t).__webglTexture),'всё рядом вернулось за три кадра');
+    assert.deepEqual(new Set(renderer.uploads.slice(0,4).map(([t])=>t)),new Set(near));
+});
+
+test('герой уехал раньше, чем дошла очередь: картинку не возвращаем зря',async()=>{
+    const {renderer,scene,walk}=setup(),all=[];
+    for(let i=0;i<40;i++){const t=picture();all.push(t);thing(scene,0,t);}
+    for(const t of all)renderer.initTexture(t);
+    await walk(600);
+    renderer.uploads.length=0;
+    await walk(150,1);await walk(600,6);
+    assert.ok(renderer.uploads.length<40,'вернулось '+renderer.uploads.length);
+    assert.ok(all.every(t=>!renderer.properties.get(t).__webglTexture));
+});
+
+test('повторная загрузка модели: видеокарта не получает пустую картинку',async()=>{
+    const {T,timers,loader,renderer}=setup({ktx:true});
+    const t=await loader._createTexture(new Uint8Array(8).buffer),held=x=>!!renderer.properties.get(x).__webglTexture;
+    renderer.initTexture(t);timers.splice(0).forEach(f=>f());
+    const copy=t.clone();
+    assert.equal(T.TextureRelease.blank(copy,held),false,'картинка ещё в видеокарте: распаковывать незачем');
+    t.dispose();
+    assert.equal(T.TextureRelease.blank(copy,held),true);
+    await T.TextureRelease.ready(copy);
+    assert.equal(T.TextureRelease.blank(copy,held),false);
+    assert.equal(copy.mipmaps[0].data[0],256%251);
+});
+
+test('дымка после переноса: держится, пока ближнее мелкое, и сама уходит',async()=>{
+    const seen=[],{renderer,scene,far,walk,timers,loader,T}=setup({ktx:true,veil:on=>seen.push(on)});
+    const t=await loader._createTexture(new Uint8Array(8).buffer);thing(scene,0,t);
+    renderer.initTexture(t);timers.splice(0).forEach(f=>f());
+    await walk(200);
+    assert.ok(!seen.includes(true),'на новом месте всё готово: дымка не мигает');
+    let open;const grow=T.TextureRelease.grow;
+    T.TextureRelease.grow=g=>new Promise(r=>{open=r;}).then(()=>grow(g));
+    await walk(0,1);
+    assert.equal(seen.at(-1),true);assert.equal(t.image.width,64);
+    open();await wait();await walk(0,1);
+    assert.equal(seen.at(-1),false);assert.equal(t.image.width,256);
+});
+
+test('дымка уходит не позже 2,5 с, даже если картинка так и не пришла',async()=>{
+    const seen=[],{renderer,scene,walk,timers,loader,T}=setup({ktx:true,veil:on=>seen.push(on)});
+    const t=await loader._createTexture(new Uint8Array(8).buffer);thing(scene,0,t);
+    renderer.initTexture(t);timers.splice(0).forEach(f=>f());
+    await walk(200);
+    T.TextureRelease.grow=()=>new Promise(()=>{});
+    await walk(0,10);assert.equal(seen.at(-1),true);
+    await walk(0,50);assert.equal(seen.at(-1),false);
 });

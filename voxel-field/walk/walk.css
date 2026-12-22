@@ -232,3 +232,7 @@ img{-webkit-user-drag:none}
 #life-hud #action-list button[data-scope=some]::after{background:linear-gradient(#7a4a2a,#7a4a2a) 1px 12px/21px 9px no-repeat,linear-gradient(#7a4a2a,#7a4a2a) 1px 23px/10px 10px no-repeat,
     linear-gradient(90deg,#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,linear-gradient(#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,#cfc6b2}
 #life-hud #action-list button[data-scope=all]::after{background:linear-gradient(90deg,#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,linear-gradient(#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,#7a4a2a}
+
+/* Лёгкая дымка после мгновенного переноса, пока ближние картинки распаковываются (far-memory.js). */
+#travel-veil{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 45%,#f3f7f8ee,#cfdde4);opacity:0;transition:opacity .45s ease}
+#travel-veil.on{opacity:1;transition:none}
