@@ -45,7 +45,10 @@ const furnitureKinds={
         'vintage_grandfather_clock_01','scandinavian_masonry_heater','gallinera_table'],
     wallHang:[...Object.keys(curtainColors),'fancy_picture_frame_01','hanging_picture_frame_02','wall_clock','ornate_mirror_01'],
     ceiling:['Chandelier_01','modern_ceiling_lamp_01'],
-    tabletop:['Television_01','vintage_microwave','desk_lamp_arm_01','vintage_oil_lamp'],
+    tabletop:['Television_01','vintage_microwave','desk_lamp_arm_01','vintage_oil_lamp',
+        // Вещи с городского рынка (market.js)
+        'lambis_shell','Ukulele_01','concrete_cat_statue','dutch_ship_medium','carved_wooden_elephant','mantel_clock_01','bronze_whale_statue',
+        'chess_set','horse_statue_01','bronze_shark_statue','ceramic_vase_02','ceramic_vase_04','jug_01','brass_vase_02','wooden_lantern_01','tea_set_01','potted_plant_04'],
 };
 const furnitureOpenings={ // span in wall sections, opening from/to height above the floor
     door_oak_panel:{span:1,bottom:0,top:2.15},door_white_panel:{span:1,bottom:0,top:2.15},door_green_front:{span:1,bottom:0,top:2.15},
@@ -933,6 +936,7 @@ body.furn-drag canvas{cursor:grabbing}
         if(stairIds.includes(id))return 120;
         if(railingIds.includes(id))return 12;
         const it=catalog.find(c=>c.id===id);
+        if(it?.market)return 0;   // уже куплено на городском рынке (market.js)
         return it?furniturePrices[typeOf(it)]??40:40;
     }
     // While a door or window is being placed, the wall already gets its hole, so the
@@ -1573,7 +1577,7 @@ body.furn-drag canvas{cursor:grabbing}
     function roomsOf(it){return it.rooms||[it.cat];}
     function byOrder(a,b){return (a.order??1e9)-(b.order??1e9);}
     // Вещи одного раздела (комнаты, «Свет», «Декор», «Питомцы»…) по порядку.
-    function inSection(sec){return catalog.filter(c=>!(c.cat in build)&&roomsOf(c).includes(sec)).sort(byOrder);}
+    function inSection(sec){return catalog.filter(c=>!(c.cat in build)&&roomsOf(c).includes(sec)&&(!c.market||globalThis.CityMarket?.owned(c.id))).sort(byOrder);}
     const shelf=document.createElement('div');shelf.id='furn-shelf';shelf.hidden=true;
     document.body.append(shelf);
     let shopping=false;

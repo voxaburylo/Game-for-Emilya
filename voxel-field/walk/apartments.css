@@ -1,0 +1,68 @@
+/* Многоэтажки: затемнение, лифт, квартиры, соседи, полка с мебелью. */
+.apt-fade{position:fixed;inset:0;z-index:40;background:#14181a;opacity:0;pointer-events:none;transition:opacity .16s}
+.apt-fade.on{opacity:1;pointer-events:auto}
+.apt-sign{position:fixed;left:50%;top:38%;z-index:60;transform:translate(-50%,-50%);display:flex;align-items:center;gap:6px;padding:12px 20px;border-radius:22px;background:#fbfaf3;
+  box-shadow:0 8px 30px #0005;font:800 40px/1 var(--ui-font,system-ui);color:var(--ui-primary,#2f7a52);pointer-events:none}
+.apt-sign[hidden]{display:none}
+.apt-sign img{width:56px;height:56px;object-fit:contain}
+.apt-dialog{border:0;border-radius:24px;padding:18px;background:#fbfaf3;color:#24302a;box-shadow:0 14px 50px #0006;max-width:min(94vw,440px);max-height:88dvh;overflow:auto;box-sizing:border-box;font-family:var(--ui-font,system-ui)}
+.apt-dialog::backdrop{background:#0006}
+.apt-dialog button{font-family:inherit;touch-action:manipulation}
+.apt-x{position:absolute;right:10px;top:10px;z-index:2;width:46px;height:46px;min-height:0;padding:0;border:0;border-radius:50%;background:#fff;box-shadow:0 2px 8px #0003;display:grid;place-items:center;color:#24302a}
+.apt-x svg{width:24px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round}
+.apt-lift .apt-body{display:grid;gap:7px;padding-right:54px;min-width:230px}
+.apt-lift [data-floor]{display:flex;align-items:center;gap:12px;min-height:54px;padding:4px 14px 4px 5px;border:2px solid #d8ddd6;border-radius:28px;background:#fff;color:inherit}
+.apt-lift [data-floor] b{flex:0 0 44px;height:44px;border-radius:50%;background:#dfe4e2;display:grid;place-items:center;font-size:23px}
+.apt-lift [aria-current] {border-color:var(--ui-primary,#2f7a52)}
+.apt-lift [aria-current] b{background:var(--ui-primary,#2f7a52);color:#fff}
+.apt-lift span{display:flex;align-items:center;gap:8px}
+.apt-lift img{width:34px;height:34px;object-fit:contain}
+.apt-need,.apt-look{position:relative;display:inline-flex}
+.apt-lift .apt-need::after{content:'';position:absolute;right:-6px;bottom:-4px;width:18px;height:18px;border-radius:50%;background:#fff url("../ui/toys/cheer.webp") center/14px no-repeat;border:1.5px solid #2f7a52}
+.apt-lift .apt-look{animation:apt-bob 1s ease-in-out infinite alternate}
+@keyframes apt-bob{to{transform:translateY(-4px)}}
+@media (prefers-reduced-motion:reduce){.apt-lift .apt-look{animation:none}}
+.apt-photo{display:block;width:100%;aspect-ratio:3/2;object-fit:cover;border-radius:16px;background:#e6e9e2}
+.apt-size{display:flex;align-items:center;gap:5px;margin:10px 2px}
+.apt-size i{width:26px;height:26px;border-radius:7px;background:var(--ui-primary-soft,#e1f0e3);border:2px solid var(--ui-primary,#2f7a52);box-sizing:border-box}
+.apt-size b{margin-left:auto;min-width:36px;height:36px;border-radius:18px;background:#14181a;color:#ff8a3d;display:grid;place-items:center;font-size:21px}
+.apt-tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.apt-tiles .ui-tile{width:100%;min-width:0}
+@media (max-width:430px){.apt-tiles{grid-template-columns:repeat(2,1fr)}}
+.apt-talk .apt-body,.apt-gift .apt-body{display:grid;justify-items:center;gap:14px;padding:4px 30px}
+.apt-who{display:flex;align-items:center;gap:12px}
+.apt-who>img{width:84px;height:84px;border-radius:50%;object-fit:cover;object-position:50% 12%;border:3px solid #fff;box-shadow:0 2px 8px #0003}
+.apt-hearts{display:flex;flex-wrap:wrap;align-items:center;gap:3px;max-width:150px}
+.apt-hearts i{width:20px;height:20px;background:url("icons/pics/heart.webp") center/contain no-repeat;filter:grayscale(1) opacity(.3)}
+.apt-hearts i.on{filter:none}
+.apt-hearts img{width:30px;height:30px}
+.apt-ask{display:flex;align-items:center;gap:12px;font-size:32px}
+.apt-ask img{width:92px;height:92px;object-fit:contain}
+.apt-yes{display:flex;align-items:center;justify-content:center;gap:10px;min-width:150px;min-height:66px;padding:6px 22px;border:0;border-radius:33px;background:var(--ui-primary,#2f7a52);color:#fff;font-size:22px;font-weight:800}
+.apt-yes>img{width:46px;height:46px;object-fit:contain}
+.apt-yes:disabled{background:#c9cfc9;filter:grayscale(.8)}
+.apt-coin{display:inline-flex;align-items:center;gap:4px}
+.apt-coin img{width:26px;height:26px}
+.apt-furnish{position:fixed;right:16px;top:50%;z-index:7;width:74px;height:74px;min-height:0;padding:4px;border:3px solid #2f7a52;border-radius:50%;background:#fbfaf3;box-shadow:0 4px 14px #0005;touch-action:manipulation}
+.apt-furnish[hidden]{display:none}
+.apt-furnish img{width:100%;height:100%;object-fit:contain;border-radius:50%}
+.apt-furnish i{position:absolute;right:-6px;bottom:-4px;width:30px;height:30px;border-radius:50%;background:#2f7a52;color:#fff;display:grid;place-items:center}
+.apt-furnish i svg{width:18px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linejoin:round}
+#flat-shelf{position:fixed;left:50%;bottom:0;z-index:12;transform:translateX(-50%);width:min(100vw,900px);box-sizing:border-box;padding:8px 10px calc(10px + env(safe-area-inset-bottom));background:#fbfaf3;border-radius:22px 22px 0 0;box-shadow:0 -6px 24px #0004;touch-action:manipulation}
+#flat-shelf[hidden]{display:none}
+.flat-tools{position:absolute;right:12px;bottom:calc(100% + 10px);display:flex;gap:10px}
+.flat-tools button{position:relative;width:62px;height:62px;min-height:0;padding:0;border:3px solid #fff;border-radius:50%;background:#fbfaf3;color:#24302a;box-shadow:0 4px 14px #0005;display:grid;place-items:center}
+.flat-tools svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+.flat-tools .sell{color:#b8402c}
+.flat-tools .done{background:#2f7a52;color:#fff}
+.flat-tools button:disabled{opacity:.45}
+.flat-tools b{position:absolute;left:50%;top:100%;transform:translate(-50%,-8px);display:flex;align-items:center;gap:2px;padding:0 7px;border-radius:99px;background:#fff;color:#24302a;font:800 13px/20px var(--ui-font,system-ui);box-shadow:0 2px 6px #0003}
+.flat-tools b:empty{display:none}
+.flat-tools b img{width:16px;height:16px}
+.flat-tabs,.flat-goods{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;overscroll-behavior:contain}
+.flat-tabs{margin-bottom:8px}
+.flat-tabs button{flex:0 0 56px;height:52px;min-height:0;padding:3px;border:2px solid transparent;border-radius:14px;background:#eceee6}
+.flat-tabs button[aria-selected=true]{border-color:#2f7a52;background:#fff}
+.flat-tabs img{width:100%;height:100%;object-fit:contain}
+.flat-goods .ui-tile{flex:0 0 auto}
+body.flat-editing :is(#life-menu,#gardening,.world-pin,#jump,#flat-exit){visibility:hidden}

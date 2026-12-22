@@ -18,7 +18,7 @@ import threading, functools, sys, shutil, base64, json, os
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'sets', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild', 'album']
+GROUPS = ['furniture', 'sets', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild', 'park', 'album']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -166,6 +166,7 @@ async (group)=>{
       L.push({id:'hen',name:'Курица',old:null,make:async()=>{const h=P.hen(0);for(let k=0;k<40&&!h.children.length;k++)await new Promise(r=>setTimeout(r,50));return h;}});
   }
   // Лес (mushrooms.js): грибы той же модели и фактуры; мухомор ещё и перечёркнутый — «не трогать».
+  if(group==='park')for(const id of iconPark.ids)L.push({id,name:id,old:null,make:()=>iconPark.make(id)});
   if(group==='wild'){
       const shroom=k=>{const m=new T.Mesh(mushroomGeometry(T,k),mushroomMaterial(T,k));m.scale.setScalar(mushroomKinds[k].size);return m;};
       for(const k of ['porcini','amanita'])L.push({id:k,name:mushroomKinds[k].name,old:'walk/models/harvest-'+(k==='amanita'?'porcini':k)+'.png',make:async()=>shroom(k)});
@@ -248,6 +249,7 @@ with sync_playwright() as pw:
     p.wait_for_timeout(3000); frames(5)
     p.add_script_tag(path=str(ROOT / 'tools' / 'icon-studio' / 'studio.js'))
     p.add_script_tag(path=str(ROOT / 'tools' / 'icon-studio' / 'scenes.js'))
+    p.add_script_tag(path=str(ROOT / 'tools' / 'icon-studio' / 'park.js'))
     ev('()=>{window.__icons=[]}')
     index = json.loads((OUT / 'index.json').read_text()) if (OUT / 'index.json').exists() else {}
     for group in only:

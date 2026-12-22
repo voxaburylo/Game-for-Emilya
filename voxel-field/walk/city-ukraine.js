@@ -256,8 +256,8 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
             const world=(lx,ly,lz)=>{const [dx,dz]=P.rot(lx,lz,r);return [o.x+dx,base+ly,o.z+dz];};
             const pipeSide=rnd<.5?-1:1,plateSide=-pipeSide;
             // Gas pipe: rises from the ground at the front corner, runs along the side wall above
-            // on little brackets and goes into the wall near the back.
-            {
+            // on little brackets and goes into the wall near the back. The shop street has none.
+            if(!o.id.startsWith('biz-')){
                 // Just above the ground-floor windows (they end at 0.55 of the floor + 0.65 m).
                 const px=pipeSide*(X+.12),y=Math.min(h-.5,fh*.55+.95),zf=Z-.35,zb=-Z+.6,len=zf-zb;
                 const [x0,y0,z0]=world(px,y/2,zf);gas.tube(.045,y,x0,y0,z0);

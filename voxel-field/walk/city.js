@@ -11,7 +11,7 @@ function cityAddress(o){
         shop:['trade','🛒'],bakery:['trade','🥖'],cafe:['trade','☕'],post:['business','📦'],
         office:['business','🏢'],hospital:['help','🚑','лікарня швидка больница скорая 103'],
         police:['help','👮','поліція полиция 102'],fire:['help','🚒','пожежна пожежники пожарная пожарка 101'],
-        house:['homes','🏡'],school:['culture','🏫'],
+        house:['homes','🏡'],school:['culture','🏫'],culture:['culture','🎭','будинок культури кіно сцена гурток'],
         candy:['trade','🍰','торт цукерня'],toys:['trade','🧸','іграшки'],pets:['trade','🐾','зоомагазин тварини'],
         florist:['trade','💐','квіти букет'],barber:['help','💈','перукарня зачіска стрижка']
     };
@@ -217,6 +217,8 @@ const cityPlan=(()=>{
             if(r.y>h)w*=smooth(riverLevel+.05,riverLevel+.45,h);
             h+=(r.y-h)*w*fade;
         }
+        // Просёлок «Дальние луга» идёт сразу за Домом культуры: его насыпь не лезет сквозь пол.
+        if(layout?.east)h=cityHallGround(x,z,h,level);
         // The bank never pokes up through the sides of a wooden bridge's deck.
         for(const b of bridges){
             if(b.stone)continue;
@@ -281,6 +283,8 @@ const cityPlan=(()=>{
         school:{label:'Школа',name:'Школа',wall:'beige_wall_001',wallSize:2,trim:0xffffff,sign:0x3a6b35,big:true,w:18,d:11,h:7.6},
         // A post office pavilion: white walls, a red band and a glass front.
         post:{label:'Нова пошта',name:'Нова пошта',wall:'white_plaster_02',wallSize:2,trim:0xc8202a,sign:0xc8202a,vitrine:true,w:8,d:6,h:4.3},
+        // Дом культуры (culture-house.js): портик с колоннами, внутри сцена, кино, кружок и игровая.
+        culture:{label:'Дом культуры',name:'Дом культуры',wall:'yellow_plaster',wallSize:2,trim:0xf1ede2,sign:0x8f2f2c,big:true,w:18,d:14,h:6.4},
         house:{label:'Жилой дом',name:'',wall:'white_plaster_02',wallSize:2,trim:0x6d5a48,sign:null,w:9,d:8,h:7},
         ...globalThis.BizStreet?.styles,   // улица заведений (biz-street.js)
     };
@@ -2508,7 +2512,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(const p of layout.plants||[]){const K=P.plantKinds[p[0]];if(K.solid)obstacles.push({x:p[1],z:p[2],r:K.src==='rock'?1.1*P.plantLook(p).s:K.solid});}
     }
     // Parks, the market and the new street, each built when the resident comes near (city-parts.js).
-    const parts=typeof createCityParts==='function'?createCityParts(THREE,{scene,mobile,shared,gltf,ground,surface,tex,P,earth,hero,walkTo,camera}):null;
+    const parts=typeof createCityParts==='function'?createCityParts(THREE,{scene,mobile,shared,gltf,ground,surface,tex,P,earth,hero,walkTo,camera,plants:plantModels}):null;
     // The school's yard, classroom and lessons (school.js), if it is loaded.
     const school=typeof createSchool==='function'?createSchool(THREE,{root,ground,surface,mobile,gltf,
         find:()=>{const o=current?.items.find(i=>i.t==='building'&&i.s==='school');return o&&{item:o,door:built.get(o.id)?.door};}}):null;
@@ -2797,7 +2801,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         return null;
     }
     return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
-        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
+        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??globalThis.CityBuild?.floorAt(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
             const a=venues.active;

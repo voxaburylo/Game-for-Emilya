@@ -222,7 +222,7 @@ function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,posit
             return Math.abs(u)<2.7&&out>=-.2&&out<3.7;
         });
     }
-    return {sites,entrance,near,canExpand,rebuild:rebuildAll,vetNear,homes:city.homes,
+    return {plan,ground,position,sites,entrance,near,canExpand,rebuild:rebuildAll,vetNear,homes:city.homes,
         apartment:id=>apartmentItem(PropertyBook.catalog[id],plan)};
 
 }

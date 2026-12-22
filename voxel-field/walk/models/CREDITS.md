@@ -186,6 +186,12 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 - Там же: Google Scanned Objects, © Google Research, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), сетки упрощены, картинки сведены в один атлас ([источник](https://github.com/kevinzakka/mujoco_scanned_objects)): Remington_TStudio_Hair_Dryer, Diamond_Visions_Scissors_Red, Provence_Bath_Towel_Royal_Blue, Threshold_Textured_Damask_Bath_Towel_Pink, Threshold_Porcelain_Teapot_White, KS_Chocolate_Cube_Box_Assortment_By_Neuhaus_2010_Ounces, Sapota_Threshold_4_Ceramic_Round_Planter_Red, Dog, Elephant, BUNNY_RACER, CHICKEN_RACER, FIRE_TRUCK, SCHOOL_BUS, HELICOPTER, OVAL_XYLOPHONE, STACKING_RING, STACKING_BEAR, CASTLE_BLOCKS, Wooden_ABC_123_Blocks_50_pack, LACING_SHEEP, Dino_5, Dino_4, Breyer_Horse_Of_The_Year_2015, Grreatv_Choice_Dog_Bowl_Gray_Bones_Plastic_20_fl_oz_total, Top_Paw_Dog_Bow_Bone_Ceramic_13_fl_oz_total, Threshold_Basket_Natural_Finish_Fabric_Liner_Small, Ecoforms_Plant_Container_URN_SAN, BABY_CAR, DOLL_FAMILY, SIT_N_WALK_PUPPY, TEA_SET, TURBOPROP_AIRPLANE_WITH_PILOT.
 - Там же: BarramundiFish, [Khronos glTF Sample Assets](https://github.com/KhronosGroup/glTF-Sample-Assets/tree/main/Models/BarramundiFish), CC0, перекрашена. Цветы — из `models/flowers`.
 - `shop-pets/puppy.glb`, `kitten.glb`, `canary.glb`: облегчённые копии `pet-dog.glb`, `pet-cat.glb` и `birds/robin.glb` (авторы и CC BY 4.0 — выше), оставлено по два движения, птичка окрашена в жёлтый.
+
+## Дом культуры (22.12.2026)
+- `culture/props.glb` — Poly Haven, CC0 (https://polyhaven.com/license), упрощены и сведены в один атлас (`tools/venue-goods.mjs` со списком `tools/culture-props.json`): Ukulele_01, boombox, carved_wooden_elephant, filmstrip_projector_8mm, brass_goblets, marble_bust_01, spray_paint_bottles. `culture/velvet.webp` — velour_velvet, CC0.
+- `culture/film/bunny-*.mp4` — отрывки [Big Buck Bunny](https://peach.blender.org/), © 2008 Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); разрезан на 8 серий (640×360, H.264), титры опущены — авторы указаны в sources.html.
+- `culture/icons/*.webp` — [Fluent Emoji 3D](https://github.com/microsoft/fluentui-emoji), © Microsoft, MIT.
+- Сцена, кресла, занавес, колонны, задники и раскраски построены кодом игры (`culture-house.js`, `culture-games.js`); мелодии — народные и классические, «Щедрик» Н. Леонтовича.
 ## Кисти рельефа (режим разработчика)
 
 Кисти «Гора», «Яма», «Ровнять», «Сгладить» (city-editor.js) повторяют приёмы инструмента
@@ -197,3 +203,18 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 - city/fun/paint.webp — blue_metal_plate (обесцвечена), rubber.webp — rubberized_track, sand.webp — playground_sand, wood.webp — wood_floor_worn: текстуры Poly Haven, CC0.
 - city/fun/icons/{popcorn,cocoa}.webp — [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), MIT, Microsoft; остальные значки — снимки самих аттракционов.
 - Карусель, колесо обозрения, качели, горка, качалка и батуты собраны для игры из труб и досок (`fun-park.js`). Зимой карусель играет «Щедрик» М. Леонтовича (1916, общественное достояние).
+
+## Парк по сезонам (22.12.2026)
+Poly Haven, лицензия CC0 (https://polyhaven.com/license):
+- park/goods.glb — CoffeeCart_01 (кофейная тележка) и barrel_stove (печка-бочка), упрощены, KTX2 (`tools/season-park-goods.mjs`).
+- Площадка, бортики, домик, коньки и ролики построены в `walk/season-park.js`; картинки `icons/park/*.webp` сняты с моделей из `tools/icon-studio/park.js`.
+
+## Городской рынок (22.12.2026, `walk/market.js`)
+Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощены:
+- market/fair.glb и market/fair-lite.glb (`tools/venue-goods.mjs`, слова market и market-lite) — food_avocado_01, food_lychee_01, food_ginger_01, sweet_potato, CheeseBox_01, wooden_crate_01, wine_barrel_01, wicker_basket_01, wicker_basket_02, wooden_bucket_01, wooden_lantern_01, ceramic_vase_01…04, antique_ceramic_vase_01, brass_vase_02, brass_vase_03, brass_pot_01, brass_goblets, wooden_bowl_01, wooden_spoon, potted_plant_04, planter_box_01, planter_pot_clay, ceramic_pot, rubber_duck_toy, football, jug_01, tea_set_01, fishermans_hat и продукты из city/inside/goods.glb.
+- Вещи для дома, `furniture/<id>/<id>.glb` (`tools/market-items.mjs`) — garden_gnome, lambis_shell, Ukulele_01, concrete_cat_statue, dutch_ship_medium, carved_wooden_elephant, mantel_clock_01, bronze_whale_statue, chess_set, horse_statue_01, treasure_chest, bronze_shark_statue, ceramic_vase_02, ceramic_vase_04, jug_01, brass_vase_02, wooden_lantern_01, tea_set_01, potted_plant_04.
+- Прилавки, навесы, гирлянды, флажки, банки мёда, головки сыра, помидоры, тыквы и арбузы — собственная геометрия игры.
+
+# City park build
+
+`city/town-park.glb` holds `horse_statue_01`, `wooden_picnic_table`, `cement_bag`, `wooden_lantern_01` and one stone of `rock_moss_set_01` from Poly Haven (CC0), simplified and packed by `tools/town-park.mjs`. [Poly Haven licence](https://polyhaven.com/license). The pond, deck, pergola, benches and arch are original game geometry with Poly Haven textures already in the game.

@@ -86,6 +86,7 @@ function startAlbum({earth,quests,near=()=>[]}){
 #find-album .al-gift b{position:absolute;right:-8px;top:-8px;width:26px;height:26px;border-radius:50%;background:#2f7a52;color:#fff;font:900 16px/26px system-ui;text-align:center}
 #album-pop{position:fixed;left:50%;top:max(84px,16%);z-index:31;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border:3px solid #f2b417;border-radius:24px;background:#fbf6e8;box-shadow:0 8px 26px #0005;animation:al-pop .45s ease-out}
 #album-pop img{width:84px;height:84px;object-fit:contain}#album-pop .al-book{width:44px;height:44px}
+@media(max-width:400px){#find-album .al-tabs{gap:3px}#find-album .al-tabs button{min-width:36px;padding:2px}}
 @keyframes al-pop{from{transform:translateX(-50%) scale(.5);opacity:0}}
 @media(prefers-reduced-motion:reduce){#album-pop{animation:none}}`;
     document.head.append(css);

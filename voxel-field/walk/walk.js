@@ -52,6 +52,10 @@ function residentMotion(){
         const ride=globalThis.walkRide?.gait?.();
         const walk=ride?ride.walk:1.65,run=ride?ride.run:4.85;
         const effort=remaining===null?clamp((pressure-.55)/.45,0,1):clamp((remaining-1)/4,0,1);
+        // Коньки и ролики в парке (season-park.js): скольжение вместо шага.
+        if(globalThis.IceSkates?.on&&!ride&&remaining===null){
+            const s=globalThis.IceSkates.glide(vx,vz,dx,dz,dt);vx=s.vx;vz=s.vz;return s;
+        }
         const ux=dx/(length||1),uz=dz/(length||1);
         function targetSpeed(time){
             const dry=walk+(run-walk)*effort*clamp((time-.28)/.85,0,1);
@@ -877,6 +881,7 @@ async function play() {
     const wages=collectQuarryPay(earth);
     // Монеты аккаунта хранятся на сервере (wallet.js, supabase/wallet.sql).
     globalThis.Wallet?.attach(earth);
+    globalThis.CityBuild?.attach(earth);   // общая стройка города (town-build.js)
     const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen==='girl'?'elina':chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileGraphics();
@@ -1004,7 +1009,7 @@ async function play() {
     let city;
     const levels=cottageLevels(earth);
     const pine=globalThis.ForestCamp;
-    const deckAt=(x,z)=>pine?.deckAt(x,z)??earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??-Infinity;
+    const deckAt=(x,z)=>pine?.deckAt(x,z)??earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??globalThis.IceSkates?.deckAt(x,z)??-Infinity;
     const frozen=!!globalThis.WorldWeather?.winter;
     // Keep the riverbed for shoreline geometry and earthworks. All motion uses the ice surface.
     const terrainSurface=frozen?(x,z)=>Math.max(ground(x,z),riverLevel):ground;
@@ -1228,7 +1233,7 @@ ${paint.bedShader}
     // Physical contact with the forest: trunks and rocks are solid, bushes bend away
     // from the resident and slow them down, a bumped tree shakes its crown.
     const walker={value:new THREE.Vector3(0,-99,0)},treeBump={value:new THREE.Vector4(0,0,-100,0)};
-    const sightTarget={value:new THREE.Vector3()};
+    const sightTarget={value:new THREE.Vector3()},sightRoom={value:0};   // sightRoom: житель в комнате дома
     fieldWind.walker.value=walker.value;   // грядки и цветы у дома тоже пригибаются
     const solids=new Map(),brush=new Map(),cellOf=(x,z)=>Math.floor(x/4)+','+Math.floor(z/4);
     const trunkRadius={forest_oak:.42,forest_birch:.24,forest_pine:.32,forest_spruce:.36,wild_rock:.5};
@@ -1525,7 +1530,7 @@ ${paint.bedShader}
                     // целиком становится полупрозрачным (растр), а не с дыркой
                     // в кроне. Решение по стволу-отрезку, один раз на вершину.
                     const box=model.boundingBox,crown=.38*Math.max(box.max.x-box.min.x,box.max.z-box.min.z);
-                    shader.uniforms.sightTarget=sightTarget;
+                    shader.uniforms.sightTarget=sightTarget;shader.uniforms.sightRoom=sightRoom;
                     shader.vertexShader='uniform vec3 sightTarget;varying float treeFade;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
                         {
                             vec3 low=(modelViewMatrix*instanceMatrix*vec4(0.,${(box.min.y+(isTree?.6:.1)).toFixed(3)},0.,1.)).xyz;
@@ -1539,11 +1544,11 @@ ${paint.bedShader}
                             treeFade=(1.-smoothstep(.7*reach,1.25*reach,miss))*smoothstep(.4,1.6,behind);
                             treeFade=max(treeFade,1.-smoothstep(1.2,3.,depth));
                         }`);
-                    shader.fragmentShader='varying float treeFade;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+                    shader.fragmentShader='uniform float sightRoom;varying float treeFade;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
                         ${cut}
                         if(treeFade>.01){
                             float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-                            if(noise<treeFade*.74)discard;
+                            if(noise<treeFade*(.74+9.*sightRoom))discard;
                         }
                     `);
                 }
@@ -1695,6 +1700,7 @@ ${bedLight('terrainPoint.y')}
         }
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
+        if(typeof townBuildClear==='function'&&townBuildClear(x,z))return 0;
         if(typeof countryFarmClear==='function'&&countryFarmClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
@@ -1892,6 +1898,8 @@ ${bedLight('terrainPoint.y')}
     const acts=createObjectActs(THREE,{scene,garden,apartmentItems:()=>city?.homes.active?.items,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
+    // Житель сам подходит к месту по значку над ним (season-park.js).
+    globalThis.walkHeroTo=p=>{fishing.interrupt();target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);};
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
     // Велосипед и самокат (ride.js): купить в «Инструментах».
     const ride=createRide(THREE,{resident,person,earth,field,
@@ -2653,6 +2661,10 @@ ${bedLight('terrainPoint.y')}
             const {ray:r,hit}=pointerRay(e);
             if(furniture.grab(r,hit?.point)){look={x:e.clientX,y:e.clientY,moved:0,furn:true};return;}
         }
+        // Обстановка городской квартиры (flat-decor.js): вещь едет за пальцем.
+        if(city.homes.active?.edit?.editing&&(e.pointerType!=='mouse'||e.button===0)&&city.homes.active.edit.grab(pointerRay(e).ray)){
+            look={x:e.clientX,y:e.clientY,moved:0,flat:city.homes.active.edit};return;
+        }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
         // Правая и средняя кнопки мыши только крутят камеру, меню у вещей не открывают.
@@ -2700,6 +2712,11 @@ ${bedLight('terrainPoint.y')}
             else panBy(dx,dy);
             return;
         }
+        if(look.flat){
+            look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;
+            if(look.moved>=7)look.flat.dragTo(pointerRay(e).ray);
+            return;
+        }
         if(look.farm){farm.move(fieldPoint(e));return;}
         if(look.furn){
             look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;
@@ -2727,6 +2744,7 @@ ${bedLight('terrainPoint.y')}
     function lookUp(e){
         if(!look)return;
         if(look.cam){look=null;return;}
+        if(look.flat){look.flat.release();look=null;return;}
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
         if(look.furn){
             const moved=look.moved;look=null;furniture.drop();
@@ -2761,6 +2779,7 @@ ${bedLight('terrainPoint.y')}
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
             const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
+            if(city.homes.active?.edit?.tap(ray)){look=null;return;}
             if(decor.tap(ray)){look=null;return;}
             const arranging=furnitureOpen();
             let wallBetween=false;
@@ -2768,6 +2787,7 @@ ${bedLight('terrainPoint.y')}
                 // Query surfaces first. A hidden chair must neither open a card nor start editing.
                 const limit=hit?.distance??Infinity;
                 const apartment=city.homes.hit(ray,limit+.05);
+                if(apartment?.item.act){apartment.item.act();look=null;return;}
                 if(apartment&&!apartment.item.present()){
                     propertyMenu.open(city.homes.active.key);return;
                 }
@@ -2859,6 +2879,7 @@ ${bedLight('terrainPoint.y')}
     }
     function lookCancel(){
         if(look?.furn)furniture.drop?.();
+        look?.flat?.release();
         if(look?.selection&&garden.selection===look.selection)garden.abort();
         look=null;
     }
@@ -3159,7 +3180,7 @@ ${bedLight('terrainPoint.y')}
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
             // Discard wheel momentum against a wall, so turning away works immediately.
             if((ride.riding||remaining===null)&&displacement<length*.15){if(ride.riding)ride.bump(speed);motionState.stop();}
-            else if(manualRide&&displacement<length*.96)motionState.slide(p.x-oldX,p.z-oldZ);
+            else if((manualRide||globalThis.IceSkates?.on)&&displacement<length*.96)motionState.slide(p.x-oldX,p.z-oldZ);
             stuck=target&&displacement<length*.10?stuck+dt:0;
             // Упёрся: один раз ищем путь заново (вдруг поставили мебель), потом сдаёмся.
             if(stuck>.9&&target&&!route.retried){route.retried=true;route.points=collision.route(p.x,p.z,target.x,target.z);stuck=0;}
@@ -3195,7 +3216,7 @@ ${bedLight('terrainPoint.y')}
         oddJobs.update(p,!!guided);
         lockers.update(p,dt,tractor.driving||ride.riding||!!city.room||garden.building);
         if(guided)updateGuide(p);
-        else if(!oddJobs.active&&goalTrail)questTrail(p);
+        else if(!oddJobs.active&&goalTrail&&!globalThis.CityBuild?.lead(goalTrail,p))questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
@@ -3218,7 +3239,10 @@ ${bedLight('terrainPoint.y')}
             followCamera.pause();
             yaw=ride.view.update(yaw,h,f,resident.rotation.y+Math.PI,strideSpeed,dt,touching,cameraPrefs.follow);
         }
-        else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
+        else{
+            yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
+            yaw=globalThis.CityBuild?.turn(yaw,p,dt,touching)??yaw;   // показать, что выросло на стройке
+        }
         if(!driving&&!ride.riding&&dt>0)stepSoil(p.x,p.z,(p.x-oldX)/dt,(p.z-oldZ)/dt,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
@@ -3262,7 +3286,7 @@ ${bedLight('terrainPoint.y')}
         const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
         resident.rotation.x=work?work.pitch*stance:0;
         resident.rotation.z=work?work.roll*stance:0;
-        let onFoot=false;
+        let onFoot=false,skating=false;
         const pushing=!!ride.riding&&!ride.braking&&!body.falling&&
             (manualRide?movement.driving:!!target)&&measured>.015;
         person.life?.ride?.(ride.riding,resident.rotation.y,pace,pushing,ride.braking);
@@ -3291,6 +3315,7 @@ ${bedLight('terrainPoint.y')}
         else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
         else if(body.climbing)poseLedgeStep(person,dt,body.climbPhase);
+        else if(globalThis.IceSkates?.on){skating=true;globalThis.IceSkates.pose(person,dt,measured,body.falling);}
         else if(!resting){
             onFoot=true;
             const transfer=ride.boarding.state;
@@ -3562,6 +3587,7 @@ ${bedLight('terrainPoint.y')}
         doorContact.finish();
         roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.
+        sightRoom.value=city.homes.active?1:0;   // в комнате дерево перед камерой не видно совсем
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
         if(!homePicker.focus()){
             // When zoomed out in the city editor, keep the focus point clear.
@@ -3607,9 +3633,9 @@ ${bedLight('terrainPoint.y')}
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         globalThis.Hygiene?.update(dt,elapsed,p);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish?0:Math.min(9,measured),
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish||skating?0:Math.min(9,measured),
             !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
-        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.homes.light||city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         camp?.update(dt,elapsed);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
