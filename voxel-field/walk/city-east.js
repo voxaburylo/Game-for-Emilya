@@ -20,6 +20,8 @@ const cityLots=Object.freeze({
     // Указатели и гирлянды (city-ways.js) стоят по всему городу; площадка — во дворе квартала apt.
     ways:{x:165,z:50,w:210,d:110,r:0,open:true},
     yard:{x:187,z:29,w:14,d:10,r:-Math.PI/2,open:true},
+    // Перед воротами аттракционов без деревьев: их видно с аллеи.
+    gate:{x:260,z:66,w:15,d:11,r:0,bare:true},
     quarry:{x:195,z:-40,w:42,d:46,r:0,reserved:true},
 });
 // Ровные площадки: x0, x1, z0, z1 и за сколько метров они переходят в обычный склон.
@@ -100,7 +102,6 @@ function extendCityEast(l,{dims,smoothLine,styles}){
     for(const x of [240,248,254.2])add('lamp',x,67.4);
     for(const x of [244,251.4]){add('bench',x,67.6);add('bin',x+1.4,67.5);}
     for(const x of [238,242,246,250])plant(['oak',x,65.7],['flowers',x+1.4,66.9],['bush',x-1.5,66.2]);
-    for(const x of [266.4,253.6])plant(['spruce',x,68.6]);
 
     // Дорожка к рынку: от южной улицы и от дороги на Ольховую слободу.
     road('market','path',[[78.4,68.4],[84,70.4],[92,74.8]]);

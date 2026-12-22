@@ -17,7 +17,8 @@ test('Участки новых кварталов ровные, сухие и �
         for(const [other,m] of all)if(other!==id)assert.ok(Math.abs(l.x-m.x)>=(l.w+m.w)/2-.6||Math.abs(l.z-m.z)>=(l.d+m.d)/2-.6,id+' и '+other);
         if(l.reserved)continue;
         for(let x=x0+.5;x<x1;x+=2)for(let z=z0+.5;z<z1;z+=2){
-            assert.ok(Math.abs(field.mapHeight(x,z)-plan.level)<(['culture','apt','spare1','spare2'].includes(id)?1.1:.45),id+' неровно '+x+','+z+' '+field.mapHeight(x,z));
+            // gate — только просвет без деревьев перед воротами, там начинается склон.
+            if(id!=='gate')assert.ok(Math.abs(field.mapHeight(x,z)-plan.level)<(['culture','apt','spare1','spare2'].includes(id)?1.1:.45),id+' неровно '+x+','+z+' '+field.mapHeight(x,z));
             assert.ok(plan.clear(x,z)&&(l.bare||plan.paved(x,z)),id+' заросло');
         }
         for(const o of layout.items)if(o.x!=null&&o.t==='building'&&!/^(apt-|culture)/.test(o.id))
