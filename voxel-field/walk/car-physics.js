@@ -19,6 +19,7 @@ var carSpecs={
     canyon:{mass:2100,top:1.85,eye:1.65,awd:1,pull:1.45,stiff:26,load:.8,lampX:.72,lampY:.95},
     raptor:{mass:2600,top:1.98,eye:1.8,awd:1,pull:1.55,stiff:24,load:.85,lampX:.78,lampY:1.05}};
 function carSpec(c){return carSpecs[c?.model]||carSpecs.hatchback;}
+const STEER=1.2;   // запас руля сверх сцепления: 1 — без заноса, больше — легче пустить боком
 const carMass=Object.fromEntries(Object.entries(carSpecs).map(([k,v])=>[k,v.mass]));
 // Тюнинг машины в числа для физики. c.tune заполняет garage.js (dress).
 // Гонки (race-garage.js, 19.12.2026): race 1 — слики, 2 — дрифт-шины вместе с блокировкой
@@ -60,7 +61,11 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
     const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});
     world.broadphase=new C.SAPBroadphase(world);
     world.solver.iterations=10;
-    world.defaultContactMaterial.friction=.35;
+    // cannon-es ограничивает трение импульсом, а не силой, поэтому коэффициент делим на частоту шага.
+    // Без этого трение было в 60 раз сильнее: машина, чиркнув стену под 10°, прилипала намертво.
+    const slick=new C.Material('wall'),metal=new C.Material('car');
+    world.defaultContactMaterial.friction=.35/60;
+    world.addContactMaterial(new C.ContactMaterial(slick,metal,{friction:.06/60,restitution:.05}));
     world.defaultContactMaterial.restitution=.05;
     let stuck=0,pushing=0,anchor=null,field=null,walls=[],wallKey='',wallClock=0,car=null,vehicle=null,chassis=null,info=null,last=null;
     const tmp=new C.Vec3(),fw=new C.Vec3();
@@ -95,7 +100,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         for(const w of walls)world.removeBody(w);
         walls=[];
         for(const s of shapes){
-            const y=ground(s.x,s.z),b=new C.Body({mass:0});
+            const y=ground(s.x,s.z),b=new C.Body({mass:0,material:slick});
             if(s.rock&&s.r<.8){
                 b.addShape(new C.Sphere(s.r));
                 b.position.set(s.x,y-s.r*.55,s.z);
@@ -147,7 +152,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // подвеска -1 ниже/0/1 лифт, привод 0 обычный/1 полный/2 полный с блокировкой, обвес (масса).
         const rise=t.rise;
         // Обвес утяжеляет кузов, а мотор и тормоза те же — разгон и торможение чуть хуже.
-        chassis=new C.Body({mass:mass+t.extra,linearDamping:.02,angularDamping:.25});
+        chassis=new C.Body({material:metal,mass:mass+t.extra,linearDamping:.02,angularDamping:.25});
         const low=.3+rise,top=carSpec(c).top+rise;
         chassis.addShape(new C.Box(new C.Vec3(c.hw*.95,(top-low)/2,c.hd*.9)),new C.Vec3(0,(top+low)/2-hub,0));
         // Бамперы до самого края модели (18.12.2026: раньше бампер на 20 см уходил в стену).
@@ -158,12 +163,10 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // Центр тяжести пониже, чтобы на склоне не опрокидывалась от любого кочки.
         const yaw=c.rot+(sign<0?Math.PI:0);
         makeField(c.x,c.z);
-        chassis.position.set(c.x,ground(c.x,c.z)+hub+.02,c.z);
-        chassis.quaternion.setFromAxisAngle(new C.Vec3(0,1,0),yaw);
         vehicle=new C.RaycastVehicle({chassisBody:chassis,indexRightAxis:0,indexUpAxis:1,indexForwardAxis:2});
         // Лифт: ход подвески длиннее и мягче — колёса дольше держат землю на кочках.
         const rest=.32,stiff=(carSpec(c).stiff||34)*(t.lift>0?.82:t.lift<0?1.2:1)*t.spring,sag=9.82/(4*stiff);
-        const drive=[];
+        const drive=[],axis=f=>{const a=wheels.filter(w=>w.front===f);return a.reduce((n,w)=>n+w.pivot.position.z*sign,0)/a.length;};
         for(const w of wheels){
             const x=w.pivot.position.x*sign,z=w.pivot.position.z*sign;
             const i=vehicle.addWheel({radius:w.radius||radius,directionLocal:new C.Vec3(0,-1,0),axleLocal:new C.Vec3(-1,0,0),
@@ -179,7 +182,8 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const hit=Math.abs(e.contact.getImpactVelocityAlongNormal());
             if(hit>1.2&&car){car.hit=Math.max(car.hit||0,hit);if(e.body?.tag)car.hitTag=e.body.tag;globalThis.walkBlackbox?.event('car-hit',hit,0,e.body?.tag||'');}
         });
-        info={mass,base,sign,hub,drive,wheels,rest,sag,rev:c.tuneRev||0};
+        info={mass,base,sign,hub,drive,wheels,rest,sag,rev:c.tuneRev||0,length:Math.abs(axis(true)-axis(false))||2.5};
+        stand(c.x,c.z,yaw,.02);
         refreshWalls();
         last=null;
     }
@@ -200,8 +204,10 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         if(Math.hypot(chassis.position.x-field.x,chassis.position.z-field.z)>7)makeField(chassis.position.x,chassis.position.z);
         if((wallClock-=dt)<=0||!wallKey){wallClock=.5;refreshWalls();}
         const f=forward(),v=chassis.velocity.dot(f);
-        // Руль: плавно, на скорости угол меньше.
-        const max=.55*(1-.4*Math.min(1,Math.abs(v)/14));
+        // Руль: плавно. На скорости колёса поворачиваются не сильнее, чем шины могут удержать
+        // (с небольшим запасом на занос): полный руль — крутой вираж, а не срыв и разворот.
+        const max=Math.min(.55,Math.atan(info.length*8.3*t.grip*STEER/Math.max(1,v*v)));
+        c.steerMax=max;
         const rate=!turn||turn*c.steer<0?10:6;
         c.steer+=(turn*max-c.steer)*(1-Math.exp(-rate*dt));
         // Угол заноса: насколько скорость смотрит мимо носа машины.
@@ -215,6 +221,9 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // она сползает. Полный привод (внедорожники, тюнинг привода) держит дальше.
         const tilt=Math.acos(Math.min(1,chassis.quaternion.vmult(tmp.set(0,1,0)).y));
         const steep=carSpec(c).awd||t.drive>=1&&!t.rwd?1:1-.45*Math.min(1,Math.max(0,tilt-.55)/.2);
+        // Обычная машина трогается и на травяном склоне до ~27°: на малом ходу ведущие колёса цепляются крепче.
+        // Круче — как раньше: буксует, нужны полный привод или разгон.
+        const climb=gas&&f.y*gas>.1&&Math.abs(v)<5?1+.5*Math.min(1,(f.y*gas-.1)/.25)*Math.max(0,Math.min(1,(.55-tilt)/.08)):1;
         for(const [i,w] of vehicle.wheelInfos.entries()){
             const p=w.raycastResult.hitPointWorld,s=w.isInContact?soft(p.x,p.z):0;
             // В трясине колесо проседает в грязь (кузов ниже), грязь держит колёса.
@@ -223,14 +232,23 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             if(w.isInContact){mud+=(s*s+deep*3)*t.mud;touching++;}
             // Лёгкий занос: в резком повороте на скорости задние колёса держат слабее.
             // Как только машину повело сильнее ~15°, сцепление возвращается (не крутит волчком).
-            const loose=w.isFrontWheel?1:t.rearGrip*(1-t.loose*Math.min(1,Math.abs(c.steer)/.3)*Math.min(1,Math.max(0,Math.abs(v)-(t.rwd?3:5))/6)*Math.max(0,1-beta/t.slide));
+            const loose=w.isFrontWheel?1:t.rearGrip*(1-t.loose*Math.min(1,Math.abs(c.steer)/(t.rwd?Math.min(.3,max*.9):.3))*Math.min(1,Math.max(0,Math.abs(v)-(t.rwd?3:5))/6)*Math.max(0,1-beta/t.slide));
             // Дрифт: если занос глубже ~35°, зад снова цепляется — машину не крутит волчком.
             const caught=!w.isFrontWheel&&t.rwd&&beta>t.slide?1/t.rearGrip+2.5*(beta-t.slide):1;
             const surface=w.isInContact&&traction?traction(p.x,p.z,t,flat):1;
-            w.frictionSlip=.85*t.grip*(1-t.soft*s)*loose*caught*steep*surface;
+            w.frictionSlip=.85*t.grip*(1-t.soft*s)*loose*caught*steep*surface*(drive.includes(i)?climb:1);
             if(w.isFrontWheel)vehicle.setSteeringValue(-c.steer,i);
         }
-        c.brake=braking||gas*v<-.3;
+        // Стабилизация: кузов вращается быстрее, чем повёрнут руль (занос после виляния) — мягко гасим
+        // лишнее вращение. Дрифт-машине помогаем слабо, чтобы её можно было пустить боком.
+        if(touching>2&&flat>3){
+            const w=chassis.angularVelocity,want=-v*Math.tan(c.steer)/info.length,extra=w.y-want;
+            if(extra*w.y>0)w.y-=Math.sign(extra)*Math.min(Math.abs(extra),Math.abs(w.y))*(1-Math.exp(-(t.rwd?.6:turn?1.2:5)*dt));
+        }
+        // Помощь на подъёме: чуть скатилась назад под газом — не отпускаем тягу, а держим тормозом,
+        // пока мотор не потянет. Раньше на −1 км/ч газ сбрасывался, и в горку было не тронуться.
+        const rollback=gas*v<0&&gas*v>-1.2;
+        c.brake=braking||gas*v<=-1.2;
         // Мотор: тянет сильно с места, на скорости слабее (мощность ограничена).
         // Педаль газа нажимается плавно (~0,6 с), а не рывком.
         c.throttle=(c.throttle||0)+(gas-(c.throttle||0))*(1-Math.exp(-(gas?2.6:8)*dt));
@@ -247,7 +265,10 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         }
         // Без газа на малой скорости — стоим на тормозе (на горке не катится).
         const hold=!gas&&Math.abs(v)<2.5;
-        const brake=(c.brake?mass*.022:hold?mass*.03:gas?0:mass*.0025)*t.brakes;
+        // Отпустил газ на ходу — машина тормозит мотором (~2 м/с²) и сама останавливается,
+        // под горку тоже: добавляем столько, сколько разгоняет склон.
+        const slope=Math.max(0,-f.y*Math.sign(v))*9.82;
+        const brake=c.brake?mass*.022*t.brakes:hold||rollback?mass*.03*t.brakes:gas?0:chassis.mass*(1.1+slope)/240;
         // Открытый дифференциал: колесо в воздухе или буксующее забирает тягу себе — машина почти стоит.
         // Блокировка (t.drive 2): тяга делится только между колёсами, которые держат землю.
         const grip=drive.filter(i=>vehicle.wheelInfos[i].isInContact);
@@ -261,7 +282,8 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         if(touching&&flat>.05){
             const k=Math.min(1.4,mud/touching)*info.mass*7*Math.min(1,flat/1.5)/flat;
             // Сила действует один подшаг мира (1/60 с), а кадр может быть длиннее — умножаем на число подшагов.
-            const sub=Math.max(1,Math.min(6,Math.round(dt*60)));
+            // На экранах 90–120 Гц подшаг бывает не в каждом кадре: силы складываются до него.
+            const sub=Math.min(6,dt*60);
             chassis.applyForce(new C.Vec3(-vel.x*k*sub,0,-vel.z*k*sub));   // точка — от центра машины (по умолчанию центр), не мировая
         }
         c.mud=touching?mud/touching:0;
@@ -294,7 +316,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // Уже в воде: можно ехать не глубже, чем стоит сейчас, — так она развернётся к берегу.
         if(nowWet&&!(wasWet&&nowWet<=wasWet+.02)){
             p.set(before.x,before.y,before.z);chassis.quaternion.copy(before.q);
-            chassis.velocity.set(0,Math.min(0,chassis.velocity.y),0);chassis.angularVelocity.set(0,0,0);
+            chassis.velocity.set(0,Math.min(0,chassis.velocity.y),0);chassis.angularVelocity.set(0,0,0);settled();
         }
         // Застряла (на брюхе на бугре, в воде, колёса в земле) или перевернулась:
         // газ давят, а машина стоит ~2,5 с — сама выбирается на ровное сухое место рядом.
@@ -307,7 +329,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         if(up<.4)stuck+=dt;else stuck=0;
         if(stuck>1.5||pushing>3){stuck=pushing=0;anchor=null;rescue(Math.sign(gas)||1);}
         // Если всё же провалилась под землю — поставить обратно на колёса.
-        if(p.y<ground(p.x,p.z)-.4){p.y=ground(p.x,p.z)+info.hub+.1;chassis.velocity.set(0,0,0);}
+        if(p.y<ground(p.x,p.z)-.4){p.y=ground(p.x,p.z)+info.hub+.1;chassis.velocity.set(0,0,0);settled();}
         const g=forward(),moved=Math.hypot(p.x-c.x,p.z-c.z)*Math.sign(chassis.velocity.dot(g)||1);
         c.x=p.x;c.z=p.z;
         c.rot=Math.atan2(g.x,g.z)+(info.sign<0?Math.PI:0);
@@ -357,19 +379,40 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         place(p.x,p.z,yaw);   // места нет — хотя бы поставить на колёса
         return false;
     }
+    // Поставить машину по наклону земли под колёсами. Раньше её ставили ровно, и на склоне
+    // передок оказывался внутри горки: машину подбрасывало на несколько метров.
+    function stand(x,z,yaw,lift){
+        const s=Math.sin(yaw),k=Math.cos(yaw),h=(u,w)=>ground(x+u*k+w*s,z-u*s+w*k);
+        const a=car.hw*.85,b=info.length/2,fl=h(a,b),fr=h(-a,b),bl=h(a,-b),br=h(-a,-b);
+        const tilt=new C.Vec3(0,Math.atan2(fl+fr-bl-br,4*b),Math.atan2(fl+bl-fr-br,4*a));
+        const turn=new C.Quaternion().setFromAxisAngle(new C.Vec3(0,1,0),yaw);
+        const pitch=new C.Quaternion().setFromAxisAngle(new C.Vec3(1,0,0),-tilt.y);
+        const roll=new C.Quaternion().setFromAxisAngle(new C.Vec3(0,0,1),tilt.z);
+        turn.mult(pitch,turn);turn.mult(roll,turn);
+        chassis.quaternion.copy(turn);
+        const up=turn.vmult(new C.Vec3(0,1,0)),base=Math.max((fl+fr+bl+br)/4,h(0,0)-.1),r=info.hub+lift;
+        chassis.position.set(x+up.x*r,base+up.y*r,z+up.z*r);
+        settled();
+    }
+    // Для показа: положение между двумя шагами физики. Начинаем с того места, где стоим.
+    function settled(){
+        chassis.previousPosition.copy(chassis.position);chassis.interpolatedPosition.copy(chassis.position);
+        chassis.previousQuaternion.copy(chassis.quaternion);chassis.interpolatedQuaternion.copy(chassis.quaternion);
+    }
     function place(x,z,yaw){
         if(Math.hypot(x-field.x,z-field.z)>7)makeField(x,z);
-        chassis.position.set(x,ground(x,z)+info.hub+.25,z);
-        chassis.quaternion.setFromAxisAngle(new C.Vec3(0,1,0),yaw);
+        stand(x,z,yaw,.25);
         chassis.velocity.set(0,0,0);chassis.angularVelocity.set(0,0,0);
         for(const w of vehicle.wheelInfos)w.suspensionRestLength=info.rest;
         wallKey=null;
     }
     // Начало модели — под кузовом, на уровне низа колёс.
     function pose(){
-        const q=chassis.quaternion.clone();
+        // Физика идёт ровно 60 раз в секунду, а кадры — как получится. Берём положение между шагами,
+        // иначе на 90/120 Гц и при неровных кадрах машина мелко дёргается.
+        const at=chassis.interpolatedPosition,q=chassis.interpolatedQuaternion.clone();
+        const base=q.vmult(new C.Vec3(0,-info.hub,0)).vadd(at);
         if(info.sign<0)q.mult(new C.Quaternion().setFromAxisAngle(new C.Vec3(0,1,0),Math.PI),q);
-        const base=chassis.pointToWorldFrame(new C.Vec3(0,-info.hub,0));
         return {x:base.x,y:base.y,z:base.z,q,
             wheels:vehicle.wheelInfos.map(w=>({lift:w.isInContact?info.rest-info.sag-w.suspensionLength:-info.sag,contact:w.isInContact,
                 x:w.raycastResult.hitPointWorld.x,z:w.raycastResult.hitPointWorld.z,sliding:w.sliding,spin:w.deltaRotation}))};
