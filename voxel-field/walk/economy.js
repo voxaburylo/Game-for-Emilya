@@ -48,6 +48,13 @@ const dreamArt={bike:'bike',pet:'cat',car:'../walk/icons/cars/hatchback.webp',tr
     farm:'../walk/models/harvest-wheat.png',flat:'../ui/icons/home.webp',shop:'market',land:'garden',house:'house',restaurant:'dish',rich:'coins'};
 const dreamSrc=id=>{const a=dreamArt[id]||'coins';return a.includes('/')?a:'../ui/toys/'+a+'.webp';};
 
+// Эти дела открывает лестница бизнеса: пока вещей продано мало, одних монет не хватит.
+const dreamRung={shop:'stall',restaurant:'stall',farm:'city'};
+function dreamLock(id,ladder=globalThis.BizLadder){
+    const rung=dreamRung[id];
+    return !rung||!ladder?.can||ladder.can(rung)?null:{sold:ladder.sold,need:ladder.need(rung)};
+}
+
 function createEconomy(earth,{message,openProperty,wages=0}={}){
     const storage='riverside.walk.economy.v1',family=earth.family;
     const find=id=>document.getElementById(id);
@@ -265,6 +272,9 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
     }
 
     // ---------- мечты ----------
+    const dreamReady=d=>savings()>=d.price&&!dreamLock(d.id);
+    // Доля полоски: у закрытой мечты — проданные вещи, у открытой — монеты.
+    const dreamPart=d=>{const l=dreamLock(d.id);return Math.min(1,l?l.sold/l.need:savings()/d.price);};
     function checkDreams(){
         const s=assets();
         for(const d of economyDreams){
@@ -277,7 +287,7 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         }
         const dream=economyDreams.find(d=>d.id===state.dream);
         if(dream){
-            const enough=savings()>=dream.price;
+            const enough=dreamReady(dream);
             if(enough&&!state.ready)walkNotice(dream.emoji+' На мечту хватает!',dream.how,4500);
             if(enough!==state.ready){state.ready=enough;save();}
         }
@@ -325,6 +335,10 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
 #economy-panel .eco-dreams .eco-dream{display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:8px 6px;text-align:center}
 #economy-panel .eco-dreams .eco-dream b{font-size:15px}
 #economy-panel .eco-dreams .eco-dream progress{height:7px}
+#economy-panel .eco-dream.locked>.eco-pic{filter:grayscale(1);opacity:.55}
+#economy-panel .eco-lock{display:flex;align-items:center;justify-content:center;gap:3px;font:800 13px system-ui;color:#5a6670;white-space:nowrap}
+#economy-panel .eco-lock i{font-style:normal;font-size:14px}
+#economy-panel .eco-lock img{width:20px;height:20px}
 #economy-panel .eco-pic{width:64px;height:64px;object-fit:contain}
 #economy-panel .eco-goal{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center;border:2px solid #d9a531;border-radius:16px;background:#fff4d6;padding:10px}
 #economy-panel .eco-goal .eco-pic{width:96px;height:96px}
@@ -365,6 +379,8 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
     const coin=n=>'₵ '+Math.round(n).toLocaleString('ru-RU');
     const picture=n=>globalThis.WalkPanels?.picture?globalThis.WalkPanels.picture(n):el('img',{alt:'',src:n.includes('/')?n:'../ui/toys/'+n+'.webp'});
     const dreamPic=d=>el('img',{className:'eco-pic',src:dreamSrc(d.id),alt:''});
+    // Замок мечты: сколько вещей уже продано из скольких.
+    const lockRow=l=>el('span',{className:'eco-lock'},el('i',{textContent:'🔒'}),picture('bag'),el('span',{textContent:l.sold+'/'+l.need}));
     // Товар — той же картинкой, что в рюкзаке и телефоне (life-hud.js отдаёт свою карту картинок).
     function goodPic(id){
         const i=el('i',{className:'eco-good'});
@@ -405,10 +421,10 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         const dreamsAt=kids.length;
         const dream=economyDreams.find(d=>d.id===state.dream);
         if(dream&&!pickDream){
-            const have=Math.min(savings(),dream.price),ready=savings()>=dream.price;
+            const have=Math.min(savings(),dream.price),ready=dreamReady(dream),lock=dreamLock(dream.id);
             const card=el('div',{className:'eco-goal'+(ready?' ready':'')},dreamPic(dream),
-                el('div',{},el('b',{textContent:dream.name}),el('progress',{max:dream.price,value:have}),
-                    el('span',{className:'eco-sum',textContent:coin(have)+' / '+coin(dream.price)})));
+                el('div',{},el('b',{textContent:dream.name}),el('progress',{max:1,value:dreamPart(dream)}),
+                    el('span',{className:'eco-sum',textContent:coin(have)+' / '+coin(dream.price)}),lock?lockRow(lock):''));
             card.title=dream.how;kids.push(card);
             const row=el('div',{className:'eco-acts'});
             const go=dreamGo(dream);
@@ -426,10 +442,12 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
                 const done=state.done.includes(d.id);
                 const b=el('button',{type:'button',className:'eco-dream'+(done?' done':'')+(d.id===state.dream?' on':'')},
                     dreamPic(d),el('b',{textContent:done?'⭐':coin(d.price)}));
-                if(!done){const bar=el('progress',{max:d.price,value:Math.min(d.price,savings())});b.append(bar);}
+                const lock=done?null:dreamLock(d.id);
+                if(lock){b.classList.add('locked');b.append(lockRow(lock));}
+                if(!done)b.append(el('progress',{max:1,value:dreamPart(d)}));
                 b.setAttribute('aria-label',d.name+(done?' — сбылась':' · '+coin(d.price)));b.title=d.name+'. '+d.how;
                 if(done)b.disabled=true;
-                else b.onclick=()=>{pickDream=false;state.dream=d.id===state.dream?null:d.id;state.ready=savings()>=d.price;save();refreshBar();render(true);};
+                else b.onclick=()=>{pickDream=false;state.dream=d.id===state.dream?null:d.id;state.ready=dreamReady(d);save();refreshBar();render(true);};
                 grid.append(b);
             }
             kids.push(grid);
@@ -542,13 +560,13 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         if(!bar)return;
         const dream=economyDreams.find(d=>d.id===state.dream);
         bar.hidden=!dream;
-        if(dream)bar.firstChild.style.width=Math.min(100,savings()/dream.price*100)+'%';
+        if(dream)bar.firstChild.style.width=dreamPart(dream)*100+'%';
         if(pic){
             pic.hidden=!dream;
             if(dream){
                 const src=dreamSrc(dream.id);
                 if(!pic.src.endsWith(src.slice(2)))pic.src=src;
-                pic.classList.toggle('ready',savings()>=dream.price);
+                pic.classList.toggle('ready',dreamReady(dream));
             }
         }
     }
