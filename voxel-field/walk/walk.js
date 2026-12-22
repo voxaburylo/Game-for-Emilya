@@ -2235,7 +2235,11 @@ ${bedLight('terrainPoint.y')}
         const back=JSON.parse(sessionStorage.getItem('riverside.return')||'null');sessionStorage.removeItem('riverside.return');
         if(back&&[back.x,back.y,back.z,back.r].every(Number.isFinite)){resident.position.set(back.x,back.y,back.z);resident.rotation.y=back.r;}
     }catch{}
-    bindFrontierAtlas(world,()=>resident.position,(x,z)=>{
+    // Подъезд и квартиры многоэтажки — комнаты над улицей: после обновления страницы житель
+    // встал бы на траву внутри дома. Поэтому запоминаем место у подъезда, где он стоял до входа.
+    let outdoors=null;
+    const noteOutdoors=p=>{if(!city?.homes?.active)outdoors={x:p.x,z:p.z};};
+    bindFrontierAtlas(world,()=>city?.homes?.active&&outdoors?outdoors:resident.position,(x,z)=>{
         garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
         if(x===63&&z===-55){yaw=1.66;pitch=.44;followCamera.pause();}
     });
@@ -2915,6 +2919,7 @@ ${bedLight('terrainPoint.y')}
         input.release();keys.clear();spaceHeld=false;
         sceneTouched.cancel();motionState.stop();
     }
+    if(typeof guardGhostTap==='function')guardGhostTap(canvas);   // ghost-tap.js: click того же касания не жмёт в новом окне
     for(const type of ['pointerup','pointercancel'])canvas.addEventListener(type,()=>{
         if(freeCam&&!cityDev.active&&Math.abs(pinchTwist)>.2)yawGoal=squareYaw(yaw);
         pinchTwist=0;
@@ -3235,6 +3240,7 @@ ${bedLight('terrainPoint.y')}
         else if(!oddJobs.active&&goalTrail&&!globalThis.CityBuild?.lead(goalTrail,p))questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
+        noteOutdoors(p);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         perf?.part(2);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
