@@ -214,6 +214,8 @@ const Mood=(()=>{
         setEnergy(bed||has('sleepy')?100:energy()+45);
         if(has('sleepy'))setJoy(joy()+10);
         state.counts.slept=(state.counts.slept||0)+1;
+        // Сон в кровати лечит усталость, как и обещает подсказка в clinic.js.
+        if(bed&&globalThis.Wellbeing?.state==='tired')globalThis.Wellbeing.cure('rest');
         checkWish();save();render();
         bubble('☀️',bed?g('Выспался!','Выспалась!'):g('Отдохнул!','Отдохнула!'));react('smile');emote('stretch');
         return Math.round(energy()-before);
@@ -236,6 +238,8 @@ const Mood=(()=>{
 .mood-now b{display:block;font-size:15px}.mood-now small{color:#526455;font-size:12px;line-height:1.25;display:block}
 .mood-traits{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
 .mood-traits span{padding:2px 8px;border-radius:20px;background:#e1ead8;border:1px solid #c8d4bd;font-size:12.5px;cursor:help}
+.mood-star{display:flex;align-items:center;justify-content:center;gap:6px;margin:4px 0;padding:4px;border-radius:10px;background:#fbfaf3}
+.mood-star.on{background:#fff0b8}.mood-star img{width:32px;height:32px;object-fit:contain}.mood-star img.off{opacity:.25;filter:grayscale(1)}
 .mood-bars{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;align-items:center;font-size:12.5px;color:#3f5246}
 .mood-bars progress{width:100%;height:8px;accent-color:#4f8a43}
 .mood-bars strong{font-weight:600}
@@ -274,7 +278,7 @@ const Mood=(()=>{
         const m=mood(),e=Math.round(energy()),j=Math.round(joy()),w=wishSpec(),have=wishHave();
         const clean=Math.ceil(clock?.clean??100);
         const toilet=(clock?.toilet??100)<=10?'Срочно':(clock?.toilet??100)<=30?'Пора':'Не нужно';
-        const key=[m.icon,m.label,m.tip,satiety(),e,j,toilet,clean,state.wish?.id,have,state.traits.join()].join('|');
+        const key=[cared(),m.icon,m.label,m.tip,satiety(),e,j,toilet,clean,state.wish?.id,have,state.traits.join()].join('|');
         if(badge&&badge.textContent!==m.icon){badge.textContent=m.icon;badge.parentElement?.setAttribute('title',m.label);
             badge.parentElement?.setAttribute('aria-label',[document.getElementById('hero-name')?.textContent,'Герой и рюкзак',m.label].filter(Boolean).join('. '));}
         if(key===lastKey)return;lastKey=key;
@@ -301,9 +305,14 @@ const Mood=(()=>{
         else wish.append(el('p',{textContent:'Скоро появится новое желание…'}));
         const row=el('div',{className:'mood-row'});
         if(w)row.append(el('button',{type:'button',className:'quiet',textContent:'Другое желание',onclick:skipWish}));
+        // Картинками: еда + сон + мыло = звезда (опыт +25%). Чего не хватает — бледное.
+        const good={apple:satiety()>=50,sleep:e>=50,soap:clean>=50&&!clock?.soiled};
+        const star=el('div',{className:'mood-star'+(cared()?' on':''),title:cared()?'Сыт, выспался и чистый: опыт навыков +25%':'Поешь, поспи и помойся — опыт навыков будет +25%'},
+            ...Object.entries(good).map(([pic,ok])=>el('img',{src:'../ui/toys/'+pic+'.webp',alt:'',className:ok?'':'off'})),el('b',{textContent:'='}),el('img',{src:'../ui/toys/stars.webp',alt:'',className:cared()?'':'off'}));
+        star.setAttribute('role','img');star.setAttribute('aria-label',star.title);
         box.replaceChildren(
             el('div',{className:'mood-now'},el('i',{textContent:m.icon}),el('div',{},el('b',{textContent:m.label}),el('small',{textContent:m.tip}))),
-            traits,bars,wish,row);
+            star,traits,bars,wish,row);
     }
     function advance(){
         const t=now(),dt=(t-lastTick)/1000;lastTick=t;
@@ -396,12 +405,17 @@ const Mood=(()=>{
     function setTraits(list){
         state.traits=[...new Set((list||[]).filter(valid))].slice(0,2);save();lastKey='';render();
     }
+    // О герое позаботились: сыт, выспался, чистый и здоров — учится на четверть быстрее.
+    // Наказания за обратное нет: просто обычный опыт.
+    function cared(){
+        return satiety()>=50&&energy()>=50&&(clock?.clean??100)>=50&&!clock?.soiled&&(globalThis.Wellbeing?.state??'well')==='well';
+    }
     function skillXpBonus(id){
-        let k=1;for(const t of state.traits){const b=moodSkillBonus[t]||{};k*=(b[id]||1)*(b.all||1);}return k;
+        let k=cared()?1.25:1;for(const t of state.traits){const b=moodSkillBonus[t]||{};k*=(b[id]||1)*(b.all||1);}return k;
     }
     return {start,place,setTraits,skillXpBonus,sleep,traits:()=>[...state.traits],traitList:moodTraitList,
         get needs(){return {satiety:satiety(),toilet:clock?.toilet,clean:clock?.clean};},
         get hygiene(){return {soiled:clock?.soiled||null,smelly:smelly(),urgent:(clock?.toilet??100)<=10};},
-        get mood(){return mood();},get energy(){return energy();},get joy(){return joy();},get state(){return state;},happen};
+        get cared(){return cared();},get mood(){return mood();},get energy(){return energy();},get joy(){return joy();},get state(){return state;},happen};
 })();
 globalThis.Mood=Mood;

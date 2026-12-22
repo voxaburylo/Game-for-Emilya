@@ -61,20 +61,22 @@ test('Старое сохранение без дневных полей чит�
     assert.equal(p.sales,120);assert.equal(p.pay,9);assert.equal(p.idle,111);assert.ok(p.current);
     t.advance(HOUR*5);
     const q=t.g.read('farm'),cap=t.book.dayCap(t.book.catalog.farm,q);
-    assert.ok(q.sales-q.pay<=cap+11,'касса '+(q.sales-q.pay)+' / '+cap);
+    // Предел дня стал меньше (22.12), но уже накопленное остаётся у ребёнка.
+    assert.ok(cap<111);
+    assert.ok(q.sales-q.pay>=111&&q.sales-q.pay<=111+11,'касса '+(q.sales-q.pay)+' / '+cap);
 });
 
-test('Каждая ступенька окупается за 2–3 дня, компания не больше 1200 ₵ в день',()=>{
+test('Каждая ступенька окупается без игрока за 8–15 дней (22.12: было 2–3)',()=>{
     const t=setup(),{catalog,dayCap,invested,companyCost,gearMax}=t.book;
     assert.equal(gearMax,3);
     for(const [id,s] of Object.entries(catalog)){
         if(!s.team)continue;
         const base={rooms:0,gear:0,repairs:0,company:false},grown={...base,rooms:2,gear:3};
         const d4=dayCap(s,base),d5=dayCap(s,grown),d6=dayCap(s,{...grown,company:true});
-        assert.ok(s.price/d4<=2.01,id+' ступенька 4: '+(s.price/d4).toFixed(1)+' дня');
-        assert.ok(invested(s,grown)/d5<=3.6,id+' ступенька 5: '+(invested(s,grown)/d5).toFixed(1)+' дня');
+        assert.ok(s.price/d4>=7.8&&s.price/d4<=8.2,id+' ступенька 4: '+(s.price/d4).toFixed(1)+' дня');
+        assert.ok(invested(s,grown)/d5<=14.5,id+' ступенька 5: '+(invested(s,grown)/d5).toFixed(1)+' дня');
         assert.ok(d6<=1200&&d6>d5,id+' компания '+d6);
-        assert.ok(companyCost(s)/d6<=3.5,id+' компания окупается: '+(companyCost(s)/d6).toFixed(1));
+        assert.ok(companyCost(s)/d6<=14,id+' компания окупается: '+(companyCost(s)/d6).toFixed(1));
         assert.equal(s.gear[2][0],'trailer');   // грузовичок
     }
     assert.equal(companyCost(catalog.cafe),2040);

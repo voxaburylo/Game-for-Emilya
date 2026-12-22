@@ -96,5 +96,5 @@ function createWildBerries(THREE,{mesh,entries,earth,pickupRoute,message,react})
             if(picking.phase>=1){picking=null;showPin(p,busy);}
         }
     }
-    return {tap,update,cancel(){pending=null;picking=null;},get picking(){return picking;}};
+    return {tap,update,ripeSpots:()=>entries.filter((_,i)=>ripe(i)).map(([x,z])=>({x,z})),cancel(){pending=null;picking=null;},get picking(){return picking;}};
 }
