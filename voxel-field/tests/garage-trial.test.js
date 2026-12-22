@@ -37,7 +37,7 @@ test('гоночный гараж платит тоже через пример�
 });
 test('сохранение игры во время примерки пишет машину без примеряемой детали',()=>{
     const earth=fs.readFileSync(__dirname+'/../walk/earth.js','utf8');
-    assert.match(earth,/const back=globalThis\.carGarage\?\.hideTrial\?\.\(\);\s*let next;try\{next=JSON\.stringify\([^]*?\}finally\{back\?\.\(\);\}/);
+    assert.match(earth,/const back=globalThis\.carGarage\?\.hideTrial\?\.\(\);\s*let next,spare;try\{next=JSON\.stringify\([^\n]*spare=JSON\.stringify\(newCars\([^\n]*\}finally\{back\?\.\(\);\}/);
     assert.match(src,/function hideTrial\(\)\{[^]*?restoreRecord\(r,t\.r0\);[^]*?return \(\)=>restoreRecord\(r,keep\)/);
 });
 
