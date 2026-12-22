@@ -112,13 +112,16 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             c.mesh.name='race-life-'+d.track;root.add(c.mesh);d.car=c;
         }).catch(e=>{console.warn('race-life car',e);setTimeout(()=>{d.loading=false;},30000);});
     }
-    function place(c,p,b){
+    function place(c,p,b,dt){
         const flip=typeof carSpec==='function'&&carSpec(c).flip?Math.PI:0,yaw=p.yaw;
         const x=Math.sin(yaw),z=Math.cos(yaw),L=c.hd*.64,W=c.hw*.74;
         const front=ground(p.x+x*L,p.z+z*L),back=ground(p.x-x*L,p.z-z*L);
         const left=ground(p.x-z*W,p.z+x*W),right=ground(p.x+z*W,p.z-x*W);
-        c.mesh.position.set(p.x,(front+back+left+right)*.25+.04,p.z);
-        c.mesh.rotation.set(Math.atan2(back-front,2*L),yaw+flip,Math.atan2(right-left,2*W)+b.steer*.05,'YXZ');
+        // Та же подвеска, что у соперников в заезде: без дрожи на кочках.
+        const ride=raceSettle(c.ride??={},{y:(front+back+left+right)*.25+.04,
+            pitch:Math.atan2(back-front,2*L),roll:Math.atan2(right-left,2*W)+b.steer*.05},dt);
+        c.mesh.position.set(p.x,ride.y.x,p.z);
+        c.mesh.rotation.set(ride.pitch.x,yaw+flip,ride.roll.x,'YXZ');
         for(const w of c.rig?.wheels||[])w.pivot.rotation.set(b.s/(w.radius||.31),w.front?b.steer-b.angle:0,0,'YXZ');
         c.x=p.x;c.z=p.z;c.rot=yaw;
     }
@@ -328,7 +331,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             if(racing){c.mesh.visible=false;continue;}
             if(wasRacing)d.brain.wait=3;
             d.brain.step(dt,[...others,...drivers.filter(o=>o!==d&&o.track===d.track&&o.car).map(o=>({x:o.car.x,z:o.car.z}))]);
-            c.mesh.visible=true;place(c,d.brain.pose(),d.brain);
+            c.mesh.visible=true;place(c,d.brain.pose(),d.brain,dt);
             const lamps=c.rig?.lamps;if(lamps)for(const l of lamps)if(l.end<0)l.bulb.visible=d.brain.v<2;
         }
         wasRacing=racing;
