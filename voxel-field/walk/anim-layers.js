@@ -31,14 +31,16 @@ const AnimLayers=(()=>{
         const g=mesh.geometry,attr=g.attributes.position;
         if(g.morphAttributes.position&&!g.morphTargetsRelative)return null;
         const weights=mesh.morphTargetInfluences??=[],dict=mesh.morphTargetDictionary??={};
-        if(dict[name]!==undefined)return {weights,i:dict[name]};
+        // Номер берём из словаря: Person.freeze убирает лишние формы и сдвигает остальные.
+        const handle={weights,get i(){return dict[name];}};
+        if(dict[name]!==undefined)return handle;
         const values=new THREE.BufferAttribute(new Float32Array(attr.count*3),3);
         values.name=name;
         for(let i=0;i<attr.count;i++)write(values,i,attr.getX(i),attr.getY(i),attr.getZ(i));
         g.morphTargetsRelative=true;
         const targets=g.morphAttributes.position??=[],i=targets.length;
         targets.push(values);dict[name]=i;weights[i]=0;
-        return {weights,i};
+        return handle;
     }
     // У взрослых нет суставов глаз и волос. Находим те же детали атласа,
     // что и при обработке поверхности лица, после подгонки внешности.
@@ -135,9 +137,9 @@ const AnimLayers=(()=>{
         const lids=[];
         scene.traverse(mesh=>{
             if(!mesh.morphTargetDictionary)return;
+            const dict=mesh.morphTargetDictionary;
             for(const key of ['Blink','Blink.L','Blink.R']){
-                const index=mesh.morphTargetDictionary[key];
-                if(index!=null)lids.push({weights:mesh.morphTargetInfluences,index,value:0});
+                if(dict[key]!=null)lids.push({weights:mesh.morphTargetInfluences,get index(){return dict[key];},value:0});
             }
         });
         let recline=null,lidsHeld=false,sleeping=false,detailed=true;
