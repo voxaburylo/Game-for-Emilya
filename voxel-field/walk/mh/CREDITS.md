@@ -1,6 +1,6 @@
 # Одежда
 
-Вся одежда в папке mh взята из бесплатной библиотеки MakeHuman (makehumancommunity.org), наборы makehuman_system_assets, shirts01, pants01, shoes01, dress01, skirts01. Все вещи под лицензией CC0 (можно использовать без условий). Авторы: MakeHuman team, Margaret Toigo, Cortu Johnstone, Elvaerwyn, Joepal, Namuhekam, Aethelraed.
+Вся одежда в папке mh взята из бесплатной библиотеки MakeHuman (makehumancommunity.org), наборы makehuman_system_assets, shirts01, pants01, shoes01, dress01, skirts01. Эти наборы распространяются под CC0. Для других наборов см. список CC BY ниже. Авторы: MakeHuman team, Margaret Toigo, Cortu Johnstone, Elvaerwyn, Joepal, Namuhekam, Aethelraed.
 
 ## Вещи с лицензией CC-BY (нужно указывать авторов)
 
@@ -60,3 +60,19 @@
 - Кепка-восьмиклинка, шляпа (hats03): Elvaerwyn, CC-BY
 - Солнечные авиаторы (glasses02): Elvaerwyn, CC-BY
 - Модные и спортивные очки (glasses02): punkduck, CC-BY
+
+
+## Зимовий комплект
+
+Адаптації готових моделей [MakeHuman Community](https://www.makehumancommunity.org/clothes.html).
+Оригінальні файли в цьому каталозі збережено. Крій і матеріали варіантів змінює
+`person.js` під час примірки. Авторство й ліцензії з метаданих моделей:
+
+| Річ | Вихідна модель | Автор і ліцензія | Зміни |
+| --- | --- | --- | --- |
+| Стьобана куртка | [elvs_hooded_sweat_jacket1](elvs_hooded_sweat_jacket1.json) | Elvaerwyn, CC BY (версію не вказано) | Об’ємні секції, манжети, стібки, колір |
+| Утеплені штани | [toigo_wool_pants](toigo_wool_pants.json) | MRT (Margaret Toigo), [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | Утеплений крій, складки та заправлені штанини |
+| Зимова шапка | [mindfront_sherpa_hat](mindfront_sherpa_hat.json) | Mindfront (Sweden), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | Посадка, зав’язки й фактура в’язки |
+| Утеплені черевики | [punkduck_winter_boots](punkduck_winter_boots.json) | punkduck, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Ширина халяв, посадка стопи й фактура шкіри |
+
+Для попередніх речей змінено посадку, згини й матеріали. На футболках приховано принт та помаранчеву облямівку.
