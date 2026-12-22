@@ -211,14 +211,19 @@ window.iconScenes=(()=>{
     }
 
     // C1: уголок комнаты с её мебелью. Вещи — те же модели, что ставятся в дом.
-    async function interior(ids,{wall='plastered_wall_02',floor='laminate-3',w=3.4,d=2.6}={}){
+    async function interior(ids,{outdoor=false,wall='plastered_wall_02',floor='laminate-3',w=3.4,d=2.6}={}){
         const G=new T.Group(),fl=decorFloors[floor]?new T.MeshLambertMaterial({map:decorTexture(T,floor,'floor'),...decorSurface(T,floor,'floor'),vertexColors:true}):named('foundation-'+floor);
         const fs=decorFloors[floor]?1/decorFloors[floor].size:1;
         const wm=new T.MeshLambertMaterial({map:decorTexture(T,wall,'wall'),...decorSurface(T,wall,'wall'),vertexColors:true});
         const ws=1/decorWalls[wall].size;
         box(G,fl,fs,w,.06,d,0,.03,0);
-        box(G,wm,ws,w,2.2,.1,0,1.1,-d/2+.05);
-        box(G,wm,ws,.1,2.2,d-.1,-w/2+.05,1.1,.05);
+        if(outdoor){
+            for(const x of [-w/2,0,w/2])box(G,fl,fs,.11,.87,.11,x,.47,-d/2);
+            for(const y of [.46,.86])box(G,fl,fs,w,.09,.09,0,y,-d/2);
+        }else{
+            box(G,wm,ws,w,2.2,.1,0,1.1,-d/2+.05);
+            box(G,wm,ws,.1,2.2,d-.1,-w/2+.05,1.1,.05);
+        }
         for(const p of ids){
             const o=await furnitureShop.preview(p.id);if(!o)continue;
             const bb=new T.Box3().setFromObject(o),c=bb.getCenter(new T.Vector3());

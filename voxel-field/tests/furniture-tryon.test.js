@@ -10,7 +10,7 @@ const el=()=>({dataset:{},style:{},children:[],append(...nodes){this.children.pu
     querySelectorAll(){return [];},querySelector(key){return this[key]??=el();},addEventListener(){},removeEventListener(){},after(){},remove(){this.removed=true;},
     offsetWidth:100,offsetHeight:100,getBoundingClientRect:()=>({width:100,height:100})});
 const storage='riverside.walk.furniture.v1';
-const sizes={GothicBed_01:[1,1.5,1.4],Television_01:[.6,.46,.47],CoffeeTable_01:[1.1,.52,.6],Chandelier_01:[.75,.8,.8]};
+const sizes={WoodenTable_03:[1.221,.764,.529],GothicBed_01:[1,1.5,1.4],Television_01:[.6,.46,.47],CoffeeTable_01:[1.1,.52,.6],Chandelier_01:[.75,.8,.8]};
 class BoxLoader{async loadAsync(url){
     const id=url.split('/')[1],[w,h,d]=sizes[id]||[.5,.5,.5];
     return {scene:new THREE.Mesh(new THREE.BoxGeometry(w,h,d).translate(0,h/2,0),new THREE.MeshBasicMaterial())};
@@ -96,4 +96,60 @@ test('Не хватает монет — галочка серая с замко
     f.tap(down(4,4),{x:4,y:8,z:4});
     assert.equal(btn(ctx,'place').disabled,true);
     assert.equal(btn(ctx,'close').querySelector('small').textContent,'Отказаться');
+});
+
+async function furnishedPlot(){
+    const fixture=setup(),{earth,f}=fixture;
+    await f.ready;
+    earth.family.coins=1000;
+    for(let x=-5;x<=5;x++)for(let z=-5;z<=5;z++)
+        earth.landscape.set(x+','+z,{x,z,type:'foundation',deck:9,floor:'laminate-3'});
+    return {...fixture,shop:fixture.ctx.furnitureShop};
+}
+test('Room sets have unique pieces, pictures, clearance and a single discounted charge',async()=>{
+    const seen=new Set();
+    for(const key of ['kids','kitchen','bath','living','study','garden']){
+        const {shop,f,earth}=await furnishedPlot();
+        const set=shop.roomSets.find(s=>s.id===key);
+        assert.ok(set.parts.length>=5&&set.parts.length<=8);
+        assert.ok(fs.existsSync(path.join(WALK,'icons/sets',key+'.webp')));
+        earth.walls.get('x:0,0').gate=true;
+        const cost=set.parts.reduce((sum,[id])=>{
+            assert.ok(!seen.has(id));seen.add(id);
+            assert.ok(fs.existsSync(path.join(WALK,'icons/furniture',id+'.webp')),id);
+            return sum+shop.priceOf(id);
+        },0);
+        assert.equal(await shop.buySet(key),true,key);
+        assert.equal(earth.family.coins,1000-cost*9/10);
+        assert.equal(f.items.length,set.parts.length);
+        for(const o of f.items)assert.ok(Math.abs(o.x)>1.05||Math.abs(o.z+.5)>1.05,o.id);
+    }
+});
+test('Room purchases reject invalid, cancelled, unaffordable and concurrent orders',async()=>{
+    const {shop,f,earth,ctx}=await furnishedPlot();
+    assert.equal(await shop.buySet('kids','bath_tub'),false);
+    assert.equal(await shop.buySet('kids',null,()=>false),false);
+    ctx.landFurnitureOk=()=>false;
+    assert.equal(await shop.buySet('kids'),false);
+    assert.equal(earth.family.coins,1000);
+    ctx.landFurnitureOk=()=>true;
+    earth.family.coins=150;
+    assert.equal(await shop.buySet('kids'),false);
+    assert.equal(f.items.length,0);
+    assert.deepEqual(await Promise.all([shop.buySet('kids','toy_box'),shop.buySet('kids','toy_box')]),[true,false]);
+    assert.equal(earth.family.coins,150-shop.priceOf('toy_box'));
+    assert.equal(f.items.length,1);
+});
+
+test('A cramped floor or a low ceiling cannot leave a partial room',async()=>{
+    const {shop,f,earth,records}=await furnishedPlot();
+    const before=records.get(storage);
+    for(const cell of earth.landscape.values())cell.ceiling=.35;
+    assert.equal(await shop.buySet('kids'),false);
+    earth.landscape.clear();
+    earth.landscape.set('2,2',{x:2,z:2,type:'foundation',deck:9,floor:'laminate-3'});
+    assert.equal(await shop.buySet('living'),false);
+    assert.equal(f.items.length,0);
+    assert.equal(records.get(storage),before);
+    assert.equal(earth.family.coins,1000);
 });
