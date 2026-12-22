@@ -182,6 +182,26 @@ function createCityTree(THREE,scene,{spot,height,spruce,collision,hero,camera,re
             for(const s of [-1,1]){const bow=new THREE.Mesh(new THREE.TorusGeometry(w*.13,w*.035,8,18),ribbon);bow.position.set(s*w*.12,h+w*.08,0);bow.rotation.y=s*.5;bow.castShadow=true;g.add(bow);}
             boxes.add(g);
         });
+    // Одинаковые шары и коробки одного цвета рисуются одним вызовом (InstancedMesh):
+    // ёлка была 119 отдельными кусками, планшет в городе не успевал (чёрный ящик 22.12).
+    // Материалы те же, поэтому вид и прозрачность у камеры не меняются.
+    (function together(){
+        const g=tree.group;g.updateMatrixWorld(true);
+        const back=new THREE.Matrix4().copy(g.matrixWorld).invert(),sets=new Map();
+        g.traverse(o=>{
+            if(!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||o.children.length||Array.isArray(o.material))return;
+            const key=o.geometry.uuid+'|'+o.material.uuid+'|'+o.castShadow+'|'+o.receiveShadow;
+            const list=sets.get(key)||[];list.push(o);sets.set(key,list);
+        });
+        for(const list of sets.values()){
+            if(list.length<2)continue;
+            const [first]=list,many=new THREE.InstancedMesh(first.geometry,first.material,list.length);
+            many.castShadow=first.castShadow;many.receiveShadow=first.receiveShadow;
+            const m=new THREE.Matrix4();
+            list.forEach((o,i)=>{many.setMatrixAt(i,m.multiplyMatrices(back,o.matrixWorld));o.parent.remove(o);});
+            many.instanceMatrix.needsUpdate=true;many.computeBoundingSphere();g.add(many);
+        }
+    })();
     collision?.add((x0,z0,x1,z1,out)=>{const r=1.45;if(spot.x>x0-r&&spot.x<x1+r&&spot.z>z0-r&&spot.z<z1+r)out.push({x:spot.x,z:spot.z,r});});
     const pin=document.createElement('button');pin.type='button';pin.hidden=true;document.body.append(pin);
     pin.onclick=()=>{
