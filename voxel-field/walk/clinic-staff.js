@@ -74,7 +74,7 @@ function createClinicStaff(THREE,{inside,plan,shared,details,mobile=false}){
     async function load(model,height,position,target,station){
         let actor;
         try{
-            actor=await loadForestActor('resident',height,model,null,{savedFace:false});
+            actor=await loadForestActor('resident',height,model,null,{savedFace:false,portraitKey:'clinic-'+station});
             const {body}=actor;
             if(disposed){release(body);return;}
             const medical=station==='exam';

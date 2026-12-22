@@ -76,3 +76,18 @@
 | Утеплені черевики | [punkduck_winter_boots](punkduck_winter_boots.json) | punkduck, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | Ширина халяв, посадка стопи й фактура шкіри |
 
 Для попередніх речей змінено посадку, згини й матеріали. На футболках приховано принт та помаранчеву облямівку.
+
+## Десять готових образів
+
+Основа — готові тривимірні моделі [MakeHuman Community](https://www.makehumancommunity.org/clothes.html).
+Вихідні моделі та карти матеріалів збережено. Для образів змінено крій, посадку, кольори,
+оздоблення й фактуру тканини. Мініатюри в `previews/` — знімки ігрових персонажів у цьому одязі.
+
+| Автор | Ліцензія | Моделі |
+| --- | --- | --- |
+| Elvaerwyn | CC BY, версія не зазначена у джерелі | [Сорочка з краваткою](elvs_male_shirt_tie_tucked1.json), [сорочка навипуск](elvs_male_shirt_untucked_bd1.json), [куртка з капюшоном](elvs_hooded_sweat_jacket1.json), [в'єтнамки](elvs_male_flip_flop_sandals1.json) |
+| Mindfront (Sweden) | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [Оксфорди](mindfront_shoes_oxford_male.json), [високі черевики](mindfront_shoes_biker_boots_male.json), [шорти](mindfront_male_swimming_trunks_01.json), [панама](mindfront_fishing_hat_01.json), [кашкет](mindfront_patrol_cap.json) |
+| punkduck | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [Кросівки](punkduck_running_shoes_01.json), [тенісні туфлі](punkduck_tennis_shoes.json), [чоботи](punkduck_winter_boots.json) |
+| MRT (Margaret Toigo) | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | [Святковий костюм](toigo_suit_with_jacket_and_bowtie.json), [футболка](toigo_basic_tucked_t-shirt.json), [вовняні штани](toigo_wool_pants.json), [вільні штани](toigo_harem_pants.json), [балетки](toigo_ballet_flats.json) |
+| Namuhekam | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | [Поло](namuhekam_male_polo_shirt.json) |
+| MakeHuman, системний набір | [CC0](https://creativecommons.org/publicdomain/zero/1.0/) | [Робочий комбінезон із футболкою](male_worksuit01.json) |

@@ -1,7 +1,7 @@
 'use strict';
 // All residents share atlas landmarks, but not proportions or vertex indices.
 // Fit the surface in bind space before building editor landmarks and expressions.
-function refineResident(scene,id){
+function refineResident(scene,id,shape){
     let skin,hair,shirt,eyes,brow,lash;
     scene.traverse(mesh=>{
         if(!mesh.isSkinnedMesh)return;
@@ -31,7 +31,7 @@ function refineResident(scene,id){
     g.userData.portrait=id;
     if(jawSeam>=0)shadeResidentNeck(g,jawSeam,scale);
     shadeResidentHands(skin);
-    sculptPortrait(p,n,size,id,scale,eyeY,eyeZ);
+    sculptPortrait(p,n,size,id,scale,eyeY,eyeZ,shape);
     const smooth=THREE.MathUtils.smoothstep;
     if(brow)fitFaceCards(brow.geometry,true,eyeY,scale);
     if(lash)fitFaceCards(lash.geometry,false,eyeY,scale);
@@ -409,10 +409,16 @@ const residentProfiles={
     lina:{planes:[1.7,1.2,1.3,1.25,1.75],iris:0x596d66,fringe:[818,-.61,.002],roughness:.73},
     ilya:{planes:[1.25,.7,-.6,2.6,.85],iris:0x556d7b,fringe:[831,-.34,-.001],roughness:.71}
 };
-function sculptPortrait(p,n,size,id,scale,eyeY,eyeZ){
+function sculptPortrait(p,n,size,id,scale,eyeY,eyeZ,shape){
     const profile=residentProfiles[id];
     if(!profile)return;
-    const [cheek,bridge,tip,chin,lift]=profile.planes,mm=.001*scale;
+    const mm=.001*scale;
+    let [cheek,bridge,tip,chin,lift]=profile.planes;
+    // Працівникам без морфів додаємо індивідуальні риси в наявному проході по вершинах.
+    if(shape){
+        cheek+=shape.cheekbones*4;bridge+=shape.nose_size*4;
+        tip+=shape.nose_tip*5;chin+=shape.chin*6;lift+=shape.mouth_corners*3;
+    }
     const smooth=THREE.MathUtils.smoothstep;
     const normal=new THREE.Vector3();
     let x,y,z,depth,gx,gy;
@@ -463,7 +469,7 @@ function sculptPortrait(p,n,size,id,scale,eyeY,eyeZ){
 
 // Apply after makeup has selected its atlas. A single material may serve
 // both eyes and skin. Keep the body, clothing and shadow passes unchanged.
-function lightResidentFace(scene){
+function lightResidentFace(scene,eyeColor){
     let skin,strands,crown,irisTile,locks;
     scene.traverse(mesh=>{
         if(!mesh.isSkinnedMesh||mesh.name.startsWith('worn-'))return;
@@ -491,6 +497,7 @@ function lightResidentFace(scene){
     }
     const profile=residentProfiles[skin.geometry.userData.portrait]||residentProfiles.resident;
     const mat=skin.material,previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+    const iris=new THREE.Color(eyeColor||profile.iris);
     // Only use coverage on multisampled targets. Alpha blending depth-writing
     // cards against an unfinished background leaves bright gaps between layers.
     const sharedHair=locks&&locks.material===mat;
@@ -509,7 +516,8 @@ function lightResidentFace(scene){
     mat.customProgramCacheKey=()=>key+'-resident-surface-8'+(sharedHair?'-hair':'')+(jersey?'-jersey':'');
     mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
-        const coverage=sharedHair&&renderer?.getContextAttributes?.()?.antialias===true;
+        // On a transparent canvas (editor, hero portrait) preserved alpha would erase the hair.
+        const coverage=sharedHair&&renderer?.getContextAttributes?.()?.antialias===true&&renderer.getClearAlpha?.()!==0;
         mat.alphaToCoverage=!!coverage;
         if(jersey&&shader.vertexShader){
             shader.uniforms.jerseyColor={value:new THREE.Vector3(...jersey)};
@@ -527,7 +535,7 @@ function lightResidentFace(scene){
         shader.uniforms.fringe={value:new THREE.Vector3(...profile.fringe)};
         shader.uniforms.hasFringe={get value(){return locks?.visible?1:0;}};
         shader.uniforms.hairRoughness={value:profile.roughness};
-        shader.uniforms.irisColor={value:new THREE.Color(profile.iris)};
+        shader.uniforms.irisColor={value:iris};
         // A canvas atlas has already been painted by the custom face editor.
         shader.uniforms.stockIris={get value(){return mat.map?.isCanvasTexture?0:1;}};
         // Use the actual, shadow-attenuated light for a small diffuse wrap.
@@ -714,4 +722,5 @@ function lightResidentFace(scene){
         `);
     };
     mat.needsUpdate=true;
+    return hex=>iris.set(hex||profile.iris);
 }

@@ -18,7 +18,7 @@ import threading, functools, sys, shutil, base64, json, os
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild', 'album']
+GROUPS = ['furniture', 'sets', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild', 'album']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -56,6 +56,10 @@ async (group)=>{
   const cover=(id,kind)=>{const m=new T.MeshLambertMaterial({map:decorTexture(T,id,kind),...decorSurface(T,id,kind),vertexColors:true});
       if(kind==='wall'&&lift[id])m.color.multiplyScalar(lift[id]);return m;};
   const L=[];
+  if(group==='sets')for(const set of furnitureShop.roomSets){
+      const items=set.parts.map(([id,x,z,q=0,y=0])=>({id,x,z,r:q*Math.PI/2,y}));
+      L.push({id:set.id,name:set.name,make:()=>iconScenes.interior(items,set)});
+  }
   if(group==='furniture')for(const it of furnitureShop.catalog)
       L.push({id:it.id,name:it.name,old:it.thumb||'walk/furniture/thumbs/'+it.id+'.jpg',make:async()=>furnitureShop.preview(it.id)});
   if(group==='foundations')for(const [id,f] of Object.entries(foundationMaterials))
@@ -249,7 +253,11 @@ with sync_playwright() as pw:
     for group in only:
         n = ev(f'async()=>{{window.__L=await ({SUBJECTS})({json.dumps(group)});return __L.length}}')
         d = OUT / group; d.mkdir(parents=True, exist_ok=True)
-        index[group] = {}
+        if group == 'furniture' and '--missing' in args:
+            index.setdefault(group, {})
+            n = ev('()=>{const have='+json.dumps(list(index.get(group,{})))+'; __L=__L.filter(x=>!have.includes(x.id));return __L.length}')
+        else:
+            index[group] = {}
         for i in range(n):
             data = ev("""async(i)=>{
                 const s=__L[i];let o;

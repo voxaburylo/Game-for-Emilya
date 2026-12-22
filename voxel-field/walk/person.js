@@ -12,6 +12,20 @@ const Person=(()=>{
         winter_parka:'elvs_hooded_sweat_jacket1',winter_trousers:'toigo_wool_pants',
         winter_cap:'mindfront_sherpa_hat',winter_boots:'punkduck_winter_boots'
     };
+    // Готові речі CC0 і CC BY зі зміненим кроєм та оздобленням.
+    // Використовуємо звичайні поля збереження одягу MakeHuman.
+    const patterns={
+        school_shirt:'elvs_male_shirt_tie_tucked1',
+        sport_shirt:'toigo_basic_tucked_t-shirt',sport_pants:'toigo_wool_pants',
+        party_suit:'toigo_suit_with_jacket_and_bowtie',
+        rain_jacket:'elvs_hooded_sweat_jacket1',rain_boots:'punkduck_winter_boots',rain_hat:'mindfront_fishing_hat_01',
+        beach_shirt:'toigo_basic_tucked_t-shirt',
+        sleep_shirt:'elvs_male_shirt_untucked_bd1',sleep_pants:'toigo_harem_pants',sleep_shoes:'toigo_ballet_flats',
+        farm_suit:'male_worksuit01',field_hat:'mindfront_fishing_hat_01',
+        garage_shirt:'elvs_male_shirt_untucked_bd1',garage_pants:'toigo_wool_pants',garage_cap:'mindfront_patrol_cap',
+        chef_shirt:'elvs_male_shirt_untucked_bd1',chef_cap:'mindfront_patrol_cap',
+        doctor_shirt:'namuhekam_male_polo_shirt',doctor_pants:'toigo_wool_pants'
+    };
     const footwear=s=>/shoe|sneaker|boots|sandals|flats|maryjane|t-bar/.test(s);
     const skirted=s=>/_dress|skirt/.test(s)||s==='female_elegantsuit01'||s==='toigo_female_suit';
     const smooth=THREE.MathUtils.smoothstep;
@@ -45,22 +59,28 @@ const Person=(()=>{
         }
     }
 
-    function drape(P,si,sw,sk,thigh,knee){
+    function drape(P,si,sw,sk,thigh,knee,skirt){
         const bone=name=>sk.bones.findIndex(b=>b.name===name);
         const l=bone('thighl'),r=bone('thighr'),hip=bone('hips'),sl=bone('shinl'),sr=bone('shinr');
         const length=thigh.y-knee.y;
+        let hem=Infinity;
+        for(let i=1;i<P.length;i+=3)hem=Math.min(hem,P[i]);
+        // Щоб сидячи вистачило тканини, подовжуємо нижнє полотнище
+        // вздовж усіх складок зі збереженням ярусів.
+        const extra=skirt?Math.max(0,hem-(knee.y+.14*length)):0;
         for(let i=0,j=0;i<P.length;i+=3,j+=4){
+            if(extra)P[i+1]-=extra*smooth(thigh.y-P[i+1],0,thigh.y-hem);
             const x=P[i],y=P[i+1],z=P[i+2];
             if(y>thigh.y+.15*length)continue;
             // A single sheet across the lap. Interpolate continuously from
             // left to right instead of snapping the centre to either shin.
             const side=smooth(x,-1.5*thigh.x,1.5*thigh.x);
-            const fall=smooth(thigh.y-y,-.15*length,.20*length);
+            const fall=skirt?smooth(thigh.y-y,-.10*length,.42*length):smooth(thigh.y-y,-.15*length,.20*length);
             const front=smooth(z-knee.z,-.04,.04);
             // Ease the knee bend without lengthening mini or midi hems.
-            const ease=.095*length*(1-smooth(Math.abs(y-knee.y),.04*length,.32*length));
+            const ease=(skirt?.026:.095)*length*(1-smooth(Math.abs(y-knee.y),.04*length,.32*length));
             P[i+1]-=ease;
-            const below=smooth(knee.y-y+ease,-.29*length,.34*length);
+            const below=skirt?smooth(knee.y-y,-.08*length,.40*length):smooth(knee.y-y+ease,-.29*length,.34*length);
             const shin=fall*below,upper=fall-shin;
             si[j]=l;si[j+1]=r;
             sw[j]=upper*side;sw[j+1]=upper*(1-side);
@@ -73,9 +93,102 @@ const Person=(()=>{
             // cloth room for both kneecaps, including the central pleat.
             const pad=1-smooth(Math.abs(knee.y-y),.04*length,.52*length);
             const face=front*(1-smooth(Math.abs(x),knee.x*1.28,knee.x*1.82));
-            P[i+2]+=face*pad*Math.max(0,knee.z+.375*length-z);
+            if(skirt){
+                // Заокруглюємо тканину над коліном, зберігаючи складки.
+                const lower=smooth(thigh.y-y,0,.52*length);
+                P[i+2]+=face*lower*Math.max(0,knee.z+(.34-.09*pad)*length-z)*.85;
+                P[i]+=x*.08*lower;
+            }else P[i+2]+=face*pad*Math.max(0,knee.z+.375*length-z);
             // Soft vertical folds hanging from the waist, not a split seam.
             P[i+2]+=.003*fall*Math.sin(72*x+4*y)*Math.sign(z-thigh.z);
+        }
+    }
+
+    // Переднє полотнище спирається на обидва стегна. Заднє вільно
+    // звисає. Згин вмикається лише під час підйому обох колін.
+    function lapFold(mesh,bones,thigh,knee,minY){
+        const length=thigh.y-knee.y;
+        const left=new THREE.Vector3(),right=new THREE.Vector3(),temp=new THREE.Vector3();
+        const lap=new THREE.Vector4(),cut=new THREE.Vector4(thigh.y,length,minY,knee.z);
+        mesh.onBeforeRender=()=>{
+            const point=(v,b)=>v.setFromMatrixPosition(b.matrixWorld).applyMatrix4(mesh.bindMatrixInverse);
+            point(left,bones.shinl);point(right,bones.shinr);
+            const bend=Math.min(left.z-point(temp,bones.thighl).z,right.z-point(temp,bones.thighr).z);
+            lap.set((left.x+right.x)/2,(left.y+right.y)/2,(left.z+right.z)/2,smooth(bend/length,.54,.94));
+        };
+        const mat=mesh.material,compile=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+        mat.customProgramCacheKey=()=>key+'-lap';
+        mat.onBeforeCompile=sh=>{
+            compile(sh);
+            sh.uniforms.skirtCut={value:cut};sh.uniforms.lap={value:lap};
+            if(!sh.vertexShader.includes('attribute vec3 cutAt;'))sh.vertexShader='attribute vec3 cutAt;\n'+sh.vertexShader;
+            sh.vertexShader='uniform vec4 skirtCut,lap;\n'+sh.vertexShader.replace('#include <skinning_vertex>',`
+                #include <skinning_vertex>
+                if(lap.w>0. && cutAt.y<skirtCut.x){
+                    float L=skirtCut.y;
+                    float down=(skirtCut.x-cutAt.y)/L;
+                    float front=smoothstep(-.14,.14,(cutAt.z-skirtCut.w)/L);
+                    float over=smoothstep(.23,.6,down)*front*lap.w;
+                    float panel=(skirtCut.x-skirtCut.z)/L;
+                    float edge=down/max(.5,panel);
+                    float turn=smoothstep(.71,1.,edge);
+                    float side=smoothstep(.35,.64,abs(cutAt.x)/L);
+                    float folds=.005*sin(cutAt.x*73.);
+                    vec2 cover=lap.yz+L*vec2(.32-.08*edge-.30*turn-.18*side,
+                        -.68+.91*edge-.023*turn-.125*side);
+                    cover.x+=folds;
+                    cover.y+=.12*(cutAt.z-skirtCut.w)+folds;
+                    transformed.yz=mix(transformed.yz,cover,over);
+                }
+            `);
+        };
+    }
+
+    // Складений капюшон спирається на плечі. Згладжуємо його
+    // перед поділом вершин уздовж швів UV.
+    function fitHood(G,P,si,sw,sk,joints){
+        const sh=joints.uSh,neck=joints.uNeck;
+        const chest=sk.bones.findIndex(b=>b.name==='chest');
+        const sum=new Float32Array(P.length),degree=new Uint16Array(G.J.n);
+        for(let pass=0;pass<3;pass++){
+            sum.fill(0);degree.fill(0);
+            for(let t=0;t<G.tris.length;t++){
+                const a=G.rv[G.tris[t]],b=G.rv[G.tris[t%3===2?t-2:t+1]];
+                degree[a]++;
+                for(let k=0;k<3;k++)sum[a*3+k]+=P[b*3+k];
+            }
+            for(let v=0;v<degree.length;v++){
+                const i=v*3,hood=smooth(P[i+1],sh.y-.025,neck.y-.02);
+                if(!hood||!degree[v])continue;
+                for(let k=i;k<i+3;k++)P[k]+=(sum[k]/degree[v]-P[k])*.65*hood;
+            }
+        }
+        for(let i=0;i<P.length;i+=3){
+            const x=Math.abs(P[i]),y=P[i+1];
+            const shoulder=smooth(y,sh.y-.15,sh.y+.07)*smooth(x,.055,.20);
+            const hood=smooth(y,sh.y+.02,neck.y);
+            P[i]*=1-.062*shoulder-.16*hood;
+            P[i+1]+=.006*shoulder-.014*hood;
+            if(P[i+2]>.03){
+                const fold=smooth(y,sh.y-.085,sh.y+.055)*(1-smooth(x,.046,.135));
+                P[i+2]+=.025*fold;
+                P[i]*=1-.18*fold;
+            }
+            // Загортаємо підкладку біля V-подібного вирізу над ключицями.
+            const rim=smooth(y,neck.y-.09,neck.y-.05)*(1-smooth(y,neck.y-.01,neck.y+.04))
+                *(1-smooth(x,.068,.13))*smooth(P[i+2]-neck.z,-.006,.045);
+            P[i+2]+=rim*Math.max(0,neck.z+.125-.45*(y-neck.y+.06)-P[i+2]);
+            P[i]*=1-.15*rim;
+            const opening=smooth(y,neck.y-.14,neck.y+.025);
+            if(P[i+2]>neck.z+.038&&x<.125&&opening>0){
+                const half=.071*opening;
+                const lip=smooth(P[i+2]-neck.z,.038,.095);
+                P[i]+=Math.sign(P[i])*Math.max(0,half-Math.abs(P[i]))*lip;
+            }
+            if(hood>.15&&x<.15){
+                const j=i/3*4;
+                si[j]=chest;sw.fill(0,j,j+4);sw[j]=1;
+            }
         }
     }
 
@@ -195,7 +308,109 @@ const Person=(()=>{
         };
     }
 
-    function finishFabric(slug,G,tint,hipY){
+    // Розміщуємо оздоблення на сітці одягу в початковій позі,
+    // щоб шви й кишені рухалися разом із тканиною.
+    function setFabric(mat,slug,hipY){
+        const detailing={
+            school_shirt:`
+                cloth*=clamp(.62+value*28.,.64,1.25);
+                if(st.y>.72&&st.x>.5)cloth=vec3(.04,.065,.13)*(.7+.25*sin(140.*(st.x+st.y)));
+            `,
+            sport_shirt:`
+                float stripe=abs(y-.35-.25*x);
+                cloth=mix(cloth,vec3(.91),1.-smoothstep(.012,.015,stripe));
+                cloth*=1.-.52*smoothstep(.16,.174,x);
+            `,
+            sport_pants:`
+                cloth=mix(vec3(.016,.027,.05),diffuse,smoothstep(.146,.164,x));
+            `,
+            party_suit:`
+                cloth*=clamp(.34+value*16.,.45,1.55);
+                if(st.x>.73)cloth=mix(vec3(.05,.018,.035),sampledDiffuseColor.rgb,smoothstep(.04,.28,value));
+            `,
+            rain_jacket:`
+                float band=abs(y-.19);
+                cloth=mix(cloth,vec3(.73,.79,.73),1.-smoothstep(.011,.014,band));
+                cloth*=1.-front*.79*(1.-smoothstep(.005,.008,x));
+                cloth*=1.-front*.45*boxEdge(vec2(x-.091,y-.06),vec2(.044,.009));
+            `,
+            rain_boots:`
+                cloth*=mix(.16,.74,smoothstep(.025,.033,cutPosition.y));
+            `,
+            rain_hat:'cloth*=.92;',
+            beach_shirt:`
+                float stripe=abs(fract(14.*y)-.5);
+                cloth=mix(cloth,vec3(.97,.92,.8),1.-smoothstep(.18,.22,stripe));
+            `,
+            sleep_shirt:`
+                cloth*=.9+.1*cos(132.*cutPosition.x);
+                cloth=mix(cloth,vec3(.94),.88*front*(1.-smoothstep(.002,.004,abs(x-.014))));
+                cloth*=1.-.42*buttonRow(vec2(x,y),.065);
+            `,
+            sleep_pants:'cloth*=.9+.1*cos(132.*cutPosition.x);',
+            sleep_shoes:'cloth*=.75;',
+            farm_suit:`
+                float check=step(.5,fract(29.*y))+step(.5,fract(27.*(cutPosition.x+.3*cutPosition.z)));
+                cloth=mix(diffuse*(.28+value*2.6),vec3(.82,.72,.52)*(1.-.28*check),smoothstep(.68,.87,value));
+            `,
+            field_hat:'cloth=vec3(.52,.34,.15)*(.78+.2*sin(st.y*280.)+.22*value);',
+            garage_shirt:`
+                cloth*=.8+.22*smoothstep(.17,.18,y);
+                cloth=mix(cloth,vec3(.94,.36,.04),1.-smoothstep(.012,.016,abs(y-.305)));
+                cloth*=1.-front*.75*(1.-smoothstep(.004,.006,x));
+                cloth*=1.-front*.37*boxEdge(vec2(x-.085,y-.24),vec2(.048,.013));
+            `,
+            garage_pants:'cloth*=.74;',
+            garage_cap:'cloth*=.86;',
+            chef_shirt:`
+                float contrast=step(.28,dot(diffuse,vec3(.333)));
+                float buttons=buttonRow(vec2(x-.055,y),.062);
+                float piping=(1.-smoothstep(.001,.003,abs(cutPosition.x-.074)))*front;
+                cloth=mix(cloth,vec3(mix(.92,.016,contrast)),max(buttons,piping));
+            `,
+            chef_cap:'cloth=mix(vec3(.94),diffuse,1.-smoothstep(.032,.05,y-.72));',
+            doctor_shirt:`
+                vec2 badge=vec2(cutPosition.x-.082,y-.358);
+                cloth*=1.-.28*front*boxEdge(badge+vec2(0.,.04),vec2(.048,.04));
+                cloth=mix(cloth,vec3(.98),front*boxEdge(badge,vec2(.038,.024)));
+                cloth=mix(cloth,vec3(.015,.18,.26),front*boxEdge(badge-vec2(0.,.014),vec2(.037,.008)));
+                cloth=mix(cloth,vec3(.07,.46,.53),front*max(boxEdge(badge+vec2(.021,.008),vec2(.005,.012)),
+                    boxEdge(badge+vec2(.021,.008),vec2(.012,.005))));
+            `,
+            doctor_pants:'cloth*=.84;'
+        };
+        mat.roughness=slug.startsWith('rain_')?.48:.84;
+        mat.customProgramCacheKey=()=>'outfit-'+slug;
+        mat.onBeforeCompile=sh=>{
+            sh.uniforms.hipY={value:hipY};
+            sh.vertexShader='attribute vec3 cutAt;varying vec3 cutPosition;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+                '#include <begin_vertex>\ncutPosition=cutAt;');
+            sh.fragmentShader=`
+                varying vec3 cutPosition;
+                uniform float hipY;
+                float boxEdge(vec2 p,vec2 size){
+                    vec2 d=abs(p)-size;
+                    return 1.-smoothstep(-.001,.001,max(d.x,d.y));
+                }
+                float buttonRow(vec2 p,float pitch){
+                    if(cutPosition.z<.07||p.y<.02||p.y>.42)return 0.;
+                    return 1.-smoothstep(.006,.009,length(vec2(p.x,mod(p.y,pitch)-.5*pitch)));
+                }
+            `+sh.fragmentShader.replace('#include <map_fragment>',`
+                #include <map_fragment>
+                vec2 st=vMapUv;
+                float value=dot(sampledDiffuseColor.rgb,vec3(.299,.587,.114));
+                float x=abs(cutPosition.x),y=(cutPosition.y-hipY)*.82/hipY;
+                float front=smoothstep(.04,.085,cutPosition.z);
+                vec3 cloth=diffuse*(.88+.12*value);
+                ${detailing[slug]}
+                diffuseColor.rgb=cloth;
+            `);
+        };
+        return mat;
+    }
+
+    function finishFabric(slug,G,tint,hipY,neck){
         const denim=/jeans|casualsuit|worksuit/.test(slug);
         const knit=/sweater|sherpa|winter_cap/.test(slug);
         const leather=/boots|oxford|maryjane|shoes0|flatshoe/.test(slug);
@@ -205,6 +420,7 @@ const Person=(()=>{
             metalness:0,side:THREE.DoubleSide,alphaTest:.5});
         if(!G.tex&&G.J.color)mat.color.setRGB(...G.J.color);
         if(tint?.[slug])mat.color.set(tint[slug]);
+        if(Object.prototype.hasOwnProperty.call(patterns,slug))return setFabric(mat,slug,hipY);
         if(!G.tex||!(denim||knit||leather||parka||jersey||winter[slug]))return mat;
         // Reuse patterns in UV space, fading before threads get smaller
         // than a pixel. Keep the original normal maps and tint uniforms.
@@ -215,10 +431,11 @@ const Person=(()=>{
         mat.customProgramCacheKey=()=>'mh-fabric-'+kind+'-'+Number(jersey)+'-'+Number(!!dye);
         mat.onBeforeCompile=sh=>{
             sh.uniforms.hipY={value:hipY};
+            if(parka)sh.uniforms.neckSeam={value:neck};
             sh.uniforms.threadColor={value:new THREE.Vector3(...(dye||color))};
             sh.vertexShader='attribute vec3 cutAt;varying vec3 cutPosition;\n'+sh.vertexShader.replace('#include <begin_vertex>',
                 '#include <begin_vertex>\ncutPosition=cutAt;');
-            sh.fragmentShader='varying vec3 cutPosition;uniform vec3 threadColor;uniform float hipY;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
+            sh.fragmentShader='varying vec3 cutPosition;uniform vec3 threadColor;uniform vec3 neckSeam;uniform float hipY;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
                 #include <map_fragment>
                 vec2 st=vMapUv;
                 float yarn=1.-smoothstep(.15,.55,max(fwidth(st.x),fwidth(st.y))*145.);
@@ -252,6 +469,10 @@ const Person=(()=>{
                 float grain=fract(52.982*fract(dot(floor(st*216.),vec2(.06711,.00584))))-.5;
                 diffuseColor.rgb*=1.+grain*.13*yarn;
                 `:parka?`
+                // Рівний V-подібний край підкладки над застібкою.
+                vec3 rim=cutPosition-neckSeam;
+                float opening=max(0.,rim.y+.115);
+                if(rim.z>.018 && abs(rim.x)<min(.089,opening*(.49+2.9*opening)))discard;
                 float course=cutPosition.y*11.+.16*sin(cutPosition.x*12.);
                 float seam=abs(fract(course)-.5);
                 float piping=1.-smoothstep(.012,.05+fwidth(course),seam);
@@ -635,7 +856,8 @@ bool covers(vec3 p,vec4 g){
             sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float aHide;varying float vHide;').replace('#include <begin_vertex>','#include <begin_vertex>\nvHide=aHide;');
         };
         material.customProgramCacheKey=()=>'person-v3';material.needsUpdate=true;
-        finishResidentCards(scene);lightResidentFace(scene);
+        finishResidentCards(scene);
+        const eyeColor=lightResidentFace(scene);
         function fabric(spec,g,offset){
             const m=new THREE.MeshStandardMaterial({color:spec.color,roughness:spec.kind==='jeans'?.95:.85,side:THREE.FrontSide});
             const pat={plain:0,stripes:1,check:2,dots:3,knit:4,denim:5}[spec.pattern||'plain']||0;
@@ -771,7 +993,9 @@ bool covers(vec3 p,vec4 g){
             const bodyBase=new Map();[skin,...dressPieces].forEach((m,n)=>bodyBase.set(m,fit.base[n]));
             await breathe();
             for(const slug of slugs){
-                const G=await mhGarment(winter[slug]||slug),{J,refs,w,rv,uv,tris,del}=G,n=J.n;
+                const hooded=slug==='winter_parka'||slug==='rain_jacket';
+                const source=Object.prototype.hasOwnProperty.call(patterns,slug)?patterns[slug]:winter[slug]||slug;
+                const G=await mhGarment(source),{J,refs,w,rv,uv,tris,del}=G,n=J.n;
                 await breathe();
                 const sc=['x','y','z'].map((ax,k)=>{const s=J.scale[ax];return s?Math.abs(B[s[0]*3+k]-B[s[1]*3+k])/s[2]:.1;});
                 const P=new Float32Array(n*3),SI=new Uint16Array(n*4),SW=new Float32Array(n*4);
@@ -800,14 +1024,16 @@ bool covers(vec3 p,vec4 g){
                 const boots=slugs.find(s=>/boots/.test(s));
                 const lowWaist=slug==='toigo_basic_tucked_t-shirt'&&slugs.some(s=>
                     /cargo_pants|jeans_shorts|swim|female_trousers|tight_jeans|tiered_mini_skirt|male_trousers/.test(s));
-                const trouser=/jeans|pants|trouser|casualsuit|worksuit|sportsuit/.test(slug)&&!skirted(slug);
-                const underCoat=trouser&&slugs.includes('winter_parka');
-                const outer=/sweater|hooded_sweat|_untucked|parka|polo_shirt|v_neck_top|sleeveless_shirt|long-sleeve_top|peasant_blouse|ladies_tank|tank_top_01/.test(slug);
-                const sleeves=/t-shirt|casualsuit|sportsuit/.test(slug);
+                const trouser=/jeans|pants|trouser|casualsuit|worksuit|sportsuit|farm_suit/.test(slug)&&!skirted(slug);
+                const sports=slug==='sport_shirt'||slug==='beach_shirt';
+                const underCoat=(trouser||slug.includes('trunks'))&&slugs.some(s=>/winter_parka|rain_jacket|garage_shirt|doctor_shirt|sleep_shirt|chef_shirt|sport_shirt|beach_shirt/.test(s));
+                const uniform=/^(garage|doctor|sleep|chef)_shirt$/.test(slug);
+                const outer=sports||uniform||hooded||/sweater|hooded_sweat|_untucked|parka|polo_shirt|v_neck_top|sleeveless_shirt|long-sleeve_top|peasant_blouse|ladies_tank|tank_top_01/.test(slug);
+                const sleeves=/t-shirt|casualsuit|sportsuit/.test(source);
                 const halter=slug==='toigo_halter_dress_knee_length';
                 const hem=skirted(slug),shoe=footwear(slug),head=/hat|cap|glass/.test(slug);
                 const knee=joints.uKn,ankle=joints.uAn,hip=thighJoint;
-                if(hem)drape(P,SI,SW,sk,hip,knee);
+                if(hem)drape(P,SI,SW,sk,hip,knee,slug.includes('skirt')&&!slug.includes('dress'));
                 if(/hat|cap/.test(slug)){
                     // Leave room for the existing hairstyle. Grow the crown
                     // from the brow, keeping the ear flaps at their anchors.
@@ -821,6 +1047,13 @@ bool covers(vec3 p,vec4 g){
                             // Tuck the drawstrings inside the stand collar.
                             const tuck=1-smooth(P[i+1],brow-.09,brow-.025);
                             P[i]*=1-.72*tuck;P[i+2]-=.11*tuck;
+                        }
+                        if(slug==='chef_cap'){
+                            const band=smooth(P[i+1],brow+.07,brow+.145);
+                            P[i+1]+=.066*band+.012;
+                            P[i]*=1.095+.12*band;
+                            P[i+2]-=.92*Math.max(0,P[i+2]-(male?.154:.122));
+                            if(male)P[i+2]+=.017*smooth(P[i+2],.03,.125);
                         }
                         P[i]*=1+crown*(male?.22:.10);
                         P[i+1]+=crown*(male?.032:.014);
@@ -846,9 +1079,10 @@ bool covers(vec3 p,vec4 g){
                             const flex=around(knee.y,.22*leg)+around(ankle.y+.06,.14*leg);
                             offset+=.003*flex*Math.sin(44*(y-knee.y)/leg+z*22+Math.abs(x)*19);
                         }
-                        if(slug==='winter_parka'){
+                        if(hooded){
                             const band=Math.cos(2*Math.PI*(y*11+.16*Math.sin(x*12)));
-                            offset+=.007+.004*band;
+                            const collar=smooth(y,joints.uSh.y-.06,joints.uNeck.y-.03);
+                            offset=(slug==='rain_jacket'?.004:.009+.004*band)*(1-collar)+.003*collar;
                         }
                         if(slug==='winter_trousers')offset+=.007*smooth(y,ankle.y+.09,knee.y);
                         if(slug==='winter_boots')offset+=.005*smooth(y,.04,.16);
@@ -861,16 +1095,20 @@ bool covers(vec3 p,vec4 g){
                             P[i+2]-=belt*.105*(z-.025);
                         }
                         if(outer){
-                            if(slug==='winter_parka'){
+                            if(hooded){
                                 const lower=1-smooth(y,hip.y-.04,hip.y+.17);
                                 P[i]-=lower*.14*x;
                                 P[i+2]-=lower*.085*(z-.025);
+                            }else if(uniform){
+                                // Залишаємо місце для долонь біля стегон.
+                                P[i]-=waist*.06*x;
+                                P[i+2]+=waist*.06*(z-.025);
                             }else{
                                 P[i]+=waist*.14*x;
                                 P[i+2]+=waist*.24*(z-.025);
                             }
                             // Stop cuffs at the wrist, even on shorter arms.
-                            if(slug==='winter_parka'||slug==='elvs_hooded_sweat_jacket1'){
+                            if(hooded||uniform||slug==='elvs_hooded_sweat_jacket1'){
                                 const end=smooth(Math.abs(x),joints.uEl.x,joints.uWr.x);
                                 P[i]+=(joints.uEl.x*Math.sign(x)-x)*end*.26;
                                 P[i+1]+=(joints.uEl.y-y)*end*.26;
@@ -880,6 +1118,15 @@ bool covers(vec3 p,vec4 g){
                             P[i]-=waist*.065*x;P[i+2]-=waist*.075*(z-.025);
                             if(lowWaist)P[i+1]-=.064*waist;
                         }
+                        if(uniform){
+                            const hem=1-smooth(y,hip.y-.005,hip.y+.16);
+                            P[i+1]-=(slug==='doctor_shirt'?.012:0)*hem;
+                            offset+=.005;
+                        }
+                        if(sports){
+                            P[i+1]-=(slug==='beach_shirt'?.088:.043)*waist;
+                            offset+=.004;
+                        }
                         if(sleeves){
                             const sleeve=smooth(Math.abs(x),.14,.22)*smooth(y,hip.y+.16,hip.y+.25);
                             offset+=.006*sleeve;
@@ -888,7 +1135,7 @@ bool covers(vec3 p,vec4 g){
                         // Tuck trouser legs inside high boots. Use the shin
                         // axis, not the origin between the two legs.
                         if(boots&&trouser&&y<knee.y+.04){
-                            const high=/winter|knee/.test(boots);
+                            const high=/winter|knee|rain/.test(boots)||slug==='farm_suit';
                             const shaft=ankle.y+(knee.y-ankle.y)*(high?.66:.34);
                             const tuck=1-smooth(y,shaft-.068,shaft+.058);
                             const t=Math.max(0,(y-ankle.y)/(knee.y-ankle.y));
@@ -915,7 +1162,8 @@ bool covers(vec3 p,vec4 g){
                         }
                     }
                 }
-                if(/crude_t-shirt|female_casualsuit0[12]|female_sportsuit01|male_casualsuit0[46]/.test(slug))
+                if(hooded)fitHood(G,P,SI,SW,sk,joints);
+                if(/crude_t-shirt|female_casualsuit0[12]|female_sportsuit01|male_casualsuit0[46]/.test(source))
                     finishSleeves(G,P,SI,SW,sk,joints);
                 if(slug==='shoes01'&&slugs.some(s=>!skirted(s)&&!/short/.test(s)&&/jeans|trouser|pants|female_casualsuit01|^male_casualsuit|worksuit/.test(s)))
                     tuckSocks(P);
@@ -928,19 +1176,24 @@ bool covers(vec3 p,vec4 g){
                 g.setAttribute('skinIndex',new THREE.BufferAttribute(si,4));g.setAttribute('skinWeight',new THREE.BufferAttribute(sw,4));
                 g.setIndex(new THREE.BufferAttribute(tris,1));g.computeVertexNormals();
                 g.morphAttributes.position=mt.map((a,t)=>{const b=new THREE.BufferAttribute(a,3);b.name=names[t>>1]+(t%2?'+':'-');return b;});g.morphTargetsRelative=true;
-                const mat=finishFabric(slug,G,tint,hip.y);
+                const mat=finishFabric(slug,G,tint,hip.y,joints.uNeck);
                 const mesh=new THREE.SkinnedMesh(g,mat);mesh.name='worn-mh';mesh.userData.garment=slug;mesh.frustumCulled=false;mesh.castShadow=true;
-                if(slug==='winter_parka'||slug==='winter_trousers'||(G.tex&&/casualsuit/.test(slug)))
+                if(hooded||slug==='winter_trousers'||uniform||/^(garage|doctor|sport|sleep)_pants$/.test(slug)||(G.tex&&/casualsuit|farm_suit|party_suit/.test(slug)))
                     handContact(mesh,bones);
                 mesh.bind(sk,skin.bindMatrix);dressGroup.add(mesh);mesh.updateMorphTargets();worn.push(mesh);
                 let minY=Infinity;for(let i=0;i<n;i++)minY=Math.min(minY,P[i*3+1]);
+                if(slug.includes('skirt')&&!slug.includes('dress')&&minY>knee.y-.42*(hip.y-knee.y))
+                    lapFold(mesh,bones,hip,knee,minY);
                 if(head||minY>joints.uNeck.y-.02)continue; // очки и шляпы кожу не прячут
                 // The MakeHuman deletion mask assumes a straight leg. End it
                 // *inside* the hem so a bent knee never has a jagged cutout.
                 const hemLine=hem?Math.min(hip.y-.04,minY+.072):-Infinity;
                 for(const [m,a] of bodyBase){
                     const h=hide.get(m),p=m.geometry.attributes.position;
-                    for(let i=0;i<a.length;i++)if(p.getY(i)>hemLine&&hideSet.has(a[i]))h[i]=1;
+                    for(let i=0;i<a.length;i++)if(p.getY(i)>hemLine&&hideSet.has(a[i])){
+                        if(uniform&&Math.abs(p.getX(i))>joints.uWr.x-.01)continue;
+                        h[i]=1;
+                    }
                 }
                 await breathe();
                 // Кожа прямо под тканью прячется: луч из кожи по нормали упирается в ткань.
@@ -962,7 +1215,8 @@ bool covers(vec3 p,vec4 g){
                    const seen=new Set();let ok=false;
                    for(let s2=-1;s2<=1&&!ok;s2+=2)for(let st=0;st<=2&&!ok;st++){const px=x+nx*s2*st*.03,py=y+ny*s2*st*.03,pz=z+nz*s2*st*.03,l=tg.get(personCellKey(Math.floor(px/cell),Math.floor(py/cell),Math.floor(pz/cell)));if(!l)continue;
                     for(const t of l){if(seen.has(t))continue;seen.add(t);const d=hit(x,y,z,nx,ny,nz,t);if(d>-.03&&d<reach){ok=true;break;}}}
-                   if(ok)h[i]=1;}}}
+                   if(uniform&&Math.abs(x)>joints.uWr.x-.01)continue;
+                   if(ok&&!(hooded&&y>joints.uSh.y-.07&&Math.abs(x)<.115&&z>.02))h[i]=1;}}}
             }
             return hide;
         }
@@ -989,6 +1243,16 @@ bool covers(vec3 p,vec4 g){
             if(disposed)return;
             const any=['top','bottom','dress','shoes'].some(k=>spec[k]);
             const mh=spec.mh?.length;
+            // Зміна кольору зберігає прив’язку до кісток, маски й буфери GPU.
+            if(mh&&dressSpec.mh?.length===mh&&spec.mh.every((s,i)=>s===dressSpec.mh[i]&&
+                (Object.prototype.hasOwnProperty.call(patterns,s)||spec.tint?.[s]===dressSpec.tint?.[s]))){
+                for(const m of dressGroup.children){
+                    const key=m.userData.garment;
+                    if(Object.prototype.hasOwnProperty.call(patterns,key))m.material.color.set(spec.tint?.[key]||'#ffffff');
+                }
+                dressSpec=spec;
+                return;
+            }
             if((any||mh)&&!pack){
                 await Assets.need('models/'+id+'-wardrobe.glb');
                 pack=await loader.loadAsync('models/'+id+'-wardrobe.glb');
@@ -1061,6 +1325,7 @@ bool covers(vec3 p,vec4 g){
             },
             get(name){return state[name]||0;},
             height(h){holder.scale.setScalar(h/natural);},
+            eyeColor,
             skinTone(hex){const t=new THREE.Color(hex);u.uSkinGain.value.set(t.r/skinAvg.r,t.g/skinAvg.g,t.b/skinAvg.b);},
             resetSkin(){u.uSkinGain.value.set(1,1,1);},
             hair(hex){hairColor=hex;hairTint();},

@@ -32,7 +32,7 @@ function createTownCrowd(THREE,{scene,player,collision,mobile,shadow,prepare,sur
         const base=L[r.look?.from??0]||L[0];
         if(!base)return null;
         const {from,...over}=r.look||{};
-        return {...base,...over,name:r.name};
+        return PersonLook.citizen({...base,...over,name:r.name},'street-'+r.id);
     }
     const v=new THREE.Vector3(),hand=new THREE.Vector3();
     function load(r){
