@@ -55,3 +55,62 @@ test('У каждой картинки обоев, полов, затенени�
     const bad=pics.filter(f=>{const k=path.join(walk,f.replace(/\.(jpg|webp)$/,'.ktx2'));return !fs.existsSync(k)||dims(k).some(d=>d%4);});
     assert.deepStrictEqual(bad,[],'Сожми: python3 tools/ktx2-textures.py '+bad.join(' '));
 });
+// 22.12: город, крыши, автодром, дерево мебели, цветы, камыш, рельеф отделок, полы двора.
+// Только картинки, которые идут через TextureLoader и нигде не рисуются на холсте.
+function twinOf(){
+    const vm=require('node:vm'),THREE=require('../walk/three.min.js'),context=vm.createContext({THREE});
+    vm.runInContext(fs.readFileSync(path.join(walk,'ktx2-textures.js'),'utf8'),context);
+    return THREE.KTX2Twin;
+}
+const ls=(dir,re)=>fs.readdirSync(path.join(walk,dir)).filter(f=>re.test(f)).map(f=>dir+'/'+f);
+const folderPics=()=>[...ls('decor/relief',/-s\.webp$/),
+    ...['asphalt2.webp','paving-tile.webp','cobble.jpg','concrete.webp','plaster.webp','silicate.webp','green-metal.webp'].map(f=>'city/'+f),
+    ...ls('city/relief',/\.webp$/),...['floor-tile','linoleum','prints','wall-tile'].map(f=>'city/inside/'+f+'.webp'),
+    ...ls('roof',/_(diff|nor_gl|rough)\.jpg$/),'roof/box_profile_metal_sheet_grey.webp',
+    ...['asphalt','mud','pad'].flatMap(n=>['race/'+n+'.webp','race/'+n+'-nor.webp']),
+    ...ls('furniture/tex',/\.jpg$/),...ls('models/flowers',/\.webp$/),...ls('models/reeds',/\.webp$/),
+    ...['foundation-aged-brick.jpg','foundation-brick.webp','foundation-sand.webp','foundation-slab.webp','foundation-stone.webp',
+        'foundation-white-brick.jpg','laminate-3.jpg','laminate-4.jpg','laminate-8.jpg','marble-1.jpg','marble-2.jpg','marble-4.jpg',
+        'marble-6.jpg','yard-materials.webp','path-bricks.webp','path-flagstone.webp','path-planks.webp',
+        'water-normals.jpg','fence-rustic.webp'].map(f=>'models/'+f)];
+test('Город, крыши, автодром, мебель, цветы и рельеф отделок: у каждой картинки есть KTX2 (UASTC, тот же размер) и загрузчик её берёт',()=>{
+    const twin=twinOf(),keep=new Set(['models/flowers/anemone-petal.webp','models/flowers/ranunculus-petal.webp',
+        'decor/relief/medieval_blocks_03-s.webp','roof/reed_roof_04_nor_gl.jpg','furniture/tex/bark_brown_02_nor_gl.jpg']);
+    for(const f of keep){assert.strictEqual(twin(f),null,f);assert.ok(!fs.existsSync(path.join(walk,f.replace(/\.(jpg|webp)$/,'.ktx2'))),f);}
+    const pics=folderPics().filter(f=>!keep.has(f));
+    assert.ok(pics.length>190,'картинок '+pics.length);
+    const head=f=>{const b=fs.readFileSync(f);return {w:b.readUInt32LE(20),h:b.readUInt32LE(24),levels:b.readUInt32LE(40),scheme:b.readUInt32LE(44)};};
+    const bad=[];
+    for(const f of pics){
+        const k=f.replace(/\.(jpg|webp)$/,'.ktx2'),file=path.join(walk,k);
+        if(twin(f)!==k||twin(f+'?v=2')!==k){bad.push(f+': не в списке ktx2-textures.js');continue;}
+        if(!fs.existsSync(file)){bad.push(f+': нет '+k);continue;}
+        const h=head(file);
+        if(h.w%4||h.h%4)bad.push(k+': размер не кратен 4');
+        if(h.levels<2)bad.push(k+': нет мип-уровней');
+        if(h.scheme!==2)bad.push(k+': не zstd (UASTC)');   // supercompression 2 = zstd, как у UASTC; ETC1S — BasisLZ (1)
+    }
+    assert.deepStrictEqual(bad,[],'Сожми: python3 tools/ktx2-textures.py folders');
+});
+test('Картинки, которые рисуются на холсте или читаются по пикселям, и люди остаются обычными',()=>{
+    const twin=twinOf();
+    for(const f of ['ground.jpg','models/rock.webp','models/ground-forest.webp','models/soil-turn.webp','roof/thumb-roof_09.jpg',
+        'race/cards/cup.webp','city/town-park.webp','models/mh/skin.webp','models/rock-normal.webp','decor/relief/brick_wall_001.webp','models/look-1.jpg','models/harvest-apple.png','wardrobe/a.webp'])
+        assert.strictEqual(twin(f),null,f);
+});
+test('Копия текстуры (clone) до и после прихода KTX2 тоже становится сжатой, мип-уровни не пересчитываются',async()=>{
+    const vm=require('node:vm'),THREE=require('../walk/three.min.js');
+    let arrive;
+    THREE.GLTFLoader={sharedKTX2:()=>({load:(url,ok)=>{arrive=()=>ok({image:{width:4,height:4},mipmaps:[{data:new Uint8Array(16),width:4,height:4},{data:new Uint8Array(16),width:2,height:2}],format:THREE.RGBA_ASTC_4x4_Format,type:THREE.UnsignedByteType});}})};
+    const context=vm.createContext({THREE});
+    vm.runInContext(fs.readFileSync(path.join(walk,'ktx2-textures.js'),'utf8'),context);
+    const t=new THREE.TextureLoader().load('race/pad.webp');t.colorSpace=THREE.SRGBColorSpace;
+    const early=t.clone();
+    arrive();
+    const late=t.clone();late.generateMipmaps=true;
+    for(const x of [t,early,late]){
+        assert.ok(x.isCompressedTexture);assert.strictEqual(x.mipmaps.length,2);assert.strictEqual(x.generateMipmaps,false);
+        assert.strictEqual(x.format,THREE.RGBA_ASTC_4x4_Format);assert.strictEqual(x.colorSpace,THREE.SRGBColorSpace);
+    }
+    delete THREE.GLTFLoader;
+});
