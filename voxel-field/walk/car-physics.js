@@ -73,7 +73,7 @@ function raceTraction(t,wet,snow,speed){
     const loss=film*(t.race===1?.48:t.race===2?.35:t.tyre===2?.33:.24);
     return 1-Math.max(loss,Math.min(1,Math.max(0,snow))*(t.tyre?.39:t.race===1?.68:.55));
 }
-function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null,home=null,rivals=null,rally=null}){
+function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null,home=null,rivals=null,rally=null,verge=null}){
     const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});
     world.broadphase=new C.SAPBroadphase(world);
     world.solver.iterations=10;
@@ -340,6 +340,17 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const w=chassis.angularVelocity,want=-v*Math.tan(c.steer)/info.length,extra=w.y-want;
             if(extra*w.y>0)w.y-=Math.sign(extra)*Math.min(Math.abs(extra),Math.abs(w.y))*(1-Math.exp(-(t.rwd?.6:turn?1.2:5)*dt));
         }
+        // У края грунтовой трассы накатанный бортик доворачивает машину вдоль дороги: ребёнок не бьётся лбом в отбойник.
+        const side=touching>1&&offroad&&v>3&&!hand?verge?.(chassis.position.x,chassis.position.z):null;
+        if(side?.edge>0){
+            const along=f.x*side.tx+f.z*side.tz,to=Math.sign(along),out=-(vel.x*side.ix+vel.z*side.iz);
+            const ax=side.tx*to+side.ix*.2,az=side.tz*to+side.iz*.2,turnBack=Math.atan2(f.z*ax-f.x*az,f.x*ax+f.z*az);
+            if(Math.abs(along)>.25&&(out>0||f.x*side.ix+f.z*side.iz<0)){
+                const w=chassis.angularVelocity,ease=1-Math.exp(-8*side.edge*dt);
+                w.y+=(Math.max(-2.2,Math.min(2.2,turnBack*3.5))-w.y)*ease;
+                if(out>0){const k=out*(1-Math.exp(-5*side.edge*dt));chassis.velocity.x+=side.ix*k;chassis.velocity.z+=side.iz*k;}
+            }
+        }
         // Помощь на подъёме: чуть скатилась назад под газом — не отпускаем тягу, а держим тормозом,
         // пока мотор не потянет. Раньше на −1 км/ч газ сбрасывался, и в горку было не тронуться.
         const rollback=gas*v<0&&gas*v>-1.2;
@@ -438,7 +449,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         if(!anchor||Math.hypot(p.x-anchor.x,p.z-anchor.z)>1.2||Math.abs(gas)<.15){anchor={x:p.x,z:p.z};pushing=0;}
         else pushing+=dt;
         if(up<.4)stuck+=dt;else stuck=0;
-        if(stuck>1.5||pushing>3){stuck=pushing=0;anchor=null;rescue(Math.sign(gas)||1);}
+        if(stuck>1.5||pushing>(offroad?1.6:3)){stuck=pushing=0;anchor=null;rescue(Math.sign(gas)||1);}
         // Если всё же провалилась под землю — поставить обратно на колёса.
         if(p.y<ground(p.x,p.z)-.4){p.y=ground(p.x,p.z)+info.hub+.1;chassis.velocity.set(0,0,0);settled();}
         const g=forward(),moved=Math.hypot(p.x-c.x,p.z-c.z)*Math.sign(chassis.velocity.dot(g)||1);

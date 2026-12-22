@@ -109,7 +109,13 @@ const raceGrid=(()=>{
     });
     return {C,R,map};
 })();
+// Колесо спрашивает одну и ту же точку по нескольку раз за кадр (грязь, колея, край дороги) — последний ответ помним.
+let raceLast={x:NaN,z:NaN,id:null,hit:null};
 function raceNear(x,z,id){
+    if(raceLast.x!==x||raceLast.z!==z||raceLast.id!==id)raceLast={x,z,id,hit:raceNearFind(x,z,id)};
+    return raceLast.hit;
+}
+function raceNearFind(x,z,id){
     const a=raceGrid.map.get(Math.floor(x/raceGrid.C)+','+Math.floor(z/raceGrid.C));
     if(!a)return null;
     let best=null,bd=Infinity;
@@ -261,9 +267,10 @@ function raceDirtDeck(s,natural){
     let y=a+(b-a)*(f-i);
     const [hf,hh,hl]=t.hill,dh=Math.abs(s-hf*L);
     if(dh<hl)y+=hh*.5*(1+Math.cos(Math.PI*dh/hl));
-    // Трамплин: ровный подъём на длине въезда, сразу за кромкой — обрыв вниз.
+    // Трамплин: подъём на длине въезда, за кромкой крутой спуск на 3,5 м. Отвесный обрыв сетка земли рвала клочьями.
     const [jf,jh,jl]=t.jump,dj=s-jf*L;
     if(dj>-jl&&dj<=0)y+=jh*raceSmooth(-jl,0,dj)**.8;
+    else if(dj>0&&dj<3.5)y+=jh*raceSmooth(3.5,0,dj);
     return y;
 }
 // Рельеф: вызывается из frontier.js для каждой вершины земли вне долины.
@@ -371,6 +378,13 @@ if(typeof bogZones!=='undefined')bogZones.push(...raceTracks.dirt.mud,...raceTra
 function raceMudAt(x,z){
     return raceDirtAt(x,z)?(typeof bogZoneAt==='function'?bogZoneAt(x,z):0):null;
 }
+// Край грунтовой трассы для car-physics.js: направление дороги (tx,tz), к середине (ix,iz) и близость края 0…1.
+function raceVerge(x,z){
+    const n=raceNear(x,z);
+    if(!n||n.track.kind!=='dirt'||n.dist>n.track.half+3)return null;
+    const p=n.track.line[n.i],off=(z-p.z)*p.tx-(x-p.x)*p.tz,k=-Math.sign(off);
+    return {tx:p.tx,tz:p.tz,ix:-p.tz*k,iz:p.tx*k,edge:raceSmooth(n.track.half*.3,n.track.half*.8,Math.abs(off))};
+}
 // Въезд на автодром: одна арка на подъезде и один значок 🏁 на все гонки (22.12.2026).
 // Подъехал или подошёл — нажал — выбрал гонку картинкой; после заезда машина возвращается сюда же.
 const raceGate=(()=>{
@@ -430,6 +444,11 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         for(const dirtBand of dirtBands)refreshBand(dirtBand,box);
         for(const m of mires)refreshMire(m.geometry,box);
     }
+    // Наклон только у тронутой вершины: пересчёт всей ленты на каждую колею давал рывки.
+    function tilt(g,i,x,z){
+        const nx=ground(x-.6,z)-ground(x+.6,z),nz=ground(x,z-.6)-ground(x,z+.6),l=Math.hypot(nx,1.2,nz);
+        g.attributes.normal.setXYZ(i,nx/l,1.2/l,nz/l);
+    }
     function refreshMire(g,box){
         const pos=g.attributes.position,col=g.attributes.color;let changed=false;
         for(let i=0;i<pos.count;i++){
@@ -438,21 +457,23 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             const y=ground(x,z)+.07;
             // Продавленная колея темнее и ниже, поэтому видна и в жиже.
             const k=1-Math.min(.62,(earth.rutAt?.(x,z)||0)*7);
-            if(Math.abs(pos.getY(i)-y)>.002||Math.abs(col.getX(i)-k)>.01){pos.setY(i,y);col.setXYZ(i,k,k,k);changed=true;}
+            if(Math.abs(pos.getY(i)-y)>.002||Math.abs(col.getX(i)-k)>.01){pos.setY(i,y);col.setXYZ(i,k,k,k);tilt(g,i,x,z);changed=true;}
         }
-        if(changed){pos.needsUpdate=col.needsUpdate=true;g.computeVertexNormals();}
+        if(changed)pos.needsUpdate=col.needsUpdate=g.attributes.normal.needsUpdate=true;
     }
+    // У кромки трамплина земля ломается круто, между вершинами она выше ленты — там лента лежит с запасом.
+    const lip=dirt.at(dirt.jump[0]),lipLift=(x,z)=>.09*raceSmooth(9,4,Math.hypot(x-lip.x,z-lip.z));
     function refreshBand(dirtBand,box){
         const g=dirtBand.geometry,pos=g.attributes.position,col=g.attributes.color,tone=g.userData.tone;
         let changed=false;
         for(let i=0;i<pos.count;i++){
             const x=pos.getX(i),z=pos.getZ(i);
             if(box&&(x<box.x0-1||x>box.x1+1||z<box.z0-1||z>box.z1+1))continue;
-            const y=ground(x,z)+.04,d=earth.rutAt?.(x,z)||0,k=1-Math.min(.55,d*11);
+            const y=ground(x,z)+.04+lipLift(x,z),d=earth.rutAt?.(x,z)||0,k=1-Math.min(.55,d*11);
             if(Math.abs(pos.getY(i)-y)<.002&&Math.abs(col.getY(i)-tone[i*3+1]*k)<.004)continue;
-            pos.setY(i,y);col.setXYZ(i,tone[i*3]*k,tone[i*3+1]*k,tone[i*3+2]*k*.95);changed=true;
+            pos.setY(i,y);col.setXYZ(i,tone[i*3]*k,tone[i*3+1]*k,tone[i*3+2]*k*.95);tilt(g,i,x,z);changed=true;
         }
-        if(changed){pos.needsUpdate=col.needsUpdate=true;g.computeVertexNormals();g.computeBoundingSphere();}
+        if(changed)pos.needsUpdate=col.needsUpdate=g.attributes.normal.needsUpdate=true;
     }
     // Лента по земле (как дороги города): ряд вершин каждые ~0,6 м поперёк и 1 м вдоль.
     function band(line,from,to,lift,material,uv,closed=true,colors=null){
@@ -466,7 +487,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                 if(uv==='dirt'&&(c===0||c===across))
                     s+=.19*Math.sin(p.x*2.72+p.z*1.3+c)+.12*Math.cos(p.z*.83-p.x*.57);
                 const x=p.x-p.tz*s,z=p.z+p.tx*s;
-                pos.push(x,ground(x,z)+lift,z);
+                pos.push(x,ground(x,z)+lift+(uv==='dirt'?lipLift(x,z):0),z);
                 if(uv==='shoulder')uvs.push(x/2.7,z/2.7);else if(uv==='world')uvs.push(x/7,z/7);else if(uv==='dirt')uvs.push(s/4.5,(i<line.length?p.s:line.total)/4.5);else uvs.push(c/across,(i<line.length?p.s:line.total)/uv);
                 if(colors)col.push(...colors(p,i,c,across));
             }
@@ -1060,6 +1081,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     const $=c=>hud.querySelector('.rh-'+c);
     let race=null,ghost=null,hold=false,queued=null,wish=null;
     const puffs=typeof createRacePuffs==='function'?createRacePuffs(T,root,ground,matchMedia?.('(pointer:coarse)').matches?90:200):null;
+    const townTime=puffs&&typeof TownLife!=='undefined'&&globalThis.WorldWeather?.daylight?TownLife.clock(localStorage):null;
     const fleet=raceFleet(T,root,ground,opponents.value,puffs,tyres);
     const fmt=ms=>{const s=ms/1000,m=Math.floor(s/60);return (m?m+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s))+'.'+Math.floor(s*10%10);};
     const menu=document.createElement('dialog').showModal?raceMenu(start,stop,fmt):null;
@@ -1203,7 +1225,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         // Свободное место на дороге: не на голову сопернику.
         const spots=t.kind==='pad'?[t.start]:[0,-7,-14,7].map(k=>racePoint(t,race.good+k));
         const others=api.rivals;
-        const s=spots.find(q=>others.every(o=>Math.hypot(o.x-q.x,o.z-q.z)>5))||spots[0];
+        const free=spots.filter(q=>others.every(o=>Math.hypot(o.x-q.x,o.z-q.z)>5));
+        const s=free.find(q=>!(raceMudAt(q.x,q.z)>.2))||free[0]||spots[0];
         relocate(s);
         race.lost=0;race.prev={x:s.x,z:s.z};race.combo=0;race.returns=(race.returns||0)+1;
         beep(620,.12);
@@ -1254,6 +1277,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             }else carPos.value.set(0,0,0);
         }
         // Издалека автодром не рисуем совсем (меньше работы видеокарте телефона).
+        if(puffs&&townTime)puffs.light=WorldWeather.daylight(townTime()%TownLife.day).light;
         puffs?.update(dt);
         if(p&&Math.abs(p.x-drift.x)+Math.abs(p.z-drift.z)<60)moveCones(Math.min(dt,.05),car);
         const w=p||walker;if(w)root.visible=w.x>A.x0-160&&w.x<720&&w.z>A.z0-160&&w.z<A.z1+160;
@@ -1302,6 +1326,10 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         }
         if(moved)return;
         kick(t,car,p,dt);
+        if(puffs&&t.kind==='dirt'&&race.mode==='online')for(const o of api.rivals){
+            const v=Math.hypot(o.vx,o.vz),mud=raceMudAt(o.x,o.z)||0;
+            puffs.wheels(o.key,{x:o.x,z:o.z,yaw:o.yaw,v,hw:o.hw,hd:o.hd,dt,kind:mud>.25?'mud':'dust',soft:mud>.25?.9:.55,power:Math.min(1,v/11)});
+        }
         $('time').textContent=fmt(now-race.startTime);
         if(t.time){
             const left=t.time*1000-(now-race.startTime);

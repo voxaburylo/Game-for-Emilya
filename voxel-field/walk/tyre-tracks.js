@@ -213,6 +213,7 @@ function createTyreTracks(THREE,scene,ground,earth){
         if(!p){p=page(4096,[-1,0,1]);extras.push(p);}
         return p;
     }
+    const raceSpots=new WeakMap();   // трасса не двигается: грязь под отпечатком ищем один раз
     function row({profile,n,pos,uv,color,normal,pool,fade},k,p){
         const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
         // Затягивающийся след (earth.healRuts) мельчает и растворяется по краям.
@@ -220,7 +221,8 @@ function createTyreTracks(THREE,scene,ground,earth){
         const depth=Math.max(p.depth*life,now);
         const wet=Math.max(0,(p.soft-.44)/.56),y=ground(p.x,p.z);
         // Лента гоночной грунтовки и жижа на ней лежат выше земли (race-track.js), иначе след под ними не видно.
-        const race=typeof raceMudAt==='function'?raceMudAt(p.x,p.z):null;
+        let race=raceSpots.get(p);
+        if(race===undefined)raceSpots.set(p,race=typeof raceMudAt==='function'?raceMudAt(p.x,p.z):null);
         const road=race!==null||typeof cityPlan!=='undefined'&&cityPlan.dirtAt?.(p.x,p.z);
         const lift=race!==null?(race>0?.095:.06):road ? .035 : 0;
         // Use the same sand bars as the terrain shader, including bends.

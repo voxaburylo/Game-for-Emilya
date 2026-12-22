@@ -152,7 +152,8 @@ function raceOpponent(t,i){
             }
             const top=raceBotSpeed[pad?'pad':dirt?'dirt':'asphalt'];
             const way=avoid();
-            const speed=Math.min(way.top,top*bot.ease*(bot.ms?.62:1)*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend)));
+            // В яме соперник сбавляет: там его и обгоняют.
+            const speed=(1-.15*bot.mud)*Math.min(way.top,top*bot.ease*(bot.ms?.62:1)*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend)));
             bot.braking=speed<bot.v-.55;
             bot.offV+=Math.max(-.4,Math.min(.4,((way.to-bot.u)*6-bot.offV*4.9)*dt));
             if(bot.offV>0&&bot.u+bot.offV*.35>way.hi||bot.offV<0&&bot.u+bot.offV*.35<way.lo)bot.offV*=.55;
@@ -185,7 +186,7 @@ function raceOpponent(t,i){
 // Гонка держится рядом с игроком: далеко убежавший соперник чуть сбавляет, отставший чуть прибавляет.
 // lead — на сколько метров соперник впереди игрока. Не больше −14% и +5% скорости.
 // На грунте запас больше (−26%): ребёнок на обычной городской машине тоже догоняет.
-const raceEase=(lead,dirt=false)=>1-(dirt?.26:.14)*raceSmooth(12,70,lead)+(dirt?.18:.05)*raceSmooth(12,70,-lead);
+const raceEase=(lead,dirt=false)=>1-(dirt?.36:.14)*raceSmooth(12,70,lead)+(dirt?.42:.05)*raceSmooth(12,70,-lead);
 // Машины соперников: на грунте — Нивы на грязевых шинах, на асфальте — хэтчбеки на сликах.
 const raceBotCars={
     dirt:{model:'niva',hw:.86,hd:1.86,tunes:[{paint:0x255dd2,tyre:2,lift:1,bull:true},{paint:0xc8741a,tyre:2,lift:1,rack:true},{paint:0x36836c,tyre:1,lift:1}]

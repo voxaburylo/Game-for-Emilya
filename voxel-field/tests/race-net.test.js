@@ -196,3 +196,23 @@ test('Две копии автодрома: общий старт, первый 
     a.track.stop();b.track.stop();
     assert.equal(a.track.hold,false);assert.equal(b.track.active,null);
 });
+
+test('Первая гонка по сети: пока игрок пересаживается в прокатную машину, комната не закрывается',()=>{
+    const w=world(),a=w.join('a'),car=a.car;
+    a.car=null;a.race.track({...track,autoReady:true});w.tick(100,12);
+    assert.equal(a.race.state,'lobby');
+    a.car=car;w.tick(100,60);assert.equal(a.race.state,'lobby');
+    a.car=null;w.tick(100,5);assert.equal(a.race.state,'idle','вышел из машины, а комната открыта');
+});
+
+test('Телефон друга завис на 20 секунд: он доехал, и его финиш засчитан обоим',()=>{
+    const w=world(),a=w.join('a'),b=w.join('b',3),update=b.race.update;
+    for(const p of [a,b])p.race.track({...track,autoReady:true});
+    w.tick(100,95);assert.equal(a.race.state,'racing');
+    b.race.update=()=>{};w.tick(100,200);
+    b.race.update=update;w.tick(100,5);
+    b.race.finish(70000);a.race.finish(71000);
+    const ends=w.events.filter(e=>e.type.endsWith('end'));
+    assert.equal(ends.length,2);
+    for(const e of ends)assert.equal(e.detail.places.map(p=>p.id+p.ms).join(),'b70000,a71000');
+});

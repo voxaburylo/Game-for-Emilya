@@ -18,11 +18,13 @@ function createRacePuffs(T,root,ground,count=180){
         d.fillStyle=q;d.fillRect(0,0,64,64);
     }
     const m=new T.PointsMaterial({map:new T.CanvasTexture(c),vertexColors:true,transparent:true,depthWrite:false,sizeAttenuation:true,size:1});
-    m.onBeforeCompile=s=>{s.vertexShader='attribute float puff;\n'+s.vertexShader.replace('gl_PointSize = size;','gl_PointSize = size*puff;');};
+    m.onBeforeCompile=s=>{s.vertexShader='attribute float puff;\n'+s.vertexShader.replace('gl_PointSize = size;','gl_PointSize = size*puff;');
+        // Плотность больше единицы вычитала бы свет из картинки, и тёмные комья ночью горели оранжевым.
+        s.fragmentShader=s.fragmentShader.replace('#include <alphatest_fragment>','#include <alphatest_fragment>\ndiffuseColor.a=min(1.,diffuseColor.a);');};
     m.customProgramCacheKey=()=>'race-puff';
     const points=new T.Points(g,m);points.name='race-puffs';points.frustumCulled=false;points.visible=false;points.renderOrder=3;
     root.add(points);
-    let next=0,awake=false;
+    let next=0,awake=false,shade=1;
     function emit(x,y,z,{vx=0,vz=0,vy=.35+Math.random()*.4,fall=0,grow=3.2,size:s=.6,life=1.1,alpha=.3,tone=[.5,.4,.28]}={}){
         Object.assign(pool[next++%count],{x,y,z,vx,vz,vy,fall,grow,s:s*(.8+Math.random()*.4),life,age:0,alpha,tone});
         awake=true;
@@ -53,12 +55,13 @@ function createRacePuffs(T,root,ground,count=180){
             p.age+=dt;const f=Math.min(1,p.age/p.life),slow=Math.exp(-1.8*dt);
             p.vy-=p.fall*dt;p.vx*=slow;p.vz*=slow;p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;
             pos.set([p.x,p.y+p.s*f*.7,p.z],n*3);
-            col.set([p.tone[0],p.tone[1],p.tone[2],p.alpha*Math.min(1,f*7)*(1-f)],n*4);
+            col.set([p.tone[0]*shade,p.tone[1]*shade,p.tone[2]*shade,p.alpha*Math.min(1,f*7)*(1-f)],n*4);
             size[n++]=p.s*(1+p.grow*f);
         }
         awake=points.visible=n>0;g.setDrawRange(0,n);
         for(const a of Object.values(g.attributes))a.needsUpdate=true;
     }
-    return {emit,wheels,update,get count(){return g.drawRange.count;}};
+    // light 0…1 — сколько дневного света: ночью клубы и комья не светятся.
+    return {emit,wheels,update,set light(v){shade=.12+.88*v;},get count(){return g.drawRange.count;}};
 }
 globalThis.createRacePuffs=createRacePuffs;

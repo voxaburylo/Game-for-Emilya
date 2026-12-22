@@ -18,8 +18,10 @@ const bogZones=[
 function bogZoneAt(x,z){
     let best=0;
     for(const b of bogZones){
-        const dx=x-b.x,dz=z-b.z,d=Math.hypot(dx,dz);
-        if(d>b.r*1.5)continue;
+        const dx=x-b.x,dz=z-b.z,far=b.r*1.5;
+        if(dx>far||dx<-far||dz>far||dz<-far)continue;
+        const d=Math.hypot(dx,dz);
+        if(d>far)continue;
         const a=Math.atan2(dz,dx),edge=b.r*(1+.22*Math.sin(3*a+b.seed)+.12*Math.sin(5*a-2*b.seed)+.06*Math.sin(9*a+b.seed*3));
         const t=Math.max(0,Math.min(1,(edge-d)/2.2));
         best=Math.max(best,t*t*(3-2*t));
