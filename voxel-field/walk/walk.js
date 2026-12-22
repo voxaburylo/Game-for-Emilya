@@ -2320,6 +2320,11 @@ ${bedLight('terrainPoint.y')}
             const seen=quests?.state?.insides||[],kinds=Object.keys(questPlaces);
             return at(nearestTo(kinds.filter(k=>!seen.includes(questPlaces[k])).map(door).filter(Boolean)),'market');
         }
+        case 'inside:🎒':case 'lessons':case 'lessonFive':case 'subjects':return at(door('school'),'school');
+        // К старту с прокатными машинами; дрифт — к своей площадке.
+        case 'raceRuns':case 'raceVs':case 'racePodium':case 'raceWins':return typeof raceTracks==='undefined'?null:at(raceTracks.ring.line[0],'flag');
+        case 'raceKind:drift':return typeof raceTracks==='undefined'?null:at(raceTracks.drift,'flag');
+        case 'petLove':case 'petDays':{const list=JSON.parse(localStorage.getItem('riverside.walk.pets.v1')||'null')?.pets;return at(nearestTo(list),'paw');}
         case 'letters':return at(nearestTo(city.boards),'mail');
         case 'homeLots':return at(signs('home'),'garden');
         case 'bizLots':return at(signs('biz'),'market');
