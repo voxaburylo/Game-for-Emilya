@@ -173,10 +173,10 @@ function createDoorMotion(item){
     };
 }
 
-function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild,camera}){
+function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild,camera,reveal}){
     const kindOf=id=>furnitureOpenings[id]?'opening':stepMaterials[id]?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
     const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
-    const loader=new THREE.GLTFLoader(),models=new Map();
+    const loader=new THREE.GLTFLoader(),models=new Map(),sizes=new Map();
     let catalog=[],placed=[],ghost=null,selected=null,editing=false,slice=null;
 
     // ---------- models ----------
@@ -427,7 +427,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             }
             wrap.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
-            wrap.userData.size=size;return wrap;
+            sizes.set(id,size);wrap.userData.size=size;return wrap;
         })();
         models.set(id,promise);return promise;
     }
@@ -457,6 +457,27 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             if(overlaps(me,{x:b.x,z:b.z,w:b.width/2,d:b.depth/2,c:1,s:0},-.002))return false;
         }
         return true;
+    }
+    // 22.12.2026: вещь, которую подвинули в стену, встаёт к ней вплотную, а не краснеет.
+    // Сдвигаем только поперёк стены и только на ту сторону, где вещь уже стоит.
+    function pushOut(item){
+        for(let pass=0;pass<3;pass++){
+            let moved=false;
+            const me=footprint(item);
+            for(const w of earth.walls.values()){
+                if(w.deck>=item.y+item.size.y||w.deck+(w.ceiling??wallHeight)<=item.y)continue;
+                const b=wallBounds(w);
+                if(!overlaps(me,{x:b.x,z:b.z,w:b.width/2,d:b.depth/2,c:1,s:0},-.002))continue;
+                const along=w.axis==='x',c=Math.abs(me.c),n=Math.abs(me.s);
+                const half=along?me.w*n+me.d*c:me.w*c+me.d*n;
+                const gap=along?item.z-b.z:item.x-b.x,off=wallWidth/2+half+.01;
+                if(off-Math.abs(gap)>half+.1)continue;
+                const to=(Math.sign(gap)||1)*off;
+                if(along)me.z=item.z=b.z+to;else me.x=item.x=b.x+to;
+                moved=true;
+            }
+            if(!moved)return;
+        }
     }
     // Wall hangings sit just outside the wall, sometimes over a different floor.
     // Keep their support separate from item.wall, which cuts a door/window opening.
@@ -672,21 +693,23 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         }
         item.x=snap(px);item.z=snap(pz);const floor=floorAt(item.x,item.z);item.y=floor;
         if(kind==='wallBack'){
-            const near=item.manual?null:nearestWall(px,pz,Math.max(size.x,size.z)/2+.8);
+            const near=item.manual?null:nearestWall(px,pz,size.z/2+.5);   // ближе полуметра спинкой — прижимаем
             if(near){const {w,b,side}=near,along=w.axis==='x';item.rot=faceAway(w.axis,side);
                 const off=wallWidth/2+size.z/2+.01;
                 if(along)item.z=b.z+side*off;else item.x=b.x+side*off;
                 item.y=floorAt(item.x,item.z);}
             else item.rot=item.userRot;
         }else item.rot=item.userRot;
+        if(kind!=='ceiling'){pushOut(item);item.y=floorAt(item.x,item.z);}
         if(kind==='ceiling'){
             const slab=earth.foundationAt(item.x,item.z);item.y=(slab?.deck??floor)+(slab?.ceiling??wallHeight)-size.y-.02;
+            pushOut(item);
         }
         if(kind==='tabletop'){
             // 19.12.2026 «мебель ставится в другую мебель»: a TV or a lamp stands only on a
             // table, a cupboard or a stove, never on a bed or a sofa (it used to hang on the
             // bed posts) and never inside one. Two small things do not share one spot.
-            let top=floor,under=null;
+            let top=item.y,under=null;
             for(const o of placed){if(o===item||!o.obj.visible||!surface(o))continue;
                 const f=footprint(o),dx=item.x-o.x,dz=item.z-o.z;
                 if(Math.abs(dx*f.c-dz*f.s)<f.w&&Math.abs(dx*f.s+dz*f.c)<f.d&&o.y+o.size.y>top){top=o.y+o.size.y;under=o;}}
@@ -705,6 +728,83 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(stairIds.includes(item.id))fitIndoor(item);
         if(stepMaterials[item.id])shapeSteps(item.obj.children[0],item);
         item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=1;
+    }
+
+    // ---------- мелочи на столе ----------
+    // Телевизор, лампа, микроволновка стоят на вещи: двигаем, крутим или продаём стол — они с ним.
+    function ridersOf(item){
+        if(!item?.size||!surface(item))return [];
+        const f=footprint(item),top=item.y+item.size.y;
+        return placed.filter(o=>o!==item&&o.size&&kindOf(o.id)==='tabletop'&&Math.abs(o.y-top)<.06).map(o=>{
+            const dx=o.x-item.x,dz=o.z-item.z;
+            return {o,was:record(o),x:dx*f.c-dz*f.s,z:dx*f.s+dz*f.c,turn:(o.rot||0)-(item.rot||0)};
+        }).filter(r=>Math.abs(r.x)<f.w&&Math.abs(r.z)<f.d);
+    }
+    function carry(item,riders){
+        if(!riders?.length)return;
+        const c=Math.cos(item.rot),s=Math.sin(item.rot);
+        for(const r of riders){
+            const o=r.o;
+            o.x=item.x+r.x*c+r.z*s;o.z=item.z-r.x*s+r.z*c;o.y=item.y+item.size.y;
+            o.rot=o.userRot=item.rot+r.turn;o.px=o.x;o.pz=o.z;pose(o);
+        }
+    }
+    function putBack(riders){for(const r of riders||[]){Object.assign(r.o,r.was);pose(r.o);}}
+
+    // ---------- «Отменить» и «Повторить» для мебели ----------
+    // Записи лежат в той же истории, что и стройка (earth.js), поэтому кнопка одна.
+    // Запись — пары [было, стало]; null — вещи нет (куплена или продана).
+    function record(o){
+        const {id,x,y,z,rot,userRot,wall,mount,manual,flip,paid,sy,run,px,pz}=o;
+        const keep={id,x,y,z,rot,userRot,wall:wall?[...wall]:null,mount,manual,flip,paid,sy,run,px,pz};
+        if(stepMaterials[id])for(const k of ['rise','treads','treadWidth','size','bottoms'])keep[k]=o[k];
+        return keep;
+    }
+    const same=(o,r)=>o.id===r.id&&Math.abs(o.x-r.x)<.01&&Math.abs(o.z-r.z)<.01&&Math.abs(o.y-r.y)<.3;
+    const findRecord=r=>placed.find(o=>same(o,r));
+    function remember(pairs,cost=0){
+        pairs=pairs.filter(([a,b])=>!a||!b||!same(a,b)||a.rot!==b.rot||a.flip!==b.flip);
+        if(!pairs.length||!earth.rememberParts)return;
+        const ends=redo=>pairs.map(([a,b])=>redo?[a,b]:[b,a]);
+        earth.rememberParts([{hook:redo=>replay(ends(redo))}],cost,'furniture',{
+            stale:redo=>ends(redo).some(([from])=>from&&!findRecord(from)),
+            reason:redo=>blockedReplay(ends(redo)),
+        });
+        globalThis.syncBuildBar?.();
+    }
+    function blockedReplay(ends){
+        const moving=ends.map(([from])=>from&&findRecord(from)).filter(Boolean);
+        const others=placed.filter(o=>!moving.includes(o));
+        for(const [from,to] of ends){
+            if(!to)continue;
+            if(!mineAt(to))return foreign;
+            if(to.wall){
+                if(to.wall.some(k=>!earth.walls.has(k)||others.some(o=>o.wall?.includes(k))))return 'Там уже нет свободной стены.';
+                continue;
+            }
+            if(to.mount||kindOf(to.id)==='tabletop'||kindOf(to.id)==='ceiling')continue;
+            const size=(from&&findRecord(from))?.size||sizes.get(to.id);
+            const me=size&&{...to,size};
+            if(me&&(kindOf(to.id)!=='steps'&&!clearsWalls(me)||others.some(o=>occupied(me,o))))return 'Там уже стоит другая вещь.';
+        }
+        return null;
+    }
+    function replay(ends){
+        cancelGhost();selected=null;bar.hidden=true;
+        // Сначала находим все вещи: после сдвига одной другую можно перепутать.
+        const work=ends.map(([from,to])=>({from,to,item:from&&findRecord(from)}));
+        for(const {item} of work)if(item)closeWall(item);
+        for(const {to,item} of work){
+            if(item&&to){Object.assign(item,to);pose(item);if(item.wall)openWall(item);}
+            else if(item){root.remove(item.obj);releaseSteps(item);placed=placed.filter(o=>o!==item);}
+            else if(to)instance(to.id).then(obj=>{
+                if(findRecord(to))return;
+                const back={...to,obj,size:obj.userData.size};
+                if(stepMaterials[to.id])refitPorch(back);
+                pose(back);placed.push(back);root.add(obj);if(back.wall)openWall(back);save();
+            });
+        }
+        save();
     }
 
     // ---------- ghost and selection ----------
@@ -755,6 +855,10 @@ body:has(#furn-bar:not([hidden]):is(.at-item,.at-below)) #hint{display:none!impo
 @media(max-width:420px){#furn-bar>div{gap:6px}#furn-bar button i{width:50px;height:50px}#furn-bar [data-f=place] i{width:58px;height:58px}}
 body:has(#build-bar:not([hidden])) #furn-bar:not(.at-item):not(.at-below){bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
 body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 120px)!important}
+/* Пока вещь тянут, значки и кнопки камеры почти прозрачные: видно, куда ставишь */
+body.furn-drag #furn-bar,body.furn-drag #build-camera{opacity:.18;pointer-events:none}
+body.furn-drag #furn-bar>div{pointer-events:none}
+body.furn-drag canvas{cursor:grabbing}
 #furn-shelf{display:none!important}.garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
@@ -780,7 +884,7 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         const same=keys.length===previewHole.length&&keys.every((k,i)=>k===previewHole[i]);if(same)return;
         for(const k of previewHole)wallOpenings.delete(k);
         previewHole=keys.filter(k=>!wallOpenings.has(k));
-        for(const k of previewHole)wallOpenings.set(k,furnitureOpenings[ghost?.id]);
+        for(const k of previewHole)wallOpenings.set(k,furnitureOpenings[(ghost||dragging?.item)?.id]);
         cottage.refreshWalls?.();
     }
     function refreshGhost(){
@@ -789,7 +893,7 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         if(!ghost.obj.visible)ghost.valid=false;
         if(!mineAt(ghost))ghost.valid=false;   // не свой участок — вещь красная, «Поставить» не нажать
         const short=!ghost.from&&(earth.buildShort?earth.buildShort(priceOf(ghost.id))>0:priceOf(ghost.id)>earth.family.coins);
-        pose(ghost);btn('place').disabled=!ghost.valid||short;
+        pose(ghost);carry(ghost,ghost.riders);btn('place').disabled=!ghost.valid||short;
         // Не хватает монет — серая галочка с красным замком (видно без чтения).
         btn('place').classList?.toggle('short',!!short);
         if(stepMaterials[ghost.id]||stairIds.includes(ghost.id)){
@@ -820,48 +924,49 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         padLoop=0;
         if(bar.hidden){bar.classList?.remove('at-item');bar.classList?.remove('at-below');return;}
         const item=ghost||selected,o=item?.obj;
-        let at=null,low=null;
+        let box=null;
         if(o?.visible&&camera){
             padBox.setFromObject(o);
-            if(!padBox.isEmpty()){
-                padBox.getCenter(padTop);padTop.y=padBox.max.y+.15;
-                const q=padTop.clone().project(camera);
-                if(q.z<1&&Math.abs(q.x)<1.1&&Math.abs(q.y)<1.1)at=[(q.x+1)/2*innerWidth,(1-q.y)/2*innerHeight];
-                // низ вещи — запасное место для значков, когда сверху не хватает экрана
-                padTop.y=padBox.min.y-.05;const d=padTop.clone().project(camera);
-                if(at&&d.z<1)low=(1-d.y)/2*innerHeight;
+            if(!padBox.isEmpty())for(let i=0;i<8;i++){
+                padTop.set(i&1?padBox.max.x:padBox.min.x,i&2?padBox.max.y:padBox.min.y,i&4?padBox.max.z:padBox.min.z).project(camera);
+                if(padTop.z>=1){box=null;break;}
+                const x=(padTop.x+1)/2*innerWidth,y=(1-padTop.y)/2*innerHeight;
+                box=box?{l:Math.min(box.l,x),r:Math.max(box.r,x),t:Math.min(box.t,y),b:Math.max(box.b,y)}:{l:x,r:x,t:y,b:y};
             }
         }
         const w=bar.offsetWidth||300,h=bar.offsetHeight||80;
-        // T3 №1: на телефоне над вещью часто нет 70 px — тогда значки встают сразу под вещью,
-        // а не падают вниз экрана на подсказку и «Встать». Снизу держим место под полоску стройки.
-        const floorY=innerHeight-(document.getElementById?.('build-bar')?.hidden===false?130:80);
-        let top=at&&at[1]-h>70,below=!top&&at&&low!==null&&low+h<floorY;
-        if(at&&!top&&!below){top=true;at=[at[0],Math.max(h+70,Math.min(at[1],floorY))];}
-        bar.classList?.toggle('at-item',!!top);bar.classList?.toggle('at-below',!!below);
-        if(below){
-            bar.style.left=Math.min(innerWidth-w/2-6,Math.max(w/2+6,at[0]))+'px';
-            let y=Math.max(70,low+6);
-            // не налезать на кнопки камеры справа: широкий ряд значков опускаем под них
-            const cam=document.getElementById?.('build-camera'),r=cam&&!cam.hidden&&cam.getBoundingClientRect?.();
-            const x=parseFloat(bar.style.left);
-            if(r&&r.width&&x+w/2>r.left-6&&y<r.bottom+6&&y+h>r.top&&r.bottom+6+h<floorY)y=r.bottom+6;
-            bar.style.top=y+'px';
-        }else if(top){
-            // Не залезать на кнопки камеры стройки справа (walk.js, #build-camera).
-            let right=innerWidth-6;
-            const cam=document.getElementById?.('build-camera'),r=cam&&!cam.hidden&&cam.getBoundingClientRect?.();
-            if(r&&r.width&&at[1]-h<r.bottom&&at[1]>r.top&&r.left-w-12>0)right=r.left-6;
-            bar.style.left=Math.min(right-w/2,Math.max(w/2+6,at[0]))+'px';
-            bar.style.top=Math.min(innerHeight-120,at[1])+'px';
+        // Снизу держим место под полоску стройки, сверху — под плашку монет.
+        const floorY=innerHeight-(document.getElementById?.('build-bar')?.hidden===false?70:20);
+        const seen=box&&box.r>0&&box.l<innerWidth&&box.b>0&&box.t<innerHeight;
+        let best=null;
+        if(seen){
+            const cam=document.getElementById?.('build-camera'),cr=cam&&!cam.hidden&&cam.getBoundingClientRect?.();
+            // На телефоне кнопки камеры могут стоять рядом во всю ширину сверху — тогда это просто верхний край.
+            const row=cr&&cr.width>innerWidth/2,c=cr&&cr.width&&!row&&cr.left>0?cr:null,roofY=row?Math.max(70,cr.bottom+6):70,cx=(box.l+box.r)/2,cy=(box.t+box.b)/2;
+            const fit=(v,a,b)=>Math.max(a,Math.min(b,v));
+            // Места вокруг вещи: над ней, под ней, сбоку. Берём то, где значки не закрывают
+            // саму вещь и не лезут на кнопки камеры справа (22.12.2026, R1 №4).
+            const spots=[['at-item',cx-w/2,box.t-h-8,0],['at-below',cx-w/2,box.b+6,30],['at-below',box.l-w-8,cy-h/2,60],['at-below',box.r+8,cy-h/2,60]];
+            if(c)for(const p of spots.slice(0,2))spots.push([p[0],c.left-w-8,p[2],p[3]+10]);
+            const cover=(x,y,a)=>Math.max(0,Math.min(x+w,a.right)-Math.max(x,a.left))*Math.max(0,Math.min(y+h,a.bottom)-Math.max(y,a.top));
+            for(const [kind,x0,y0,cost] of spots){
+                const x=fit(x0,6,Math.max(6,innerWidth-w-6)),y=fit(y0,roofY,Math.max(roofY,floorY-h));
+                const score=cost+Math.hypot(x-x0,y-y0)+cover(x,y,{left:box.l,right:box.r,top:box.t,bottom:box.b})*.06+(c?cover(x,y,c)*.3:0);
+                if(!best||score<best.score)best={kind,x,y,score};
+            }
+        }
+        bar.classList?.toggle('at-item',best?.kind==='at-item');bar.classList?.toggle('at-below',best?.kind==='at-below');
+        if(best){
+            bar.style.left=best.x+w/2+'px';
+            bar.style.top=(best.kind==='at-item'?best.y+h:best.y)+'px';
         }else{bar.style.left='';bar.style.top='';}
         followPad();
     }
     function followPad(){if(!padLoop&&!bar.hidden&&typeof requestAnimationFrame==='function')padLoop=requestAnimationFrame(placePad);}
-    async function begin(id,from=null,copy=null){
+    async function begin(id,from=null,copy=null,riders=null){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
-        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
+        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from,riders};
         if(copy)Object.assign(item,{rot:copy.rot,userRot:copy.rot,manual:copy.manual,flip:copy.flip});
         const price=from?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
@@ -877,8 +982,8 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         if(from){
             const start=stepMaterials[id]?porchEdge(from):from;
             arrange(item,start.x,start.z);
-        }else{const c=focusPoint(),k=kindOf(id),spot=k==='opening'?openingSpot(item,c):k==='wallHang'?null:roomSpot(item,c);arrange(item,spot?.x??c.x,spot?.z??c.z);}
-        refreshGhost();
+        }else{const c=focusPoint(),k=kindOf(id),spot=k==='opening'||k==='wallHang'?openingSpot(item,c):roomSpot(item,c);arrange(item,spot?.x??c.x,spot?.z??c.z);}
+        refreshGhost();reveal?.(item);
     }
     // G2: новая вещь для пола сразу стоит в ближайшей построенной комнате (клетка фундамента с полом),
     // а не у ног жителя в снегу. Нет комнаты рядом или всё занято — как раньше, у жителя.
@@ -887,19 +992,24 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         // не ставим новую вещь вплотную к двери — иначе диван закрывает вход
         const doors=placed.filter(p=>p.id?.startsWith('door'));
         const atDoor=(x,z)=>doors.some(d=>Math.hypot(d.x-x,d.z-z)<1.6);
+        // …и не ставим её прямо на жителя (22.12.2026, R1 №13): он оказывался внутри кресла
+        const solid=['free','wallBack'].includes(kindOf(item.id))&&item.size.y>.2;
+        const onHero=()=>solid&&overlaps(footprint(item),{x:c.x,z:c.z,w:.35,d:.35,c:1,s:0},0);
         const here=earth.foundationAt?.(c.x,c.z);
-        if(here?.floor){arrange(item,c.x,c.z);if(!item.valid||!atDoor(item.x,item.z))return null;}
         const list=[];
+        // во дворе без пола — рядом с жителем
+        if(!here?.floor&&solid)for(let i=0;i<8;i++)list.push({x:c.x+Math.sin(i*Math.PI/4)*1.75,z:c.z+Math.cos(i*Math.PI/4)*1.75,d:99,yard:true});
+        if(here?.floor){arrange(item,c.x,c.z);if(item.valid&&!atDoor(item.x,item.z)&&!onHero())return {x:c.x,z:c.z};}
         for(const cell of earth.landscape?.values?.()||[]){
             if(cell?.type!=='foundation'||!cell.floor)continue;
             const d=Math.hypot(cell.x+.5-c.x,cell.z+.5-c.z);if(d<40)list.push({x:cell.x+.5,z:cell.z+.5,d});
         }
         list.sort((a,b)=>a.d-b.d);
         const keep={x:item.x,z:item.z};
-        for(const p of list.slice(0,80)){
+        for(const p of [...list.filter(p=>!p.yard).slice(0,80),...list.filter(p=>p.yard)]){
             if(atDoor(p.x,p.z))continue;
             arrange(item,p.x,p.z);
-            if(item.valid&&mineAt(item)&&earth.foundationAt(item.x,item.z)?.floor&&!atDoor(item.x,item.z))return {x:item.x,z:item.z};
+            if(item.valid&&!onHero()&&mineAt(item)&&(p.yard||earth.foundationAt(item.x,item.z)?.floor)&&!atDoor(item.x,item.z))return {x:p.x,z:p.z};
         }
         Object.assign(item,keep);
         return null;
@@ -966,7 +1076,7 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         if(!ghost)return;
         holePreview([]);
         if(ghost.obj){root.remove(ghost.obj);releaseSteps(ghost);}
-        if(ghost.from){restore(ghost.from);}
+        if(ghost.from){restore(ghost.from);putBack(ghost.riders);}
         ghost=null;if(redShell)redShell=null;
     }
     function restore(item){placed.push(item);root.add(item.obj);if(item.wall)openWall(item);}
@@ -987,8 +1097,9 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         if(!ghost.wall&&kindOf(ghost.id)!=='steps'&&!clearsWalls(ghost)){
             ghost.valid=false;refreshGhost();message('Здесь стена. Выбери другое место.');return;
         }
+        const before=ghost.from?[record(ghost.from),...(ghost.riders||[]).map(r=>r.was)]:[null];
+        const price=ghost.from?0:priceOf(ghost.id);
         if(!ghost.from){
-            const price=priceOf(ghost.id);
             if(!(earth.payBuild||earth.pay)(price)){message(earth.buildShort?.(price)||earth.family.coins<price?(earth.buildReason?.(price)||'Не хватает ₵ '+(price-earth.family.coins)+'.'):'Покупка не сохранилась.');return;}
             ghost.paid=true;
         }else{ghost.paid=ghost.from.paid;releaseSteps(ghost.from);}
@@ -996,7 +1107,9 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
         seeThrough(item.obj,false);
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
+        const riders=item.riders||[];delete item.riders;
         placed.push(item);if(item.wall)openWall(item);save();
+        remember([item,...riders.map(r=>r.o)].map((o,i)=>[before[i],record(o)]),price);
         globalThis.GameAudio?.placement(true);
         selected=null;bar.hidden=true;
         if(!shelfBack())finish();
@@ -1010,21 +1123,30 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         shopping=false;editing=false;shelf.hidden=true;message('');
     }
     function shelfBack(){if(!shopping)return false;shelf.hidden=false;message('');return true;}
+    // Поворот. У купленной вещи, если боком не помещается, пробуем следующий поворот.
+    function turn(){
+        const target=ghost||selected;if(!target?.obj||dragging)return;
+        const kind=kindOf(target.id),wall=kind==='opening'||kind==='wallHang',held=target===ghost;
+        if(stepMaterials[target.id]||railingIds.includes(target.id))return;
+        const was=record(target),riders=held?target.riders:ridersOf(target);
+        const step=kind==='free'?Math.PI/4:Math.PI/2,tries=held||wall?1:Math.round(Math.PI*2/step)-1;
+        let ok=false;
+        for(let i=1;i<=tries&&!ok;i++){
+            if(wall)target.flip=!target.flip;   // turn to face the other side of the wall
+            // от того, как вещь стоит сейчас: у стены она могла повернуться сама
+            else{target.manual=true;target.userRot=(was.rot||0)+i*step;}
+            arrange(target,was.px??was.x,was.pz??was.z);
+            ok=held||target.valid&&!hiddenByLevel(target);
+        }
+        if(held){refreshGhost();return;}
+        if(!ok){Object.assign(target,was);message('Для поворота не хватает места.');}
+        pose(target);if(ok)carry(target,riders);
+        save();if(ok)remember([[was,record(target)],...riders.map(r=>[r.was,record(r.o)])]);
+    }
     bar.onclick=e=>{
         const k=e.target.closest('button')?.dataset.f;if(!k)return;
         if(k==='rotate'){
-            const target=ghost||selected;if(!target)return;const kind=kindOf(target.id);
-            const was={...target};
-            if(kind==='opening'||kind==='wallHang')target.flip=!target.flip;   // turn to face the other side of the wall
-            else{target.manual=true;target.userRot=(target.userRot??target.rot)+(kind==='free'?Math.PI/4:Math.PI/2);}
-            if(target===ghost){arrange(target,target.px??target.x,target.pz??target.z);refreshGhost();}
-            else{arrange(target,target.px??target.x,target.pz??target.z);
-                if(!target.valid||hiddenByLevel(target)){
-                    Object.assign(target,was);
-                    message('Для поворота не хватает места.');
-                }
-                pose(target);save();}
-            return;
+            turn();return;
         }
         if(k==='place')place();
         if(k==='close')finish();
@@ -1032,8 +1154,12 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
             const s=selected,back=s.paid?Math.floor(priceOf(s.id)/2):0;
             const remove=()=>{
                 if(s!==selected||!placed.includes(s))return;
-                root.remove(s.obj);releaseSteps(s);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;save();
+                const riders=ridersOf(s),was=record(s);
+                root.remove(s.obj);releaseSteps(s);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;
+                for(const {o} of riders){o.y=floorAt(o.x,o.z);pose(o);}   // лампа со стола опускается на пол
+                save();
                 if(back)earth.pay(-back);
+                remember([[was,null],...riders.map(r=>[r.was,record(r.o)])],-back);
                 showBar('none',back?'Продано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;
             };
             if(globalThis.confirmItem)confirmItem({label:back?'Продать предмет?':'Убрать предмет?',action:back?'Продать':'Убрать',danger:true,
@@ -1041,8 +1167,18 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
             else remove();
         }
         if(k==='copy'&&selected){begin(selected.id,null,selected);return;}
-        if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
+        if(k==='move'&&selected){const s=selected,riders=ridersOf(s);root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s,null,riders);}
     };
+    // Компьютер: вещь в руках — R повернуть, Enter поставить (готово), Delete продать.
+    // Слушаем раньше камеры стройки: там R меняет угол.
+    document.addEventListener('keydown',e=>{
+        if(bar.hidden||!(ghost||selected)||e.ctrlKey||e.metaKey||e.altKey||e.repeat)return;
+        if(document.querySelector?.('dialog[open]')||e.target?.closest?.('input,textarea,select,button,[contenteditable=true]'))return;
+        const k=e.code==='KeyR'?'rotate':e.code==='Enter'||e.code==='NumpadEnter'?(ghost?'place':'close'):e.code==='Delete'&&selected?'remove':null;
+        if(!k)return;
+        e.preventDefault();e.stopPropagation();
+        const b=btn(k);if(b&&!b.hidden&&!b.disabled)b.click();
+    });
     let focusPoint=()=>({x:0,z:0});
     // ---------- dragging with a finger or the mouse (17.12.2026) ----------
     // Press on the ghost or on the selected item and pull it: it follows the finger along
@@ -1056,48 +1192,155 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         if(grid.visible)grid.position.set(Math.round(item.x),item.y+.012,Math.round(item.z));
     }
     let dragging=null,dragShell=null;
+    // Точка луча на высоте y.
+    function atHeight(r,y){
+        const t=(y-r.origin.y)/r.direction.y;
+        return t>0&&Number.isFinite(t)?r.origin.clone().addScaledVector(r.direction,t):null;
+    }
+    // Ближайшая стена под пальцем. Считаем по самой стене, а не по её рисунку: в рисунке
+    // уже вырезана дыра под дверь, и луч уходил в проём, на землю за домом.
+    function wallPoint(r,far=Infinity){
+        let best=null,bestT=far;
+        for(const [key,w] of earth.walls){
+            if(slice?.walls.has(key)||globalThis.loweredWalls?.has(key))continue;
+            const p=onWallPlane(r,w);if(!p||p.t>=bestT)continue;
+            const b=wallBounds(w);
+            if(Math.abs(w.axis==='x'?p.point.x-b.x:p.point.z-b.z)>.5||p.point.y<w.deck||p.point.y>w.deck+(w.ceiling??wallHeight))continue;
+            best=p.point;bestT=p.t;
+        }
+        return best;
+    }
+    function onWallPlane(r,w){
+        const b=wallBounds(w),k=w.axis==='x'?'z':'x';
+        const side=Math.sign(r.origin[k]-b[k])||1,t=(b[k]+side*(wallWidth/2+.001)-r.origin[k])/r.direction[k];
+        return t>0&&Number.isFinite(t)?{t,point:r.origin.clone().addScaledVector(r.direction,t)}:null;
+    }
+    // Верх стола или шкафа под пальцем — для телевизора, лампы, микроволновки.
+    function topPoint(r,lift,dx,dz,far=Infinity,item=null){
+        let best=null;
+        for(const o of placed){
+            if(o===item||!o.obj?.visible||!surface(o))continue;
+            const p=atHeight(r,o.y+o.size.y+lift);if(!p||r.origin.distanceTo(p)>far)continue;
+            p.x+=dx;p.z+=dz;
+            const f=footprint(o),x=p.x-o.x,z=p.z-o.z;
+            if(Math.abs(x*f.c-z*f.s)<f.w&&Math.abs(x*f.s+z*f.c)<f.d&&(!best||p.y>best.y))best=p;
+        }
+        return best;
+    }
+    // Куда ставить вещь, чтобы под пальцем осталось то место, за которое её взяли.
+    // Раньше брали пол под лучом: высокий шкаф, взятый за верх, отпрыгивал на два метра.
+    function heldPoint(ray,groundHit){
+        const {item,lift,dx,dz,slide}=dragging,kind=kindOf(item.id),r=ray.ray;
+        if(kind==='opening'||kind==='wallHang'){
+            const own=earth.walls.get(item.mount||item.wall?.[0]);
+            const p=wallPoint(r)||(own&&onWallPlane(r,own)?.point);
+            if(!p)return aimPoint(ray,groundHit,item);
+            const near=nearestWall(p.x,p.z,.3);
+            if(near)p[near.w.axis==='x'?'x':'z']+=slide;
+            return p;
+        }
+        if(lift===null)return aimPoint(ray,groundHit,item);   // ступеньки и перила идут по краю пола
+        const put=y=>{const p=atHeight(r,y+lift);if(p){p.x+=dx;p.z+=dz;}return p;};
+        if(kind==='ceiling')return put(item.y);
+        if(kind==='tabletop'){const top=topPoint(r,lift,dx,dz,Infinity,item);if(top)return top;}
+        const y=floorAt(item.x,item.z);
+        let p=put(y);if(!p)return null;
+        p=keepInside(item,p);   // до проверки высоты: за стеной земля ниже, и вещь убежала бы дальше
+        const next=floorAt(p.x,p.z);
+        if(Math.abs(next-y)>.05){const q=put(next);if(q&&Math.abs(floorAt(q.x,q.z)-next)<.05)p=q;}
+        return keepInside(item,p);
+    }
+    // Стена держит вещь: палец заехал за неё меньше чем на 80 см — вещь остаётся в комнате
+    // вплотную к стене. Дальше — переходит на другую сторону.
+    function keepInside(item,p){
+        for(const w of earth.walls.values()){
+            if(w.deck>=item.y+item.size.y||w.deck+(w.ceiling??wallHeight)<=item.y)continue;
+            const b=wallBounds(w),k=w.axis==='x'?'z':'x',a=w.axis==='x'?'x':'z';
+            const side=Math.sign(item[k]-b[k])||1,past=(b[k]-p[k])*side;
+            if(past<-.12||past>.8||Math.abs(p[a]-b[a])>.5)continue;
+            p[k]=b[k]+side*.12;
+        }
+        return p;
+    }
     function aimPoint(ray,groundHit,item){
         const far=groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity,kind=kindOf(item.id);
-        const onWall=['opening','wallHang'].includes(kind)?cottage.pickWallRecord?.(ray,far)?.point:null;
+        if(kind==='tabletop'){const top=topPoint(ray.ray,0,0,0,far);if(top)return top;}
+        const onWall=['opening','wallHang'].includes(kind)?wallPoint(ray.ray,far)||cottage.pickWallRecord?.(ray,far)?.point:null;
         return onWall||cottage.pickFoundation?.(ray,far)||groundHit;
     }
     function markPlaced(item){
         if(dragShell){dragShell.parent?.remove(dragShell);dragShell=null;}
         if(item&&!item.valid){const s=item.size;dragShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);item.obj.add(dragShell);}
     }
-    function grab(ray){
-        const item=ghost||selected;
-        if(!item?.obj?.visible)return false;
-        item.obj.updateMatrixWorld(true);
-        // Railings and chairs are mostly air: catch the finger on the item's box, a little larger.
-        const hold=new THREE.Box3().setFromObject(item.obj).expandByScalar(.12);
-        if(!ray.ray.intersectsBox(hold)&&!ray.intersectObject(item.obj,true).some(visibleHit))return false;
-        dragging={item,was:{...item}};
-        if(item!==ghost&&item.wall)closeWall(item);
-        showGrid(item);
+    // Какая вещь под пальцем: сначала та, что в руках или выбрана, потом любая своя.
+    // Перила и стулья почти из воздуха, поэтому выбранную ловим по рамке чуть больше неё.
+    function under(ray,far){
+        const held=ghost||selected;
+        root.updateMatrixWorld();
+        const hit=ghost?null:hitTest(ray,far);
+        if(held?.obj?.visible){
+            if(ray.intersectObject(held.obj,true).some(visibleHit))return held;
+            const box=new THREE.Box3().setFromObject(held.obj).expandByScalar(.12);
+            if(!hit&&ray.ray.intersectsBox(box))return held;
+        }
+        return hit&&mineAt(hit.item)?hit.item:null;
+    }
+    function grab(ray,groundHit){
+        const wall=cottage.pickWallRecord?.(ray)?.distance??Infinity;
+        const item=under(ray,Math.min(wall,groundHit?ray.ray.origin.distanceTo(groundHit):Infinity)+.05);
+        if(!item)return false;
+        const kind=kindOf(item.id),r=ray.ray,hit=ray.intersectObject(item.obj,true).find(visibleHit)?.point||
+            r.intersectBox(new THREE.Box3().setFromObject(item.obj).expandByScalar(.12),new THREE.Vector3())||item.obj.position;
+        dragging={item,was:record(item),valid:item===ghost?item.valid:true,lift:null,dx:0,dz:0,slide:0,riders:item===ghost?item.riders:null};
+        if(kind==='opening'||kind==='wallHang'){
+            const own=earth.walls.get(item.mount||item.wall?.[0]),p=own&&onWallPlane(r,own)?.point,a=own?.axis==='x'?'x':'z';
+            // у двойного окна тянем за px/pz: по ним выбирается вторая секция стены
+            if(p)dragging.slide=((kind==='opening'?item['p'+a]:null)??item[a])-p[a];
+        }else if(!stepMaterials[item.id]&&!railingIds.includes(item.id))
+            Object.assign(dragging,{lift:hit.y-item.y,dx:item.x-hit.x,dz:item.z-hit.z});
         return true;
+    }
+    function lift(){
+        // Первое настоящее движение: вещь выбирается сама, отдельное касание не нужно.
+        const d=dragging,item=d.item;d.moved=true;
+        document.body.classList?.add('furn-drag');
+        if(item===ghost)return;
+        if(selected!==item)select(item);
+        d.riders=ridersOf(item);
+        if(item.wall)closeWall(item);
     }
     function dragTo(ray,groundHit){
         if(!dragging)return;
-        const item=dragging.item,point=aimPoint(ray,groundHit,item);
+        if(!dragging.moved)lift();
+        const item=dragging.item,point=heldPoint(ray,groundHit);
         if(!point)return;
         arrange(item,point.x,point.z);
         if(item===ghost)refreshGhost();
-        else{if(hiddenByLevel(item))item.valid=false;pose(item);markPlaced(item);if(item.wall)holePreview(item.valid?[...item.wall]:[]);}
+        else{if(hiddenByLevel(item))item.valid=false;pose(item);carry(item,dragging.riders);markPlaced(item);if(item.wall)holePreview(item.valid?[...item.wall]:[]);}
+        if(item.valid&&!hiddenByLevel(item)&&mineAt(item))dragging.good=record(item);
         showGrid(item);
     }
     function drop(){
         if(!dragging)return;
-        const {item,was}=dragging;dragging=null;grid.visible=false;
-        if(item===ghost)return;
+        const {item,was,valid,good,moved,riders}=dragging;dragging=null;grid.visible=false;
+        document.body.classList?.remove('furn-drag');
+        if(!moved)return;
+        const ok=item.valid&&!hiddenByLevel(item)&&mineAt(item);
+        // Отпустили на занятом месте: вещь встаёт туда, где помещалась последний раз.
+        const back=ok?null:good||(valid?was:null);
+        if(item===ghost){
+            if(back){Object.assign(item,back);arrange(item,back.px??back.x,back.pz??back.z);refreshGhost();}
+            reveal?.(item);return;
+        }
         holePreview([]);markPlaced(null);
-        if(!item.valid||hiddenByLevel(item)||!mineAt(item)){
-            const away=item.valid&&!hiddenByLevel(item);
-            Object.assign(item,was);pose(item);
-            message(away?foreign:'Сюда не помещается. Предмет вернулся на место.');
+        if(!ok){
+            message(item.valid&&!hiddenByLevel(item)?foreign:'Сюда не помещается.');
+            Object.assign(item,back);item.valid=true;pose(item);
+            if(good)carry(item,riders);else putBack(riders);
         }else message('');
         if(item.wall)openWall(item);
-        save();
+        reveal?.(item);save();
+        remember([[was,record(item)],...(riders||[]).map(r=>[r.was,record(r.o)])]);
     }
     // Raycaster also hits invisible meshes, including the full door above a cutaway.
     function visibleHit(hit){
@@ -1145,6 +1388,8 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
     globalThis.furnitureShop={get catalog(){return catalog;},priceOf,typeOf,roomsOf,inSection,types:furnitureTypes,
         open:openShelf,preview:instance,prefetch,warm(id){load(id).catch(()=>{});},
         pick(id){shopping=true;hideShelf();begin(id);},
+        // «Отменить», пока вещь в руках, — просто отказаться от неё.
+        cancelHeld(){if(!ghost)return false;finish();return true;},
         close(){if(!shelf.hidden||shopping){shopping=false;hideShelf();finish();}},
         get shopping(){return shopping&&!shelf.hidden;},openingGroups};
     async function buildMenu(){

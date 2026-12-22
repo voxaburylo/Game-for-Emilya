@@ -34,7 +34,7 @@ test('Стройка: рука показывает «тяни от угла д�
 test('Новая вещь для пола встаёт в построенной комнате, а после покупки меню сворачивается',()=>{
     const f=read('walk/furniture.js'),menu=read('walk/build-menu.js');
     assert.match(f,/function roomSpot\(item,c\)/);
-    assert.match(f,/k==='opening'\?openingSpot\(item,c\):k==='wallHang'\?null:roomSpot\(item,c\)/);
+    assert.match(f,/k==='opening'\|\|k==='wallHang'\?openingSpot\(item,c\):roomSpot\(item,c\)/);
     assert.match(f,/new CustomEvent\('furniture-placed'/);
     assert.match(menu,/addEventListener\('furniture-placed'[^\n]*fold\(\)/);
 });

@@ -1863,7 +1863,7 @@ ${bedLight('terrainPoint.y')}
     const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
     const furniture=createFurniture(THREE,scene,{camera,earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
-        message:t=>{hint.textContent=t;hint.hidden=!t;}});
+        message:t=>{hint.textContent=t;hint.hidden=!t;},reveal:p=>showItem(p)});
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
     furniture.setFocus(()=>({x:resident.position.x,z:resident.position.z}));
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
@@ -2002,10 +2002,11 @@ ${bedLight('terrainPoint.y')}
     window.addEventListener('keyup',e=>{if(e.code==='Space')spaceHeld=false;});
     window.addEventListener('blur',()=>{spaceHeld=false;});
     // Сколько пикселей снизу закрыто панелями стройки — на столько поднимаем картинку (наполовину).
-    let viewShift=0,keptCover=0;
+    let viewShift=0,keptCover=0,menuOpenFor=0;
     function bottomCover(){
         let top=innerHeight;
-        for(const id of ['bm','build-bar','furn-bar','decor-bar']){
+        // Значки мебели (#furn-bar) не считаем: они у самой вещи, и из-за них кадр прыгал под пальцем.
+        for(const id of ['bm','build-bar','decor-bar']){
             const el=document.getElementById(id);if(!el||el.hidden||el.classList.contains('bm-leaving'))continue;
             const r=el.getBoundingClientRect();if(r.height&&r.width>innerWidth*.3&&r.top>innerHeight*.35)top=Math.min(top,r.top);
         }
@@ -2013,10 +2014,17 @@ ${bedLight('terrainPoint.y')}
     }
     function updateBuildCamera(dt){
         camPanel.hidden=!freeCam;
-        // сдвиг запоминаем по раскрытому меню и держим всю стройку — дом не прыгает, когда меню сворачивается
+        // камера сдвинулась под пальцем в прошлом кадре — вещь остаётся под ним
+        if(look?.edge){look.edge=false;const {ray:r,hit}=pointerRay({clientX:look.x,clientY:look.y});furniture.dragTo(r,hit?.point);}
+        followHeldItem(dt);
         // Measuring the panels makes the browser lay out the page: only in building mode.
-        if(freeCam){const cover=bottomCover();if(cover>keptCover||!document.getElementById('bm')?.hidden)keptCover=cover;}
-        else keptCover=0;
+        // 22.12.2026: раньше сдвиг держался не всегда — после покупки меню мелькало на два кадра,
+        // и дом прыгал вверх из-под пальца. Теперь кадр сдвинут, только пока меню правда открыто.
+        if(freeCam){
+            const bm=document.getElementById('bm'),open=bm&&!bm.hidden&&!bm.classList.contains('bm-leaving');
+            menuOpenFor=open?menuOpenFor+dt:0;
+            if(!open||menuOpenFor>.15)keptCover=bottomCover();
+        }else keptCover=menuOpenFor=0;
         const want=freeCam?Math.min(keptCover*.5,innerHeight*.22):0;
         viewShift+=(want-viewShift)*(-Math.expm1(-dt*7));if(Math.abs(want-viewShift)<.5)viewShift=want;
         const w=hostSize.w,h=Math.max(1,hostSize.h);
@@ -2448,8 +2456,10 @@ ${bedLight('terrainPoint.y')}
             look={x:e.clientX,y:e.clientY,moved:99,cam:e.button===2?'orbit':'pan'};focusGoal=null;return;
         }
         // Мебель тянут пальцем: нажал на предмет (новый или выбранный) и ведёшь (17.12.2026).
-        if(typeof furnitureOpen==='function'&&furnitureOpen()&&!camPan&&(e.pointerType!=='mouse'||e.button===0)&&furniture.grab(pointerRay(e).ray)){
-            look={x:e.clientX,y:e.clientY,moved:0,furn:true};return;
+        // 22.12.2026: в стройке без выбранного инструмента — любую свою вещь сразу, без отдельного касания.
+        if(typeof furnitureOpen==='function'&&(furnitureOpen()||garden.building&&!garden.enabled&&!decor.active&&!cityDev.active)&&!camPan&&(e.pointerType!=='mouse'||e.button===0)){
+            const {ray:r,hit}=pointerRay(e);
+            if(furniture.grab(r,hit?.point)){look={x:e.clientX,y:e.clientY,moved:0,furn:true};return;}
         }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
@@ -2460,6 +2470,25 @@ ${bedLight('terrainPoint.y')}
             look.plot=point;look.selection=garden.selection;
             movePlotBadge(e);
         }
+    }
+    // Новая вещь оказалась под кнопками или за краем экрана — камера сама подвигается к ней.
+    function showItem(p){
+        if(!freeCam)return;
+        camera.updateMatrixWorld();const itemSpot=new THREE.Vector3(p.x,p.y+(p.size?.y||0)/2,p.z).project(camera);
+        const x=(itemSpot.x+1)/2*innerWidth,y=(1-itemSpot.y)/2*innerHeight,r=camPanel.getBoundingClientRect();
+        const under=!camPanel.hidden&&x>r.left-50&&x<r.right+50&&y>r.top-30&&y<r.bottom+50;
+        if(itemSpot.z<1&&!under&&x>60&&x<innerWidth-60&&y>150&&y<innerHeight-130)return;
+        focusGoal=new THREE.Vector3(p.x,camFocus.y,p.z);
+    }
+    // Тянем вещь к краю экрана — камера едет туда же (на телефоне комната не влезает целиком).
+    function followHeldItem(dt){
+        if(!look?.furn||look.moved<7||!freeCam)return;
+        const push=(v,a,b)=>v<a?a-v:v>b?b-v:0;
+        const dx=push(look.x,44,innerWidth-44),dy=push(look.y,96,innerHeight-90);
+        if(!dx&&!dy)return;
+        const v=Math.min(dt,.05)*6;
+        focusGoal=null;panBy(clamp(dx,-44,44)*v,clamp(dy,-44,44)*v);
+        look.edge=true;
     }
     function turnView(dx,dy,twist=0){
         if(fishing.cast)return;

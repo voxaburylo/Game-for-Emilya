@@ -15,9 +15,12 @@ function room(axis='x'){
         return item;
     };
 }
-test('Проверяется выступающий угол при повороте на 45 градусов',()=>{
+test('Повёрнутая на 45 градусов вещь отходит от стены на свой угол',()=>{
     const place=room();
-    assert.equal(place('chair',0,0,.8,.8,Math.PI/4).valid,false);
+    // 22.12.2026: раньше краснела, теперь сама встаёт вплотную (угол .4·√2 от стены)
+    const near=place('chair',0,0,.8,.8,Math.PI/4);
+    assert.equal(near.valid,true);
+    assert.ok(Math.abs(near.z+.5-(.08+.4*Math.SQRT2+.01))<.01,String(near.z));
     assert.equal(place('chair',0,.25,.8,.8,Math.PI/4).valid,true);
     assert.equal(place('chair',.95,0,.8,.8,Math.PI/4).valid,true);
 });
@@ -28,10 +31,11 @@ test('У боковой стены шкафы и кровати прилегаю
         assert.ok(Math.abs((item.x+.5)*side-d/2-.09)<1e-6);
     }
 });
-test('Стена останавливает настольные и подвесные предметы, но допускает картину',()=>{
+test('Стена отодвигает настольные и подвесные предметы к себе вплотную, но допускает картину',()=>{
     const place=room();
     for(const id of ['vintage_microwave','Chandelier_01']){
-        assert.equal(place(id,0,-.5,.4,.4).valid,false);
+        const it=place(id,0,-.5,.4,.4);
+        assert.equal(it.valid,true);assert.ok(Math.abs(it.z+.5)>=.28,'не в стене');
         assert.equal(place(id,0,0,.4,.4).valid,true);
     }
     assert.equal(place('wall_clock',0,-.4,.3,.05).valid,true);
