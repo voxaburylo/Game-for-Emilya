@@ -55,17 +55,17 @@ function createOddJobs(city,earth,{message,react,trail=null}){
     };
     render();
 
-    function update(p){
-        if(!job){ring.visible=arrow.visible=false;if(trail?.target)trail.hide();return;}
+    function update(p,guiding=false){
+        if(!job){ring.visible=arrow.visible=false;if(!guiding&&trail?.target)trail.hide();return;}
         const d=doors[job.left[0]];
         // Город перестроили (режим разработчика): старое задание больше не подходит.
         if(!d||job.left.some(i=>!doors[i])){job=null;save();render();ring.visible=arrow.visible=false;trail?.hide();return;}
         const s=spot(d);
-        if(trail){
+        if(trail&&!guiding){
             const t=trail.target;
             if(!t||t.x!==s.x||t.z!==s.z)trail.show({x:s.x,z:s.z,y:groundY},{picture:'../ui/toys/mail.webp'});
             trail.update(p);
-        }else{
+        }else if(!trail){
         ring.visible=arrow.visible=true;ring.position.set(s.x,groundY,s.z);
         arrow.position.set(s.x,groundY+2.0+.2*Math.sin(Date.now()/300),s.z);arrow.rotation.y+=.03;
         ring.material.opacity=.6+.3*Math.sin(Date.now()/250);

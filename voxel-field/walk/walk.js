@@ -2194,7 +2194,7 @@ ${bedLight('terrainPoint.y')}
             target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);
         }});
     // Покупка земли у дома и участки под бизнес (land.js).
-    const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    const estate=createLand(THREE,scene,{earth,ground,world,guide,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     globalThis.walkEstate=estate;   // для проверки
     const properties=createPropertySites(THREE,scene,{earth,ground,collision,city,plan:cityPlan,position:()=>resident.position});
     const atlas=createWorldAtlas({...mapSources(earth,properties.sites),estate,shops:landRules.shops,
@@ -2216,6 +2216,22 @@ ${bedLight('terrainPoint.y')}
     // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
     const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
     const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY):null;
+    // A chosen destination temporarily replaces the automatic town hint.
+    let guided=null;
+    function guide(spot,picture,radius){
+        if(!goalTrail||!spot)return;
+        guided={spot,picture,radius};
+        questTarget=null;
+        goalTrail.show(spot,{picture});
+    }
+    function updateGuide(p){
+        const {spot,picture,radius}=guided;
+        if(Math.hypot(spot.x-p.x,spot.z-p.z)<=radius){
+            guided=null;goalTrail.hide();return;
+        }
+        if(goalTrail.target?.x!==spot.x||goalTrail.target?.z!==spot.z)goalTrail.show(spot,{picture});
+        goalTrail.update(p);
+    }
     // Задание «Город»: «Зайди в магазин / в кафе» — стрелки к двери, когда житель в городе.
     const questDoors={'inside:🛒':['shop','../ui/toys/bag.webp'],'inside:☕':['cafe','../ui/toys/dish.webp']};
     let questTarget=null;
@@ -2310,7 +2326,7 @@ ${bedLight('terrainPoint.y')}
         if(e.pointerId===centerPointer){centerPointer=null;centerDrive.click();}
     };
     document.body.append(centerDrive);
-    const careers=createProfessionPanel({earth,city,tractor,services,person,stop:()=>{stopInput();target=null;},
+    const careers=createProfessionPanel({earth,city,tractor,services,person,guide,stop:()=>{stopInput();target=null;},
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     const propertyMenu=createPropertyMenu({earth,estate,homestead,sites:properties,quarries:gate,
         pickHome:()=>homePicker.show(),rest:()=>globalThis.Mood?.sleep(),
@@ -2925,8 +2941,9 @@ ${bedLight('terrainPoint.y')}
         perf?.part(1);
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
-        oddJobs.update(p);
-        if(!oddJobs.active&&goalTrail)questTrail(p);
+        oddJobs.update(p,!!guided);
+        if(guided)updateGuide(p);
+        else if(!oddJobs.active&&goalTrail)questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);

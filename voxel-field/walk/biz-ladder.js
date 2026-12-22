@@ -112,7 +112,7 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
 #biz-ladder .bl-bar b{display:block;height:100%;background:#f2b417;border-radius:5px}
 @keyframes bl-glow{to{box-shadow:0 0 0 7px #f2b41733}}
 @media(prefers-reduced-motion:reduce){#biz-ladder li.next button{animation:none}}
-#bl-cheer{position:fixed;inset:0;z-index:40;display:grid;place-items:center;pointer-events:none;background:#14231b88}
+#bl-cheer{border:none;padding:0;margin:0;width:100%;height:100%;max-width:none;max-height:none;position:fixed;inset:0;z-index:40;display:grid;place-items:center;pointer-events:none;background:#14231b88}
 #bl-cheer div{background:#fbfaf3;border-radius:28px;padding:24px 30px;text-align:center;box-shadow:0 10px 40px #0007;animation:bl-pop .5s ease-out}
 #bl-cheer img{width:140px;height:140px;display:block;margin:0 auto}
 #bl-cheer b{font:800 40px system-ui;color:#f2b417}
@@ -128,8 +128,8 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
         if(s.open){dlg.close();try{s.open();}catch(e){console.warn('biz-ladder open',e);}return;}
         const land=globalThis.riversideLand;
         if(s.id==='basket'&&land?.basket){dlg.close();land.basket.open();return;}
-        if((s.id==='stall'||s.id==='seller')&&land?.openShop?.()){dlg.close();return;}
-        if(s.id==='stall'&&land?.showBizLot){dlg.close();land.showBizLot();}
+        if(s.id==='stall'&&land?.showBizLot){dlg.close();land.showBizLot();return;}
+        if(s.id==='seller'&&land?.openShop){dlg.close();land.openShop();}
     }
     function draw(){
         const coins=globalThis.riversideLand?.coins??null;
@@ -158,7 +158,12 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
         const s=ladder.list[n-1];if(!s)return;
         document.getElementById('bl-cheer')?.remove();
         const w=el('div');w.id='bl-cheer';const card=el('div');card.append(art(s.pic),el('b',null,'★ '+n));w.append(card);
-        document.body.append(w);setTimeout(()=>w.remove(),2600);
+        // A manual popover shares the browser top layer with modal dialogs.
+        const fallback=()=>Array.from(document.querySelectorAll('dialog[open]')).pop()||document.body;
+        if(w.showPopover){
+            w.popover='manual';document.body.append(w);w.showPopover();
+        }else fallback().append(w);
+        setTimeout(()=>w.remove(),2600);
     }
     function addTile(){
         const card=document.querySelector('#life-menu>.life-card');

@@ -131,6 +131,16 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
             if((s.model||s.addressId)&&!p&&!sites.apartment(key))continue;
             const tile=button(key,'prop-tile',()=>{id=key;go('asset');},
                 art(s.art),el('strong','',s.name),el('span',p?'prop-mine':'prop-price',p?(net?'В кассе '+coin(net):'Куплено'):coin(s.price)));
+            if(!p&&s.team&&book.cityLock(key)){
+                const need=BizLadder.need('city'),sold=Math.min(need,BizLadder.sold);
+                const bar=el('progress','prop-sales');
+                bar.max=need;bar.value=sold;
+                bar.style.cssText='width:90%;height:12px;accent-color:#2f8056;grid-column:1/-1';
+                const lock=el('span','prop-locked','🔒 '+sold+' / '+need);
+                lock.style.gridColumn='1/-1';
+                tile.append(lock,bar);
+                tile.setAttribute('aria-label',s.name+' · Залишилося продати '+(need-sold));
+            }
             grid.append(tile);
         }
         if(tab!=='business'){
