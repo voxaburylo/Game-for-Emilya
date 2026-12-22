@@ -938,7 +938,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const approach=standIn(item,.53),r=side(item);
         approach.x+=r.x*.32;approach.z+=r.z*.32;
         const spot=faceSpot({...approach,pose:'stand'},item);
-        go('fridge',item,{spot,approach,seconds:4.7,food,after,ingredients,
+        go('fridge',item,{spot,approach,seconds:4.7,food,after,ingredients,blocked:!snack&&after?after:null,
             done:()=>{if(!snack&&!after)message(foodToEat()?'Есть чем перекусить.':'Готовой еды нет.');}});
     }
     function serveSnack(item,food,dinner=false){
@@ -1626,7 +1626,10 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         plan={kind,item,...o,spot,owner:hero?.()};
         if(item?.obj&&(groupOf(item.id)||o.outdoorSeat)&&!homePlan(plan)){
             const who=plan.chairItem&&occupant(plan.chairItem);
-            plan=null;message(who?'Здесь сидит '+who:'С этой стороны тесно. Освободи проход или выбери другое место');return;
+            plan=null;
+            // Холодильник по дороге к плите заставлен: готовим сразу, без него (o.blocked).
+            if(!who&&o.blocked)return o.blocked();
+            message(who?'Здесь сидит '+who:'С этой стороны тесно. Освободи проход или выбери другое место');return;
         }
         if(plan.door||plan.targets)walking();
         if(o.prop==='can')wateringCan(); // загружаем уже по дороге
@@ -1686,7 +1689,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         if(act.stage!=null){kitchenStep(act);if(act.propObj)prepBoard(act);}
         status.hidden=false;status.className=act.recipe?'cooking':'';
-        status.querySelector('span').textContent=act.order?'Накрываем на стол':act.recipe?.name||labels[act.kind]||'';
+        status.querySelector('span').textContent=act.order?'Накрываем на стол':act.recipe?.name||act.label||labels[act.kind]||'';
         status.querySelector('button').textContent=act.recipe?'Скасувати':act.spot.pose==='stand'?'Хватит':'Встать';
         status.querySelector('i').hidden=!act.seconds;
         emit(act.kind,act.item,'start',act.seconds);
