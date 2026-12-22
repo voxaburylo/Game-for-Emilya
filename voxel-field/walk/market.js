@@ -164,6 +164,11 @@ const CityMarket=(()=>{
 })();
 globalThis.CityMarket=CityMarket;
 
+// Страница рынка в альбоме находок (album.js): 12 редких вещей гостя, за все — кресло в подарок, не монеты.
+MarketDays.page={id:'market',pic:'icons/furniture/treasure_chest.webp',name:'Рынок',gift:'ArmChair_01',
+    items:MarketDays.rares.map(r=>r.id),art:id=>'icons/furniture/'+id+'.webp'};
+if(typeof albumPages!=='undefined'&&!albumPages.some(p=>p.id==='market'))albumPages.push(MarketDays.page);
+
 // ---------- расстановка (метры внутри рынка, вход со стороны +Z) ----------
 const MarketMap=(()=>{
     const P=Math.PI;
@@ -214,6 +219,8 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
     const D=MarketDays,M=MarketMap,group=new THREE.Group();
     group.name='city-market';group.position.set(lot.x,ground(lot.x,lot.z),lot.z);group.rotation.y=lot.r||0;root.add(group);group.updateMatrixWorld(true);
     let disposed=false;
+    // Купленное раньше тоже должно быть в альбоме.
+    for(const id of CityMarket.list)globalThis.findAlbum?.collect?.('market',id);
     const loader=new THREE.TextureLoader(),maps=new Map();
     function tex(url,srgb=true){
         if(!maps.has(url)){

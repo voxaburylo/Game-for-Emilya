@@ -160,3 +160,15 @@ test('К каждому прилавку и к гостю можно пройт�
     // Всё стоит внутри участка 26 × 18.
     for(const o of M.solids()){assert.ok(Math.abs(o.x)+(o.hw??o.r)<=13);assert.ok(Math.abs(o.z)+(o.hd??o.r)<=9);}
 });
+
+test('Страница рынка в альбоме: 12 редких вещей, картинки и подарок существуют, находка попадает в альбом',()=>{
+    const s=setup(),page=s.D.page,catalog=JSON.parse(read('furniture/catalog.json')),seen=[];
+    assert.deepEqual([...page.items],[...s.D.rares.map(r=>r.id)]);
+    for(const id of page.items)assert.ok(fs.existsSync(path.join(WALK,page.art(id))),id);
+    assert.ok(fs.existsSync(path.join(WALK,page.pic)));
+    assert.ok(catalog.some(c=>c.id===page.gift&&!c.market),'подарок — обычная мебель');
+    assert.ok(fs.existsSync(path.join(WALK,page.art(page.gift))));
+    s.ctx.findAlbum={collect:(p,id)=>seen.push(p+':'+id)};
+    s.M.buyItem('chess_set',100);s.M.buyItem('jug_01',25);
+    assert.deepEqual(seen,['market:chess_set'],'обычный кувшин в альбом не идёт');
+});
