@@ -36,7 +36,7 @@ function cityRoomLook(o){
         police:{top:0xfbfbf6,low:'plain',lowColor:0x8fa6b8,line:0x2a4a78,accent:0x24508c,floorMat:0x30363c,window:'slats',cloth:0xe4e6e6,lamp:'tube',front:'white'},
         office:{top:0xffffff,low:'plain',lowColor:0xd5d8d6,line:0x8a9094,accent:0x3f6a8a,floorMat:0x3b4043,window:'slats',cloth:0xeceeee,lamp:'tube',front:'oak'},
         post:{top:0xffffff,low:'plain',lowColor:0xdcdedf,line:0xc8202a,accent:0xc8202a,floorMat:0x3b4043,window:'blind',cloth:0xf4f4f0,lamp:'tube',front:'white'}
-    }[o.s];
+    }[o.s]||globalThis.BizRooms?.looks[o.s];
     if(o.s!=='shop')return base;
     if(o.id==='sin-atb')return {...base,line:0x24508d,accent:0x24508d,goods:[['drinks','sweets'],['dry','home']],signs:['signDry','signHome'],back:['dairy','drinks']};
     if(o.id==='sin-avr')return {...base,line:0xe2a21c,accent:0xb8322a,goods:[['toys','toys'],['home','homeB']],signs:['signToys','signHome'],back:['homeB','sweets']};
@@ -44,7 +44,7 @@ function cityRoomLook(o){
     return {...base,goods:[['produce','produce'],['dry','sweets']],signs:['signVeg','signDry'],back:['dairy','drinks']};
 }
 
-function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods}){
+function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}){
     const gold=0xc9a05a,cream=0xfff3dc,iron=0x352b27,walnut=0x5b3521;
     const tau=Math.PI*2,cache=new Map();
     function material(key,make){
@@ -392,7 +392,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods}){
                 if(o.d>=6)st.put('camera',end-.05,3.05,.3,{s:.7,ry:-nx*.6});
             }else if(o.d>=6)poster(b,st,'exit',end,1.62,.36,.54);
             // Pictures over the lamps' level, between and beside the windows.
-            const posters={police:['call','lights'],office:['calendar','ukraine'],post:['parcel','town'],hospital:[],bakery:['baking','vitamins'],cafe:['coffeeTime','ukraine'],shop:[]}[s];
+            const posters={police:['call','lights'],office:['calendar','ukraine'],post:['parcel','town'],hospital:[],bakery:['baking','vitamins'],cafe:['coffeeTime','ukraine'],shop:[]}[s]||[];
             if(posters.length&&o.d>=6){
                 const room=windows.length?Math.min(...windows.map(w=>w.u-w.width/2))+span/2:span;
                 if(room>.72)poster(b,st,posters[nx>0?1:0],-nx*(span/2-room/2),1.66,Math.min(.56,room-.14),Math.min(.56,room-.14)*1.5);
@@ -403,7 +403,8 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods}){
     }
     function rear(o,layout,holder,b,st,look,cut){
         const s=o.s,wide=o.w>=6&&o.h>=3.3;
-        if(wide&&s!=='office'&&s!=='police'){
+        if(wide&&look.bare)globalThis.BizRooms.sign(THREE,holder,b,s,look);
+        else if(wide&&s!=='office'&&s!=='police'){
             const sign={shop:'signTill',bakery:'signBread',cafe:null,post:'signPost'}[s];
             if(sign){b.box(look.accent,0,2.68,.06,2.9,.76,.06);st.print(sign,0,2.68,.095,2.8,.7);}
             else{b.box(0x3a2c22,0,2.83,.055,1.66,1.26,.05);st.print('menu',0,2.83,.085,1.56,1.17);}
@@ -443,7 +444,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods}){
             b.box(dark,0,.13,front-.022,a.w,.07,.02);
         }
         const top=.995,near=z+.18;
-        if(a.w<2.6)return;
+        if(a.w<2.6||look.plain)return;
         // Card terminal beside the till.
         const px=a.w*.32,pz=z+.26;
         if(s!=='office'&&s!=='police'){
@@ -633,9 +634,12 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods}){
         const counter=plan.props[0],X=o.w/2;
         mat(b,o,look);
         till(b,st,g,counter,o,look,inside);
+        globalThis.BizRooms?.furnish(THREE,{o,plan,inside,b,st,g,look,mobile,shared,tex,merger,glass:glassy,surface,
+            wares:globalThis.BizRooms?.store(THREE,{tex,shared,mobile,gltf}),
+            kit:{rack,place,waiting,floorPlant}});
         if(s==='cafe'&&counter.w>=3.9)coffeeMachine(b,-counter.w*.25,counter.z);
         let desk=0;
-        for(const [i,a] of plan.props.slice(1).entries()){
+        for(const [i,a] of globalThis.BizRooms?.looks[s]?[]:plan.props.slice(1).entries()){
             const right=a.x>0,turn=right?-Math.PI/2:Math.PI/2;
             if(a.model==='round_wooden_table_01')dining(b,st,a);
             else if(a.model==='standing_chalkboard_01')board(inside,a,s);

@@ -17,12 +17,12 @@ const VENUE_PRINTS=(()=>{
     return map;
 })();
 
-function createVenueGoods(THREE,{tex,shared,mobile,gltf}){
+function createVenueGoods(THREE,{tex,shared,mobile,gltf,file='city/inside/goods.glb'}){
     let models=null,paper=null;
     function load(){
         models??=new Promise(resolve=>{
             if(!gltf)return resolve(null);
-            gltf.load('city/inside/goods.glb',({scene})=>{
+            gltf.load(file,({scene})=>{
                 scene.updateMatrixWorld(true);
                 const map=new Map();let material=null;
                 scene.traverse(m=>{
@@ -30,7 +30,7 @@ function createVenueGoods(THREE,{tex,shared,mobile,gltf}){
                     const g=m.geometry.clone().applyMatrix4(m.matrixWorld);g.computeBoundingBox();
                     const s=g.boundingBox.getSize(new THREE.Vector3());
                     map.set(m.name,{g,size:s});
-                    material??=new THREE.MeshLambertMaterial({map:m.material.map,side:THREE.DoubleSide});
+                    material??=new THREE.MeshLambertMaterial({map:m.material.map,side:THREE.DoubleSide,alphaTest:m.material.alphaTest||0});
                 });
                 if(material)shared.add(material);
                 resolve({map,material});
