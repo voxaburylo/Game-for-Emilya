@@ -61,6 +61,13 @@ test('в жидкой грязи машина вязнет',async()=>{
     const m=await make(()=>0,[],'hatchback',{soft:()=>1});
     m.run(6,1);assert.ok(m.car.v<4.5,'v '+m.car.v.toFixed(2));
 });
+test('машина на стоянке у склона не сползает сама, пока её не толкнут',async()=>{
+    // Площадка у «Сельхозтехники» на пригорке: тяжёлая машина за 10 с уезжала на 11 м, хотя к нему не подъезжали.
+    const other={x:8,z:0,rot:Math.PI/2,hw:1,hd:2.43,model:'muscle',mesh:{position:{x:8,y:0,z:0},rotation:{y:Math.PI/2}}};
+    const m=await make(x=>-x*.14,[other]);
+    m.run(10,0);
+    assert.ok(Math.hypot(other.x-8,other.z)<.02,'сползла на '+Math.hypot(other.x-8,other.z).toFixed(2)+' м');
+});
 test('стоящую машину можно толкнуть, удар заметен',async()=>{
     const other={x:0,z:14,rot:0,hw:.85,hd:2.05,model:'hatchback',mesh:{position:{x:0,y:0,z:14},rotation:{y:0}}};
     const m=await make(()=>0,[other]);let hit=0;

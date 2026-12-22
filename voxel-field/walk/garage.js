@@ -132,7 +132,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const paintRef={hatchback:.09,Hybrid:.7,suv:.55};
     const texLoader=new T.TextureLoader(),masks={};
     const mask=model=>masks[model]??=(()=>{const t=texLoader.load('city/cars/'+model+'-paint.webp');t.flipY=false;return t;})();
-    const bodyNames=['Hybrid','Hatchback','SUV_Body','kuzov'],wheelNames=['Wheels3','SUV_Wheels','disk'];
+    const bodyNames=['Hybrid','Hatchback','SUV_Body','kuzov','CarPaint'],wheelNames=['Rim','Wheels3','SUV_Wheels','disk'];
     let open=false,current=null,tab='fix',working=0,ui=null,dash=null,picking='';
     // Примерка (D3): платная деталь сначала ставится на машину бесплатно. Зелёная галочка — купить,
     // красный крестик — машина возвращается как была. trial = {what, price, r0 (запись до примерки), before (полоски до)}.
@@ -211,7 +211,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         for(const u of look.rim){u.on.value=r.rim!==undefined?1:0;if(r.rim!==undefined)u.color.value.setHex(r.rim);u.dirt.value=(1-r.hp/100)*.5;}
         if(r.low){r.lift=-1;delete r.low;}   // старое «ниже» (17.12) — теперь подвеска -1
         offroad(c,look,r);
-        wing(c,look,!!r.wing&&!r.airfoil,r.paint);
+        wing(c,look,!!r.wing&&!r.airfoil&&!globalThis.CarStyle?.fit[c.model],r.paint);   // у машин с замерами спойлер ставит car-style.js
         rearTrim(c,look,r);
         kit(c,look,r);
         neon(c,look,r.neon);
@@ -237,9 +237,11 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             if(!c.driven)w.pivot.position.y=w.hub;
             lugs(w,tyre);
             racingWheel(w,race,rims.includes(r.rim)?r.rim:(race===2?0xba8839:0x949ba5));
+            if(w.brake?.userData.real&&!r.spoke){c.mesh.remove(w.brake);w.brake=null;}   // настоящий суппорт за сквозными спицами (car-style.js)
             caliper(c,w,brakes,!!race&&w.m.isMesh);
         }
-        const rise=wheels[0].baseR*(k-1)+liftRise[lift];
+        // У спорткаров арки вплотную к колесу: под большие шины кузов поднимается сильнее, иначе шина лезет в крыло.
+        const rise=wheels[0].baseR*(k-1)*(carSpec(c).tight?2.1:1)+liftRise[lift];
         if(Math.abs(rise-(look.rise||0))>1e-4){
             const d=rise-(look.rise||0);look.rise=rise;
             const skip=new Set([look.neon,...wheels.map(w=>w.pivot),...wheels.map(w=>w.brake)]);
@@ -899,7 +901,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     // Камера при открытом окне у трактора (у легковых её ставит street-cars.js).
     function farmView(camera){
         if(!open||!current?.farm)return false;
-        const v=view(current);if(!v)return false;
+        const v=view(current,camera.fov);if(!v)return false;
         camera.position.set(v.eye.x,v.eye.y,v.eye.z);camera.lookAt(v.aim.x,v.aim.y,v.aim.z);
         return true;
     }
@@ -1079,8 +1081,8 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
     // фотостудией tools/garage-thumbs, трактор/JCB/самосвал — farm-<машина>). Какие снимки есть — garage-thumbs/index.json;
     // нет снимка (новая машина ещё не снята) — прежний рисунок.
     let thumbIndex=null;
-    const thumbModels=new Set(['hatchback','Hybrid','suv','niva','farm-tractor','farm-jcb','farm-tipper']);
-    if(typeof fetch==='function')fetch('garage-thumbs/index.json?v=4').then(r=>r.ok?r.json():null).then(j=>{if(j){thumbIndex=j;tabModel=undefined;if(open)render();}}).catch(()=>{});
+    const thumbModels=new Set(['hatchback','Hybrid','suv','niva','zhiguli','muscle','coupe','supercar','farm-tractor','farm-jcb','farm-tipper']);
+    if(typeof fetch==='function')fetch('garage-thumbs/index.json?v=5').then(r=>r.ok?r.json():null).then(j=>{if(j){thumbIndex=j;tabModel=undefined;if(open)render();}}).catch(()=>{});
     const hasPics=c=>!!c&&(thumbIndex?!!thumbIndex[c.model]:thumbModels.has(c.model));
     const hasPic=(model,id)=>thumbIndex?!!thumbIndex[model]?.includes(id):thumbModels.has(model);
     // G2: снимки колеса (шины, диски, тормоза, гоночная резина) — крупно: на маленькой плитке видно само колесо, а не всю машину.
@@ -1118,7 +1120,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
                 (working?big(wrench.replace('#fff','#f4c45a'),false,0,'','gu-spin'):hp<100?big(wrench.replace('#fff','#f4c45a'),false,cost,'fix'):big('<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#3d9a5a"/><path d="m14 24 7 7 13-14" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',true,0,''));
         }else if(tab==='paint')body.innerHTML=swatch('base',0xcccccc,r.paint===undefined,0,'paint:-',true)+paints.map(c=>swatch('paint-'+hex(c),c,r.paint===c,prices.paint,'paint:'+c)).join('');
         else if(tab==='rim')body.innerHTML=rims.map((c,i)=>swatch('rim-'+i,c,i?r.rim===c:r.rim===undefined,i?prices.rim:0,'rim:'+(i?c:'-'))).join('');
-        else if(tab==='engine')body.innerHTML=[0,1,2,3].map(n=>big(pic('engine-'+n,flames(n)),(r.engine||0)===n,n?prices.engine[n]:0,'engine:'+n)).join('');
+        else if(tab==='engine')body.innerHTML=[0,1,2,3].map(n=>big(pic('engine-'+n,flames(n)),(r.engine||0)===n,n>(r.engine||0)?prices.engine[n]-prices.engine[r.engine||0]:0,'engine:'+n)).join('');
         else if(tab==='low'){
             body.innerHTML=[-1,0,1].map(n=>big(pic('lift-'+n,liftArt(n)),(r.lift||0)===n,prices.lift[n],'lift:'+n)).join('')+
                 '<div class="gu-springs" role="group" aria-label="Жорсткість підвіски">'+
@@ -1232,7 +1234,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
         if(k==='kit'){
             // Деталь ставится за монеты, снимается бесплатно.
             if(!r[v]&&!charge(b,prices[v]))return;
-            if(r[v])delete r[v];else r[v]=true;
+            if(r[v])delete r[v];else{r[v]=true;globalThis.CarStyle?.yield(r,v,c.model);}
             dress(c);save();render();return;
         }
         if(['tyre','brake','lift','drive'].includes(k)){
@@ -1250,7 +1252,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
         if(same&&!(k==='wing'&&r.airfoil))return;
         const price=same?0:val===undefined?0:k==='engine'?Math.max(0,prices.engine[val]-prices.engine[r.engine||0]):prices[k];
         if(!charge(b,price))return;
-        if(k==='wing')delete r.airfoil;
+        if(k==='wing'){delete r.airfoil;if(val)globalThis.CarStyle?.yield(r,'wing',c.model);}
         if(val===undefined)delete r[k];else r[k]=val;
         dress(c);save();render();
     }
@@ -1295,11 +1297,19 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
     // Камера, пока открыто окно: сбоку спереди, чтобы видеть цвет и колёса.
     let camNow=null;
     const focusOf=what=>{const [k,v]=what.split(':');
+        if(k==='look')return {spoke:'wheel',airfoil:'rear',valance:'rear',pipes:'rear',nose:'front',hood:'front',lens:'front'}[v]||null;
         if(['tyre','rim','brake','race'].includes(k))return 'wheel';
         if(k==='engine'||k==='wing'||k==='kit'&&v==='rear')return 'rear';
         if(k==='kit'&&v!=='sliders'&&v!=='rack')return 'front';
         return null;};
-    function view(c){
+    // Окно закрывает низ экрана (на телефоне стоя — больше половины), поэтому смотрим ниже машины:
+    // она поднимается в середину свободной части. top — где начинается окно (доля экрана), fov — угол камеры.
+    function underWindow(v,top,fov){
+        const d=Math.hypot(v.eye.x-v.aim.x,v.eye.y-v.aim.y,v.eye.z-v.aim.z);
+        v.aim.y-=d*(1-Math.max(.35,Math.min(1,top)))*Math.tan(fov*Math.PI/360);
+        return v;
+    }
+    function view(c,fov=50){
         if(!open){camNow=null;return null;}
         // На узком экране (телефон стоя) камера дальше, чтобы машина влезла целиком.
         const far=(innerWidth<innerHeight?1.75:1)*(c.farm?1.45:1),sign=carSpec(c).flip?-1:1,eye=carPoint(c,3.6*far,sign*3.6*far),y=c.mesh.position.y-(c.raised||0);
@@ -1312,6 +1322,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
             const from=spot==='wheel'?carPoint(c,hw+2.3*f,z*(hd*.62+1.5*f)):carPoint(c,2.2*f,z*(hd+2.8*f));
             want={eye:{x:from.x,y:y+(spot==='wheel'?.95:1.55)*f,z:from.z},aim:{x:at.x,y:y+(spot==='wheel'?.35:.75),z:at.z}};
         }
+        underWindow(want,ui.getBoundingClientRect().top/innerHeight,fov);
         // Плавный полёт камеры между видами.
         const k=camNow&&camNow.c===c?.14:1;camNow??={c,eye:{...want.eye},aim:{...want.aim}};camNow.c=c;
         for(const p of ['eye','aim'])for(const a of ['x','y','z'])camNow[p][a]+=(want[p][a]-camNow[p][a])*k;
@@ -1335,5 +1346,5 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
             }}));
     }
     return {dress,drive,view,farm,farmView,gateItems,close:()=>show(false),get open(){return open;},inGarage,prices,
-        savedLook:c=>trial&&current===c?trial.r0:record(c),get current(){return current;},get trial(){return trial;},buyTrial,cancelTrial,hideTrial,record,shape,bodyNames};
+        savedLook:c=>trial&&current===c?trial.r0:record(c),get current(){return current;},get trial(){return trial;},buyTrial,cancelTrial,hideTrial,record,shape,bodyNames,underWindow,focusOf};
 }
