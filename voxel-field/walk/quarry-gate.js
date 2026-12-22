@@ -33,7 +33,7 @@ body:has(dialog[open],#life-menu[open],#goals-panel:not([hidden]),#hero-panel:no
         modal.querySelector('h2').textContent=site.name;
         note.textContent=owned?(!loader?'Копай лопатою, продавай матеріал і накопичуй на трактор.':
             'Продай сировину або перероби її для дорожчих замовлень.'):
-            'Почни з лопати. Власник отримує ₵ '+price.bag+' за 100 л і може купувати техніку. За наймом — ₵ '+(price.bag/2)+'.';
+            'Почни з лопати. Власник отримує ₵ '+price.bag+' за 100 л і може купувати техніку. За наймом — ₵ '+price.hired+'.';
         buy.hidden=owned;
         let previous;
         refreshBalance=()=>{

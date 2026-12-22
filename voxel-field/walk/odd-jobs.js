@@ -1,15 +1,37 @@
 'use strict';
 // Подработка без инструментов: на доске объявлений в городе можно взять «Разнести письма».
-// Игрок обходит двери всех зданий города, а за последнее письмо сразу получает монеты.
+// Игрок обходит шесть ближних дверей (22.12: раньше 22 двери, ~750 м без счётчика), а за
+// последнее письмо сразу получает монеты. Сколько писем осталось, видно цифрой на конверте
+// над нужной дверью. Можно передумать: за разнесённые письма заплатят по доле.
 // Так даже с пустым кошельком всегда можно заработать на лопату, удочку или топор.
 const oddJobPay=globalThis.GameBalance?.jobs?.letters??40;
+const oddJobLetters=6;
 
-function createOddJobs(city,earth,{message,react,trail=null}){
+// Какие двери взять: от игрока к ближайшей, потом от неё к следующей — короткий обход без беготни
+// туда-сюда. skip — двери прошлого раза, чтобы адреса менялись. Чистая функция, её проверяют тесты.
+function letterRound(spots,from,count=oddJobLetters,skip=[]){
+    const fresh=spots.map((_,i)=>i).filter(i=>!skip.includes(i));
+    const pool=fresh.length>=Math.min(count,spots.length)?fresh:spots.map((_,i)=>i);
+    const out=[];let at=from||spots[pool[0]];
+    while(out.length<count&&pool.length){
+        let best=0;
+        for(let k=1;k<pool.length;k++)
+            if(Math.hypot(spots[pool[k]].x-at.x,spots[pool[k]].z-at.z)<Math.hypot(spots[pool[best]].x-at.x,spots[pool[best]].z-at.z))best=k;
+        out.push(pool[best]);at=spots[pool[best]];pool.splice(best,1);
+    }
+    return out;
+}
+
+function createOddJobs(city,earth,{message,react,trail=null,aim=null}){
     const storage='riverside.walk.oddjobs.v1';
     const doors=city.doors||[];
     let job=null;
     try{job=JSON.parse(localStorage.getItem(storage)||'null');}catch{}
     if(!job||!Array.isArray(job.left)||job.left.some(i=>!doors[i]))job=null;
+    // Старое задание «обойди весь город»: оставляем шесть писем, а разнесённые засчитаны.
+    if(job&&job.left.length>oddJobLetters)job.left.length=oddJobLetters;
+    if(job&&!(Number.isSafeInteger(job.total)&&job.total>=job.left.length))job.total=job.left.length;
+    let last=[],here=null;
     function save(){try{localStorage.setItem(storage,JSON.stringify(job));}catch{}}
 
     // Светлое кольцо на земле у двери, куда нести следующее письмо.
@@ -37,25 +59,41 @@ function createOddJobs(city,earth,{message,react,trail=null}){
         const later=document.createElement('p');later.style.margin='6px 0 0';later.textContent='Эти задания появятся позже.';
         body.insertBefore(later,row.nextSibling);
     }
+    button.classList?.add('odd-take');
     function nextName(){return job&&doors[job.left[0]]?.b.name||'';}
     function render(){
         if(!job){
-            note.textContent='обойди все здания города · ₵ '+oddJobPay;
-            button.textContent='Взять';button.disabled=false;
+            note.textContent='✉ × '+Math.min(oddJobLetters,doors.length)+' · ₵ '+oddJobPay;
+            button.textContent='Взять';button.style.background='#2f6f4f';button.setAttribute?.('aria-label','Взять письма');
         }else{
-            note.textContent='доставлено '+(doors.length-job.left.length)+' из '+doors.length+' · дальше: '+nextName();
-            button.textContent='В пути';button.disabled=true;
+            note.textContent='✉ '+(job.total-job.left.length)+' / '+job.total+' · дальше: '+nextName();
+            button.textContent='✕';button.style.background='#c8483a';button.setAttribute?.('aria-label','Отказаться от писем');
         }
     }
     button.onclick=()=>{
-        if(job||!doors.length)return;
-        job={left:doors.map((_,i)=>i)};save();render();
-        city.board.close();
-        message('Письма в сумке. Отнеси первое: '+nextName()+'. Нужная дверь отмечена жёлтой стрелкой.');
+        if(job)return cancel();
+        take();
     };
+    function take(){
+        if(job||!doors.length)return false;
+        const left=letterRound(doors.map(spot),here,oddJobLetters,last);
+        last=left.slice();job={left,total:left.length};save();render();
+        city.board.close();
+        message('Письма в сумке: '+left.length+'. Иди по стрелкам: '+nextName()+'.');
+        aim?.(spot(doors[left[0]]));
+        return true;
+    }
+    // Передумал: письма забирают, а за уже разнесённые платят по доле.
+    function cancel(){
+        const pay=Math.floor(oddJobPay*(job.total-job.left.length)/job.total);
+        if(pay&&!earth.pay(-pay))return;
+        job=null;save();render();ring.visible=arrow.visible=false;trail?.hide();
+        message('Письма вернулись на почту.'+(pay?' Заработано ₵ '+pay+'.':''));
+    }
     render();
 
     function update(p,guiding=false){
+        here=p;
         if(!job){ring.visible=arrow.visible=false;if(!guiding&&trail?.target)trail.hide();return;}
         const d=doors[job.left[0]];
         // Город перестроили (режим разработчика): старое задание больше не подходит.
@@ -63,7 +101,7 @@ function createOddJobs(city,earth,{message,react,trail=null}){
         const s=spot(d);
         if(trail&&!guiding){
             const t=trail.target;
-            if(!t||t.x!==s.x||t.z!==s.z)trail.show({x:s.x,z:s.z,y:groundY},{picture:'../ui/toys/mail.webp'});
+            if(!t||t.x!==s.x||t.z!==s.z)trail.show({x:s.x,z:s.z,y:groundY},{picture:'../ui/toys/mail.webp',count:job.left.length});
             trail.update(p);
         }else if(!trail){
         ring.visible=arrow.visible=true;ring.position.set(s.x,groundY,s.z);
@@ -74,7 +112,7 @@ function createOddJobs(city,earth,{message,react,trail=null}){
         job.left.shift();
         if(job.left.length){
             save();render();
-            message('Письмо доставлено: '+d.b.name+'. Следующее — '+nextName()+'.');
+            message('Письмо доставлено: '+d.b.name+'. Осталось '+job.left.length+' · '+nextName()+'.');
             return;
         }
         if(!earth.pay(-oddJobPay)){job.left.unshift(doors.indexOf(d));return;}
@@ -82,5 +120,5 @@ function createOddJobs(city,earth,{message,react,trail=null}){
         message('Все письма доставлены! Заработано ₵ '+oddJobPay+'. Можно взять ещё на доске объявлений.');
         react?.('smile');
     }
-    return {update,get active(){return !!job;},get next(){return job?spot(doors[job.left[0]]):null;}};
+    return {update,take,get active(){return !!job;},get next(){return job?spot(doors[job.left[0]]):null;}};
 }

@@ -556,9 +556,9 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
             }
         }else if(s==='post'){
             // The post office hands out the same letters job as the notice board.
-            const job=document.querySelector('#odd-job button');
-            row('Разнести письма','Отнеси письмо в каждое здание города','+'+(typeof oddJobPay==='number'?oddJobPay:40),
-                !job||job.disabled,()=>{job.click();dialog.close();return true;},'Письма в сумке');
+            const mail=globalThis.walkOddJobs,n=typeof oddJobLetters==='number'?oddJobLetters:6;
+            row('Разнести письма','✉ × '+n,'+'+(typeof oddJobPay==='number'?oddJobPay:40),
+                !mail||mail.active,()=>{if(!mail.take())return false;dialog.close();return true;},'Письма в сумке');
         }else if(s==='office'||s==='police'){
             const p=document.createElement('p');
             p.textContent='Здесь работают горожане. Скоро и ты сможешь устроиться в офис.';

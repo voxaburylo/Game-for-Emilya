@@ -1938,6 +1938,9 @@ ${bedLight('terrainPoint.y')}
             roomGoal=room&&!freeCam?(room.item.r||0)+Math.PI:null;
             if(roomGoal!==null){pitch=Math.max(pitch,.5);}
         }
+        if(aimAt&&!room&&!freeCam){
+            const p=resident.position;roomGoal=Math.atan2(aimAt.x-p.x,aimAt.z-p.z);aimAt=null;
+        }
         if(roomGoal===null)return false;
         if(touching){roomGoal=null;return false;}
         const turn=Math.atan2(Math.sin(roomGoal-yaw),Math.cos(roomGoal-yaw));
@@ -2215,11 +2218,15 @@ ${bedLight('terrainPoint.y')}
     // E2: стрелки на земле к цели задания и круглый значок над целью (goal-trail.js).
     // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
     const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
-    const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY):null;
+    const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY,{collision}):null;
     // A chosen destination temporarily replaces the automatic town hint.
     let guided=null;
+    // Камера один раз плавно повернётся к цели: стрелки должны быть впереди, а не за спиной.
+    let aimAt=null;
     function guide(spot,picture,radius){
-        if(!goalTrail||!spot)return;
+        if(!goalTrail)return;
+        // Без места — снять свой указатель (мешок уже сдан в другую урну).
+        if(!spot){if(guided&&(!picture||guided.picture===picture)){guided=null;goalTrail.hide();}return;}
         guided={spot,picture,radius};
         questTarget=null;
         goalTrail.show(spot,{picture});
@@ -2248,7 +2255,8 @@ ${bedLight('terrainPoint.y')}
         if(questTarget!==door){questTarget=door;goalTrail.show(spot,{picture:want[1]});}
         goalTrail.update(p);
     }
-    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),trail:goalTrail});
+    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),trail:goalTrail,aim:t=>aimAt=t});
+    globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
@@ -2268,7 +2276,7 @@ ${bedLight('terrainPoint.y')}
     const appliances=createAppliances(services,{scene,furniture,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.cityServices={services,clinic,police,appliances};   // для проверки и для других частей игры
     // Мусор у дорог и в лесу, урны города и свалка за городом (litter.js).
-    const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,
+    const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,guide,
         pickupRoute,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     // Грибы на «Грибной горе» (mushrooms.js).

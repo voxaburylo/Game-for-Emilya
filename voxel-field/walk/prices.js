@@ -19,6 +19,21 @@ const GameBalance=Object.freeze({
         bakeHelp:6,               // помочь пекарю замесить тесто (venue-kitchen.js), до 8 раз за игровые сутки
         coffeeHelp:4              // помочь баристе сварить кофе
     }),
+    // Профессии (22.12): раньше врач и повар 10 уровня давали 225–300 ₵ в минуту.
+    // Теперь новичок получает примерно 15–45 ₵ в минуту, мастер — до ~90.
+    // level — прибавка за каждый уровень после первого (дробь округляется вниз).
+    professions:Object.freeze({
+        level:Object.freeze({farmer:2,builder:1,driver:1/3,doctor:1/3,cook:1/3}),
+        driver:Object.freeze({trip:24,step:4,master:8}),                    // рейс, +за маршрут, премия 10 уровня
+        doctor:Object.freeze({room:8,call:14,call4:3,call7:6,master:5}),    // приём; выезд и прибавки 4/7/10 уровня
+        cook:Object.freeze({dish:17,step:1,heat:2,star:1,tip4:1,tip7:2,master:2,food:Object.freeze([6,5,4,3])})
+    }),
+    // Карьер (22.12): ₵ за 100 л с лопаты, за м³ мытого/дроблёного, в мешках и рейсом.
+    // hired — работа по найму. Было вдвое больше: лопата ~80 ₵ в минуту, рейс 5 м³ — 485 ₵.
+    quarry:Object.freeze({
+        sand:Object.freeze({bag:2,hired:1,clean:28,packed:34,load:40}),
+        stone:Object.freeze({bag:3,hired:1,clean:40,packed:48,load:56})
+    }),
     business:Object.freeze({      // «Дом и бизнес» (property.js), смена = 3 минуты
         rate:1.5,                 // выручка помощника за смену ×1,5
         rent:1.5,                 // аренда ×1,5

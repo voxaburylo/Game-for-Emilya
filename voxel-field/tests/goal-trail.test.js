@@ -49,7 +49,7 @@ test('«Разнести письма»: указатель ведёт к каж
     const origCreate=ctx.document.createElement;
     ctx.document.createElement=()=>{const r=origCreate();r.querySelector=s=>s==='button'?button:el();return r;};
     const jobs=ctx.createOddJobs(city,{pay:v=>{coins.paid-=v;return true;}},{message(){},trail});
-    jobs.update({x:50,z:50});
+    jobs.update({x:-10,z:5});
     assert.equal(target,null,'без задания стрелок нет');
     button.onclick();
     jobs.update({x:10,z:10});
@@ -62,4 +62,49 @@ test('«Разнести письма»: указатель ведёт к каж
     assert.equal(coins.paid,40);
     jobs.update({x:5,z:5});
     assert.equal(target,null);
+});
+
+test('стрелки обходят дом: идут по точкам обхода, а не сквозь стену; далёкая цель ведётся по частям',()=>{
+    const {GoalTrail}=load();
+    const from={x:0,z:0},path=[{x:6,z:0},{x:6,z:6},{x:0,z:12}];
+    const list=GoalTrail.along(from,path,{count:30});
+    assert.ok(list.length>8);
+    assert.ok(list.filter(a=>a.d<6).every(a=>Math.abs(a.z)<1e-9&&Math.abs(a.yaw-Math.PI/2)<1e-9),'первый отрезок — вдоль стены');
+    assert.ok(list.filter(a=>a.d>6&&a.d<12).every(a=>Math.abs(a.x-6)<1e-9));
+    // Прошли поворот — пройденный отрезок отброшен.
+    const cut=GoalTrail.rest({x:6.2,z:3},from,path);
+    assert.equal(cut.at,1);assert.ok(cut.off<.3);assert.equal(cut.path.length,2);
+    // Далеко: ближняя точка не внутри дома (дом занимает x 18…30).
+    const near=GoalTrail.near(from,{x:100,z:0},x=>x<18||x>30);
+    assert.ok(near.x<18&&near.x>8);
+    const same=GoalTrail.near(from,{x:20,z:0},()=>false);
+    assert.deepEqual([same.x,same.z],[20,0]);
+});
+
+test('Письма: шесть ближних дверей по короткому обходу, счётчик, отказ с оплатой по доле',()=>{
+    const store={'riverside.walk.oddjobs.v1':JSON.stringify({left:Array.from({length:20},(_,i)=>i+2)})};
+    const el=()=>({style:{},innerHTML:'',textContent:'',querySelector(){return el();},insertBefore(){},append(){}});
+    const ctx=vm.createContext({Math,JSON,Date,console,
+        localStorage:{getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=v;}},document:{},
+        THREE:{Mesh:function(){return {geometry:{rotateX(){}},material:{},rotation:{},position:{set(){}},visible:false};},
+            RingGeometry:function(){},ConeGeometry:function(){},MeshBasicMaterial:function(){},DoubleSide:2}});
+    vm.runInContext(fs.readFileSync(path.join(WALK,'odd-jobs.js'),'utf8')+'\nthis.createOddJobs=createOddJobs;this.letterRound=letterRound;',ctx);
+    const spots=Array.from({length:22},(_,i)=>({x:i*10,z:0}));
+    assert.deepEqual([...ctx.letterRound(spots,{x:52,z:0})],[5,4,3,2,1,0]);
+    assert.ok(ctx.letterRound(spots,{x:52,z:0},6,[5,4,3,2,1,0]).every(i=>i>5),'в следующий раз — другие адреса');
+    assert.equal(ctx.letterRound(spots.slice(0,3),null).length,3);
+    const button=el(),note=el(),said=[];let paid=0,shown=null,aimed=null;
+    ctx.document.createElement=()=>Object.assign(el(),{querySelector:s=>s==='button'?button:note});
+    const doors=spots.map((p,i)=>({x:p.x,z:0,ox:0,oz:1,b:{name:'Дом '+i}}));
+    const jobs=ctx.createOddJobs({doors,root:{parent:null},board:{close(){},querySelector:()=>null}},{pay:v=>{paid-=v;return true;}},
+        {message:t=>said.push(t),aim:t=>aimed=t,trail:{show(t,o){shown=o;this.target=t;},hide(){this.target=null;},update(){},target:null}});
+    assert.ok(jobs.active,'старое задание продолжается');
+    assert.match(note.textContent,/0 \/ 6/,'старые 20 писем стали шестью');
+    jobs.update({x:20,z:1.6});assert.equal(shown.count,6);
+    assert.match(note.textContent,/1 \/ 6/);
+    jobs.update({x:30,z:1.6});jobs.update({x:40,z:1.6});
+    button.onclick();
+    assert.equal(paid,20,'три письма из шести — половина оплаты');assert.ok(!jobs.active);
+    button.onclick();assert.ok(jobs.active&&aimed,'камера повернётся к первой двери');
+    assert.equal(JSON.parse(store['riverside.walk.oddjobs.v1']).left.length,6);
 });
