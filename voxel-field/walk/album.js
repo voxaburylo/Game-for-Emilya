@@ -90,9 +90,11 @@ function startAlbum({earth,quests,near=()=>[]}){
     const dlg=el('dialog');dlg.id='find-album';dlg.setAttribute('aria-label','Альбом находок');document.body.append(dlg);
     dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
     let tab='fish';
-    const queue=[];let shown=null;
+    const queue=[];let shown=null,wait=0;
     function next(){
         if(shown||!queue.length)return;
+        // Открыто окно — находка подождёт, чтобы не закрывать его собой.
+        if(document.querySelector('dialog[open],#goals-panel:not([hidden])')){clearTimeout(wait);wait=setTimeout(next,700);return;}
         const [src,page]=queue.shift(),b=shown=el('button');b.type='button';b.id='album-pop';b.title='Новая находка';b.setAttribute('aria-label',b.title);
         b.append(pic(src),pic('icons/pics/magnifier.webp','al-book'));
         const done=()=>{b.remove();shown=null;setTimeout(next,250);};

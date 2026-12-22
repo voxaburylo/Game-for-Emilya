@@ -171,7 +171,7 @@ async (group)=>{
   if(group==='album'){
       // Нарядная ёлка зимнего праздника (winter-fest.js).
       L.push({id:'fir-tree',name:'Ёлка',old:null,make:async()=>{const t=createFestTree(T,walkSpruce,{more:1.2});for(let s=1;s<=5;s++)t.part(s);
-          const box=new T.Group();box.add(t.group);t.group.children[0].position.y=-2.05*.6;t.group.traverse(o=>{if(o.isPoints)o.visible=false;});box.userData.view='low';return box;}});
+          const box=new T.Group();box.add(t.group);t.group.children[0].position.y=-3*.6;t.group.traverse(o=>{if(o.isPoints)o.visible=false;});box.userData.view='low';return box;}});
       const names={horse:'Лошадь',deer:'Косуля',stag:'Олень',fox:'Лиса',husky:'Хаски',wolf:'Волк',bear:'Медведь'};
       for(const id of Object.keys(names))L.push({id,name:names[id],old:null,make:async()=>{
           const a=walkWildlife.animals.find(a=>a.type===id),a0=Date.now();

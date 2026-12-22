@@ -48,21 +48,24 @@ globalThis.WinterFest=WinterFest;
 // и подгоняем ширину под ровный конус — получается пушистая ёлка с теми же ветками и хвоей.
 function festTreeGeometry(THREE,source){
     const P=source.attributes.position,N=source.attributes.normal,U=source.attributes.uv,I=source.index.array;
-    const LOW=2.6,TOP=8.46,bins=12,wide=new Array(bins).fill(0),bin=y=>Math.max(0,Math.min(bins-1,Math.floor((y-LOW)/(TOP-LOW)*bins)));
+    const LOW=3.83,TOP=8.46,FOOT=2.1,bins=12,wide=new Array(bins).fill(0),bin=y=>Math.max(0,Math.min(bins-1,Math.floor((y-LOW)/(TOP-LOW)*bins)));
     const radius=i=>Math.hypot(P.getX(i),P.getZ(i));
-    for(let i=0;i<P.count;i++)if(P.getY(i)>LOW)wide[bin(P.getY(i))]=Math.max(wide[bin(P.getY(i))],radius(i));
+    // Кора лежит в углу картинки (так же её узнаёт winterTree в weather.js): её не растягиваем.
+    const bark=i=>U.getX(i)<1/7&&U.getY(i)>6/7;
+    for(let i=0;i<P.count;i++)if(P.getY(i)>LOW&&!bark(i))wide[bin(P.getY(i))]=Math.max(wide[bin(P.getY(i))],radius(i));
     const cone=y=>.18+2.75*Math.pow(1-Math.min(1,Math.max(0,(y-LOW)/(TOP-LOW))),.85);
+    // Хвоя леса начинается высоко: растягиваем её вниз, чтобы ёлка была пушистой почти до снега.
+    const down=y=>TOP-(TOP-y)*(TOP-FOOT)/(TOP-LOW);
     const pos=[],nor=[],uv=[],index=[];
     for(let copy=0;copy<5;copy++){
         const a=copy*Math.PI*2/5+(copy%2)*.35,c=Math.cos(a),s=Math.sin(a),drop=copy*.13,base=pos.length/3;
         for(let i=0;i<P.count;i++){
             let x=P.getX(i),y=P.getY(i),z=P.getZ(i);const nx=N.getX(i),nz=N.getZ(i),rad=radius(i);
-            if(y>LOW&&rad>.2){const k=cone(y)/Math.max(.35,wide[bin(y)]);x*=k;z*=k;if(copy)y-=drop+rad*.1;}
+            if(y>LOW&&!bark(i)){const k=cone(y)/Math.max(.35,wide[bin(y)]);x*=k;z*=k;y=down(y);if(copy)y-=(drop+rad*.1)*(y-FOOT+.6)/3;}
             pos.push(x*c+z*s,y,-x*s+z*c);nor.push(nx*c+nz*s,N.getY(i),-nx*s+nz*c);uv.push(U.getX(i),U.getY(i));
         }
         for(let i=0;i<I.length;i+=3){
-            // Ствол нужен один раз.
-            if(copy&&[0,1,2].every(k=>radius(I[i+k])<.42&&P.getY(I[i+k])<LOW+.8))continue;
+            if(copy&&bark(I[i]))continue;   // ствол нужен один раз
             index.push(base+I[i],base+I[i+1],base+I[i+2]);
         }
     }
@@ -90,7 +93,7 @@ function createFestTree(THREE,spruce,{scale=.6,more=1,trunk=0}={}){
             if(Math.abs(pos.getY(i)-y)>.45)continue;
             const x=pos.getX(i),z=pos.getZ(i),r=Math.hypot(x,z);if(r<=far)continue;
             const d=Math.atan2(z,x)-a;
-            if(Math.abs(Math.atan2(Math.sin(d),Math.cos(d)))<.3){far=r;best=[x*.93,pos.getY(i)-.06,z*.93];}
+            if(Math.abs(Math.atan2(Math.sin(d),Math.cos(d)))<.3){far=r;best=[x*.68,pos.getY(i)-.04,z*.68];}
         }
         return best;
     }
@@ -108,7 +111,7 @@ function createFestTree(THREE,spruce,{scale=.6,more=1,trunk=0}={}){
         const hang=(y,n,shift)=>{n=Math.round(n*more);for(let i=0;i<n;i++){
             const p=reach(y,shift+i*Math.PI*2/n);if(!p)continue;
             const m=new THREE.Mesh(ball,toys[(i+step)%toys.length]);m.castShadow=true;m.position.set(...p);add(m);}};
-        if(step===1){hang(3.7,8,.1);hang(4.4,7,.5);}
+        if(step===1){hang(3.05,9,.35);hang(3.7,8,.1);hang(4.4,7,.5);}
         if(step===2){hang(5.1,7,.2);hang(5.8,6,.7);}
         if(step===3){hang(6.5,5,.1);hang(7.2,4,.6);}
         if(step===4){
