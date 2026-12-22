@@ -69,15 +69,21 @@
         const blob=new Blob([buffer]);
         return ()=>blob.arrayBuffer();
     }
+    const unpacking=new WeakMap();
     // Same as the loader's own load(), but the address reaches _createTexture.
     THREE.KTX2Loader.prototype.load=function(url,onLoad,onProgress,onError){
         const file=new THREE.FileLoader(this.manager);
         file.setPath(this.path);file.setCrossOrigin(this.crossOrigin);
         file.setResponseType('arraybuffer');file.setWithCredentials(this.withCredentials);
         file.load(url,buffer=>{
-            let made;
-            address=(this.path||'')+url;
-            try{made=this._createTexture(buffer);}finally{address='';}
+            // Two requests for one file at the same time get the same buffer, and it can
+            // be handed to a worker only once.
+            let made=unpacking.get(buffer);
+            if(!made){
+                address=(this.path||'')+url;
+                try{made=this._createTexture(buffer);}finally{address='';}
+                unpacking.set(buffer,made);
+            }
             made.then(texture=>onLoad?onLoad(texture):null).catch(onError);
         },onProgress,onError);
     };
@@ -135,5 +141,11 @@
         const image=texture.image;
         if(image&&image.data){stats.shapes+=image.data.byteLength;image.data=null;}
     }
-    THREE.TextureRelease={watch,sample,stats:()=>({...stats})};
+    // Before showing a picture that nobody has shown for a while: its levels are back.
+    async function ready(texture){
+        const g=groups.get(texture.mipmaps&&texture.mipmaps[0]);
+        if(!g||!g.freed)return;
+        restore(g);await g.restoring;
+    }
+    THREE.TextureRelease={watch,ready,sample,stats:()=>({...stats})};
 })();

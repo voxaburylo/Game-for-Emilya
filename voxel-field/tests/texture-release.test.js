@@ -10,7 +10,7 @@ const THREE=require('../walk/three.min.js');
 async function until(ok){for(let i=0;i<200&&!ok();i++)await new Promise(r=>setTimeout(r,5));}
 
 function setup(fetch){
-    const timers=[],asked=[];
+    const timers=[],asked=[],files={};
     let created=0;
     class KTX2Loader{
         _createTexture(buffer){
@@ -24,7 +24,10 @@ function setup(fetch){
     }
     class FileLoader{
         setPath(){} setCrossOrigin(){} setResponseType(){} setWithCredentials(){}
-        load(url,ok){asked.push('load '+url);ok(new Uint8Array([9,8,7,6,5,4,3,2,1,1,2,3,4,5,6,7]).buffer);}
+        load(url,ok){
+            asked.push('load '+url);
+            files[url]??=new Uint8Array([9,8,7,6,5,4,3,2,1,1,2,3,4,5,6,7]).buffer;ok(files[url]);
+        }
     }
     const T={...THREE,KTX2Loader,FileLoader};
     T.Texture=THREE.Texture;
@@ -117,4 +120,12 @@ test('Формы лица: копия в памяти уходит после о
     assert.equal(T.TextureRelease.stats().shapes,256);
     const bytes=new T.DataArrayTexture(new Uint8Array(4),1,1,1);
     assert.ok(!bytes.onUpdate,'чужие картинки не трогаем');
+});
+
+test('KTX2: два одновременных запроса одного файла распаковываются один раз',async()=>{
+    // Загрузчик отдаёт обоим один буфер; вторая отправка в worker падала, и он зависал навсегда.
+    const {loader,created}=setup();
+    const get=()=>new Promise((ok,no)=>loader.load('mh/hat.ktx2',ok,undefined,no));
+    const [a,b]=await Promise.all([get(),get()]);
+    assert.equal(a,b);assert.equal(created(),1);
 });

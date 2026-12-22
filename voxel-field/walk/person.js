@@ -493,7 +493,8 @@ const Person=(()=>{
     }
 
     const loader=new THREE.GLTFLoader();
-    const cache=new Map(),motions=new Map(),packs=new Map(),garments=new Map(),atlases=new Map();
+    loader.partsOnly=true;                       // см. gpu-warm.js: заготовки не идут в видеокарту
+    const cache=new Map(),colors=new Map(),packs=new Map(),garments=new Map(),atlases=new Map();
     // Картинка в видеокарте одна на всех, кто её носит. У каждого своя обёртка
     // (Texture) с общим Source: можно спокойно освобождать свою, three.js считает
     // пользователей сам. Когда не осталось ни одного, забываем картинку совсем.
@@ -510,7 +511,7 @@ const Person=(()=>{
         const own=texture.clone();entry.users++;
         const done=()=>{
             own.removeEventListener('dispose',done);
-            if(!--entry.users&&store.get(key)===entry)store.delete(key);
+            if(!--entry.users&&!entry.keep&&store.get(key)===entry)store.delete(key);
         };
         own.addEventListener('dispose',done);
         return own;
@@ -528,9 +529,14 @@ const Person=(()=>{
         if(!cache.has(id))cache.set(id,Promise.all([
             fetch('models/'+id+'-morphs.json').then(r=>r.json()),
             Assets.need('models/'+id+'-morphs.bin').then(u=>fetch(u)).then(r=>r.arrayBuffer()),
-            Assets.need('models/'+id+'.glb')
-        ]));
-        return cache.get(id).then(([m,b])=>loader.loadAsync('models/'+id+'.glb').then(g=>[g,m,b]));
+            Assets.need('models/'+id+'.glb').then(()=>loader.loadAsync('models/'+id+'.glb'))
+        ]).catch(error=>{cache.delete(id);throw error;}));
+        // Тело разбираем один раз. Каждый житель получает свои кости, а сетки копирует ниже.
+        return cache.get(id).then(([m,b,g])=>[{scene:THREE.GLTFLoader.cloneScene(g.scene),animations:g.animations},m,b]);
+    }
+    // clone() оставляет общий userData, а в нём пометки именно этой сетки.
+    function ownGeometry(source){
+        const g=source.clone();g.userData={...source.userData};return g;
     }
     function decode(geo,manifestPrim,names,bin){
         const n=geo.attributes.position.count,list=[];
@@ -650,7 +656,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         const names=picked.map(t=>manifest.targets[t]);
         let skin,eyes=[];
         meshes.forEach((mesh,i)=>{
-            mesh.geometry=mesh.geometry.clone();
+            mesh.geometry=ownGeometry(mesh.geometry);
             decode(mesh.geometry,picked.map(t=>manifest.prims[i][t]),names,bin);mesh.updateMorphTargets();
             const uv=mesh.geometry.attributes.uv,x=uv.getX(0),y=uv.getY(0);
             if(x<.5&&y<.5)skin=mesh;
@@ -667,7 +673,9 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         const mouth=new THREE.Vector3().fromBufferAttribute(pos,mi);
         const scale=(eyeL.x-eyeR.x)/.060;
         const base=skin.material,img=base.map.image;
-        const skinAvg=average(img,.05,.05,.45,.45,true),hairAvg=average(img,.05,.55,.45,.95,false),clothAvg=average(img,.55,.05,.95,.45,false);
+        // Средние цвета зависят только от картинки тела.
+        if(!colors.has(id))colors.set(id,[average(img,.05,.05,.45,.45,true),average(img,.05,.55,.45,.95,false),average(img,.55,.05,.95,.45,false)]);
+        const [skinAvg,hairAvg,clothAvg]=colors.get(id);
         const material=makeMaterial(base,{eyeL,eyeR,mouth,scale});
         let mobileAtlas=null;
         const small=img.width>1024&&typeof mobileGraphics==='function'&&mobileGraphics();
@@ -676,6 +684,10 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         if(small){
             const entry=share(atlases,id,()=>compressed('models/'+id+'-atlas.ktx2')),atlas=await entry.ready;
             if(atlas){
+                // Оригинал ниже отпускаем, поэтому сжатую не забываем. Если все с этим телом
+                // ушли, сначала возвращаем её точки, чтобы новый не появился чёрным.
+                entry.keep=true;
+                if(!entry.users)await THREE.TextureRelease?.ready(atlas);
                 mobileAtlas=borrow(atlases,id,entry,atlas);
                 for(const key of ['wrapS','wrapT','anisotropy','channel'])mobileAtlas[key]=base.map[key];
                 mobileAtlas.offset.copy(base.map.offset);mobileAtlas.repeat.copy(base.map.repeat);
@@ -693,10 +705,15 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         }
         material.userData.u.uClothAvg.value=Math.max(.08,clothAvg.r*.3+clothAvg.g*.55+clothAvg.b*.15);
         for(const m of meshes)if(m.material===base||m.material.map?.image===img)m.material=material;
+        // Показываем сжатую картинку: распакованный оригинал (16 МБ) больше не нужен.
+        // Размер оставляем, по нему узнаём сетки с этим атласом.
+        if(mobileAtlas?.isCompressedTexture&&!img.released){
+            THREE.GLTFLoader.forgetImage(base.map);
+            base.map.source=new THREE.Source({width:img.width,height:img.height,released:true});
+        }
         const mixer=new THREE.AnimationMixer(scene);
-        // Движения у одного тела одинаковые: храним один набор на всех.
-        if(!motions.has(id))motions.set(id,gltf.animations);
-        const clips=new Map(motions.get(id).map(c=>[c.name,c]));
+        // Движения у одного тела одинаковые: набор один на всех.
+        const clips=new Map(gltf.animations.map(c=>[c.name,c]));
         const bones={};scene.traverse(o=>{if(o.isBone)bones[o.name]=o;});
         // Рост по сцене: измеряем в позе «Idle».
         mixer.clipAction(clips.get('Idle')).play();mixer.update(.01);scene.updateMatrixWorld(true);
@@ -750,7 +767,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         }
         // Перенос форм тела на надетую одежду: каждая вершина берёт смещение ближайшей вершины тела.
         function transfer(mesh){
-            const g=mesh.geometry=mesh.geometry.clone(),p=g.attributes.position,n=p.count;
+            const g=mesh.geometry=ownGeometry(mesh.geometry),p=g.attributes.position,n=p.count;
             // У Алёны от руки и ключицы до края сменной кожи бывает до 9 мм.
             // На обеих сторонах стыка совпадают координаты атласа, в том
             // числе на внутреннем крае плеча. Переносим также веса и формы.
@@ -1316,7 +1333,10 @@ bool covers(vec3 p,vec4 g){
                 // Сетки из набора каждый копирует себе, сам набор один на всех.
                 pack=await share(packs,id,async()=>{
                     await Assets.need('models/'+id+'-wardrobe.glb');
-                    return loader.loadAsync('models/'+id+'-wardrobe.glb');
+                    const parts=await loader.loadAsync('models/'+id+'-wardrobe.glb');
+                    // Из набора берём только сетки, картинки в нём не нужны.
+                    parts.scene.traverse(m=>{if(m.material?.map){THREE.GLTFLoader.forgetImage(m.material.map);m.material.map=null;}});
+                    return parts;
                 }).ready;
             }
             const next=new THREE.Group(),pieces=[];
