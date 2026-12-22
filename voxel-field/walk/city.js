@@ -1945,7 +1945,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         notes.forEach(([c,t,a],i)=>{
             g.save();g.translate(70+i*124,170);g.rotate(a*Math.PI/180);g.fillStyle='#0003';g.fillRect(-46,-62,100,128);
             g.fillStyle=c;g.fillRect(-50,-66,100,128);g.fillStyle='#d23b3b';g.beginPath();g.arc(0,-56,6,0,7);g.fill();
-            g.fillStyle='#283a33';g.font='600 21px system-ui,sans-serif';t.split('\n').forEach((s,k)=>g.fillText(s,0,-18+k*28,94));
+            g.fillStyle='#283a33';g.font='600 21px system-ui,sans-serif';(globalThis.ukTr||String)(t.replace('\n',' ')).split(' ').forEach((s,k)=>g.fillText(s,0,-18+k*28,94));
             g.fillStyle='#283a3355';for(let k=0;k<3;k++)g.fillRect(-36,38+k*9,72,3);g.restore();
         });
         boardTex=new THREE.CanvasTexture(boardCanvas);boardTex.colorSpace=THREE.SRGBColorSpace;boardTex.anisotropy=4;return boardTex;

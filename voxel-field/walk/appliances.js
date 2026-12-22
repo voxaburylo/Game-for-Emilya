@@ -34,6 +34,7 @@ function createAppliances(services,{scene,furniture,earth,message,react}){
         let data=[];try{data=JSON.parse(localStorage.getItem(furniture?.storage||'riverside.walk.furniture.v1')||'[]');}catch{}
         list=data.filter(o=>applianceInfo[o.id]).map(o=>({...o,key:keyOf(o)}));
     }
+    const cooks=o=>o.id==='electric_stove'||o.id==='vintage_microwave';
     const wear=k=>st.wear[k]||0;
     const stateOf=k=>{const w=wear(k);return w>=.85?'broken':w>=.6?'worn':'ok';};
 
@@ -65,6 +66,8 @@ function createAppliances(services,{scene,furniture,earth,message,react}){
     const css=document.createElement('style');css.textContent=`
 #appl-act{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 84px);z-index:6;
  border:0;border-radius:999px;padding:10px 18px;min-height:44px;background:#fbfaf3;color:#24302a;font:800 15px var(--ui-font,system-ui);box-shadow:0 3px 12px #0004}
+#appl-act:has(img){display:flex;align-items:center;gap:6px;padding:4px 14px 4px 6px;font-size:18px}#appl-act[hidden]{display:none}
+#appl-act img{width:48px;height:48px;object-fit:contain;border-radius:12px}#appl-act b{font-size:24px;margin-left:-14px}
 #appl-act.warn{background:#fff4d6}#appl-act.bad{background:#ffe2d8}
 #fire-act{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 84px);z-index:7;
  border:0;border-radius:999px;padding:12px 20px;min-height:48px;background:#c0392b;color:#fff;font:900 16px var(--ui-font,system-ui);box-shadow:0 3px 14px #0005;animation:fire-pulse 1s ease-in-out infinite}
@@ -73,7 +76,8 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
     document.head.append(css);
     const act=document.createElement('button');act.type='button';act.id='appl-act';act.hidden=true;document.body.append(act);
     const fireBtn=document.createElement('button');fireBtn.type='button';fireBtn.id='fire-act';fireBtn.hidden=true;fireBtn.textContent='🔥 Пожар! Что делать?';document.body.append(fireBtn);
-    act.onclick=()=>{if(near)menu(near);};
+    // Сломанный прибор и потёртая плита чинятся прямо отсюда; остальное у прибора — в его окне.
+    act.onclick=()=>{if(!near)return;if(stateOf(near.key)==='broken'||cooks(near))repair(near);else menu(near);};
     fireBtn.onclick=()=>fireMenu();
 
     const coins=()=>earth.family?.coins??0;
@@ -87,17 +91,19 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         if(!globalThis.objectActs?.canReach||globalThis.objectActs.canReach(item))return true;
         message('Подойди к прибору поближе.');return false;
     }
-    function repair(item,quiet){
-        if(!quiet&&!withinReach(item))return false;
+    function repair(item,quiet,there=false){
+        if(!quiet&&!there&&!withinReach(item))return false;
         const r=payFor(repairPrice);if(r==='fail')return false;
         st.wear[item.key]=0;save();
         if(!quiet)globalThis.GameAudio?.cue?.('success');
-        if(!quiet)services.show('🔧 Починили!',`Мастер заменил шнур и проверил розетку. ${applianceInfo[item.id].name} снова как новая.${r==='free'?' Денег мало, поэтому мастер помог бесплатно.':' Ремонт: ₵ '+repairPrice+'.'}`,[['Отлично!',()=>services.close(),true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);
+        // Без слов: прибор крупно на весь экран и улыбка жителя.
+        if(!quiet){react?.('smile');globalThis.festCheer?.('icons/furniture/'+item.id+'.webp');}
         return true;
     }
+    const repairCost=()=>coins()-repairPrice<keepCoins?0:repairPrice;
     function use(item){
         if(!withinReach(item))return;
-        if(item.id==='electric_stove'||item.id==='vintage_microwave'){
+        if(cooks(item)){
             const target=furniture.items.find(o=>keyOf(o)===item.key&&o.obj.visible);
             if(target)globalThis.objectActs.kitchen(target);
             else message('Подойди к прибору на своём этаже.');
@@ -114,17 +120,10 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         const A=applianceInfo[item.id],s=stateOf(item.key);
         const pct=Math.round((1-wear(item.key))*100);
         const status={ok:'Работает хорошо ('+pct+'%).',worn:'⚠️ Шнур потёрся, вилка шатается ('+pct+'%). Пора починить.',broken:'⚡ Сломалась и искрит! Пользоваться опасно.'}[s];
-        const fix=['🔧 Починить · '+(coins()-repairPrice<keepCoins?'бесплатно':'₵ '+repairPrice),()=>{services.close();repair(item);},s!=='ok'];
+        const fix=['🔧 Починить · '+(repairCost()?'₵ '+repairPrice:'бесплатно'),()=>{services.close();repair(item);},s!=='ok'];
         const acts=[];
-        if(s==='broken'){
-            acts.push(fix);
-            acts.push(['Всё равно включить',()=>{
-                services.show('⚡ Осторожно!','Сломанный прибор может загореться. Точно включить?',[
-                    ['Нет, сначала починю',()=>{services.close();repair(item);},true],
-                    ['Включить',()=>{services.close();if(!withinReach(item))return;if(Math.random()<.65)ignite(item);else{message('⚡ Искры! Прибор не включился. Хорошо, что ничего не загорелось — почини его.');}}],
-                ]);
-            }]);
-        }else{
+        if(s==='broken')acts.push(fix);
+        else{
             acts.push(['▶️ '+A.use,()=>{services.close();use(item);},true]);
             if(s==='worn')acts.push(fix);
         }
@@ -294,11 +293,22 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         if(!st.fire){let bd=1.6;for(const o of list){const d=Math.hypot(o.x-p.x,o.z-p.z);if(d<bd&&Math.abs((o.y??0)-p.y)<2&&globalThis.objectActs?.canReach?.(o)!==false){bd=d;near=o;}}}
         if(near){
             const s=stateOf(near.key),label={ok:'🔌 '+applianceInfo[near.id].name,worn:'⚠️ '+applianceInfo[near.id].name+': шнур потёрся',broken:'⚡ '+applianceInfo[near.id].name+' искрит!'}[s];
-            if(act.textContent!==label)act.textContent=label;
+            // Прибор картинкой и гаечный ключ с ценой: понятно, что его надо починить.
+            const price=repairCost(),face=s==='ok'||s==='worn'&&!cooks(near)?label:near.id+s+price;
+            if(act.dataset.face!==face){
+                act.dataset.face=face;act.setAttribute('aria-label',label);
+                if(face===label)act.textContent=label;
+                else{
+                    const pic=src=>Object.assign(document.createElement('img'),{src,alt:''}),spark=document.createElement('b');
+                    spark.textContent=s==='broken'?'⚡':'⚠️';
+                    act.replaceChildren(pic('icons/furniture/'+near.id+'.webp'),spark,pic('../ui/toys/tools.webp'),...(price?['₵ '+price]:[]));
+                }
+            }
             act.className=s==='ok'?'':s==='worn'?'warn':'bad';
         }
         const cityBtn=document.getElementById('city-act');
-        act.hidden=!near||(cityBtn&&!cityBtn.hidden);
+        // Целая плита открывается касанием самой плиты: второй вход в рецепты не нужен.
+        act.hidden=!near||cooks(near)&&stateOf(near.key)==='ok'||(cityBtn&&!cityBtn.hidden);
         fireBtn.hidden=!st.fire||!!spraying||services.trip?.kind==='fire';
         const f=st.fire;
         if(f){
@@ -326,6 +336,8 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
     }
     const api={update,ignite,igniteBin,binsNear,menu,putOut,
         get fire(){return st.fire;},get extinguishers(){return st.ext;},
+        broken:item=>stateOf(keyOf(item))==='broken',worn:item=>stateOf(keyOf(item))==='worn',repairCost,
+        fix:item=>repair({...item,key:keyOf(item)},false,true),   // житель уже подошёл (object-acts.js)
         canCook(item){return stateOf(keyOf(item))!=='broken'&&!st.fire;},
         cooked(item){
             const key=keyOf(item);

@@ -252,6 +252,31 @@ body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#des
 [data-art="catch-zander"]{--sheet:url(../walk/models/catch-zander.webp)}
 [data-art="catch-roach"]{--sheet:url(../walk/models/catch-roach.webp)}
 [data-art="catch-crucian"]{--sheet:url(../walk/models/catch-crucian.webp)}
+[data-art^="dish-"]::before{background-size:contain;background-position:center}
+[data-art="dish-borschtCooked"]{--sheet:url(../walk/icons/dishes/borschtCooked.webp)}
+[data-art="dish-breamCooked"]{--sheet:url(../walk/icons/dishes/breamCooked.webp)}
+[data-art="dish-carpCooked"]{--sheet:url(../walk/icons/dishes/carpCooked.webp)}
+[data-art="dish-catfishCooked"]{--sheet:url(../walk/icons/dishes/catfishCooked.webp)}
+[data-art="dish-compoteCooked"]{--sheet:url(../walk/icons/dishes/compoteCooked.webp)}
+[data-art="dish-crucianCooked"]{--sheet:url(../walk/icons/dishes/crucianCooked.webp)}
+[data-art="dish-dumplingsCooked"]{--sheet:url(../walk/icons/dishes/dumplingsCooked.webp)}
+[data-art="dish-fishCooked"]{--sheet:url(../walk/icons/dishes/fishCooked.webp)}
+[data-art="dish-fishSoupCooked"]{--sheet:url(../walk/icons/dishes/fishSoupCooked.webp)}
+[data-art="dish-jamCooked"]{--sheet:url(../walk/icons/dishes/jamCooked.webp)}
+[data-art="dish-mushroomCooked"]{--sheet:url(../walk/icons/dishes/mushroomCooked.webp)}
+[data-art="dish-omeletCooked"]{--sheet:url(../walk/icons/dishes/omeletCooked.webp)}
+[data-art="dish-pancakesCooked"]{--sheet:url(../walk/icons/dishes/pancakesCooked.webp)}
+[data-art="dish-perchCooked"]{--sheet:url(../walk/icons/dishes/perchCooked.webp)}
+[data-art="dish-pieCooked"]{--sheet:url(../walk/icons/dishes/pieCooked.webp)}
+[data-art="dish-pikeCooked"]{--sheet:url(../walk/icons/dishes/pikeCooked.webp)}
+[data-art="dish-pizzaCooked"]{--sheet:url(../walk/icons/dishes/pizzaCooked.webp)}
+[data-art="dish-pumpkinCooked"]{--sheet:url(../walk/icons/dishes/pumpkinCooked.webp)}
+[data-art="dish-roachCooked"]{--sheet:url(../walk/icons/dishes/roachCooked.webp)}
+[data-art="dish-saladCooked"]{--sheet:url(../walk/icons/dishes/saladCooked.webp)}
+[data-art="dish-salmonCooked"]{--sheet:url(../walk/icons/dishes/salmonCooked.webp)}
+[data-art="dish-stewCooked"]{--sheet:url(../walk/icons/dishes/stewCooked.webp)}
+[data-art="dish-troutCooked"]{--sheet:url(../walk/icons/dishes/troutCooked.webp)}
+[data-art="dish-zanderCooked"]{--sheet:url(../walk/icons/dishes/zanderCooked.webp)}
 
 #landscape-menu .garden-options button{display:grid;grid-template-columns:auto 1fr;gap:1px 6px;padding:5px;text-align:left;align-content:center;overflow-wrap:anywhere}
 #landscape-menu .garden-options button::before{grid-row:1/3;--icon-size:32px}

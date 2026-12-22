@@ -226,6 +226,15 @@ html body #life-hud #hero-panel:not([hidden]){width:min(390px,var(--hud-width));
 #hero-panel #produce .pack-empty small{color:#53665b;background:#e9e8dc}
 #hero-panel #food-actions button,#hero-panel #open-phone,#hero-panel #food-note button{min-height:49px}
 #hero-panel #food-actions #pack-pin{order:5;font-weight:800;background:#f3edde;border:0;color:#64440b;border-radius:14px}
+#hero-panel #food-actions .food-pic{display:flex;align-items:center;justify-content:center;gap:12px;min-height:72px;font-size:16px;font-weight:800}
+#hero-panel #food-actions .food-pic img{width:62px;height:62px;object-fit:contain;border-radius:14px;background:#fff}
+#hero-panel #pantry-back{margin:2px 0 10px 2px}
+/* Сундук готов или ждёт подарок: картинка на кнопке «Задачи», ребёнок видит её без чтения. */
+#goals-prize{position:absolute;left:-6px;top:-26px;width:44px;height:44px;border-radius:50%;background:#fff6d8;border:3px solid #f2b417;box-shadow:0 2px 6px #0004;display:grid;place-items:center;pointer-events:none;animation:goals-prize 1.3s ease-in-out infinite}
+#goals-prize[hidden]{display:none}
+#life-hud #goals-prize img{width:34px;height:34px;object-fit:contain;border-radius:50%}
+@keyframes goals-prize{0%,100%{transform:none}20%{transform:rotate(-9deg) scale(1.08)}40%{transform:rotate(8deg) scale(1.08)}60%{transform:none}}
+@media(prefers-reduced-motion:reduce){#goals-prize{animation:none}}
 #hero-panel #food-note button{background:var(--ui-primary);color:white;border:0;border-radius:13px;padding:6px 12px}
 #hero-panel #food-note:not(:empty){display:block;flex:none;padding:7px 14px}
 @media(max-height:680px){

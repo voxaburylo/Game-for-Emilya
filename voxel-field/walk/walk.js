@@ -2370,6 +2370,7 @@ ${bedLight('terrainPoint.y')}
         case 'inPineForest':return at(place('Сосновый бор'),'map_pin');
         case 'inCity':return at(door('shop'),'map_pin');
         case 'atHome':return at(homestead.spawn(),'house');
+        case 'cooked':return at(acts.cookPlace(),'icons/furniture/electric_stove.webp');
         case 'crafted':return at(woodShop?.spot,'icons/furniture/wooden_stool_01.webp');
         case 'logsGot':return at(nearestTo([...earth.piles.values()]),'logs');
         case 'horseTrust':case 'horseTamed':return at(beasts(true),'paw');
@@ -3602,7 +3603,7 @@ ${bedLight('terrainPoint.y')}
         const aim=fishHeading-yaw;
         const cafe=!freeCam&&!cast&&!tractor.driving&&!ride.riding&&city.venue?.s==='cafe';
         const visitView=!freeCam&&!cast&&!ride.riding&&!tractor.driving&&clinic.view(yaw,pitch);
-        const closeView=cafe?acts.diningView(yaw,pitch):visitView;
+        const closeView=cafe?acts.diningView(yaw,pitch):visitView||(!freeCam&&!cast&&!ride.riding&&!tractor.driving?acts.cookView(yaw,pitch):null);
         const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim))+(closeView?closeView.yaw*closeView.k:0);
         // С места оператора кадрируем стрелу и точку реза. В широком
         // окне приближаем камеру. Свайп, наклон и масштаб остаются доступны.
