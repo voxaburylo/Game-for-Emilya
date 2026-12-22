@@ -512,7 +512,52 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0,east:l?.east===1?1:0};
+        const out={v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0,east:l?.east>0?l.east&7:0};
+        const relief=packRelief(unpackRelief(l?.relief));
+        if(relief.length)out.relief=relief;
+        return out;
+    }
+    // ---------- Relief sculpted with the brushes of the developer mode ----------
+    // Hills, hollows, river beds and road beds outside the home valley: metres added to the
+    // wild ground, one number per streamed terrain vertex (x+.5, z+.5). Saved in the layout as
+    // [Δkey, centimetres, Δkey, centimetres…] over sorted keys, so the list stays small.
+    const RELIEF_MAX=150000;
+    const reliefKey=(x,z)=>(Math.floor(z)+4096)*8192+Math.floor(x)+4096;
+    const reliefPoint=k=>({x:k%8192-4096+.5,z:Math.floor(k/8192)-4096+.5});
+    let relief=new Map(),reliefSign='',reliefRevision=0;
+    const reliefWatchers=[];
+    function unpackRelief(a){
+        const m=new Map();if(!Array.isArray(a))return m;
+        let k=0;
+        for(let i=0;i+1<a.length&&m.size<RELIEF_MAX;i+=2){
+            const dk=a[i],cm=a[i+1];
+            if(!Number.isInteger(dk)||dk<0||!Number.isInteger(cm))break;
+            k+=dk;if(k>=8192*8192)break;
+            if(cm)m.set(k,Math.max(-3000,Math.min(6000,cm))/100);
+        }
+        return m;
+    }
+    function packRelief(m){
+        const keys=[...m.keys()].filter(k=>Math.round(m.get(k)*100)).sort((a,b)=>a-b),out=[];let prev=0;
+        for(const k of keys){out.push(k-prev,Math.round(m.get(k)*100));prev=k;}
+        return out;
+    }
+    const reliefAt=(x,z)=>relief.size?relief.get(reliefKey(x,z))||0:0;
+    // The editor changes the map directly while painting, then writes it back to the layout.
+    function setRelief(k,metres){
+        metres=Math.round(Math.max(-30,Math.min(60,metres))*100)/100;
+        if(metres)relief.set(k,metres);else relief.delete(k);
+    }
+    function storeRelief(){
+        const a=packRelief(relief);
+        if(a.length)layout.relief=a;else delete layout.relief;
+        reliefSign=a.length+':'+a.reduce((h,v)=>(Math.imul(h,31)+v)|0,7);
+    }
+    function useRelief(a){
+        const sign=(a?.length||0)+':'+(a||[]).reduce((h,v)=>(Math.imul(h,31)+v)|0,7);
+        if(sign===reliefSign)return;
+        relief=unpackRelief(a);reliefSign=sign;reliefRevision++;
+        for(const fn of reliefWatchers)try{fn();}catch(err){console.warn(err);}
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -863,8 +908,9 @@ const cityPlan=(()=>{
     }
     function setLayout(l){
         layout=realStreet(streetDetails(extendTown(sanitize(l))));
-        if(eastLots)layout=extendCityEast(layout,{models,dims,smoothLine,styles});
+        if(eastLots)layout=extendCityEast(layout,{dims,smoothLine,styles,has:id=>typeof CityParts==='undefined'||CityParts.makers.has(id)});
         revision++;
+        useRelief(layout.relief);
         live.roads=[];live.areas=[];live.houses=[];buildings.length=0;
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         const grow=(x,z,m)=>{x0=Math.min(x0,x-m);x1=Math.max(x1,x+m);z0=Math.min(z0,z-m);z1=Math.max(z1,z+m);};
@@ -1022,6 +1068,7 @@ const cityPlan=(()=>{
     }
     return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
+        reliefKey,reliefPoint,reliefAt,setRelief,storeRelief,onRelief:fn=>reliefWatchers.push(fn),get relief(){return relief;},get reliefRevision(){return reliefRevision;},
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
@@ -2670,7 +2717,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
             const depth=-((p.x-d.x)*d.ox+(p.z-d.z)*d.oz);
             fade.style.opacity=Math.max(0,Math.min(1,(depth+.6)/1.4));
             if(depth>.95||S.t>4){
-                fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;
+                fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;entered(d.b.s);
                 if(d.b.s==='school'&&school){school.enter(leave);return;}
                 const [e,text]=blurbs[d.b.s]||['🚪',''];
                 // City services (clinic.js, police.js, appliances.js…) can show their own room.
@@ -2698,7 +2745,9 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
     }
 
-    let time=0,showAll=false;
+    // Задания (quests.js) узнают, что житель вошёл в здание: в комнату ногами или в окно службы.
+    const entered=kind=>dispatchEvent(new CustomEvent('city-enter',{detail:{kind}}));
+    let time=0,showAll=false,lastRoom=null;
     function update(dt,p,body){
         homes.update(p,dt);
         parts?.update(dt,p);
@@ -2706,6 +2755,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         school?.update(dt,p);
         for(const d of doors)if(!d.room)d.hinge.rotation.y=d.open*1.65;
         venues.update(dt,p,showAll||!!visit);
+        if(venues.active!==lastRoom){lastRoom=venues.active;if(lastRoom)entered(lastRoom.item.s);}
         time+=dt;roadClock.value=time;followRuts();
         const far=!showAll&&Math.hypot(p.x-Math.max(40,Math.min(250,p.x)),p.z-8)>240;root.visible=!far;
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
@@ -2742,7 +2792,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,homes,parts,
+    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
         floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){

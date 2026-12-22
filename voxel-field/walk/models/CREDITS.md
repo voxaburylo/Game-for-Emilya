@@ -180,6 +180,18 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 - city/inside/floor-tile.webp — large_floor_tiles_02; linoleum.webp — linoleum_brown; wall-tile.webp — long_white_tiles.
 - city/inside/prints.webp — упаковки, плакаты и вывески нарисованы для игры (`tools/venue-prints.html`), значки — [Noto Color Emoji](https://github.com/googlefonts/noto-emoji), SIL Open Font License 1.1.
 
+## Кисти рельефа (режим разработчика)
+
+Кисти «Гора», «Яма», «Ровнять», «Сгладить» (city-editor.js) повторяют приёмы инструмента
+лепки TerraBrush — https://github.com/spimort/TerraBrush, © 2023 spimort, лицензия MIT
+(src/editor_tools/sculpt_tool.cpp): мягкая круглая кисть, сглаживание к среднему четырёх
+соседей, пересчёт деревьев и травы в конце мазка.
+## Парк аттракционов (22.12.2026)
+- city/fun/models.glb — Poly Haven, CC0 (https://polyhaven.com/license), упрощены (`tools/fun-park-models.mjs`): horse_statue_01 (кони карусели, без подставки), CoffeeCart_01, wooden_picnic_table; city/fun/flowers.glb — celandine_01 из nature-props.glb.
+- city/fun/paint.webp — blue_metal_plate (обесцвечена), rubber.webp — rubberized_track, sand.webp — playground_sand, wood.webp — wood_floor_worn: текстуры Poly Haven, CC0.
+- city/fun/icons/{popcorn,cocoa}.webp — [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), MIT, Microsoft; остальные значки — снимки самих аттракционов.
+- Карусель, колесо обозрения, качели, горка, качалка и батуты собраны для игры из труб и досок (`fun-park.js`). Зимой карусель играет «Щедрик» М. Леонтовича (1916, общественное достояние).
+
 ## Городской рынок (22.12.2026, `walk/market.js`)
 Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощены:
 - market/fair.glb и market/fair-lite.glb (`tools/venue-goods.mjs`, слова market и market-lite) — food_avocado_01, food_lychee_01, food_ginger_01, sweet_potato, CheeseBox_01, wooden_crate_01, wine_barrel_01, wicker_basket_01, wicker_basket_02, wooden_bucket_01, wooden_lantern_01, ceramic_vase_01…04, antique_ceramic_vase_01, brass_vase_02, brass_vase_03, brass_pot_01, brass_goblets, wooden_bowl_01, wooden_spoon, potted_plant_04, planter_box_01, planter_pot_clay, ceramic_pot, rubber_duck_toy, football, jug_01, tea_set_01, fishermans_hat и продукты из city/inside/goods.glb.

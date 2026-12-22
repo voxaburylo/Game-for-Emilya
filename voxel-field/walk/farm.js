@@ -812,7 +812,8 @@ ${state(!hungry,'models/harvest-wheat.png',hungry?'Куры голодные и 
         const p=plan;plan=null;showPreview(null);ghost(null);
         if(p.kind==='coop'){
             if(!pay(farmPrices.coop))return renderBar();
-            const c={x:p.x,z:p.z,yaw:p.yaw,fedAt:now(),lastLay:now(),eggs:0};coops.push(c);const i=coops.length-1;
+            // В новом курятнике зерна на полдня: пшеницу можно насыпать сразу (feed).
+            const c={x:p.x,z:p.z,yaw:p.yaw,fedAt:now()-farmRules.feedHours*3600e3/2,lastLay:now(),eggs:0};coops.push(c);const i=coops.length-1;
             const {x,z}=coopCenter(c);
             const first=Math.floor(Math.random()*henBreeds.length);
             for(let k=0;k<farmRules.hens;k++)hens.push(makeHen(i,x+Math.sin(k*2.1)*1.6,z+Math.cos(k*2.1)*1.6,'home',first+k));
