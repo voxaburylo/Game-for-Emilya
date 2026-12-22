@@ -123,7 +123,7 @@ function extendCityEast(l,{dims,smoothLine,styles,has=()=>true}){
         // Дорожка к рынку: от южной улицы и от дороги на Ольховую слободу.
         road('market','path',[[78.4,68.4],[84,70.4],[92,74.8]]);
         road('market2','path',[[92,74.8],[99,73.2],[104.6,70.2]]);
-        for(const [x,z] of [[84.4,72.2],[98.6,75.4]])add('lamp',x,z);
+        for(const [x,z] of [[88.5,71],[96.5,72.1]])add('lamp',x,z);
         for(const x of [81,87,97.5,103])plant([x%2?'birch':'oak',x,94.4],['bush',x+1.8,94.2]);
 
     }
