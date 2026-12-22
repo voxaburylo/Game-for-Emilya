@@ -131,11 +131,6 @@
    "file": "icons/furniture/door_green_front.webp",
    "lum": 0.474
   },
-  "door_walnut_glass": {
-   "name": "Дверь со стеклом, серое дерево",
-   "file": "icons/furniture/door_walnut_glass.webp",
-   "lum": 0.421
-  },
   "door_flush_oak": {
    "name": "Дверь гладкая дуб, ручка-скоба",
    "file": "icons/furniture/door_flush_oak.webp",
@@ -146,15 +141,45 @@
    "file": "icons/furniture/door_flush_anthracite.webp",
    "lum": 0.396
   },
+  "door_barn": {
+   "name": "Амбарная раздвижная",
+   "file": "icons/furniture/door_barn.webp",
+   "lum": 0.544
+  },
+  "door_red_front": {
+   "name": "Входная дверь красная",
+   "file": "icons/furniture/door_red_front.webp",
+   "lum": 0.412
+  },
   "door_french": {
    "name": "Двустворчатая стеклянная (французская)",
    "file": "icons/furniture/door_french.webp",
    "lum": 0.658
   },
-  "door_barn": {
-   "name": "Амбарная раздвижная",
-   "file": "icons/furniture/door_barn.webp",
-   "lum": 0.544
+  "door_double_oak": {
+   "name": "Двустворчатая дубовая дверь",
+   "file": "icons/furniture/door_double_oak.webp",
+   "lum": 0.469
+  },
+  "door_sliding_glass": {
+   "name": "Раздвижная стеклянная дверь",
+   "file": "icons/furniture/door_sliding_glass.webp",
+   "lum": 0.464
+  },
+  "door_walnut_glass": {
+   "name": "Дверь со стеклом, серое дерево",
+   "file": "icons/furniture/door_walnut_glass.webp",
+   "lum": 0.421
+  },
+  "door_blue_cottage": {
+   "name": "Голубая дверь со стеклом",
+   "file": "icons/furniture/door_blue_cottage.webp",
+   "lum": 0.528
+  },
+  "door_glass_modern": {
+   "name": "Стеклянная дверь",
+   "file": "icons/furniture/door_glass_modern.webp",
+   "lum": 0.437
   },
   "win_classic_white": {
    "name": "Окно классическое белое",
@@ -166,11 +191,6 @@
    "file": "icons/furniture/win_classic_oak.webp",
    "lum": 0.536
   },
-  "win_dark_wood": {
-   "name": "Окно широкое, красное дерево",
-   "file": "icons/furniture/win_dark_wood.webp",
-   "lum": 0.467
-  },
   "win_shutters_blue": {
    "name": "Окно со ставнями",
    "file": "icons/furniture/win_shutters_blue.webp",
@@ -181,10 +201,40 @@
    "file": "icons/furniture/win_arched.webp",
    "lum": 0.83
   },
+  "win_tall_white": {
+   "name": "Высокое окно до пола",
+   "file": "icons/furniture/win_tall_white.webp",
+   "lum": 0.739
+  },
+  "win_small_oak": {
+   "name": "Маленькое окошко",
+   "file": "icons/furniture/win_small_oak.webp",
+   "lum": 0.511
+  },
+  "win_shutters_green": {
+   "name": "Окно с зелёными ставнями",
+   "file": "icons/furniture/win_shutters_green.webp",
+   "lum": 0.659
+  },
+  "win_dark_cross": {
+   "name": "Окно в тёмной раме",
+   "file": "icons/furniture/win_dark_cross.webp",
+   "lum": 0.411
+  },
+  "win_dark_wood": {
+   "name": "Окно широкое, красное дерево",
+   "file": "icons/furniture/win_dark_wood.webp",
+   "lum": 0.467
+  },
   "win_picture": {
    "name": "Окно панорамное графит",
    "file": "icons/furniture/win_picture.webp",
    "lum": 0.552
+  },
+  "win_wide_white": {
+   "name": "Широкое белое окно",
+   "file": "icons/furniture/win_wide_white.webp",
+   "lum": 0.655
   },
   "Sofa_01": {
    "name": "Диван классический светлый",
@@ -435,56 +485,6 @@
    "name": "Печь-голландка",
    "file": "icons/furniture/scandinavian_masonry_heater.webp",
    "lum": 0.472
-  },
-  "door_red_front": {
-   "name": "Входная дверь красная",
-   "file": "icons/furniture/door_red_front.webp",
-   "lum": 0.412
-  },
-  "door_blue_cottage": {
-   "name": "Голубая дверь со стеклом",
-   "file": "icons/furniture/door_blue_cottage.webp",
-   "lum": 0.528
-  },
-  "door_glass_modern": {
-   "name": "Стеклянная дверь",
-   "file": "icons/furniture/door_glass_modern.webp",
-   "lum": 0.437
-  },
-  "door_double_oak": {
-   "name": "Двустворчатая дубовая дверь",
-   "file": "icons/furniture/door_double_oak.webp",
-   "lum": 0.469
-  },
-  "door_sliding_glass": {
-   "name": "Раздвижная стеклянная дверь",
-   "file": "icons/furniture/door_sliding_glass.webp",
-   "lum": 0.464
-  },
-  "win_tall_white": {
-   "name": "Высокое окно до пола",
-   "file": "icons/furniture/win_tall_white.webp",
-   "lum": 0.739
-  },
-  "win_small_oak": {
-   "name": "Маленькое окошко",
-   "file": "icons/furniture/win_small_oak.webp",
-   "lum": 0.511
-  },
-  "win_shutters_green": {
-   "name": "Окно с зелёными ставнями",
-   "file": "icons/furniture/win_shutters_green.webp",
-   "lum": 0.659
-  },
-  "win_wide_white": {
-   "name": "Широкое белое окно",
-   "file": "icons/furniture/win_wide_white.webp",
-   "lum": 0.655
-  },
-  "win_dark_cross": {
-   "name": "Окно в тёмной раме",
-   "file": "icons/furniture/win_dark_cross.webp",
-   "lum": 0.411
   },
   "curtain_linen": {
    "name": "Льняные шторы",
@@ -761,6 +761,106 @@
    "file": "icons/furniture/hanging_industrial_lamp.webp",
    "lum": 0.808
   },
+  "garden_gnome": {
+   "name": "Садовый гном",
+   "file": "icons/furniture/garden_gnome.webp",
+   "lum": 0.654
+  },
+  "lambis_shell": {
+   "name": "Морская раковина",
+   "file": "icons/furniture/lambis_shell.webp",
+   "lum": 0.666
+  },
+  "Ukulele_01": {
+   "name": "Укулеле",
+   "file": "icons/furniture/Ukulele_01.webp",
+   "lum": 0.719
+  },
+  "concrete_cat_statue": {
+   "name": "Каменный кот",
+   "file": "icons/furniture/concrete_cat_statue.webp",
+   "lum": 0.595
+  },
+  "dutch_ship_medium": {
+   "name": "Кораблик",
+   "file": "icons/furniture/dutch_ship_medium.webp",
+   "lum": 0.757
+  },
+  "carved_wooden_elephant": {
+   "name": "Деревянный слон",
+   "file": "icons/furniture/carved_wooden_elephant.webp",
+   "lum": 0.421
+  },
+  "mantel_clock_01": {
+   "name": "Старинные часы",
+   "file": "icons/furniture/mantel_clock_01.webp",
+   "lum": 0.255
+  },
+  "bronze_whale_statue": {
+   "name": "Бронзовый кит",
+   "file": "icons/furniture/bronze_whale_statue.webp",
+   "lum": 0.563
+  },
+  "chess_set": {
+   "name": "Шахматы",
+   "file": "icons/furniture/chess_set.webp",
+   "lum": 0.582
+  },
+  "horse_statue_01": {
+   "name": "Статуэтка лошади",
+   "file": "icons/furniture/horse_statue_01.webp",
+   "lum": 0.855
+  },
+  "treasure_chest": {
+   "name": "Сундук с сокровищем",
+   "file": "icons/furniture/treasure_chest.webp",
+   "lum": 0.26
+  },
+  "bronze_shark_statue": {
+   "name": "Бронзовая акула",
+   "file": "icons/furniture/bronze_shark_statue.webp",
+   "lum": 0.493
+  },
+  "ceramic_vase_02": {
+   "name": "Глиняная ваза",
+   "file": "icons/furniture/ceramic_vase_02.webp",
+   "lum": 0.734
+  },
+  "ceramic_vase_04": {
+   "name": "Узкая ваза",
+   "file": "icons/furniture/ceramic_vase_04.webp",
+   "lum": 0.8
+  },
+  "jug_01": {
+   "name": "Кувшин",
+   "file": "icons/furniture/jug_01.webp",
+   "lum": 0.72
+  },
+  "brass_vase_02": {
+   "name": "Латунная ваза",
+   "file": "icons/furniture/brass_vase_02.webp",
+   "lum": 0.743
+  },
+  "wooden_lantern_01": {
+   "name": "Деревянный фонарь",
+   "file": "icons/furniture/wooden_lantern_01.webp",
+   "lum": 0.256
+  },
+  "tea_set_01": {
+   "name": "Чайный сервиз",
+   "file": "icons/furniture/tea_set_01.webp",
+   "lum": 0.77
+  },
+  "potted_plant_04": {
+   "name": "Цветок в горшке",
+   "file": "icons/furniture/potted_plant_04.webp",
+   "lum": 0.524
+  },
+  "wicker_basket_02": {
+   "name": "Кошик для рушників",
+   "file": "icons/furniture/wicker_basket_02.webp",
+   "lum": 0.442
+  },
   "stair_open": {
    "name": "Открытая на косоуре",
    "file": "icons/furniture/stair_open.webp",
@@ -785,11 +885,6 @@
    "name": "Складаний табурет",
    "file": "icons/furniture/folding_wooden_stool.webp",
    "lum": 0.547
-  },
-  "wicker_basket_02": {
-   "name": "Кошик для рушників",
-   "file": "icons/furniture/wicker_basket_02.webp",
-   "lum": 0.442
   },
   "potted_plant_02": {
    "name": "Квітка для ванної",
@@ -1701,6 +1796,130 @@
    "name": "Тераса й сад",
    "file": "icons/sets/garden.webp",
    "lum": 0.51
+  }
+ },
+ "park": {
+  "mulled": {
+   "name": "mulled",
+   "file": "icons/park/mulled.webp",
+   "lum": 0.417
+  },
+  "cocoa": {
+   "name": "cocoa",
+   "file": "icons/park/cocoa.webp",
+   "lum": 0.722
+  },
+  "tea": {
+   "name": "tea",
+   "file": "icons/park/tea.webp",
+   "lum": 0.763
+  },
+  "juice": {
+   "name": "juice",
+   "file": "icons/park/juice.webp",
+   "lum": 0.689
+  },
+  "lemonade": {
+   "name": "lemonade",
+   "file": "icons/park/lemonade.webp",
+   "lum": 0.788
+  },
+  "gingerbread": {
+   "name": "gingerbread",
+   "file": "icons/park/gingerbread.webp",
+   "lum": 0.551
+  },
+  "icecream": {
+   "name": "icecream",
+   "file": "icons/park/icecream.webp",
+   "lum": 0.69
+  },
+  "bun": {
+   "name": "bun",
+   "file": "icons/park/bun.webp",
+   "lum": 0.526
+  },
+  "skate": {
+   "name": "skate",
+   "file": "icons/park/skate.webp",
+   "lum": 0.864
+  },
+  "roller": {
+   "name": "roller",
+   "file": "icons/park/roller.webp",
+   "lum": 0.488
+  }
+ },
+ "album": {
+  "fir-tree": {
+   "name": "Ёлка",
+   "file": "icons/album/fir-tree.webp",
+   "lum": 0.604
+  },
+  "horse": {
+   "name": "Лошадь",
+   "file": "icons/album/horse.webp",
+   "lum": 0.683
+  },
+  "deer": {
+   "name": "Косуля",
+   "file": "icons/album/deer.webp",
+   "lum": 0.67
+  },
+  "stag": {
+   "name": "Олень",
+   "file": "icons/album/stag.webp",
+   "lum": 0.711
+  },
+  "fox": {
+   "name": "Лиса",
+   "file": "icons/album/fox.webp",
+   "lum": 0.73
+  },
+  "husky": {
+   "name": "Хаски",
+   "file": "icons/album/husky.webp",
+   "lum": 0.585
+  },
+  "wolf": {
+   "name": "Волк",
+   "file": "icons/album/wolf.webp",
+   "lum": 0.709
+  },
+  "bear": {
+   "name": "Медведь",
+   "file": "icons/album/bear.webp",
+   "lum": 0.614
+  },
+  "sparrow": {
+   "name": "Воробей",
+   "file": "icons/album/sparrow.webp",
+   "lum": 0.588
+  },
+  "pigeon": {
+   "name": "Голубь",
+   "file": "icons/album/pigeon.webp",
+   "lum": 0.657
+  },
+  "crow": {
+   "name": "Ворона",
+   "file": "icons/album/crow.webp",
+   "lum": 0.639
+  },
+  "starling": {
+   "name": "Скворец",
+   "file": "icons/album/starling.webp",
+   "lum": 0.526
+  },
+  "duck": {
+   "name": "Утка",
+   "file": "icons/album/duck.webp",
+   "lum": 0.642
+  },
+  "drake": {
+   "name": "Селезень",
+   "file": "icons/album/drake.webp",
+   "lum": 0.599
   }
  }
 }

@@ -121,10 +121,21 @@ const cityMeals={
     cafe:[{name:'Омлет с томатом',price:12,gain:25},{name:'Тыквенный суп',price:16,gain:35},{name:'Овощное рагу',price:20,gain:45},
         {name:'Уха из окуня',price:22,gain:48},{name:'Жареные лисички',price:15,gain:31}],
     bakery:[{name:'Булочка',price:4,gain:8},{name:'Пирожок с яблоком',price:7,gain:15},{name:'Пирог с малиной',price:10,gain:22},
-        {name:'Круассан',price:6,gain:12},{name:'Пицца',price:14,gain:30}]
+        {name:'Круассан',price:6,gain:12},{name:'Пицца',price:14,gain:30}],
+    // Тележка в парке по сезонам (season-park.js). Глинтвейн детский: горячий ягодный морс.
+    park:[{name:'Ягодный глинтвейн',price:5,gain:9},{name:'Какао',price:5,gain:9},{name:'Пряник',price:4,gain:8},{name:'Яблочный сок',price:4,gain:7},
+        {name:'Булочка',price:4,gain:8},{name:'Мороженое',price:5,gain:9},{name:'Лимонад',price:4,gain:7},{name:'Чай с лимоном',price:4,gain:7}]
 };
 globalThis.cityMeals=cityMeals;   // меню кафе (venue-kitchen.js)
 const kitchenRecipes={
+    saladCooked:{name:'Овочевий салат',ingredients:{cucumber:1,tomato:1,lettuce:1},seconds:5,art:'kitchen-salad',color:0x619333,cold:true,level:1},
+    compoteCooked:{name:'Компот з яблук і груш',ingredients:{apple:1,pear:1},seconds:6,art:'kitchen-bowl',color:0xc46723,pot:true,level:1},
+    pancakesCooked:{name:'Млинці',ingredients:{wheat:1,egg:1},seconds:6,art:'kitchen-pan',color:0xe2a54b,level:2},
+    dumplingsCooked:{name:'Вареники з капустою',ingredients:{wheat:1,cabbage:1},seconds:8,art:'kitchen-bowl',pot:true,color:0xffebbf,level:2},
+    borschtCooked:{name:'Борщ',ingredients:{beet:1,cabbage:1,carrot:1},seconds:9,art:'kitchen-soup',pot:true,color:0x98122b,level:3},
+    pizzaCooked:{name:'Піца з грибами',ingredients:{wheat:1,tomato:1,chanterelle:1},seconds:9,art:'kitchen-meal',color:0xea9734,level:3},
+    pieCooked:{name:'Ягідний пиріг',ingredients:{wheat:1,egg:1,bilberry:1},seconds:10,art:'kitchen-meal',color:0xb46530,level:4},
+
     omeletCooked:{name:'Омлет с томатом',ingredients:{egg:2,tomato:1},seconds:5,art:'kitchen-eggs',color:0xffca44},
     stewCooked:{name:'Овощное рагу',ingredients:{carrot:1,tomato:1,cabbage:1},seconds:8,art:'kitchen-salad',color:0xd05b24},
     fishSoupCooked:{name:'Уха из окуня',ingredients:{perch:1,carrot:1},seconds:9,art:'kitchen-soup',color:0xe89d42,pot:true},
@@ -298,6 +309,13 @@ function forestEarth(world,{district=false,job=null}={}){
         if(!save()){family.harvest[id]-=n;return false;}
         revision++;return true;
     }
+    // Отдать урожай, ягоды или яйца без монет (обмен на рынке, market.js).
+    function give(id,n){
+        if(!Object.hasOwn(family.harvest,id)||!Number.isSafeInteger(n)||n<1||family.harvest[id]<n)return false;
+        family.harvest[id]-=n;
+        if(!save()){family.harvest[id]+=n;return false;}
+        revision++;return true;
+    }
     function quantity(id){
         if(Object.hasOwn(handTools,id))return Number(family.tools[id]);
         if(id==='log')return family.logs;
@@ -307,7 +325,7 @@ function forestEarth(world,{district=false,job=null}={}){
     // Use the exact recipe selected before the walk. Commit all ingredients
     // and portions together, only after cooking has finished.
     function canCook(id){
-        return Object.hasOwn(kitchenRecipes,id)&&
+        return Object.hasOwn(kitchenRecipes,id)&&(globalThis.Skills?.level?.("cooking")??1)>=(kitchenRecipes[id].level||1)&&
             Object.entries(kitchenRecipes[id].ingredients).every(([key,n])=>quantity(key)>=n);
     }
     function cook(id,hero){
@@ -333,9 +351,10 @@ function forestEarth(world,{district=false,job=null}={}){
     family.depot={};
     const localRecipes={
         cafe:['omeletCooked','pumpkinCooked','stewCooked','fishSoupCooked','mushroomCooked'],
-        bakery:[{wheat:1},{wheat:1,apple:1},{wheat:1,raspberry:1},{wheat:1},{wheat:1,tomato:1}]
+        bakery:[{wheat:1},{wheat:1,apple:1},{wheat:1,raspberry:1},{wheat:1},{wheat:1,tomato:1}],
+        park:[{raspberry:1,apple:1},{bilberry:1},{wheat:1},{apple:2},{wheat:1},{strawberry:1},{apple:1},{raspberry:1}]
     };
-    const goods=['log',...Object.keys(foodStock)];
+    const goods=['log',...Object.keys(foodStock).filter(id=>!kitchenRecipes[id]?.level)];
     function supply(id,now=Date.now()){
         const entry=family.depot[id];
         if(!entry)return 0;
@@ -375,6 +394,7 @@ function forestEarth(world,{district=false,job=null}={}){
         const meal=cityMeals[style]?.[index];
         if(!meal)return null;
         const recipe=localRecipes[style]?.[index];
+        if(!recipe)return {...meal,used:null};   // рынок (market.js) готовит не из запасов города
         const ready=typeof recipe==='string'&&supply(recipe)>0;
         const ingredients=typeof recipe==='string'?kitchenRecipes[recipe].ingredients:recipe;
         const used=ready?{[recipe]:1}:ingredients&&Object.entries(ingredients).every(([id,n])=>supply(id)>=n)?ingredients:null;
@@ -2331,6 +2351,8 @@ function forestEarth(world,{district=false,job=null}={}){
             const owned=data.family.properties;
             family.properties=typeof PropertyBook==='undefined'?owned:PropertyBook.restore(owned);
         }
+        // Съёмные квартиры, мебель в них и дружба с соседями (apartments.js).
+        if(data?.family?.flats)family.flats=typeof Apartments==='undefined'?data.family.flats:Apartments.restore(data.family.flats);
         if(data?.family?.wallet?.version===1)family.wallet=data.family.wallet;
         const work=data?.family?.propertyWork;
         if(valid(work?.orders)&&valid(work.nextOrder))family.propertyWork={orders:work.orders,nextOrder:work.nextOrder};
@@ -2684,7 +2706,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

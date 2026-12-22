@@ -100,6 +100,15 @@ globalThis.WalkSigns=(()=>{
             g.strokeStyle='#fff';g.lineWidth=4;
             for(const y of [38,52,66]){g.beginPath();g.moveTo(14,y);g.lineTo(40,y+2);g.moveTo(60,y+2);g.lineTo(86,y);g.stroke();}
         },
+        culture(g,ink){   // two theatre masks
+            const mask=(x,y,a,happy,c)=>{
+                g.save();g.translate(x,y);g.rotate(a);g.fillStyle=c;g.strokeStyle='#fff';g.lineWidth=4;
+                g.beginPath();g.moveTo(-25,-27);g.quadraticCurveTo(0,-17,25,-27);g.bezierCurveTo(28,12,16,29,0,31);g.bezierCurveTo(-16,29,-28,12,-25,-27);g.fill();g.stroke();
+                g.fillStyle='#fff';for(const k of [-1,1]){g.beginPath();g.ellipse(k*11,-6,6,4,k*.3,0,7);g.fill();}
+                g.lineCap='round';g.beginPath();happy?g.arc(0,5,13,.35,Math.PI-.35):g.arc(0,24,12,Math.PI+.45,-.45);g.stroke();g.restore();
+            };
+            mask(66,58,.22,false,'#c98f2e');mask(36,42,-.2,true,ink);
+        },
         post(g,ink){   // a parcel tied with tape
             g.fillStyle=ink;g.beginPath();g.moveTo(10,32);g.lineTo(50,16);g.lineTo(90,32);g.lineTo(90,76);g.lineTo(50,94);g.lineTo(10,76);g.closePath();g.fill();
             g.strokeStyle='#fff';g.lineWidth=5;g.lineJoin='round';

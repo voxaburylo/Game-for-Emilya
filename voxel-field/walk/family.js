@@ -54,7 +54,7 @@ const KID_ACTS={
 };
 const KID_SOLO={toddler:['ball','blocks','draw'],child:['ball','draw','read','puzzle','music'],teen:['ball','draw','read','puzzle','music']};
 
-function createFamily(THREE,scene,{earth,floor,collision,heights,player,approachPartner,client:testClient,me:testMe}){
+function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,approachPartner,client:testClient,me:testMe}){
     // Этот модуль даёт игроку роль родителя. Семья аккаунта остаётся у взрослых героев.
     if(typeof ResidentChoice!=='undefined'&&['elina','girl'].includes(ResidentChoice.selected))return null;
     const A=typeof Account!=='undefined'?Account:null;
@@ -785,6 +785,10 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,approach
         if(!home)return;
         for(const k of Object.values(data.kids)){
             const L=liveOf(k);refreshActor(k);
+            if(host&&!L.remote&&!L.sleep&&!L.lying&&!L.inside&&!L.trip&&k.stage!=='baby'&&L.actor&&dine?.(L.actor,L.holder,dt)){
+                L.gait?.reset();L.tag?.position.set(L.holder.position.x,L.holder.position.y+L.actor.height+.2,L.holder.position.z);
+                continue;
+            }
             const oldX=L.x,oldZ=L.z,wasLying=L.lying;
             if(host&&!L.remote){
                 L.think-=dt;if(L.think<=0){L.think=2+Math.random()*1.5;think(k,L);}

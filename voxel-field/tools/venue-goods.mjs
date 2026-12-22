@@ -12,11 +12,11 @@ import {flatten,weld,simplify,prune,dedup,join} from '@gltf-transform/functions'
 import {MeshoptSimplifier} from 'meshoptimizer';import sharp from 'sharp';
 import {readFileSync} from 'node:fs';
 const [src,out,list]=process.argv.slice(2);
-const own=list?JSON.parse(readFileSync(list,'utf8')):{};
+const lite=list==='market-lite',own=list&&!/^market(-lite)?$/.test(list)?JSON.parse(readFileSync(list,'utf8')):{};
 const quiet=new Logger(Logger.Verbosity.ERROR);
 const io=new NodeIO().setLogger(quiet).registerExtensions(ALL_EXTENSIONS);await MeshoptSimplifier.ready;
 // [имя, модель, треугольников, размер клетки, какие сетки взять (номера) или все]
-const jobs=own.jobs||[
+const goods=[
  ['apple','food_apple_01',200,128],['pear','food_pears_asian_01',180,128,[0]],['lime','food_lime_01',140,128],
  ['kiwi','food_kiwi_01',140,128],['lemon','lemon',140,128],['onion','yellow_onion',180,128],
  ['pomegranate','food_pomegranate_01',200,128],
@@ -37,13 +37,36 @@ const jobs=own.jobs||[
  ['croissant','croissant',300,128],['bun','hamburger_buns',260,128,[0]],
  ['carrotcake','carrot_cake',700,256],['chococake','strawberry_chocolate_cake',1100,256],['teaset','tea_set_01',3000,256]
 ];
-const SIZE=2048,GUTTER=6,layers=[];
+// Готовые наборы словом вместо файла: market — городской рынок (walk/market/fair.glb), market-lite — он же лёгким файлом для телефона.
+const sets={market:[
+ ['avocado','food_avocado_01',160,128],['lychee','food_lychee_01',90,128],['ginger','food_ginger_01',300,128],['batat','sweet_potato',160,128],
+ ['cheesebox','CheeseBox_01',420,256],['tray','wooden_crate_01',900,256],['cask','wine_barrel_01',1600,256],
+ ['basket','wicker_basket_01',1800,256],['basketTall','wicker_basket_02',1600,256],['bucket','wooden_bucket_01',900,256],
+ ['lantern','wooden_lantern_01',1500,256],['vaseA','ceramic_vase_01',500,256],['vaseB','ceramic_vase_02',500,256],['vaseC','ceramic_vase_03',500,256],
+ ['vaseD','ceramic_vase_04',500,256],['vaseE','antique_ceramic_vase_01',600,256],['brassA','brass_vase_02',600,256],['brassB','brass_vase_03',300,128],
+ ['brassPot','brass_pot_01',500,256],['goblets','brass_goblets',900,128],['bowl','wooden_bowl_01',400,256],['spoon','wooden_spoon',260,128],
+ ['succulent','potted_plant_04',1500,256],['planter','planter_box_01',900,256],['clayPot','planter_pot_clay',300,256],['claySet','ceramic_pot',500,256],
+ ['duck','rubber_duck_toy',400,128],['ball','football',500,128,[1]],['jug','jug_01',420,128],['tea','tea_set_01',3000,256],['hat','fishermans_hat',700,256]
+],'market-lite':[
+ ['apple','food_apple_01',70,128],['pear','food_pears_asian_01',70,128,[0]],['lemon','lemon',60,128],['pomegranate','food_pomegranate_01',80,128],
+ ['lime','food_lime_01',50,128],['kiwi','food_kiwi_01',50,128],['onion','yellow_onion',70,128],['batat','sweet_potato',60,128],['ginger','food_ginger_01',120,128],
+ ['banana','bananas',140,256,[1]],['croissant','croissant',110,128],['bun','hamburger_buns',80,128,[0]],
+ ['carrotcake','carrot_cake',240,256],['chococake','strawberry_chocolate_cake',320,256],['teaset','tea_set_01',900,256],['kettle','vintage_electric_kettle',900,256,null,{error:.06}],
+ ['cheesebox','CheeseBox_01',100,256],['tray','wooden_crate_01',240,256],['cask','wine_barrel_01',420,256],['basket','wicker_basket_01',420,256],
+ ['basketTall','wicker_basket_02',420,256],['bucket','wooden_bucket_01',300,256],['lantern','wooden_lantern_01',420,256],
+ ['vaseA','ceramic_vase_01',220,256],['vaseB','ceramic_vase_02',220,256],['vaseC','ceramic_vase_03',220,256],['vaseD','ceramic_vase_04',220,256],
+ ['vaseE','antique_ceramic_vase_01',240,256],['brassA','brass_vase_02',240,256],['brassB','brass_vase_03',160,128],['brassPot','brass_pot_01',220,256],
+ ['goblets','brass_goblets',300,128],['bowl','wooden_bowl_01',160,256],['spoon','wooden_spoon',90,128],['succulent','potted_plant_04',1000,256,null,{error:.06}],
+ ['planter','planter_box_01',300,256],['clayPot','planter_pot_clay',140,256],['claySet','ceramic_pot',220,256],['jug','jug_01',180,128]
+]};
+// Другой набор вещей: третий параметр, JSON {size, jobs} (Дом культуры: tools/culture-props.json).
+const jobs=own.jobs||sets[list]||goods,SIZE=own.size||2048,ROW=SIZE/256,GUTTER=6,layers=[];
 // Клетки: сначала 256, потом по четыре 128 в одной.
 let big=0,small=0,quad=null,huge=false;
 function cell(s){
-    const next=()=>{const i=big++;if(i>=(huge?54:64))throw Error('Атлас полон');return [i%8*256,Math.floor(i/8)*256];};
+    const next=()=>{const i=big++;if(i>=ROW*ROW-(huge?10:0))throw Error('Атлас полон');return [i%ROW*256,Math.floor(i/ROW)*256];};
     // Одна крупная вещь на атлас, в нижнем правом углу.
-    if(s===512){if(huge)throw Error('Клетка 512 уже занята');huge=true;return [1536,1536];}
+    if(s===512){if(huge||ROW!==8)throw Error('Клетка 512 уже занята');huge=true;return [1536,1536];}
     if(s===256)return next();
     if(small%4===0)quad=next();
     const k=small++%4;return [quad[0]+k%2*128,quad[1]+(k>>1)*128];
@@ -107,7 +130,7 @@ const target=new (await import('@gltf-transform/core')).Document(),buffer=target
 const image=target.createTexture('goods').setMimeType('image/png');
 const material=target.createMaterial('goods').setBaseColorTexture(image).setMetallicFactor(0).setRoughnessFactor(.8);
 if(own.alpha)material.setAlphaMode('MASK').setAlphaCutoff(.45);
-for(const [name,asset,budget,size,pick,{stem,hue=0,light=1,grow=1,tint}={}] of jobs){
+for(const [name,asset,budget,size,pick,{stem,hue=0,light=1,grow=1,tint,error=lite?.25:.06}={}] of jobs){
     const d=(asset.startsWith('flower:')?await flower(own.flowers+'/'+asset.slice(7),stem,hue,light):asset.startsWith('scan:')?scan(own.scans+'/'+asset.slice(5)):await io.read(`${src}/${asset}/${asset}.gltf`)).setLogger(quiet),r=d.getRoot();
     if(pick){const nodes=r.listNodes().filter(n=>n.getMesh());nodes.forEach((n,i)=>{if(!pick.includes(i))n.dispose();});}
     const mats=r.listMaterials();
@@ -116,7 +139,7 @@ for(const [name,asset,budget,size,pick,{stem,hue=0,light=1,grow=1,tint}={}] of j
     await d.transform(flatten(),dedup(),join(),weld(),prune());
     const tris=()=>r.listMeshes().reduce((s,m)=>s+m.listPrimitives().reduce((t,p)=>t+p.getIndices().getCount()/3,0),0);
     const before=tris();
-    if(before>budget)await d.transform(simplify({simplifier:MeshoptSimplifier,ratio:budget/before,error:.06}));
+    if(before>budget)await d.transform(simplify({simplifier:MeshoptSimplifier,ratio:budget/before,error}));
     // Плюш и ткань в сканах порваны на сотни кусков: обычное упрощение останавливается на швах.
     if(own.jobs&&tris()>budget*1.4)for(const m of r.listMeshes())for(const p of m.listPrimitives()){
         const P=p.getAttribute('POSITION'),U=p.getAttribute('TEXCOORD_0'),N=p.getAttribute('NORMAL'),n=P.getCount(),a=new Float32Array(n*5);
