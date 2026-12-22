@@ -69,3 +69,20 @@ test('Часть города строится рядом с героем, ос�
     parts.update(1,{x:300,z:0});
     assert.equal(parts.live.size,0);assert.equal(scene.children.length,0);assert.equal(closed,1);assert.equal(freed,3);
 });
+
+test('Указатели и площадка: стрелки ведут к местам, столбы не на дороге и не в стене',()=>{
+    const names=['city-parts.js','city-ways.js','city-yard.js'];
+    vm.runInContext(names.map(n=>fs.readFileSync(path.join(WALK,n),'utf8')).join(';'),ctx);
+    const {places,posts}=read('cityWays'),pictures=read('cityWayPictures');
+    for(const [id,p] of Object.entries(places)){assert.ok(pictures[id],id);assert.ok(Math.abs(field.mapHeight(p.x,p.z)-plan.level)<1.6,id+' не на ровном месте');}
+    for(const [x,z,to] of posts){
+        assert.ok(to.length>1&&to.every(id=>places[id]),to.join());
+        for(const r of plan.live.roads)if(r.kind!=='trail')assert.ok(plan.lineGap(r.samples,x,z)>r.half+.05,x+','+z+' на '+r.item.id);
+        for(const o of layout.items)if(o.x!=null&&!['area','road'].includes(o.t)){
+            const {w=.6,d=.6}=o.t==='building'||o.t==='model'?plan.dims(o):{};
+            assert.ok(plan.rectGap(o,w,d,x,z)>.5,x+','+z+' у '+o.id+' '+o.t);
+        }
+    }
+    const yard=lots.yard,inside=layout.items.filter(o=>o.x!=null&&!['area','building'].includes(o.t)&&Math.abs(o.x-191)<1.2&&Math.abs(o.z-29.2)<2.2);
+    assert.equal(inside.length,0);assert.ok(yard.open);
+});

@@ -17,6 +17,9 @@ const cityLots=Object.freeze({
     spare1:{x:142,z:-4.5,w:14,d:9,r:0,bare:true},
     spare2:{x:171,z:90,w:12,d:14,r:-Math.PI/2,bare:true},
     spare3:{x:246,z:60,w:12,d:9,r:0,bare:true},
+    // Указатели и гирлянды (city-ways.js) стоят по всему городу; площадка — во дворе квартала apt.
+    ways:{x:165,z:50,w:210,d:110,r:0,open:true},
+    yard:{x:187,z:29,w:14,d:10,r:-Math.PI/2,open:true},
     quarry:{x:195,z:-40,w:42,d:46,r:0,reserved:true},
 });
 // Ровные площадки: x0, x1, z0, z1 и за сколько метров они переходят в обычный склон.
@@ -74,11 +77,12 @@ function extendCityEast(l,{dims,smoothLine,styles}){
     for(const [x,z] of [[175.3,20.9],[175.3,38.2],[169.3,28],[169.3,44]])add('lamp',x,z);
     for(const [x,z] of [[183.5,24.4],[191.5,24.4],[183.5,33.4],[191.5,33.4]]){
         const up=z<28;add('bench',x,z,up?0:Math.PI);add('bin',x+1.5,z);
-        plant(['birch',x-2.4,z+(up?1.6:-1.6)],['flowers',x+2.6,z+(up?.9:-.9)],['bush',x+3.4,z+(up?.6:-.6)]);
+        if(x<187)plant(['birch',x-2.4,z+(up?1.3:-1.3)]);
+        plant(['flowers',x+2.6,z+(up?.9:-.9)],['bush',x+3.4,z+(up?.6:-.6)]);
     }
-    add('lamp',187.5,28.9);
+    add('lamp',187.7,24.3);
     add('container',168.6,40,Math.PI/2);
-    plant(['oak',187.4,26.4],['oak',187.4,31.3],['bush',181.5,29],['flowers',189.4,29]);
+    plant(['birch',193.3,31.9],['birch',193.3,26.2]);
     for(const z of [6.6,49.6])for(const x of [183,188,193])plant([x%4?'spruce':'birch',x,z-(z>40?.4:0)]);
 
     // От нынешнего парка — ко входу парка по сезонам.
