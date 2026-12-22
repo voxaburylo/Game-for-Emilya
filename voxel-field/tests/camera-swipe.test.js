@@ -12,7 +12,7 @@ function scene(start,map=false,scale=1){
         canvas:{setPointerCapture:noop},window:{addEventListener:noop},document:{addEventListener:(k,f)=>(handlers[k]??=[]).push(f)},handlers,
         pad:{setPointerCapture:noop,getBoundingClientRect:()=>({left:0,top:0,width:120,height:120})},
         stick:{offsetWidth:20,style:{}},clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
-        freeCam:false,camPan:false,tractor:{},autos:{active:false},cameraPrefs:{speed:1,follow:true},cityDev:{},garden:{},farm:{},fishing:{},hint:{},look:null,
+        freeCam:false,camPan:false,tractor:{},autos:{active:false},cameraPrefs:{speed:1,follow:true},cityDev:{},wallGrip:()=>null,garden:{},farm:{},fishing:{},hint:{},look:null,
         tapStart:null,zoomMap:zoom,adjustZoom:zoom,
         pitch:.58,yaw:start,mapAngle:start
     });
@@ -230,7 +230,7 @@ test('Щипок не завершает стройку и не поворачи
     ctx.fieldPoint=()=>({});
     ctx.movePlotBadge=()=>{};
     ctx.panBy=()=>{};
-    Object.assign(ctx.garden,{enabled:true,begin(){this.selection=true;},cancel(){this.selection=false;cancelled++;}});
+    Object.assign(ctx.garden,{enabled:true,begin(){this.selection=true;},cancel(){this.selection=false;cancelled++;},abort(){this.cancel();}});
     pointer(ctx,'down',1,100,200);
     pointer(ctx,'down',2,200,200);
     pointer(ctx,'up',1,100,200);
@@ -257,7 +257,8 @@ function plotScene(map){
         begin(p){if(!p||p.x<0)return false;this.selection={};log.push(['down',p.x]);return true;},
         drag(p){log.push(['drag',p?.x]);},
         finish(p){log.push(['up',p?.x]);this.selection=null;},
-        cancel(){log.push(['cancel']);this.selection=null;}
+        cancel(){log.push(['cancel']);this.selection=null;},
+        abort(){this.cancel();}
     });
     return {ctx,log};
 }

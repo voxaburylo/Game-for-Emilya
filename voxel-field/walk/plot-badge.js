@@ -13,7 +13,7 @@
 //                  с ⊘; «нужен свободный сухой участок» — расчищенная земля с ⊘ (а не «нужен фундамент»)
 (()=>{
     const base=(()=>{try{return new URL('.',document.currentScript.src).href;}catch{return '';}})();
-    const coinImg=base+'../ui/toys/coins.webp',footImg=base+'icons/foundations/stone.webp',pinImg=base+'../ui/toys/map_pin.webp',clearImg=base+'icons/sitework/clear.webp';
+    const coinImg=base+'../ui/toys/coins.webp',footImg=base+'icons/foundations/stone.webp',pinImg=base+'../ui/toys/map_pin.webp',clearImg=base+'icons/sitework/clear.webp',doorImg=base+'icons/furniture/door_oak_panel.webp',sofaImg=base+'icons/furniture/Sofa_01.webp';
     const n=v=>String(Math.abs(Math.round(v)));
     const finger=dir=>`<span class="pb-finger pb-${dir}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11V4.5a1.5 1.5 0 0 1 3 0V10l.5-.1V8.5a1.5 1.5 0 0 1 3 0v1.8a1.5 1.5 0 0 1 3 .4v4.6c0 3.4-2.4 6.2-5.8 6.2h-.6c-2 0-3.5-.9-4.6-2.5L4.6 15a1.5 1.5 0 0 1 2.3-1.9L9 15z"/></svg></span>`;
     const no=`<span class="pb-no" aria-hidden="true"></span>`;
@@ -47,6 +47,10 @@
             parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${pinImg}" alt="">${no}</span>`);said.push('Чужая земля');bad=true;
         }else if(/свободный сухой|свободн\S* земл|Выбери свободную/.test(why)){
             parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${clearImg}" alt="">${no}</span>`);said.push('Место занято');bad=true;
+        }else if(/убери двер/.test(why)){
+            parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${doorImg}" alt="">${no}</span>`);said.push('Мешает дверь или окно');bad=true;
+        }else if(/убери мебель|прибери меблі|перестав сходи/.test(why)){
+            parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${sofaImg}" alt="">${no}</span>`);said.push('Мешает мебель');bad=true;
         }else if(s.foundation){
             parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${footImg}" alt="">${no}</span>`);said.push('Нужен фундамент');bad=true;
         }else if(bad){parts.push(no);said.push('Нельзя строить');}

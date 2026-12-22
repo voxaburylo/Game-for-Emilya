@@ -318,9 +318,12 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // 13 treads and 3.2 m footprint for a regular 2.6 m room.
     const stairWidth=.95,stairDepth=3.2/13;
     const indoorCount=h=>Math.ceil(h/.2-1e-7);
-    function buildStair(id,h=wallHeight){
-        const g=new THREE.Group(),n=indoorCount(h),run=n*stairDepth,w=stairWidth,d=run/n;
-        g.userData.height=h;
+    // Крутая лестница для маленькой комнаты (22.12.2026): те же ступени, но короче, влезает в 3 клетки.
+    const steepRun=2.8;
+    const stairRun=(h,steep)=>steep?Math.min(steepRun,indoorCount(h)*stairDepth):indoorCount(h)*stairDepth;
+    function buildStair(id,h=wallHeight,steep=false){
+        const g=new THREE.Group(),n=indoorCount(h),run=stairRun(h,steep),w=stairWidth,d=run/n;
+        g.userData.height=h;g.userData.run=run;
         if(id==='stair_open'){
             const steel=metal(0x33444b),oak=wood('oak_veneer_01',[1,1]);
             const slope=Math.atan2(h,run),len=Math.hypot(h,run);
@@ -623,20 +626,50 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const cell=earth.foundationAt(item.x,item.z);
         const h=cell?.ceiling??wallHeight,count=indoorCount(h);
         const old=item.obj.children[0];
-        if(old.userData.height===h&&item.rise===h)return;
-        if(old.userData.height!==h){
-            const key=item.id+':'+h;
-            if(!indoorModels.has(key))indoorModels.set(key,buildStair(item.id,h));
+        // у сохранённой крутой лестницы записана её длина (run)
+        item.steep??=item.run>0&&item.run<count*stairDepth-.01;
+        const run=stairRun(h,item.steep);
+        if(old.userData.height===h&&old.userData.run===run&&item.rise===h&&item.run===run)return;
+        if(old.userData.height!==h||old.userData.run!==run){
+            const key=item.id+':'+h+':'+run;
+            if(!indoorModels.has(key))indoorModels.set(key,buildStair(item.id,h,item.steep));
             const model=indoorModels.get(key).clone(true);
             model.traverse(o=>{if(o.isMesh){o.castShadow=item!==ghost;o.receiveShadow=true;}});
             item.obj.remove(old);
             item.obj.add(model);
             // Keep the model first even with an invalid-placement overlay.
             if(item.obj.children.length>1)item.obj.children.unshift(item.obj.children.pop());
+            if(item===ghost)seeThrough(item.obj,true);   // примерка остаётся полупрозрачной
         }
         item.sy=h/wallHeight;
-        item.treads=count;item.run=count*stairDepth;item.treadWidth=stairWidth;item.rise=h;
+        item.treads=count;item.run=run;item.treadWidth=stairWidth;item.rise=h;
         item.size=new THREE.Vector3(stairWidth+.1,h+.95,item.run+.025);
+    }
+    // Лестница сама находит место в комнате (22.12.2026). Раньше в маленькой комнате она была красной
+    // в любом месте и повороте. Порядок: как держит палец → чуть сдвинуть → повернуть → взять покороче.
+    function seatStair(item){
+        const {x,z,y}=item,turn=item.rot;
+        const clear=()=>clearsWalls(item)&&!placed.some(o=>occupied(item,o));
+        const spots=[[0,0]];
+        for(let i=-6;i<=6;i++)for(let j=-6;j<=6;j++)if(i||j)spots.push([i*.25,j*.25]);
+        spots.sort((a,b)=>Math.hypot(...a)-Math.hypot(...b));
+        const home=earth.foundationAt(x,z);item.reason=item.room=null;
+        // с пола не выталкиваем на улицу; на улице, как раньше, просто проверяем место
+        for(const steep of [false,true])for(const quarter of home?[0,1]:[0]){
+            item.steep=steep;item.rot=turn+quarter*Math.PI/2;fitIndoor(item);
+            for(const [dx,dz] of home?spots:[[0,0]]){
+                item.x=x+dx;item.z=z+dz;
+                if(home&&(!earth.foundationAt(item.x,item.z)||Math.abs(floorAt(item.x,item.z)-y)>.01))continue;
+                if(clear())return true;
+            }
+        }
+        item.x=x;item.z=z;item.rot=turn;item.steep=false;fitIndoor(item);
+        const room=home&&earth.snapRoom?.({x:home.x,z:home.z},{x:home.x,z:home.z});
+        if(room){
+            const w=Math.abs(room.b.x-room.a.x)+1,d=Math.abs(room.b.z-room.a.z)+1;
+            if(Math.min(w,d)<2||Math.max(w,d)<3){item.reason='Для лестницы нужна комната хотя бы 2 × 3 м.';item.room={w,d};}
+        }
+        return false;
     }
     // Rotation that makes the model's front (+Z) point away from the wall, into the room.
     const faceAway=(axis,side)=>axis==='x'?(side>0?0:Math.PI):(side>0?Math.PI/2:-Math.PI/2);
@@ -698,7 +731,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         }
         // two ceiling lamps do not hang inside each other
         const lampClash=kind==='ceiling'&&placed.some(o=>o!==item&&o.size&&kindOf(o.id)==='ceiling'&&overlaps(footprint(item),footprint(o)));
-        if(stairIds.includes(item.id))fitIndoor(item);
+        if(stairIds.includes(item.id)){item.valid=seatStair(item);return;}
         item.valid=!lampClash&&clearsWalls(item)&&!placed.some(o=>occupied(item,o));
     }
     function pose(item){
@@ -732,6 +765,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 #furn-bar>div{display:flex;gap:8px;justify-content:center;pointer-events:auto}
 #furn-bar b{font:600 11px/1.2 var(--ui-font,system-ui);padding:2px 8px;border-radius:999px;background:#fbfaf5e6;box-shadow:0 1px 5px #0002;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #furn-bar b:empty{display:none}
+#furn-bar #furn-name.needs-room{display:flex;align-items:center;gap:7px;padding:5px 10px;overflow:visible}#furn-name.needs-room b{padding:0;background:none;box-shadow:none;overflow:visible}
 #furn-bar button{display:flex;flex-direction:column;align-items:center;gap:2px;border:0;background:none;padding:0;color:#24302a;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 #furn-bar button i{position:relative;display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#fbfaf5;border:2px solid #fff;box-shadow:0 3px 10px #0004;color:#2f4a3a}
 #furn-bar button svg{width:28px;height:28px}
@@ -795,6 +829,11 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
         if(stepMaterials[ghost.id]||stairIds.includes(ghost.id)){
             const note=ghost.valid?ghost.treads+' × '+Math.round(ghost.rise*100/ghost.treads)+' см · '+ghost.run.toFixed(2)+' м':(ghost.reason||'Звільни прохід до сходів');
             nameEl.textContent=note+(ghost.from?'':' · ₵ '+priceOf(ghost.id));
+            // Комната мала: картинкой «2 × 2 → 2 × 3», читать не нужно
+            if(!ghost.valid&&ghost.room&&ghost.reason&&globalThis.plotBadge){
+                const v=plotBadge.view({...ghost.room,bad:true,reason:ghost.reason});
+                nameEl.innerHTML=v.html;nameEl.setAttribute('aria-label',v.label);nameEl.classList.add('needs-room');
+            }else{nameEl.classList?.remove('needs-room');nameEl.removeAttribute?.('aria-label');}
         }
         if(furnitureOpenings[ghost.id])holePreview(ghost.valid&&ghost.wall?[...ghost.wall]:[]);
         if(redShell){ghost.obj.remove(redShell);redShell=null;}
@@ -1016,7 +1055,7 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
             const target=ghost||selected;if(!target)return;const kind=kindOf(target.id);
             const was={...target};
             if(kind==='opening'||kind==='wallHang')target.flip=!target.flip;   // turn to face the other side of the wall
-            else{target.manual=true;target.userRot=(target.userRot??target.rot)+(kind==='free'?Math.PI/4:Math.PI/2);}
+            else{target.manual=true;target.userRot=(target.userRot??target.rot)+(kind==='free'&&!stairIds.includes(target.id)?Math.PI/4:Math.PI/2);}
             if(target===ghost){arrange(target,target.px??target.x,target.pz??target.z);refreshGhost();}
             else{arrange(target,target.px??target.x,target.pz??target.z);
                 if(!target.valid||hiddenByLevel(target)){
@@ -1158,7 +1197,7 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
 
     // ---------- saving ----------
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify([...placed,...waiting].map(({id,x,y,z,rot,wall,manual,flip,paid,sy,run})=>({id,x,y,z,rot,wall,manual,flip,paid,sy,run:stepMaterials[id]?run:undefined}))));}catch{}
+        try{localStorage.setItem(storage,JSON.stringify([...placed,...waiting].map(({id,x,y,z,rot,wall,manual,flip,paid,sy,run,steep})=>({id,x,y,z,rot,wall,manual,flip,paid,sy,run:stepMaterials[id]||steep?run:undefined}))));}catch{}
     }
     // Вещи, чья модель ещё грузится или не загрузилась (пропала связь): в комнате их пока не видно,
     // но в сохранении они остаются, иначе дом решил бы, что их продали (22.12.2026).
