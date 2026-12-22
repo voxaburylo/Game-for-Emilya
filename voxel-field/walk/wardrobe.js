@@ -17,6 +17,16 @@ const ResidentWardrobe=(()=>{
         }
         return cache.get(file);
     }
+    // Одна картинка — одна копия в видеокарте, сколько бы людей её ни носило:
+    // у каждого своя Texture, а Source общий. needsUpdate здесь не годится,
+    // он заставил бы отправлять общую картинку заново.
+    const sources=new WeakMap();
+    function texture(img){
+        let source=sources.get(img);
+        if(!source){source=new THREE.Source(img);source.needsUpdate=true;sources.set(img,source);}
+        const map=new THREE.Texture();map.source=source;map.version=1;map.colorSpace=THREE.SRGBColorSpace;
+        return map;
+    }
     async function assets(face,id){
         const files=[];
         if(face.hair>=0||face.hat>=0)files.push('hair-wrap');
@@ -64,7 +74,7 @@ const ResidentWardrobe=(()=>{
             }
             const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
             geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(indices);geo.computeVertexNormals();
-            const map=new THREE.Texture(img);map.colorSpace=THREE.SRGBColorSpace;map.needsUpdate=true;
+            const map=texture(img);
             return mesh(geo,mat(0xffffff,{map,side:THREE.DoubleSide}));
         }
         // Measure horizontal sections of the actual skull in head-accessory coordinates.
@@ -352,5 +362,5 @@ const ResidentWardrobe=(()=>{
             if(face.ears>=10)earrings(face.ears);
         },dispose(){clear();group.removeFromParent();}};
     }
-    return {ranges,labels,assets,headwear};
+    return {ranges,labels,assets,headwear,texture};
 })();

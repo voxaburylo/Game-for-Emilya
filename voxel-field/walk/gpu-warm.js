@@ -25,10 +25,12 @@ if(typeof THREE!=='undefined'&&THREE.GLTFLoader&&!THREE.GLTFLoader.prototype.par
             // Иначе планшет собирал её программы и копировал картинки прямо в кадре,
             // где она впервые видна: рывок до 1 с (чёрный ящик 19.12: 15 программ и
             // 14 картинок за один кадр).
-            const prepare=globalThis.prepareForScreen,root=gltf.scene||gltf.scenes?.[0];
+            // Заготовку жителя (person.js) не готовим: её картинки не показывают, а место
+            // в видеокарте они занимали бы до конца игры (21 МБ на каждое тело).
+            const prepare=this.partsOnly?null:globalThis.prepareForScreen,root=gltf.scene||gltf.scenes?.[0];
             const give=()=>{try{onLoad(gltf);}catch(e){if(onError)onError(e);else throw e;}};
             if(typeof prepare!=='function'||!root){give();return;}
-            Promise.resolve().then(()=>prepare(root)).catch(()=>{}).then(give);
+            Promise.resolve().then(()=>globalThis.farMemory?.restore(root)).then(()=>prepare(root)).catch(()=>{}).then(give);
         },onError);
     };
     THREE.GLTFLoader.prototype.parse.__noLights=true;

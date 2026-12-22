@@ -10,11 +10,14 @@ const actor=(model='mark')=>c.loadForestActor('resident',1.76,model);
 const palm=(a,s)=>a.grip[s].point(v());
 
 test('CMU clips have different UUIDs after parsing, including seated copies and a second resident',async()=>{
-    const base=new T.AnimationClip('Idle',1,[]);
-    const batch=()=>vm.runInContext('ResidentMotions',c).clips(base,base);
-    const clips=[...await batch(),...await batch()];
+    // У другого тела свои движения. У людей с одним телом набор общий (так меньше
+    // памяти): у каждого свой AnimationMixer, поэтому номера не сталкиваются.
+    const body=()=>new T.AnimationClip('Idle',1,[]),one=body();
+    const batch=base=>vm.runInContext('ResidentMotions',c).clips(base,base);
+    const clips=[...await batch(one),...await batch(body())];
     assert.ok(clips.length>=30);
     assert.equal(new Set(clips.map(x=>x.uuid).filter(Boolean)).size,clips.length);
+    assert.equal(await batch(one),await batch(one));
 });
 test('At the sink both hands meet over the bowl even when the cabinet rotates',async()=>{
     const a=await actor();

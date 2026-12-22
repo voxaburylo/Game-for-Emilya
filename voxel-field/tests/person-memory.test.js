@@ -22,7 +22,7 @@ const Person=vm.runInContext(read('person.js')+'\nPerson',c);
 const shape={weight:.7,muscle:.4,nose_size:-.5,cheeks:.6,eyes_size:.8,jaw:-.3,bust:.4};
 const dress={mh:['toigo_halter_dress_knee_length'],tint:{}};
 c.PersonLook={ratio:()=>1,async apply(p){for(const [k,v] of Object.entries(shape))p.set(k,v);await p.dress(dress);}};
-const look={base:'resident'};
+const look={base:'resident',shape};
 const load=options=>c.loadForestActor('resident',1.66,'resident',look,options);
 const skins=actor=>{const out=[];actor.body.traverse(o=>{if(o.isSkinnedMesh)out.push(o);});return out;};
 const editorKey=name=>/^(nose_|lips_|mouth_|cupid|cheek|chin|jaw|face_|brows|eyes_|weight|muscle|bust)/.test(name);
@@ -115,4 +115,37 @@ test('Curls of a person who left do not keep that person in memory',()=>{
     assert.ok(pack.all.has(here.m));
     here.m.count=0;scene.onBeforeRender();assert.equal(here.m.visible,false);
     scene.onAfterRender();assert.equal(here.m.visible,true);
+});
+
+test('A townsperson unpacks only the shapes of their own look',async()=>{
+    // Полный набор (50 форм на каждой сетке) поднимал память на ~75 МБ, пока грузились несколько горожан.
+    const person=await Person.create('resident',look,{only:Object.keys(shape)});
+    const names=person.meshes[0].geometry.morphAttributes.position.map(a=>a.name).filter(editorKey);
+    const wanted=[...Object.keys(shape),'mouth_width'].flatMap(k=>[k+'-',k+'+']);
+    assert.deepEqual([...names].sort(),wanted.sort());
+    const editor=await Person.create('resident');
+    assert.equal(editor.names.length,25,'редактору — все ползунки');
+    assert.equal(editor.clips.get('Idle'),person.clips.get('Idle'),'движения общие');
+    person.dispose();editor.dispose();
+});
+
+test('Two people in the same dress share one picture, and it goes away with the last of them',async()=>{
+    const loader=T.TextureLoader.prototype.loadAsync;let loads=0;
+    T.TextureLoader.prototype.loadAsync=async url=>{loads++;return new T.Texture({width:64,height:64,url});};
+    try{
+        const spec={mh:['cortu_jeans_shorts'],tint:{}};
+        const cloth=p=>{let found=null;p.scene.traverse(m=>{if(m.userData.garment===spec.mh[0])found=m.material;});return found;};
+        const a=await Person.create('resident'),b=await Person.create('resident');
+        await a.dress(spec);const first=loads;assert.ok(first>0);
+        await b.dress(spec);assert.equal(loads,first,'второй раз не грузим');
+        assert.notEqual(cloth(a).map,cloth(b).map);
+        assert.equal(cloth(a).map.source,cloth(b).map.source);
+        a.dispose();
+        const c2=await Person.create('resident');await c2.dress(spec);
+        assert.equal(loads,first,'пока одежду кто-то носит, она в памяти одна');
+        b.dispose();c2.dispose();
+        const d=await Person.create('resident');await d.dress(spec);
+        assert.ok(loads>first,'последний ушёл — картинку забыли');
+        d.dispose();
+    }finally{T.TextureLoader.prototype.loadAsync=loader;}
 });

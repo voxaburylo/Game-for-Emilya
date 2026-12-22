@@ -7,7 +7,6 @@
     // id кнопки → [картинка, короткая подпись (null — подпись не трогаем), полное название для подсказки]
     const MENU={
         'menu-phone':['life-phone','Телефон'],
-        'menu-skills':['star','Навыки'],
         'life-save':['confirm','Сохранить','Сохранить прогресс'],
         'life-sound':['utility-sound','Звук'],
         'world-atlas':['kid-map','Карта','Карта районов'],

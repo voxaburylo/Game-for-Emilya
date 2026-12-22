@@ -114,3 +114,15 @@ test('Копия текстуры (clone) до и после прихода KTX2
     }
     delete THREE.GLTFLoader;
 });
+
+test('У картинок одежды и тел жителей есть сжатая копия того же размера',()=>{
+    // Без неё одежда одного горожанина занимала в видеокарте ~10 МБ, а на телефоне
+    // лицо уменьшалось вдвое.
+    const dims=f=>{const b=fs.readFileSync(f);return [b.readUInt32LE(20),b.readUInt32LE(24)];};
+    const clothes=fs.readdirSync(path.join(walk,'mh')).filter(f=>f.endsWith('.webp')).map(f=>'mh/'+f.replace('.webp','.ktx2'));
+    assert.ok(clothes.length>150);
+    const bodies=['resident','mark','lina','ilya'].map(f=>'models/'+f+'-atlas.ktx2');
+    const bad=[...clothes,...bodies].filter(f=>{const k=path.join(walk,f);return !fs.existsSync(k)||dims(k).some(d=>d%4);});
+    assert.deepStrictEqual(bad,[],'Сожми: python3 tools/people-ktx2.py');
+    for(const f of bodies)assert.deepStrictEqual(dims(path.join(walk,f)),[2048,2048]);
+});
