@@ -104,9 +104,9 @@ const questChains=[
         {title:'Подружись с питомцем',hint:'Коснись питомца: гладь его, корми и играй с ним.',count:'petLove',need:60,xp:30,pic:'icons/pics/hug.webp'},
         {title:'Стань питомцу лучшим другом',hint:'Заботься о питомце три дня: корми, гладь и играй.',count:'petDays',need:3,xp:50,pic:'icons/pics/heart2.webp'}]},
     {id:'race',icon:'🏁',name:'Гонщик',thing:'metal_tool_chest',steps:[
-        {title:'Проедь гонку до финиша',hint:'Возьми машину у старта на автодроме: прокат бесплатный.',count:'raceRuns',need:1,xp:20,pic:'icons/pics/car.webp'},
-        {title:'Попробуй дрифт',hint:'Круглая площадка на автодроме. Крути руль и скользи.',count:'raceKind:drift',need:1,xp:20,pic:'icons/pics/retry.webp'},
-        {title:'Погоняйся с соперниками',hint:'На старте нажми 🏁 и выбери «Соперники».',count:'raceVs',need:1,xp:25,pic:'icons/pics/rocket.webp'},
+        {title:'Проедь гонку до финиша',hint:'Нажми 🏁 у въезда на автодром: машину дадут бесплатно.',count:'raceRuns',need:1,xp:20,pic:'icons/pics/car.webp'},
+        {title:'Попробуй дрифт',hint:'Нажми 🏁 у въезда на автодром и выбери машину с дымом.',count:'raceKind:drift',need:1,xp:20,pic:'icons/pics/retry.webp'},
+        {title:'Погоняйся с соперниками',hint:'Нажми 🏁 у въезда на автодром и выбери «Соперники».',count:'raceVs',need:1,xp:25,pic:'icons/pics/rocket.webp'},
         {title:'Приедь первым или вторым',hint:'Тормози перед поворотом и разгоняйся после него.',count:'racePodium',need:1,xp:35,pic:'../ui/toys/medal.webp'},
         {title:'Победи в гонке',hint:'Приедь к финишу раньше всех.',count:'raceWins',need:1,xp:50,pic:'icons/pics/crown.webp'}]},
     {id:'school',icon:'🎒',name:'Школа',thing:'wooden_bookshelf_worn',steps:[
@@ -453,7 +453,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     // Пока его нет, ничего не помечаем выданным: подарок дождётся.
     function giveThing(id,title){
         if(!globalThis.WalkGifts?.add)return false;
-        WalkGifts.add(id);globalThis.GameAudio?.cue?.('item');
+        WalkGifts.add(id);
+        if(!title)return true;
+        globalThis.GameAudio?.cue?.('item');
         celebrate(title,'Подарок ждёт в «Задачах» — поставь его дома!',true);
         return true;
     }
@@ -462,7 +464,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         if(resting())return;
         const next=nextLevelGift();
         if(next&&earth.level()>=next[0]){
-            if(giveThing(next[1],'Уровень '+next[0])){state.levelGifts=(state.levelGifts|0)+1;save();}
+            // Накопилось несколько уровней — все подарки сразу и одна плашка, а не цепочка плашек.
+            const later=questLevelGifts[(state.levelGifts|0)+1],more=later&&earth.level()>=later[0];
+            if(giveThing(next[1],more?'':'Уровень '+next[0])){state.levelGifts=(state.levelGifts|0)+1;save();if(more)checkGifts();}
             return;
         }
         const thing=state.things[0];

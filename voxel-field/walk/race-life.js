@@ -112,13 +112,16 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             c.mesh.name='race-life-'+d.track;root.add(c.mesh);d.car=c;
         }).catch(e=>{console.warn('race-life car',e);setTimeout(()=>{d.loading=false;},30000);});
     }
-    function place(c,p,b){
+    function place(c,p,b,dt){
         const flip=typeof carSpec==='function'&&carSpec(c).flip?Math.PI:0,yaw=p.yaw;
         const x=Math.sin(yaw),z=Math.cos(yaw),L=c.hd*.64,W=c.hw*.74;
         const front=ground(p.x+x*L,p.z+z*L),back=ground(p.x-x*L,p.z-z*L);
         const left=ground(p.x-z*W,p.z+x*W),right=ground(p.x+z*W,p.z-x*W);
-        c.mesh.position.set(p.x,(front+back+left+right)*.25+.04,p.z);
-        c.mesh.rotation.set(Math.atan2(back-front,2*L),yaw+flip,Math.atan2(right-left,2*W)+b.steer*.05,'YXZ');
+        // Та же подвеска, что у соперников в заезде: без дрожи на кочках.
+        const ride=raceSettle(c.ride??={},{y:(front+back+left+right)*.25+.04,
+            pitch:Math.atan2(back-front,2*L),roll:Math.atan2(right-left,2*W)+b.steer*.05},dt);
+        c.mesh.position.set(p.x,ride.y.x,p.z);
+        c.mesh.rotation.set(ride.pitch.x,yaw+flip,ride.roll.x,'YXZ');
         for(const w of c.rig?.wheels||[])w.pivot.rotation.set(b.s/(w.radius||.31),w.front?b.steer-b.angle:0,0,'YXZ');
         c.x=p.x;c.z=p.z;c.rot=yaw;
     }
@@ -289,25 +292,6 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
         a.play(m.anim,m.anim==='walk'?24*walkSpeed/1.4:24,dt);
     }
 
-    // ---------- значок «Погоняться» над гонщиком ----------
-    const dare=document.createElement('button');
-    dare.id='race-life-dare';dare.type='button';dare.hidden=true;dare.setAttribute('aria-label','Погонятися');
-    // Общий вид значков над вещами (ui/world-pins.js): круг с картинкой клетчатого флажка.
-    document.body.append(dare);
-    let dareTrack=null;
-    dare.onclick=()=>{if(dareTrack&&!raceTrack.active){dare.hidden=true;raceTrack.begin(dareTrack,'npc');}};
-    function offer(me,walker){
-        let best=null,bd=20;
-        if(me&&!raceTrack.active&&!raceTrack.hold)for(const d of drivers){
-            if(!d.car?.mesh.visible)continue;
-            const dist=Math.hypot(d.car.x-me.x,d.car.z-me.z);if(dist<bd){bd=dist;best=d;}
-        }
-        if(!best||!camera){if(!dare.hidden)dare.hidden=true;dareTrack=null;return;}
-        globalThis.WorldPins?.set(dare,{icon:'flag',race:true,label:'Погонятися',
-            at:{x:best.car.x,y:best.car.mesh.position.y+2.3,z:best.car.z}});
-        dareTrack=best.track;dare.hidden=false;
-    }
-
     // ---------- кадр ----------
     const A={x:(raceArea.x0+raceArea.x1)/2,z:(raceArea.z0+raceArea.z1)/2};
     let wasRacing=false;
@@ -317,7 +301,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
         const far=Math.hypot(p.x-A.x,p.z-A.z);
         const near=far<230,racing=!!raceTrack.active;
         root.visible=near;
-        if(!near){dare.hidden=true;for(const m of people)if(m.actor)m.actor.body.visible=false;return;}
+        if(!near){for(const m of people)if(m.actor)m.actor.body.visible=false;return;}
         buildPit();
         dt=Math.min(dt,.1);
         // Во время заезда тренировочные машины уезжают «в бокс» (прячутся): там свои соперники.
@@ -328,7 +312,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             if(racing){c.mesh.visible=false;continue;}
             if(wasRacing)d.brain.wait=3;
             d.brain.step(dt,[...others,...drivers.filter(o=>o!==d&&o.track===d.track&&o.car).map(o=>({x:o.car.x,z:o.car.z}))]);
-            c.mesh.visible=true;place(c,d.brain.pose(),d.brain);
+            c.mesh.visible=true;place(c,d.brain.pose(),d.brain,dt);
             const lamps=c.rig?.lamps;if(lamps)for(const l of lamps)if(l.end<0)l.bulb.visible=d.brain.v<2;
         }
         wasRacing=racing;
@@ -346,8 +330,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             if(d>95)continue;
             think(m,dt,me);showPerson(m,dt);
         }
-        offer(me,walker);
     }
-    return {update,drivers,people,pit,get dare(){return dareTrack;}};
+    return {update,drivers,people,pit};
 }
 if(typeof module!=='undefined')module.exports={raceLifeClear,raceLifeDriver,raceLifeAhead,raceLifePit,raceLifePitPoint,raceLifeBays,createRaceLife};

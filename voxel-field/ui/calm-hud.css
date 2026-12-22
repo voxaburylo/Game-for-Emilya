@@ -3,3 +3,65 @@
    кнопка прыжка (walk.js syncJumpButton) показывается там же, где виден джойстик. */
 html body.calm-mouse #pad{opacity:0!important;pointer-events:none!important}
 html body.calm-catalog #build-camera{visibility:hidden!important}
+
+/* ---------- Маленькие подсказки и кнопки без наложений (22.12.2026) ----------
+   Просьба: «подсказки закрывают пол-экрана, кнопки наползают одна на другую». */
+/* Подсказка и награда: узкая плашка с картинкой, не полоса во весь экран. Нажатие её убирает. */
+html body #hint.kh{
+    width:max-content;max-width:min(290px,var(--hud-width))!important;min-height:0;
+    padding:5px 12px 5px 7px!important;gap:8px;border-radius:15px!important;
+    font:750 13px/1.25 var(--ui-font)!important;bottom:calc(var(--above-dock) + 98px);
+}
+html body #hint.kh[data-art]::before{--icon-size:30px}
+html body #hint.kh[data-move]::after{display:none!important}
+html body #hud-activity #quest-toast{pointer-events:auto;cursor:pointer}
+html body #hud-activity #quest-toast.kh{
+    max-width:min(300px,100%);min-height:0;padding:5px 12px 5px 8px!important;column-gap:8px;row-gap:0;
+    border-radius:15px!important;font:750 13px/1.25 var(--ui-font)!important;
+}
+html body #hud-activity #quest-toast.kh :is(b,span){font-size:13px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2}
+html body #hud-activity #quest-toast.kh span{font-size:12px;font-weight:600}
+html body #hud-activity #quest-toast.kh span:empty{display:none}
+html body #hud-activity #quest-toast.kh[data-art]::before{--icon-size:30px}
+@media(max-height:480px){html body #hint.kh{bottom:var(--above-dock)}}
+@media(min-width:700px) and (min-height:600px) and (pointer:coarse){html body #hint.kh{bottom:calc(var(--above-dock) + 134px)}}
+/* За рулём машины новости ждут остановки. На велосипеде плашка не заходит под кнопку «слезть». */
+body.in-car #hud-activity{display:none}
+body:has(#ride-bar:not([hidden])) #hud-activity{right:calc(var(--hud-right) + 54px)}
+/* Выйти из огорода, выравнивания или убрать топор: круглый ✕ справа, над местом прыжка. */
+html body #area-cancel{
+    top:auto;right:var(--hud-right);bottom:calc(var(--above-dock) + 88px);z-index:6;
+    width:56px;height:56px;min-height:0!important;padding:0;display:grid;place-items:center;
+    border-radius:50%!important;border:3px solid #fff!important;background:#b8402f!important;color:#fff!important;box-shadow:0 4px 14px #0005!important;
+}
+html body #area-cancel[hidden]{display:none}
+#area-cancel svg{width:30px;height:30px;fill:none;stroke:currentColor;stroke-width:3.4;stroke-linecap:round}
+@media(max-height:480px){html body #area-cancel{bottom:var(--above-dock)}body:has(#area-cancel:not([hidden])) #jump{visibility:hidden}}
+/* Телефон: размер кисти встаёт под ряд кнопок камеры, а не под него. */
+@media(max-width:480px){html body #level-controls:not([hidden]){top:calc(var(--hud-top) + 118px)}}
+/* Телефон лёжа: столбик камеры выше, чтобы не доставал до кнопки жителя. */
+@media(max-height:460px){html body #build-camera{top:calc(var(--hud-top) + 60px)!important}}
+/* Рядом с ✕ подсказка уже. */
+body:has(#area-cancel:not([hidden])):not(:has(#build-bar:not([hidden]))) #hint.kh{max-width:min(290px,calc(var(--hud-width) - 136px))!important}
+/* За рулём машины значки «сесть/купить трактор» не встают под кнопку «выйти». */
+body.in-car .tractor-pin{display:none}
+
+/* ---------- Порядок в окнах (22.12.2026) ---------- */
+/* Открыли окно, пока видна плашка находки, — она не ложится поверх. */
+body:has(:is(#life-menu,dialog)[open],:is(#goals-panel,#hero-panel,#landscape-menu,#economy-panel,#skills-panel):not([hidden])) #album-pop{visibility:hidden}
+/* Крестик во всех окнах один: круглый, 46 точек, знак по центру. */
+html body :is(#help-book,#town-directory,#biz-ladder,#venue-service,#land-dialog)>header button:is([aria-label^="Закр"],[aria-label^="Закри"]){
+    display:grid!important;place-items:center!important;flex:0 0 46px;width:46px!important;height:46px!important;min-height:46px!important;min-width:46px;
+    padding:0!important;margin:0;border:0!important;border-radius:50%!important;background:#f1ebdd!important;color:var(--ui-ink)!important;
+    font:750 26px/1 var(--ui-font)!important;box-shadow:none!important
+}
+/* Навыки и кошелёк целиком на экране и на телефоне лёжа. */
+html body :is(#skills-panel,#economy-panel){top:50%!important;bottom:auto!important;transform:translate(-50%,-50%)!important}
+@media(max-height:460px){html body :is(#skills-panel,#economy-panel){max-height:calc(100dvh - 16px)!important;z-index:36}}
+/* Окна снизу экрана (заведения, стройка города): под ними не торчат кнопки игры и подсказка. */
+body:has(:is(#kitchen-card,#town-build:not([hidden]))) :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#venue-bar){visibility:hidden!important}
+@media(max-height:500px){html body #economy-panel .picture-pages button{font-size:12px!important}html body #economy-panel .picture-pages img{width:22px;height:22px}}
+/* В здании уже есть кнопка заведения вверху: второй такой же значок над продавцом не нужен. */
+body:has(#venue-bar:not([hidden])) .venue-help-pin{display:none!important}
+html body :is(#kitchen-card .kc-x,#pet-panel button[aria-label^="Закр"]){display:grid;place-items:center;padding:0;line-height:1}
+@media(max-width:395px){html body #life-hud #life-menu>.kid-grid>#play-settings[data-art]{font-size:11.5px!important;letter-spacing:-.02em}}

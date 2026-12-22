@@ -88,7 +88,7 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
         if(!c){
             const [hw,hd]=netCarSize[s.model];
             c={key:'net:'+pid,model:s.model,hw,hd,x:s.x,z:s.z,rot:0,steer:0,v:0,remote:true,netTune:{},
-                si:Snap?new Snap(8):null,last:null,mesh:null};
+                si:Snap?new Snap(8,{autoCorrectTimeOffset:false}):null,last:null,mesh:null};
             cars.set(pid,c);
             load(s.model).then(mesh=>{
                 if(cars.get(pid)!==c){return;}
@@ -102,6 +102,16 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
         const key=clean&&JSON.stringify(clean);
         if(clean&&key!==c.tuneKey){c.tuneKey=key;c.netTune=clean;c.dressed=false;}
         const t=Number.isFinite(time)?time:now();
+        // Библиотека при задержке пакета больше 50 мс сразу переводит часы, и машина прыгает
+        // вперёд-назад. Ведём часы сами: первые пакеты быстро, дальше понемногу.
+        if(c.si){
+            const lag=now()-t;
+            c.packets=(c.packets||0)+1;
+            if(!Number.isFinite(c.lag)||Math.abs(lag-c.lag)>1500){c.lag=lag;c.packets=1;}
+            else c.lag+=(lag-c.lag)*Math.max(.04,1/c.packets);
+            c.si._timeOffset=c.lag;
+        }
+        if(!c.newest||t>c.newest.t||c.newest.t-t>1500)c.newest={...s,t};
         c.si?.snapshot.add({id:String(t),time:t,state:[{id:'car',x:s.x,y:s.y,z:s.z,q:s.q,steer:s.steer,v:s.v}]});
         c.flags=s;c.last??=s;if(!c.si)c.last=s;
         return c;
@@ -113,17 +123,36 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
         c.x=s.x;c.z=s.z;
         c.rot=new T.Euler().setFromQuaternion(c.mesh.quaternion,'YXZ').y-(globalThis.carSpec?.(c)?.flip?Math.PI:0);
     }
+    // Убирает изломы на стыках снимков. Перенос на старт (больше 6 м) показываем сразу.
+    function soften(c,s,dt){
+        const a=c.shown,k=1-Math.exp(-dt*14);
+        if(!a||Math.hypot(s.x-a.x,s.y-a.y,s.z-a.z)>6)return c.shown={...s,q:{...s.q}};
+        for(const key of ['x','y','z'])a[key]+=(s[key]-a[key])*k;
+        const sign=a.q.x*s.q.x+a.q.y*s.q.y+a.q.z*s.q.z+a.q.w*s.q.w<0?-1:1;
+        for(const key of ['x','y','z','w'])a.q[key]+=(s.q[key]*sign-a.q[key])*k;
+        const n=Math.hypot(a.q.x,a.q.y,a.q.z,a.q.w)||1;
+        for(const key of ['x','y','z','w'])a.q[key]/=n;
+        return a;
+    }
     function update(dt){
         for(const c of cars.values()){
             if(c.si){
                 const out=c.si.calcInterpolation('x y z steer v q(quat)');
                 const e=out?.state?.[0];
                 if(e)c.last={...c.flags,...e};
+                else if(c.newest){
+                    // Пакет опаздывает: до 0,35 с катимся дальше с той же скоростью, а не замираем.
+                    const s=c.newest,late=now()-c.lag-c.si.interpolationBuffer.get()-s.t;
+                    if(late>=0){
+                        const go=s.v*Math.min(late,350)/1000,flip=globalThis.carSpec?.(c)?.flip?-1:1,{x,y,z,w}=s.q;
+                        c.last={...c.flags,...s,x:s.x+2*(x*z+w*y)*go*flip,y:s.y+2*(y*z-w*x)*go*flip,z:s.z+(1-2*(x*x+y*y))*go*flip};
+                    }
+                }
             }
             const s=c.last;
             if(!c.mesh||!s)continue;
             if(!c.dressed){c.dressed=true;try{dress(c);}catch(e){console.warn('net car tune',e);}}
-            place(c,s);
+            place(c,soften(c,s,dt));
             c.steer=s.steer;c.v=s.v;
             const sign=globalThis.carSpec?.(c)?.flip?-1:1;
             for(const w of c.rig?.wheels||[]){

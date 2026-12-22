@@ -482,7 +482,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             }
             return best;
         }
-        door.room={obj,plan,item:o,update,view,base,pick};
+        door.room={obj,plan,item:o,update,view,base,pick,get desk(){return ['cafe','bakery'].includes(s)?staff?.open:null;}};
         // Storefront lights are attached to the cutaway wall, not the street.
         return {obj,front,door,dispose:()=>staff?.dispose()};
     }
@@ -501,11 +501,15 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
 #venue-bar button+button,#venue-service header button{background:#fbfaf3;color:#24302a;margin-left:8px}
 #venue-service{width:min(370px,92vw);box-sizing:border-box;border:none;border-radius:20px;padding:16px;max-height:85dvh;background:#fbfaf3;color:#24302a;font:16px system-ui}
 #venue-service::backdrop{background:#14231b99}
-#venue-service header,#venue-service section button{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#venue-service header{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #venue-service header{position:static!important;background:none!important;padding:0!important;font:bold 20px system-ui}
-#venue-service section button{width:100%;margin-top:8px;border-radius:12px;text-align:left}
-#venue-service small{display:block;font-weight:500}
-#venue-service button:disabled{background:#e3e8de;color:#576055}
+#venue-service section{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
+#venue-service section>:is(h4,p,.office-tiles){grid-column:1/-1;margin:8px 0 0}
+#venue-service section>button{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px;padding:8px 4px;border-radius:16px;border:2px solid #dfe3d6;background:#fff;color:#24302a;font:800 13px/1.15 var(--ui-font,system-ui);text-align:center}
+#venue-service section>button::before{--icon-size:54px}
+#venue-service section>button b{margin-top:auto;padding:2px 9px;border-radius:12px;background:#fff1cb;color:#77410b;font-size:14px}
+#venue-service section>button:disabled{opacity:.6}
+#venue-service .office-tiles button{background:#fff;color:#24302a}
 #venue-service .office-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
 #venue-service .office-tiles .ui-tile{--tile-w:100%;--tile-h:150px;--tile-pic:84px}
 #venue-service output{display:block;margin-top:10px;font-size:14px}
@@ -532,9 +536,11 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         const full=earth.satiety(id);
         dialog.querySelector('p').textContent='Баланс ₵ '+family.coins+(['post','office','police'].includes(s)?'':' · '+(selling?'Городской склад':'Сытость '+full+'%'));
         const section=dialog.querySelector('section');section.replaceChildren();
-        function row(text,detail,price,disabled,action,success){
-            const btn=document.createElement('button'),title=document.createElement('span'),sub=document.createElement('small');
-            title.textContent=text;sub.textContent=detail;title.append(sub);btn.append(title,'₵ '+price);
+        // Плитка с картинкой вещи: дети не читают. Подробности словами — в подсказке и для голоса.
+        function row(text,detail,price,disabled,action,success,art){
+            const btn=document.createElement('button'),title=document.createElement('span'),cost=document.createElement('b');
+            btn.type='button';btn.dataset.art=art||'kitchen-meal';btn.title=text+' · '+detail;btn.setAttribute('aria-label',btn.title+' · ₵ '+price);
+            title.textContent=text;cost.textContent='₵ '+price;btn.append(title,cost);
             btn.disabled=disabled;
             btn.onclick=()=>{
                 if(!btn.isConnected||!dialog.open||!active||!atCounter||hero()!==id)return;
@@ -545,28 +551,26 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
             section.append(btn);
         }
         if(selling){
-            const heading=t=>{const h=document.createElement('h4');h.textContent=t;h.style.margin='14px 0 4px';section.append(h);};
+            const heading=t=>{const h=document.createElement('h4');h.textContent=t;section.append(h);},pic=id=>globalThis.goodArt?.(id);
             const available=['log',...Object.keys(foodStock)].filter(k=>earth.quantity(k)>0).map(earth.quote);
             heading('Поставки из рюкзака');
-            if(!available.length)section.append('Принеси урожай, улов, готовую еду или брёвна.');
+            if(!available.length){const p=document.createElement('p');p.textContent='Принеси урожай, улов, готовую еду или брёвна.';section.append(p);}
             for(const q of available.sort((a,b)=>b.premium-a.premium)){
                 const detail=q.buyer+' · в рюкзаке '+earth.quantity(q.id)+(q.need?' · доплата +'+q.premium+' включена':' · на складе '+q.n);
-                row(q.name,detail,'+'+q.price,q.n>=99,()=>earth.deliver(q.id,id,q.price));
+                row(q.name+' × '+earth.quantity(q.id),detail,'+'+q.price,q.n>=99,()=>earth.deliver(q.id,id,q.price),undefined,pic(q.id));
             }
             heading('Стройматериалы');
             const price=earth.timberPrice(),logs=earth.supply('log');
-            row('Купить бревно',logs?'На складе '+logs+' · для чертежа':'Ждём поставку',price,!logs||family.coins<price,()=>earth.buyTimber(price),'Куплено');
+            row('Купить бревно',logs?'На складе '+logs+' · для чертежа':'Ждём поставку',price,!logs||family.coins<price,()=>earth.buyTimber(price),'Куплено',pic('log'));
             heading('Заказы города');
             for(const q of earth.orders().filter(q=>!earth.quantity(q.id)).slice(0,5)){
-                const p=document.createElement('p');
-                p.textContent=q.buyer+' · '+q.name+' × '+q.need+' · сейчас +₵ '+q.price+'/шт.';
-                section.append(p);
+                row(q.name+' × '+q.need,q.buyer,'+'+q.price,true,()=>false,undefined,pic(q.id));
             }
         }else if(s==='post'){
             // The post office hands out the same letters job as the notice board.
             const mail=globalThis.walkOddJobs,n=typeof oddJobLetters==='number'?oddJobLetters:6;
             row('Разнести письма','✉ × '+n,'+'+(typeof oddJobPay==='number'?oddJobPay:30),
-                !mail||mail.active,()=>{if(!mail.take())return false;dialog.close();return true;},'Письма в сумке');
+                !mail||mail.active,()=>{if(!mail.take())return false;dialog.close();return true;},'Письма в сумке','utility-mail');
         }else if(s==='office'){
             // В офисе берут работу: профессии, письма и свой бизнес — картинками.
             const tiles=document.createElement('div');tiles.className='office-tiles';section.append(tiles);
@@ -600,6 +604,8 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
             const leave=()=>{box.oncancel=null;box.close();};
             if(desk(box,leave,active.item)){box.oncancel=ev=>{ev.preventDefault();leave();};box.showModal();return;}
         }
+        // Кафе и пекарня: одно окно с картинками — то же, что у баристы и пекаря.
+        const card=active.desk;if(card)return card();
         const own=globalThis.BizStreet?.desk(active.item);if(own)return own();
         if(globalThis.BizStreet?.has(active.item.s))return;
         menu();dialog.showModal();
