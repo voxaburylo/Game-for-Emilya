@@ -2596,14 +2596,7 @@ ${bedLight('terrainPoint.y')}
     const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,collision,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
     wildlife.setPantry(id=>earth.quantity(id));
     // Косули приходят к грядкам без забора (wildlife.js): только с подросшим урожаем.
-    wildlife.setGarden({
-        beds(){
-            const out=[];
-            for(const b of earth.beds.values())if(b.crop&&!b.dead&&b.covered&&earth.growth(b)>=.4&&!farm.fenced(b.x,b.z))out.push({x:b.x,z:b.z,crop:b.crop});
-            return out;
-        },
-        eat:b=>earth.graze(b.x,b.z)
-    });
+    wildlife.setGarden(farmGarden(earth,farm));
     const canvas=renderer.domElement;
     function fieldPoint(e){
         const r=canvas.getBoundingClientRect();
