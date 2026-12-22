@@ -40,17 +40,17 @@ test('До первой еды появляются разные просьбы,
     assert.equal(earth.satiety('resident'),45);
     pause();
     assert.equal(earth.satiety('resident'),45);
-    advance(270);
+    advance(900);
     assert.equal(earth.satiety('resident'),30);
     assert.equal(earth.family.mealTime.resident,0);
     assert.equal(m.state.counts.ate,undefined);
-    advance(850);
+    advance(2700);
     for(const line of ['Пора бы поспать…','Хочу есть!','Мне нужно в туалет!']){
         assert.ok(lines.includes(line),line);
     }
     // Долго терпел — случилась «авария», и теперь просит помыться.
     assert.ok(lines.includes('Ой… Надо помыться!'));
-    assert.ok(lines.length<=32,'Не повторять каждую просьбу на каждом такте');
+    assert.ok(lines.length<=80,'Не повторять каждую просьбу на каждом такте');
     assert.equal(m.needs.satiety,0);
     assert.ok(m.needs.clean<=30&&m.hygiene.soiled);
 });
@@ -59,7 +59,7 @@ test('Еда из урожая насыщает, неудачная запись
     const {ctx,m,earth,advance,lines}=play();
     const {harvest}=earth.family;
     Object.assign(harvest,{carrot:2,flowers:1,porcini:1});
-    advance(270);
+    advance(900);
     assert.equal(earth.useFood('flowers','eat','resident'),false);
     assert.equal(earth.useFood('porcini','eat','resident'),false);
     const write=ctx.localStorage.setItem;
@@ -71,19 +71,19 @@ test('Еда из урожая насыщает, неудачная запись
     assert.ok(earth.useFood('carrot','eat','resident'));
     assert.equal(earth.snack(),'carrot');
     advance(.5);
-    assert.equal(earth.satiety('resident'),39);
+    assert.equal(earth.satiety('resident'),50);
     assert.equal(earth.quantity('carrot'),1);
     assert.equal(m.state.counts.ate,1);
     assert.doesNotMatch(lines.at(-1),/Хочу есть/);
-    advance(18);
-    assert.equal(earth.satiety('resident'),38);
+    advance(60);
+    assert.equal(earth.satiety('resident'),49);
     assert.equal(m.state.counts.ate,1);
 });
 
 test('В ванной засчитывается только завершённое действие',()=>{
     const {ctx,act,advance,m}=play('lina');
     assert.ok(vm.runInContext("Object.values(objectActGroups).some(ids=>ids.includes('bath_toilet'))",ctx));
-    advance(600);
+    advance(1800);
     const before=m.needs;
     assert.ok(before.toilet<30);
     act('toilet',false);act('bath',false);act('wash',false);act('shower',false);
@@ -110,10 +110,10 @@ test('Загрузка старого участка, смена героя и �
     const data=new Map([[land,JSON.stringify({family})],[mood,JSON.stringify({energy:38})]]);
     const first=play('mark',data);
     assert.equal(first.earth.satiety('mark'),63);
-    first.advance(108);
+    first.advance(360);
     assert.equal(first.m.needs.satiety,57);
     assert.ok(first.earth.useFood('apple','eat','mark'));
-    first.advance(40);
+    first.advance(133);
     assert.equal(first.m.needs.satiety,63);
     first.leave();
     const other=play('elina',data);
@@ -139,7 +139,7 @@ test('Прежние блюда, улов и продажа урожая раб�
     assert.equal(earth.useFood('carrot','sell','ilya'),true);
     assert.equal(earth.quantity('carrot'),0);
     assert.equal(f.mealTime.ilya,0);
-    advance(36);
+    advance(120);
     const before=earth.satiety('ilya');
     assert.equal(earth.useFood('fishCooked','eat','ilya'),true);
     assert.equal(earth.satiety('ilya'),before+25);
