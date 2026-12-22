@@ -6,6 +6,7 @@ const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const {THREE:T,context:c}=require('../tools/actor-harness');
 c.performance??=performance;c.setTimeout??=setTimeout;
 const walk=f=>fs.readFileSync(path.join(__dirname,'../walk',f),'utf8');
+vm.runInContext(walk('object-acts.js'),c,{filename:'object-acts.js'});
 vm.runInContext(walk('venue-kitchen.js'),c,{filename:'venue-kitchen.js'});
 // План комнаты — та же функция, что у игры (city-venues.js), с поворотом P.rot.
 vm.runInContext(walk('city-venues.js'),c,{filename:'city-venues.js'});
@@ -79,4 +80,39 @@ test('Меню пекарни: пять блюд, у каждого рецепт
     assert.equal(JSON.stringify(c.VenueKitchen.bakeryMenu.map(m=>m[1])),'[0,1,2,3,4]');
     for(const id of new Set([...c.VenueKitchen.bakeryMenu.map(m=>m[0]),...c.VenueKitchen.bakes.map(b=>b[0]),'coffee']))
         assert.ok(fs.existsSync(path.join(__dirname,'../walk/icons/food',id+'.webp')),'нет картинки '+id);
+});
+
+// 22.12: гость сидел в воздухе над столом (таз на .96 м при сиденье .47), стул не двигался.
+test('Кафе: гость отодвигает стул, садится на сиденье и придвигается; встал — стул на месте',async()=>{
+    for(const r of [0,1.1]){
+        const o={...cafe,r},plan=c.cityVenuePlan(o,P),inside=new T.Group();
+        inside.position.set(o.x,9,o.z);inside.rotation.y=r;
+        const seats=plan.props.filter(a=>a.model==='WoodenChair_01').map(a=>{
+            const obj=new T.Group(),box=new T.Mesh(new T.BoxGeometry(a.w,.47,a.d));box.position.y=.235;obj.add(box);
+            obj.position.set(a.x,0,a.z);obj.rotation.y=a.r;inside.add(obj);
+            return {...plan.point(a.x,a.z),y:9,rot:r+a.r,obj,local:a,size:{x:a.w,y:a.h,z:a.d}};
+        });
+        const crew=c.VenueCrew.cafe(T,{inside,plan,item:o,shared:new Set(),details:null,mobile:true,dining:()=>[{seats}]});
+        const homes=seats.map(s=>s.obj.position.clone());
+        let far=0,seated=0,left=false;
+        for(let t=0;t<130&&!left;t+=1/20){
+            crew.update(1/20,-3,2.5);
+            if(!seated)await new Promise(q=>setTimeout(q,1));
+            far=Math.max(far,...seats.map((s,i)=>s.obj.position.distanceTo(homes[i])));
+            const g=crew.people.find(p=>p.seated);
+            if(g){
+                seated++;
+                const hip=inside.worldToLocal(g.actor.joints.thighl.getWorldPosition(new T.Vector3()));
+                assert.ok(hip.y>.52&&hip.y<.62,'таз над полом '+hip.y);
+                const s=g.item.local,back=(hip.z-s.z);
+                assert.ok(Math.abs(back)<s.d/2,'таз над сиденьем '+back);
+                assert.ok(g.item.guest,'герой видит, что стул занят');
+                assert.ok(g.item.obj.position.distanceTo(homes[seats.indexOf(g.item)])<1e-6,'стул придвинут');
+            }else if(seated&&!seats.some(s=>s.guest))left=true;
+        }
+        assert.ok(seated>100,'гость посидел');assert.ok(far>.19&&far<.31,'стул отъехал на '+far);
+        assert.ok(left,'гость ушёл и освободил стул');
+        seats.forEach((s,i)=>assert.ok(s.obj.position.distanceTo(homes[i])<1e-6));
+        crew.people.forEach(p=>p.dispose());
+    }
 });
