@@ -1,7 +1,8 @@
 'use strict';
 // Задания игры:
 //  1. «Новый житель» — сюжетная цепочка для новичка;
-//  2. приключения — девять коротких цепочек (лес, грибы, лошадь, ферма, город, дом, своё дело, кошелёк, друзья),
+//  2. приключения — двенадцать коротких цепочек (лес, грибы, лошадь, ферма, город, дом, своё дело, кошелёк, друзья,
+//     питомец, гонки, школа),
 //     они идут одновременно, каждая своим шагом;
 //  3. три задания дня и сундук, награда растёт за дни подряд;
 //  4. долгие цели со ступенями 🥉🥈🥇.
@@ -92,7 +93,27 @@ const questChains=[
     {id:'friends',icon:'🤝',name:'Друзья',steps:[
         {title:'Добавь друга',hint:'Меню → Друзья. Нужен аккаунт и игра по сети.',count:'friendsMade',need:1,coins:20,xp:20},
         {title:'Сходи в гости к игроку',hint:'Карта районов → «В гости: …».',count:'visits',need:1,coins:20,xp:20,open:'map'},
-        {title:'Позвони другу',hint:'«👥 Друзья» → 📞 рядом с другом, который в игре.',count:'calls',need:1,coins:15,xp:15}]}
+        {title:'Позвони другу',hint:'«👥 Друзья» → 📞 рядом с другом, который в игре.',count:'calls',need:1,coins:15,xp:15}]},
+    // 22.12: истории на потом, когда первые задания пройдены. Награда — опыт и вещь для дома (thing), не монеты.
+    // pic — картинка шага для тех, кто не читает.
+    {id:'pets',icon:'🐾',name:'Мой питомец',thing:'sofa_03',steps:[
+        {title:'Заведи кошку или собаку',hint:'Телефон → Питомцы.',count:'pets',need:1,xp:20,open:'pets',pic:'../ui/toys/cat.webp'},
+        {title:'Поставь питомцу миску',hint:'Предметы → Мебель → Домашние звери.',count:'placed:pet_bowl',need:1,xp:15,open:'furniture',pic:'icons/furniture/pet_bowl.webp'},
+        {title:'Поставь питомцу лежанку',hint:'Предметы → Мебель → Домашние звери.',count:'placed:pet_bed',need:1,xp:15,open:'furniture',pic:'icons/furniture/pet_bed.webp'},
+        {title:'Подружись с питомцем',hint:'Коснись питомца: гладь его, корми и играй с ним.',count:'petLove',need:60,xp:30,pic:'icons/pics/hug.webp'},
+        {title:'Стань питомцу лучшим другом',hint:'Заботься о питомце три дня: корми, гладь и играй.',count:'petDays',need:3,xp:50,pic:'icons/pics/heart2.webp'}]},
+    {id:'race',icon:'🏁',name:'Гонщик',thing:'metal_tool_chest',steps:[
+        {title:'Проедь гонку до финиша',hint:'Возьми машину у старта на автодроме: прокат бесплатный.',count:'raceRuns',need:1,xp:20,pic:'icons/pics/car.webp'},
+        {title:'Попробуй дрифт',hint:'Круглая площадка на автодроме. Крути руль и скользи.',count:'raceKind:drift',need:1,xp:20,pic:'icons/pics/retry.webp'},
+        {title:'Погоняйся с соперниками',hint:'На старте нажми 🏁 и выбери «Соперники».',count:'raceVs',need:1,xp:25,pic:'icons/pics/rocket.webp'},
+        {title:'Приедь первым или вторым',hint:'Тормози перед поворотом и разгоняйся после него.',count:'racePodium',need:1,xp:35,pic:'../ui/toys/medal.webp'},
+        {title:'Победи в гонке',hint:'Приедь к финишу раньше всех.',count:'raceWins',need:1,xp:50,pic:'icons/pics/crown.webp'}]},
+    {id:'school',icon:'🎒',name:'Школа',thing:'wooden_bookshelf_worn',steps:[
+        {title:'Зайди в школу',hint:'Школа стоит в городе «Центр».',count:'inside:🎒',need:1,xp:15,pic:'../ui/toys/school.webp'},
+        {title:'Пройди один урок',hint:'Выбери картинку предмета и сделай пять заданий.',count:'lessons',need:1,xp:20,pic:'../ui/toys/pencil.webp'},
+        {title:'Получи пятёрку',hint:'Сделай все задания урока без ошибок.',count:'lessonFive',need:1,xp:25,pic:'icons/pics/star.webp'},
+        {title:'Пройди уроки по 3 предметам',hint:'После урока выбери другой предмет.',count:'subjects',need:3,xp:30,pic:'../ui/toys/book.webp'},
+        {title:'Пройди все 6 предметов',hint:'После урока выбери другой предмет.',count:'subjects',need:6,xp:50,pic:'../ui/toys/backpack.webp'}]}
 ];
 
 // Долгие цели: счётчик за всё время и три ступени.
@@ -188,7 +209,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     try{state=JSON.parse(localStorage.getItem(questStorage)||'null');}catch{state=null;}
     if(!state||typeof state!=='object')state={};
     state.counts={caught:0,cooked:0,ate:0,sold:0,soldVeg:0,soldFish:0,jobs:0,travels:0,slept:0,
-        logsGot:0,logsSold:0,feeds:0,saved:0,bills:0,piggyGrew:0,dreams:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,amanitaSeen:0,...state.counts};
+        logsGot:0,logsSold:0,feeds:0,saved:0,bills:0,piggyGrew:0,dreams:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,amanitaSeen:0,raceRuns:0,raceVs:0,racePodium:0,raceWins:0,...state.counts};
     state.got={...state.got};state.soldItems={...state.soldItems};
     state.story={step:0,base:null,...state.story};
     if(!Array.isArray(state.story.early))state.story.early=[];
@@ -197,6 +218,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     state.goals=state.goals&&typeof state.goals==='object'?state.goals:{};
     state.visited=Array.isArray(state.visited)?state.visited:[];
     state.insides=Array.isArray(state.insides)?state.insides:[];
+    state.raceKinds=Array.isArray(state.raceKinds)?state.raceKinds:[];
+    state.things=Array.isArray(state.things)?state.things:[];   // вещи за пройденные истории, ещё не выданные
     state.goldGifts=Array.isArray(state.goldGifts)?state.goldGifts:[];
     state.streak={day:null,days:0,...state.streak};
     function save(){try{localStorage.setItem(questStorage,JSON.stringify(state));}catch{}}
@@ -219,6 +242,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         if(name.startsWith('got:'))return state.got[name.slice(4)]||0;
         if(name.startsWith('sold:'))return state.soldItems[name.slice(5)]||0;
         if(name.startsWith('inside:'))return state.insides.includes(name.slice(7))?1:0;
+        if(name.startsWith('raceKind:'))return state.raceKinds.includes(name.slice(9))?1:0;
+        if(name.startsWith('placed:'))return (read('riverside.walk.furniture.v1')||[]).filter(f=>f.id===name.slice(7)).length;
         if(name.startsWith('furn:'))return (read('riverside.walk.furniture.v1')||[]).filter(f=>furnitureCats[f.id]===name.slice(5)).length;
         switch(name){
         case 'spadeOwned':return family.tools.spade?1:0;
@@ -244,6 +269,13 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'horseTrust':return animals().filter(a=>a.type==='horse').reduce((s,a)=>s+a.trust,0);
         case 'horseTamed':return animals().some(a=>a.type==='horse'&&a.tamed)?1:0;
         case 'tamed':return animals().filter(a=>a.tamed).length;
+        case 'pets':return (read('riverside.walk.pets.v1')?.pets||[]).length;
+        case 'petLove':return Math.max(0,...(read('riverside.walk.pets.v1')?.pets||[]).map(p=>+p.love||0));
+        // Сколько дней живёт с тобой питомец, с которым вы дружите.
+        case 'petDays':return Math.max(0,...(read('riverside.walk.pets.v1')?.pets||[]).filter(p=>p.love>=60&&p.born>0).map(p=>Math.floor((Date.now()-p.born)/864e5)));
+        case 'lessons':return (read('riverside.walk.school.v1')?.player?.grades||[]).length;
+        case 'lessonFive':return (read('riverside.walk.school.v1')?.player?.grades||[]).some(m=>m.g===5)?1:0;
+        case 'subjects':return Object.keys(read('riverside.walk.school.v1')?.player?.next||{}).length;
         case 'coops':return (read('riverside.walk.farm.v1')?.coops||[]).length;
         case 'fences':return (read('riverside.walk.farm.v1')?.fences||[]).length;
         case 'basketSold':return globalThis.BizLadder?.sold||0;
@@ -305,9 +337,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         ignoreCoins=0;last=now;
     }
 
-    function give(coins,xp,gift){
+    function give(coins=0,xp,gift){
         family.coins+=coins;family.xp+=xp;ignoreCoins+=coins;
-        let note='+₵ '+coins+' · +'+xp+' опыта';
+        let note=(coins?'+₵ '+coins+' · +':'+')+xp+' опыта';
         if(gift==='rod'){
             if(!family.tools.rod){family.tools.rod=true;note+=' · подарок: удочка!';}
             else {family.coins+=16;ignoreCoins+=16;note+=' · подарок: ₵ 16';}
@@ -372,7 +404,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
             let note=give(step.coins,step.xp);
             s.step++;s.base=null;
             const done=s.step>=chain.steps.length;
-            if(done){const b=questRewards.chainDone;note+=' · за всю цепочку '+give(b.coins,b.xp);}
+            if(done&&chain.thing)state.things.push([chain.thing,chain.icon+' '+chain.name]);
+            else if(done){const b=questRewards.chainDone;note+=' · за всю цепочку '+give(b.coins,b.xp);}
             chainState(chain);save();
             celebrate(done?chain.icon+' «'+chain.name+'» пройдена!':chain.icon+' '+step.title,note,done);
             return;   // по одному празднику за раз
@@ -408,6 +441,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
             if(giveThing(next[1],'Уровень '+next[0])){state.levelGifts=(state.levelGifts|0)+1;save();}
             return;
         }
+        const thing=state.things[0];
+        if(thing){if(giveThing(...thing)){state.things.shift();save();}return;}
         for(const g of questGoals){
             if((state.goals[g.id]|0)<g.tiers.length||state.goldGifts.includes(g.id))continue;
             if(giveThing(questGoldGifts[g.id],'🥇 '+g.icon+' '+g.name)){state.goldGifts.push(g.id);save();}
@@ -462,6 +497,14 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         return {...step,title:'Продай вещи из корзинки',hint:'Корзинка стоит у калитки. Положи в неё урожай, соседи купят сами.',
             count:'basketSold',need:BizLadder.need('stall'),open:'ladder'};
     }
+    // Гонка закончена (race-track.js): вид трассы, соперники и место.
+    addEventListener('race-done',e=>{
+        const d=e.detail||{},c=state.counts;
+        if(!state.raceKinds.includes(d.kind))state.raceKinds.push(d.kind);
+        c.raceRuns++;
+        if(d.rivals>0){c.raceVs++;if(d.place<=2)c.racePodium++;if(d.place===1)c.raceWins++;}
+        save();
+    });
     document.addEventListener('riverside:friend-added',()=>{state.counts.friendsMade++;save();});
     // Мухомор рассмотрели (mushrooms.js): шаг «найди и не трогай».
     // Один сон (21.12): шаг «Поспи» засчитывает настоящий сон в кровати (круглое меню у кровати),
@@ -554,6 +597,7 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         if(kind==='map'){find('world-atlas').click();return;}
         if(kind==='home'){find('center').click();return;}
         if(kind==='phone'){find('menu-phone').click();return;}
+        if(kind==='pets'){find('menu-phone').click();document.querySelector('#sale-phone [data-page=paw]')?.click();return;}
         if(kind==='wallet'){find('wallet').click();return;}
         if(kind==='work'){find('menu-professions').click();return;}
         if(kind==='bag'){if(openBag)openBag();else find('hero-toggle').click();return;}
@@ -563,7 +607,7 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
     }
     const helpLabels={tools:'Открыть инструменты',bag:'Открыть рюкзак',phone:'Открыть телефон',building:'Открыть стройку',
         foundations:'Выбрать фундамент',walls:'Выбрать стены',furniture:'Открыть мебель',farm:'Открыть ферму',
-        map:'Открыть карту районов',home:'Домой',wallet:'Открыть кошелёк',work:'Открыть профессии',ladder:'Открыть бизнес'};
+        map:'Открыть карту районов',home:'Домой',wallet:'Открыть кошелёк',work:'Открыть профессии',ladder:'Открыть бизнес',pets:'Открыть зоомагазин'};
     function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;}
     function helpButton(step){
         // Сон — картинкой того, что нажать у кровати (тот же снимок, что в круглом меню).
@@ -584,7 +628,7 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         b.setAttribute('aria-label','Показать дорогу');
         return b;
     }
-    function reward(step){return 'Награда: ₵ '+step.coins+' · '+step.xp+' опыта'+(step.gift==='rod'?' · подарок 🎁':'');}
+    function reward(step){return 'Награда: '+(step.coins?'₵ '+step.coins+' · ':'')+step.xp+' опыта'+(step.gift==='rod'?' · подарок 🎁':'');}
 
     let lastKey='',openChain=null;
     function render(force=false){
@@ -640,8 +684,10 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
             item.append(el('summary',{},el('b',{textContent:x.c.icon}),
                 el('span',{},x.c.name,el('small',{textContent:done?'Пройдено ✓':(questPaused(x.st)?'❄️ ':'')+x.st.title+(x.st.need>1?' · '+x.have+'/'+x.st.need:'')})),
                 el('em',{textContent:Math.min(x.s.step,total)+'/'+total})));
-            if(!done)item.append(el('div',{},el('p',{className:'quest-hint',textContent:questPaused(x.st)?'Продовжимо навесні.':x.st.hint}),
-                el('progress',{className:'quest-bar',max:x.st.need,value:x.have}),el('p',{className:'quest-reward',textContent:reward(x.st)}),questPaused(x.st)?'':helpButton(x.st),questPaused(x.st)?'':wayButton(x.st)));
+            if(!done)item.append(el('div',{},x.st.pic?el('img',{className:'quest-pic',src:x.st.pic,alt:''}):'',el('p',{className:'quest-hint',textContent:questPaused(x.st)?'Продовжимо навесні.':x.st.hint}),
+                el('progress',{className:'quest-bar',max:x.st.need,value:x.have}),el('p',{className:'quest-reward',textContent:reward(x.st)}),questPaused(x.st)?'':helpButton(x.st),questPaused(x.st)?'':wayButton(x.st),
+                // Вещь, которую дадут за всю историю.
+                x.c.thing&&globalThis.WalkGifts?.add?el('div',{className:'quest-gift'},el('img',{src:'furniture/thumbs/'+x.c.thing+'.jpg',alt:'Подарок'}),el('progress',{max:total,value:x.s.step}),el('b',{textContent:'🎁'})):''));
             rows.append(item);
         }
         chainBox.replaceChildren(el('h3',{},'Приключения',el('small',{textContent:'идут сразу все'})),rows);
