@@ -16,7 +16,7 @@
 --
 -- КАК ВЕРНУТЬ НАЗАД (дома не теряются, world_state всё время полный):
 --    drop trigger if exists world_state_parts on public.world_state;
---    drop function if exists public.house_save(text,jsonb,jsonb,bigint), public.house_read(text,jsonb);
+--    drop function if exists public.house_save(text,jsonb,jsonb,bigint), public.house_read(text,jsonb,text[]);
 --    После этого и новая, и старая игра снова работают с world_state. Районы riverside-2… новая
 --    игра тоже читает из world_state, поэтому перед откатом перелейте их:
 --    select public.house_mirror(room, true) from public.home_hoods;
@@ -281,12 +281,13 @@ begin
 end $$;
 
 -- Прочитать дом: только части, у которых номер не тот, что уже есть у игрока ({часть: номер}).
-create or replace function public.house_read(p_room text, p_known jsonb default '{}'::jsonb)
+-- p_only — только эти части (дома рядом с игроком), null — все.
+create or replace function public.house_read(p_room text, p_known jsonb default '{}'::jsonb, p_only text[] default null)
 returns jsonb
 language sql stable security definer set search_path='' as $$
   select coalesce(jsonb_object_agg(h.part, jsonb_build_object('rev',h.rev,'data',h.data)),'{}'::jsonb)
   from public.house_parts h
-  where h.room=lower(p_room) and coalesce(p_known->>h.part,'') <> h.rev::text
+  where h.room=lower(p_room) and (p_only is null or h.part=any(p_only)) and coalesce(p_known->>h.part,'') <> h.rev::text
 $$;
 
 -- Сохранить свои участки. p_parts — {участок: дом на нём целиком}. Чужой участок вернётся в refused.
@@ -396,7 +397,7 @@ revoke all on sequence public.house_rev from public, anon, authenticated;
 revoke all on function public.hood_load(text), public.hood_join(text,text[],uuid), public.home_friend_list(),
   public.claim_home_plot(text,text), public.house_items(jsonb), public.house_split(jsonb), public.house_whole(text),
   public.house_put(text,text,jsonb,uuid), public.house_mirrored(text), public.house_mirror(text,boolean),
-  public.house_read(text,jsonb), public.house_save(text,jsonb,jsonb,bigint), public.world_state_parts() from public, anon, authenticated;
+  public.house_read(text,jsonb,text[]), public.house_save(text,jsonb,jsonb,bigint), public.world_state_parts() from public, anon, authenticated;
 grant execute on function public.hood_join(text,text[],uuid), public.home_friend_list(), public.claim_home_plot(text,text) to authenticated;
-grant execute on function public.house_read(text,jsonb), public.house_save(text,jsonb,jsonb,bigint) to anon, authenticated;
+grant execute on function public.house_read(text,jsonb,text[]), public.house_save(text,jsonb,jsonb,bigint) to anon, authenticated;
 commit;

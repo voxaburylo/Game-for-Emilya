@@ -15,7 +15,7 @@ const one = async (id, sql, params) => Object.values((await as(id, sql, params))
 const claim = (id, room, plot) => one(id, 'select public.claim_home_plot($1,$2)', [room, plot]);
 const join = (id, room = null, want = [], friend = null) => one(id, 'select public.hood_join($1,$2,$3)', [room, want, friend]);
 const save = (id, room, parts, land = null, rev = 0) => one(id, 'select public.house_save($1,$2,$3,$4)', [room, parts, land, rev]);
-const read = (id, room, known = {}) => one(id, 'select public.house_read($1,$2)', [room, known]);
+const read = (id, room, known = {}, only = null) => one(id, 'select public.house_read($1,$2,$3)', [room, known, only]);
 // То же, что делает старая версия игры: upsert всей строки через PostgREST.
 const upsert = (id, room, data) => as(id, `insert into public.world_state(id,data,author,updated_at) values($1,$2,'old00000',now())
   on conflict (id) do update set data=excluded.data, author=excluded.author, updated_at=excluded.updated_at`, [room, data]);
@@ -45,6 +45,7 @@ assert.equal(first.land.data.version, 7, 'незнакомое поле не в�
 const revs = d => Object.fromEntries(Object.entries(d).map(([k, v]) => [k, v.rev]));
 await pg.exec(file('hoods.sql'));   // повторная вставка
 assert.deepEqual(revs(await read(null, 'riverside')), revs(first)); assert.deepEqual(await read(null, 'riverside', revs(first)), {});
+assert.deepEqual(Object.keys(await read(null, 'riverside', {}, ['home-2-1', 'land'])).sort(), ['home-2-1', 'land']);
 assert.equal((await pg.query('select count(*)::int n from public.world_state_before_parts')).rows[0].n, 2);
 
 // ---------- сохранение по участкам ----------

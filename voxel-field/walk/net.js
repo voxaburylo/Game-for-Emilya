@@ -370,13 +370,14 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
     // Дом района целиком; null — здесь ещё ничего нет. fresh — пришло ли что-то новое.
     let fresh=true;
-    async function readHouse(){
+    async function readHouse(only=null){
         if(byParts!==false){
             const known={};for(const [id,p] of parts)known[id]=p.rev;
-            const got=await houseRpc('house_read',{p_room:room,p_known:known});
+            const got=await houseRpc('house_read',{p_room:room,p_known:known,p_only:only});
             if(byParts){
                 fresh=!joined;
                 for(const [id,p] of Object.entries(got||{}))if(p?.data&&typeof p.data==='object'){parts.set(id,p);fresh=true;}
+                for(const [id,rev] of stale)if(!only||only.includes(id)||parts.get(id)?.rev>=rev)stale.delete(id);
                 shared=null;return parts.size?whole():null;
             }
         }
@@ -444,13 +445,36 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         return true;
     }
     const denied=new Set();
-    // Сосед сохранил дом: дочитываем не все разом, а вразброс — чем больше людей, тем шире (до 6 с).
-    let houseTimer=null;
+    // Сосед сохранил дом. Когда людей мало, дочитываем сразу. Когда много — вразброс (до 6 с), чтобы
+    // не ударить по базе всем вместе, и сначала только дома рядом: дальних отсюда не видно, они
+    // подождут до минуты или пока игрок к ним не подойдёт.
+    const stale=new Map();   // участок → новый номер, который мы ещё не прочитали
+    let houseTimer=null,farAt=0;
+    const lotNear=id=>{
+        const l=H()?.lots?.find(l=>l.id===id),p=l&&self?.();
+        return !p||Math.hypot(Math.max(l.x0-p.x,0,p.x-l.x1),Math.max(l.z0-p.z,0,p.z-l.z1))<120;
+    };
     function houseNews(m){
-        if(!plotsKnown()||houseTimer)return;
-        const told=m?.parts&&typeof m.parts==='object'?Object.entries(m.parts):null;
-        if(byParts&&told?.length&&told.every(([k,rev])=>parts.get(k)?.rev===rev))return;
-        const load=()=>{houseTimer=null;inTurn(pull).catch(()=>{});};
+        if(!plotsKnown())return;
+        const told=byParts&&m?.parts&&typeof m.parts==='object'?Object.entries(m.parts).slice(0,45).filter(([,rev])=>Number.isSafeInteger(rev)):null;
+        if(!told?.length){readSoon(null);return;}   // сохранила старая версия игры: что поменялось, не сказано
+        for(const [k,rev] of told)if(!(parts.get(k)?.rev>=rev))stale.set(k,rev);
+        readStale();
+    }
+    function readStale(){
+        if(!stale.size||houseTimer)return;
+        const now=Date.now(),near=[...stale.keys()].some(lotNear);
+        if(others.size>=4&&!near&&now<(farAt||=now+30000+Math.random()*30000))return;
+        const far=others.size<4||farAt&&now>=farAt;
+        readSoon(()=>{if(far)farAt=0;return [...stale.keys()].filter(id=>far||lotNear(id));});
+    }
+    function readSoon(only){
+        if(houseTimer)return;
+        const load=()=>{
+            houseTimer=null;
+            const ids=only&&only();
+            if(!ids||ids.length)inTurn(()=>pull(ids)).catch(()=>{});
+        };
         if(others.size<4)load();else houseTimer=setTimeout(load,Math.random()*Math.min(6000,others.size*150));
     }
     // В районе ещё ничего не построено.
@@ -459,8 +483,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         if(hood?.home&&!sameHouse(local,JSON.parse(snapshot())))await apply(local);
         synced=snapshot();joined=true;rememberPlace();await push();
     }
-    async function pull(){
-        const data={data:await readHouse()};
+    async function pull(only=null){
+        const data={data:await readHouse(joined?only:null)};
         if(guest){if(fresh&&data.data)await apply(data.data);joined=true;return;}
         if(joined&&!fresh)return;
         if(!joined){
@@ -556,7 +580,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     setInterval(()=>{
         paintLost();markRazed();
         if(!online||applying||working||Date.now()<retryAt)return;
-        if(!joined){if(plotsKnown())inTurn(pull).catch(missed);return;}
+        if(!joined){if(plotsKnown())inTurn(()=>pull()).catch(missed);return;}
+        readStale();
         if(guest)return;
         const s=snapshot();
         if(s===synced){last=s;since=0;return;}
@@ -608,7 +633,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             if(parked)return;
             online=true;retryAt=misses=0;paintBadge();channel.track({at:Date.now()});
             // Участки ещё не пришли — таймер выше загрузит дом, как только узнаем, где чьё.
-            if(plotsKnown())try{await inTurn(pull);}catch(e){missed();console.warn('net',e);}
+            if(plotsKnown())try{await inTurn(()=>pull());}catch(e){missed();console.warn('net',e);}
         }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){online=false;paintBadge();}
     });
 
