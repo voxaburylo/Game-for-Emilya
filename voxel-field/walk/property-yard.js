@@ -374,6 +374,7 @@ const PropertyYard=(()=>{
         for(const v of data.cars||[])vehicle(T,mesh,site,ground,v);
     }
     // Купленная техника стоит во дворе: та же модель, что в игре, общая память.
+    const lit=new Map();
     function vehicle(T,mesh,site,ground,{file,x,z,yaw,length}){
         if(!T.GLTFLoader?.shared)return;
         T.GLTFLoader.shared(file).then(({scene})=>{
@@ -383,7 +384,15 @@ const PropertyYard=(()=>{
             body.position.set(-mid.x,-box.min.y,-mid.z);
             const inner=new T.Group();inner.add(body);inner.scale.setScalar(k);if(size.x>size.z)inner.rotation.y=Math.PI/2;
             g.add(inner);g.position.set(x,ground(site.x+x,site.z+z)-mesh.position.y,z);g.rotation.y=yaw;g.name='property-vehicle';
-            g.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});mesh.add(g);
+            g.traverse(o=>{
+                if(!o.isMesh)return;
+                o.castShadow=o.receiveShadow=true;
+                // Фотоскан трактора подсвечен сам собой и ночью сиял бы: свет берём только от солнца и фонарей.
+                if(o.material.emissiveMap&&o.material.emissiveMap===o.material.map){
+                    if(!lit.has(o.material)){const m=o.material.clone();m.color.setScalar(.88);m.emissive.setScalar(0);m.emissiveMap=null;lit.set(o.material,m);}
+                    o.material=lit.get(o.material);
+                }
+            });mesh.add(g);
         }).catch(e=>console.warn('property vehicle',e));
     }
     // Где работают нанятые люди. Ходит и рисует их общий мозг улиц (town-brain.js, town-crowd.js):
