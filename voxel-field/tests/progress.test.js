@@ -38,6 +38,16 @@ test('Новое устройство получает уровень, инст�
     assert.equal(JSON.parse(tablet.getItem(EARTH)).landscape,undefined,'стены ведёт net.js');
     assert.equal(await app(srv,tablet,'fox').open('fox'),false,'второй раз перезагружать нечего');
 });
+test('Питомцы, рыболовные снасти и приручённые звери переезжают на другое устройство и не достаются второму игроку',async()=>{
+    const keys=[['pets.js','riverside.walk.pets.v1'],['fishing-tackle.js','riverside.walk.tackle.v1'],['wildlife.js','riverside.walk.animals.v1']];
+    for(const [file,key] of keys)assert.ok(fs.readFileSync(path.join(__dirname,'../walk',file),'utf8').includes(`'${key}'`),`${file}: ключ сменился`);
+    const srv=server(),phone=device({[EARTH]:earth(5),...Object.fromEntries(keys.map(([f,k])=>[k,JSON.stringify({f})]))});
+    const p=app(srv,phone,'fox');await p.open('fox');assert.equal(await p.save(),true);
+    const tablet=device();await app(srv,tablet,'fox').open('fox');
+    for(const [f,k] of keys)assert.equal(tablet.getItem(k),JSON.stringify({f}));
+    await app(srv,tablet,'owl').open('owl');
+    for(const [,k] of keys)assert.equal(tablet.getItem(k),null);
+});
 test('Отправляется только то, что поменялось, и без изменений запросов нет',async()=>{
     const srv=server(),s=device({[EARTH]:earth(1),[QUESTS]:'a'}),p=app(srv,s,'fox');
     await p.open('fox');await p.save();await p.save();assert.equal(srv.saves,1);
