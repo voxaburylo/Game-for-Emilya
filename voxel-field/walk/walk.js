@@ -3810,7 +3810,16 @@ ${bedLight('terrainPoint.y')}
     const lastDraw=performance.now();gpuWarm.draw();gpuWarm.report(performance.now()-lastDraw);
     window.walkDiagnostics?.mark?.(5);
     let farOff=false;try{farOff=localStorage.getItem('far-memory')==='off';}catch{}
-    const farMemory=globalThis.farMemory=farOff||typeof createFarMemory!=='function'?null:createFarMemory(THREE,renderer,scene,camera);
+    let travelVeil=null;
+    const farMemory=globalThis.farMemory=farOff||typeof createFarMemory!=='function'?null:createFarMemory(THREE,renderer,scene,camera,{veil:on=>{
+        // Дымка после мгновенного переноса: под кнопками, касаний не ловит.
+        if(!on&&!travelVeil)return;
+        if(!travelVeil){
+            travelVeil=document.createElement('div');travelVeil.id='travel-veil';travelVeil.setAttribute('aria-hidden','true');
+            canvas.after(travelVeil);
+        }
+        travelVeil.classList.toggle('on',on);
+    }});
     globalThis.prepareForScreen=async o=>{await farMemory?.restore(o);return prepareObject(renderer,scene,camera,o);};
     if(lost)return;
     gpuWarm.start();

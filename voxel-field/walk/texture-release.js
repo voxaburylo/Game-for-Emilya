@@ -181,6 +181,14 @@
         if(!g.freed)return;
         restore(g);await g.restoring;
     }
-    THREE.TextureRelease={watch,ready,sample,shrink,grow,small:g=>!!g.small,is:g=>!!(g&&g.packed),
+    // A second load of a model gets a copy whose levels are freed. If the card no longer
+    // holds that picture, sending it now would send blank levels and then the real ones.
+    function blank(texture,inCard){
+        const g=groups.get(texture.mipmaps&&texture.mipmaps[0]);
+        if(!g||!g.freed||g.small)return false;
+        for(const ref of g.textures){const t=ref.deref();if(t&&t.source===texture.source&&inCard(t))return false;}
+        return true;
+    }
+    THREE.TextureRelease={watch,ready,blank,sample,shrink,grow,small:g=>!!g.small,is:g=>!!(g&&g.packed),
         group:t=>groups.get(t.mipmaps&&t.mipmaps[0]),onSmallUpload:null,stats:()=>({...stats})};
 })();
