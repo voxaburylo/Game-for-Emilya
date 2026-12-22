@@ -493,7 +493,37 @@ const Person=(()=>{
     }
 
     const loader=new THREE.GLTFLoader();
-    const cache=new Map();
+    const cache=new Map(),motions=new Map(),packs=new Map(),garments=new Map(),atlases=new Map();
+    // Картинка в видеокарте одна на всех, кто её носит. У каждого своя обёртка
+    // (Texture) с общим Source: можно спокойно освобождать свою, three.js считает
+    // пользователей сам. Когда не осталось ни одного, забываем картинку совсем.
+    function share(store,key,make){
+        let entry=store.get(key);
+        if(!entry){
+            entry={users:0,ready:Promise.resolve().then(make)};store.set(key,entry);
+            entry.ready.catch(()=>{if(store.get(key)===entry)store.delete(key);});
+        }
+        return entry;
+    }
+    function borrow(store,key,entry,texture){
+        if(!texture)return null;
+        const own=texture.clone();entry.users++;
+        const done=()=>{
+            own.removeEventListener('dispose',done);
+            if(!--entry.users&&store.get(key)===entry)store.delete(key);
+        };
+        own.addEventListener('dispose',done);
+        return own;
+    }
+    // Сжатый двойник картинки (UASTC, вид тот же): в видеокарте вчетверо меньше.
+    // Нет двойника или KTX2 недоступен — null, берём обычную.
+    async function compressed(file){
+        const ktx2=THREE.GLTFLoader.sharedKTX2?.();if(!ktx2)return null;
+        try{
+            const url=await Assets.need(file);
+            return await new Promise((ok,no)=>ktx2.load(url,ok,undefined,no));
+        }catch{return null;}
+    }
     function fetchData(id){
         if(!cache.has(id))cache.set(id,Promise.all([
             fetch('models/'+id+'-morphs.json').then(r=>r.json()),
@@ -607,16 +637,21 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         return {id:'elina',root,holder,scene,mixer,clips,bones,meshes,skin:scene,natural,elina,costume,dispose,
             names:['smile','browLift'],set:elina.set,height(h){holder.scale.setScalar(h/natural);}};
     }
-    async function create(id,options){
+    async function create(id,options,{only=null}={}){
         if(id==='elina')return createElina(options);
         const [gltf,manifest,bin]=await fetchData(id);
         const scene=gltf.scene;
         const meshes=[];scene.traverse(o=>{if(o.isSkinnedMesh){meshes.push(o);o.frustumCulled=false;o.castShadow=true;}});
-        const names=manifest.targets;
+        // Готовому жителю нужны только формы, которые есть в его внешности: остальные
+        // полсотни заготовок даже не распаковываем. Редактору нужны все.
+        // Из mouth_width мимика строит звук «о» (resident-expression.js).
+        const need=only&&new Set([...only,'mouth_width']);
+        const picked=manifest.targets.map((_,t)=>t).filter(t=>!need||need.has(manifest.targets[t]));
+        const names=picked.map(t=>manifest.targets[t]);
         let skin,eyes=[];
         meshes.forEach((mesh,i)=>{
             mesh.geometry=mesh.geometry.clone();
-            decode(mesh.geometry,manifest.prims[i],names,bin);mesh.updateMorphTargets();
+            decode(mesh.geometry,picked.map(t=>manifest.prims[i][t]),names,bin);mesh.updateMorphTargets();
             const uv=mesh.geometry.attributes.uv,x=uv.getX(0),y=uv.getY(0);
             if(x<.5&&y<.5)skin=mesh;
             if(x>=.5&&y>=.5&&x<.7&&y<.7)eyes.push(mesh);
@@ -635,8 +670,20 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         const skinAvg=average(img,.05,.05,.45,.45,true),hairAvg=average(img,.05,.55,.45,.95,false),clothAvg=average(img,.55,.05,.95,.45,false);
         const material=makeMaterial(base,{eyeL,eyeR,mouth,scale});
         let mobileAtlas=null;
-        // На телефоне и планшете оставляем 1024² для настраиваемого жителя.
-        if(img.width>1024&&typeof mobileGraphics==='function'&&mobileGraphics()){
+        const small=img.width>1024&&typeof mobileGraphics==='function'&&mobileGraphics();
+        // Телефон и планшет: полная картинка 2048², сжатая и одна на всех с этим телом.
+        // Она занимает столько же, сколько уменьшенная 1024² копия одного жителя.
+        if(small){
+            const entry=share(atlases,id,()=>compressed('models/'+id+'-atlas.ktx2')),atlas=await entry.ready;
+            if(atlas){
+                mobileAtlas=borrow(atlases,id,entry,atlas);
+                for(const key of ['wrapS','wrapT','anisotropy','channel'])mobileAtlas[key]=base.map[key];
+                mobileAtlas.offset.copy(base.map.offset);mobileAtlas.repeat.copy(base.map.repeat);
+                material.map=mobileAtlas;
+            }
+        }
+        // Без KTX2 оставляем 1024² для настраиваемого жителя.
+        if(small&&!mobileAtlas){
             const c=document.createElement('canvas');c.width=c.height=1024;
             c.getContext('2d').drawImage(img,0,0,1024,1024);
             // GLTFLoader делит Source между жителями. Даже clone() помечает
@@ -647,7 +694,9 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         material.userData.u.uClothAvg.value=Math.max(.08,clothAvg.r*.3+clothAvg.g*.55+clothAvg.b*.15);
         for(const m of meshes)if(m.material===base||m.material.map?.image===img)m.material=material;
         const mixer=new THREE.AnimationMixer(scene);
-        const clips=new Map(gltf.animations.map(c=>[c.name,c]));
+        // Движения у одного тела одинаковые: храним один набор на всех.
+        if(!motions.has(id))motions.set(id,gltf.animations);
+        const clips=new Map(motions.get(id).map(c=>[c.name,c]));
         const bones={};scene.traverse(o=>{if(o.isBone)bones[o.name]=o;});
         // Рост по сцене: измеряем в позе «Idle».
         mixer.clipAction(clips.get('Idle')).play();mixer.update(.01);scene.updateMatrixWorld(true);
@@ -926,27 +975,34 @@ bool covers(vec3 p,vec4 g){
             if(originalShoes)originalShoes.visible=!dressSpec.mh?.length&&!dressSpec.shoes;
         }
         // ---- Готовая одежда MakeHuman: каждая вещь описана через вершины базового тела MakeHuman. ----
-        let baseFit=null;const mhCache=new Map();
+        let baseFit=null;
         async function loadBin(name){
             const response=await fetch(await Assets.need(name));
             if(response.ok===false)throw new Error('Cannot load '+name);
             return response.arrayBuffer();
         }
+        // Выкройка и картинки одной вещи общие для всех, кто её носит.
         async function mhGarment(slug){
-            if(mhCache.has(slug))return mhCache.get(slug);
-            const pr=(async()=>{
+            const entry=share(garments,slug,async()=>{
                 const J=await (await fetch(await Assets.need('mh/'+slug+'.json'))).json(),buf=await loadBin('mh/'+slug+'.bin');let o=0;
                 const take=(T,n,b)=>{const a=new T(buf.slice(o,o+n*b));o+=n*b;return a;};
                 const refs=take(Uint16Array,J.n*3,2),w=take(Float32Array,J.n*6,4),rv=take(Uint16Array,J.nr,2),uv=take(Float32Array,J.nr*2,4);
                 const tris=J.nr<65536?take(Uint16Array,J.nt*3,2):take(Uint32Array,J.nt*3,4),del=take(Uint16Array,J.nd,2);
                 if(o!==buf.byteLength||!J.n||!J.nt)throw new Error('Incomplete garment '+slug);
                 const tl=new THREE.TextureLoader();
-                const tex=J.tex?await tl.loadAsync(await Assets.need('mh/'+J.tex)):null,nrm=J.nrm?await tl.loadAsync(await Assets.need('mh/'+J.nrm)):null;
-                if(tex){tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=true;}if(nrm)nrm.flipY=true;
+                // Двойники .ktx2 уже перевёрнуты: сжатую картинку видеокарта не переворачивает.
+                const picture=async file=>{
+                    if(!file)return null;
+                    const twin=await compressed('mh/'+file.replace(/\.webp$/,'.ktx2'));
+                    if(twin)return twin;
+                    const plain=await tl.loadAsync(await Assets.need('mh/'+file));plain.flipY=true;return plain;
+                };
+                const [tex,nrm]=await Promise.all([picture(J.tex),picture(J.nrm)]);
+                if(tex)tex.colorSpace=THREE.SRGBColorSpace;
                 return {J,refs,w,rv,uv,tris,del,tex,nrm};
-            })();
-            mhCache.set(slug,pr);
-            try{return await pr;}catch(error){mhCache.delete(slug);throw error;}
+            });
+            const garment=await entry.ready;
+            return {...garment,own:()=>({...garment,tex:borrow(garments,slug,entry,garment.tex),nrm:borrow(garments,slug,entry,garment.nrm)})};
         }
         function nearestIndex(points,dressPieces){ // ближайшая вершина тела для каждой точки
             const cell=.03,grid=new Map(),pts=[];
@@ -1176,7 +1232,7 @@ bool covers(vec3 p,vec4 g){
                 g.setAttribute('skinIndex',new THREE.BufferAttribute(si,4));g.setAttribute('skinWeight',new THREE.BufferAttribute(sw,4));
                 g.setIndex(new THREE.BufferAttribute(tris,1));g.computeVertexNormals();
                 g.morphAttributes.position=mt.map((a,t)=>{const b=new THREE.BufferAttribute(a,3);b.name=names[t>>1]+(t%2?'+':'-');return b;});g.morphTargetsRelative=true;
-                const mat=finishFabric(slug,G,tint,hip.y,joints.uNeck);
+                const mat=finishFabric(slug,G.own(),tint,hip.y,joints.uNeck);
                 const mesh=new THREE.SkinnedMesh(g,mat);mesh.name='worn-mh';mesh.userData.garment=slug;mesh.frustumCulled=false;mesh.castShadow=true;
                 if(hooded||slug==='winter_trousers'||uniform||/^(garage|doctor|sport|sleep)_pants$/.test(slug)||(G.tex&&/casualsuit|farm_suit|party_suit/.test(slug)))
                     handContact(mesh,bones);
@@ -1224,7 +1280,10 @@ bool covers(vec3 p,vec4 g){
         function release(group){
             if(!group)return;
             for(const m of group.children){
-                if(m.material!==material)m.material.dispose();
+                if(m.material!==material){
+                    if(m.name==='worn-mh'){m.material.map?.dispose();m.material.normalMap?.dispose();}
+                    m.material.dispose();
+                }
                 if(m.name!=='worn-fabric')m.geometry.dispose();
             }
             group.removeFromParent();group.clear();
@@ -1254,8 +1313,11 @@ bool covers(vec3 p,vec4 g){
                 return;
             }
             if((any||mh)&&!pack){
-                await Assets.need('models/'+id+'-wardrobe.glb');
-                pack=await loader.loadAsync('models/'+id+'-wardrobe.glb');
+                // Сетки из набора каждый копирует себе, сам набор один на всех.
+                pack=await share(packs,id,async()=>{
+                    await Assets.need('models/'+id+'-wardrobe.glb');
+                    return loader.loadAsync('models/'+id+'-wardrobe.glb');
+                }).ready;
             }
             const next=new THREE.Group(),pieces=[];
             let hide;

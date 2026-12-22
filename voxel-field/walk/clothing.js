@@ -22,7 +22,7 @@ const ResidentClothing=(()=>{
             group.clear();for(const x of owned)x.dispose();owned=[];
         }
         function cloth(img){
-            const map=new THREE.Texture(img);map.flipY=false;map.colorSpace=THREE.SRGBColorSpace;map.needsUpdate=true;
+            const map=ResidentWardrobe.texture(img);map.flipY=false;
             const m=new THREE.MeshStandardMaterial({map,roughness:.88,side:THREE.DoubleSide});
             owned.push(map,m);return m;
         }
