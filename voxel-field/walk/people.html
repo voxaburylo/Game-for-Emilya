@@ -75,9 +75,7 @@ h3{font-size:15px;margin:14px 0 6px;font-weight:900}
 .costumes img{flex:none;width:44px;height:48px;object-fit:cover;object-position:50% 80%;border-radius:9px;background:var(--chip)}
 .costumes button[aria-pressed=true]{border-color:var(--acc2);color:var(--acc2);background:color-mix(in srgb,var(--acc2) 9%,var(--panel))}
 .costumes button[aria-pressed=true]::after{content:"";width:5px;height:10px;margin-left:auto;margin-bottom:4px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
-.foot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);flex:none}
-.foot button{flex:1;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:800 15px Nunito,sans-serif;border-radius:12px;min-height:44px;cursor:pointer}
-.foot button.main{background:var(--acc);border-color:var(--acc);color:#fff}
+
 .acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:8px}
 .acts button{display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:800 15px Nunito,sans-serif;border-radius:14px;padding:10px 12px;min-height:58px;cursor:pointer}
 .acts button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
@@ -110,20 +108,14 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-o
 @media(max-width:380px),(min-width:640px) and (max-width:700px){
  .edit-face .viewtools button{font-size:13px;padding:6px}
 }
-@media(min-width:640px) and (max-height:540px) and (orientation:landscape){
- main.edit-face{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,45%,400px);grid-template-rows:minmax(0,1fr);height:calc(100% - 65px)}
- .edit-face #view{position:relative;height:100%}
- .edit-face aside{overflow:auto}
- .edit-face #pane{flex:none;overflow:visible}
- .edit-face button,.edit-face input{scroll-margin-top:0}
-}
+
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 /* Keep section names visible with the model on narrow screens. */
 :root{--acc:light-dark(#21785e,#87dfba);--acc2:light-dark(#17624a,#87dfba)}
 button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-:is(header,.tabs,.chips,.viewtools,.foot,.sw) button{min-height:44px}
+:is(header,.tabs,.chips,.viewtools,.sw) button{min-height:44px}
 .sw button{width:44px}
-.tabs button,.chips button,.viewtools button,.foot button{border-radius:15px}
+.tabs button,.chips button,.viewtools button{border-radius:15px}
 .tabs button[aria-selected=true]{background:var(--acc);color:light-dark(white,#14372d)}
 .tabs,.people{scroll-padding-inline:12px;overscroll-behavior-x:contain}
 .people button[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 10%,var(--panel))}
@@ -144,6 +136,44 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
  .viewtools button{font-size:12px;padding:4px}
  header h1{font-size:16px}
 }
+/* Майстерня образів */
+#dice{display:grid;grid-template-columns:1.25fr repeat(4,1fr) .95fr;gap:6px;align-items:center;padding:10px 12px;border-bottom:1px solid var(--line);flex:none}
+#dice button,#reset{border:1px solid var(--line);border-radius:15px;background:var(--chip);color:var(--ink);min-height:44px;cursor:pointer}
+#reset{font:800 14px Nunito,sans-serif;padding:0 12px}
+#dice button{display:grid;place-items:center;padding:0;position:relative;touch-action:manipulation}
+#dice .pair{display:grid;gap:3px}
+#dice svg{width:27px;height:27px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+#dice .mini{width:18px;height:18px;position:absolute;right:0;bottom:0;color:var(--acc);background:var(--panel);border-radius:6px}
+#dice #rand{background:var(--acc);color:light-dark(white,#14372d);min-height:68px;border:0;box-shadow:inset 0 -4px 0 #0002;border-radius:20px}
+#rand svg{width:42px;height:42px;transform:rotate(-14deg)}
+#dice [data-lock]{color:var(--soft);background:var(--panel)}
+#dice [data-lock] svg{width:21px;height:21px}
+#dice [aria-pressed=true]{background:#ffda83;color:#50300b;border-color:#d2a042}
+#dice [aria-pressed=true] .open,#dice [aria-pressed=false] .closed{display:none}
+#dice button:disabled{opacity:.45;cursor:default}
+#dice button:active:enabled{transform:translateY(2px)}
+@media(max-width:365px){
+ #dice{padding:8px 5px;gap:3px;grid-template-columns:1.25fr repeat(4,1fr) 44px}
+}
+@media(max-width:860px),(max-height:610px){
+ #view{display:flex;flex-direction:column}
+ .viewtools{position:static;order:-1;justify-content:center;flex-wrap:nowrap;padding:6px 4px}
+ #view .viewtools button{font-size:clamp(11px,3.15vw,13px);padding:4px 6px}
+ #viewport{flex:1}
+}
+#viewport{height:100%;min-height:0}
+#view{min-height:0}
+@media(min-width:640px) and (max-height:540px) and (orientation:landscape){
+ main,main.edit-face{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,45%,400px);grid-template-rows:minmax(0,1fr);height:calc(100% - 65px)}
+ main #view,main.edit-face #view{position:relative;height:100%}
+ aside{overflow:auto}
+ #pane{flex:none;overflow:visible}
+ .edit-face button,.edit-face input{scroll-margin-top:0}
+}
+@media(min-width:861px) and (max-height:660px){
+ aside{overflow:auto}
+ #pane{flex:none;overflow:visible}
+}
 </style>
 </head>
 <body>
@@ -159,6 +189,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 </header>
 <main>
  <section id="view" aria-label="Житель в 3D. Проведи пальцем или мышью, чтобы повернуть.">
+  <div id="viewport"></div>
   <div id="loading">Загружаем жителя…</div>
   <div class="viewtools">
    <button id="v-face">Лицо крупно</button>
@@ -168,34 +199,42 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
   <div id="status" role="status"></div>
  </section>
  <aside>
+  <div id="dice" role="group" aria-label="Випадковий образ">
+   <svg aria-hidden="true" style="display:none">
+    <symbol id="die" viewBox="0 0 28 28"><rect x="3" y="3" width="22" height="22" rx="5"/>
+     <path stroke-width="3.6" d="M9 9h0m10 0h0m-5 5h0m-5 5h0m10 0h0"/></symbol>
+    <symbol id="icon-face" viewBox="0 0 28 28"><circle cx="14" cy="14" r="11"/>
+     <path d="M10 12v1m8-1v1m-8 4q4 5 8 0"/></symbol>
+    <symbol id="icon-hair" viewBox="0 0 28 28"><path d="M3 21Q1 3 14 3t11 18l-6 3q3-7 0-10-4-1-7-6-1 5-5 7 0 6 2 9zM8 15q7 3 9-3"/></symbol>
+    <symbol id="icon-cloth" viewBox="0 0 28 28"><path d="M10 4q4 7 8 0l8 4-3 6-3-1v11H8V13l-3 1-3-6z"/></symbol>
+    <symbol id="icon-body" viewBox="0 0 28 28"><circle cx="14" cy="5" r="3"/><path d="M4 10l10 2 10-2m-10 2v5l-5 8m5-8 5 8"/></symbol>
+   </svg>
+   <button id="rand" data-roll="all" aria-label="Новий образ"><svg aria-hidden="true"><use href="#die"/></svg></button>
+   <button id="undo" aria-label="Повернути попередній образ" disabled><svg aria-hidden="true" viewBox="0 0 28 28"><path stroke-width="2.6" d="M10 4l-7 7 7 7M4 11h13a6 6 0 0 1 0 12h-4"/></svg></button>
+  </div>
   <div class="people" id="people" aria-label="Готовые жители"></div>
-  <div class="name"><input id="nick" aria-label="Имя жителя" maxlength="16"></div>
+  <div class="name"><input id="nick" aria-label="Имя жителя" maxlength="16"><button id="reset">Скинути</button></div>
   <div class="tabs" id="tabs" role="tablist" aria-label="Что настраиваем"></div>
   <div id="pane" role="tabpanel"></div>
-  <div class="foot">
-   <button id="undo">Отменить</button>
-   <button id="rand">Случайно</button>
-   <button id="reset">Сбросить</button>
-  </div>
  </aside>
 </main>
 <script src="three.min.js"></script>
 <script src="render-quality.js?v=adapt37-android26-adapt47"></script>
 <script src="gltf-loader.js?v=meshopt1-shared1"></script><script src="vendor/ktx2-loader.min.js"></script>
-<script src="person-look.js?v=emotions1"></script>
+<script src="person-look.js?v=emotions1-dice1"></script>
 <script src="emotions.js?v=emotions1-motion24-living1-skin3"></script>
 <script src="resident-expression.js?v=emotions1-living1-skin3-faces1-mem1"></script>
 <script src="elina-look.js?v=elina23-emotions1-motion24-living1-skin3"></script>
 <script src="clothing.js"></script>
 <script src="wardrobe.js?v=motion48-faces1"></script>
-<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1"></script>
+<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1-dice1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1-dice1"></script>
 <script src="person-motion.js"></script>
 <script src="person-home.js?v=glb1"></script>
 <script src="person-acts.js"></script>
 <script>
 {
 const $=s=>document.querySelector(s);
-const view=$('#view'),statusEl=$('#status');
+const view=$('#viewport'),statusEl=$('#status');
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
 enableLegacySkinning(THREE,renderer);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -249,7 +288,7 @@ const PRESETS=[
  {name:PersonLook.emiliaName,base:'elina',height:1.20}
 ];
 const GIRL={resident:true,lina:true,mark:false,ilya:false,elina:true};
-const EYES=['#395f85','#638fa5','#708587','#477366','#626b49','#896342','#613e2a','#392826'];
+const EYES=PersonLook.eyes;
 const DRESS=['#fcbccc','#c45c85','#96528e','#9187d7','#728ebe','#63aab3','#6db687','#dcc07a','#b8504b','#acbbc8'];
 
 const fresh=p=>p.base==='elina'?PersonLook.clean(p):({name:p.name,base:p.base,height:p.height||PersonLook.BASES[p.base],shape:{...(p.shape||{})},skin:p.skin||null,hairStyle:p.hairStyle??-1,hairColor:p.hairColor||null,cloth:p.cloth||null,
@@ -263,17 +302,17 @@ async function applyAll(p,s,{wardrobe=true}={}){
  PersonLook.applyShape(p,s.shape);
  p.height(s.height);
  s.skin?p.skinTone(s.skin):p.resetSkin();
- p.hair(s.hairColor);p.cloth(s.cloth);
+ p.eyeColor?.(s.eyeColor);p.hair(s.hairColor);p.cloth(s.cloth);
  p.makeup({...s.makeup});
  if(wardrobe)await p.wardrobe({hair:s.hairStyle,hat:s.hat,glasses:s.glasses,ears:s.earrings});
  await applyDress(p,s);
 }
 // Одежда: собираем по очереди, чтобы быстрые клики не перемешались.
 let dressChain=Promise.resolve();
-function outfitSpec(o){if(!o)return {};const mh=(o.dress?[o.dress]:o.suit?[o.suit]:[o.top,o.bottom]).concat([o.shoes,o.glasses,o.hat]).filter(Boolean);const tint={};for(const k of mh)if(o.tint?.[k])tint[k]=o.tint[k];return {mh,tint};}
 function applyDress(p,s){
- dressChain=dressChain.then(async()=>{const spec=outfitSpec(s.outfit);if(JSON.stringify(spec)===JSON.stringify(p.outfit||{}))return;await p.dress(spec);}).catch(e=>console.error(e));
- return dressChain;
+ const fit=dressChain.then(async()=>{const spec=PersonLook.outfitSpec(s.outfit);if(JSON.stringify(spec)===JSON.stringify(p.outfit||{}))return;await p.dress(spec);});
+ dressChain=fit.catch(()=>{});
+ return fit;
 }
 async function loadPerson(s,{remember=false}={}){
  const token=++loadToken,loading=$('#loading');
@@ -309,12 +348,11 @@ async function loadPerson(s,{remember=false}={}){
  if(childChanged)aimCamera();
  return true;
 }
-function snapshot(){undoStack.push(JSON.stringify(state));if(undoStack.length>60)undoStack.shift();}
-let pending=null;
+function snapshot(){$('#undo').disabled=false;undoStack.push(JSON.stringify(state));if(undoStack.length>60)undoStack.shift();}
 function change(fn,{wardrobe=false}={}){
  snapshot();fn(state);
  if(!person)return;
- if(wardrobe){applyAll(person,state);}else applyAll(person,state,{wardrobe:false});
+ applyAll(person,state,{wardrobe}).catch(e=>console.error(e));
 }
 
 // ---------- Панель ----------
@@ -420,6 +458,7 @@ function renderPane(){
  }else if(state.base==='elina')h=elinaPane();
  else{
   if(SL[tab])h=SL[tab].map(slider).join('');
+  if(tab==='eyes')h='<h3>Колір очей</h3>'+swatches('eyeColor',EYES,state.eyeColor,'Природний колір')+h;
   if(tab==='skin')h=`<h3>Цвет кожи</h3>${swatches('skin',SKIN,state.skin,'Как у героя')}<p class="note">Оттенок меняется плавно, родинки и тени на коже остаются.</p>`;
   if(tab==='makeup'){const m=state.makeup;
    h=`<h3>Помада</h3>${swatches('lipColor',LIPC,m.lipColor)}${slider(['mk-lip','Яркость',0,1,.02,'нет','ярко'])}
@@ -495,40 +534,72 @@ $('#nick').addEventListener('input',e=>{
  editedName=state.name=e.target.value;
  if(state.base==='elina')state.customName=true;
 });
-$('#undo').onclick=async()=>{const prev=undoStack.pop();if(!prev)return;const s=JSON.parse(prev);if(s.base!==state.base||s.costume!==state.costume){
- if(!await loadPerson(s)){undoStack.push(prev);return;}
- presetIndex=PRESETS.findIndex(p=>p.base===s.base&&(s.base==='elina'||p.name===s.name));
- for(const x of people.children)x.setAttribute('aria-pressed',+x.dataset.i===presetIndex);
- }else{state=s;applyAll(person,state);renderTabs();}};
-$('#reset').onclick=()=>loadPerson(fresh(PRESETS[presetIndex]||PRESETS.find(p=>p.base===state.base)),{remember:true});
-const pick=a=>a[Math.floor(Math.random()*a.length)];
-$('#rand').onclick=()=>{
- snapshot();
- const s=fresh({name:state.name,base:state.base,customName:state.customName});const r=()=>Math.round((Math.random()*2-1)*.8*50)/50;
- if(s.base==='elina'){
-  if(state.costume==='rumi')s.costume='rumi';
-  s.height=Math.round((1.10+Math.random()*.20)*100)/100;
-  s.shape={smile:Math.random()*.7,browLift:Math.random()*.35};s.veil=Math.random()>.35;
-  s.eyeColor=pick(EYES);s.skin=pick(SKIN);s.hairColor=pick(HAIRC.slice(0,10));s.cloth=pick(DRESS);s.trim=pick(CLOTH);
-  state=s;applyAll(person,s);renderTabs();aimCamera();return;
+const locks={};
+for(const [part,label] of [['face','Обличчя'],['hair','Волосся'],['cloth','Одяг'],['body','Статура та зріст']]){
+ $('#undo').insertAdjacentHTML('beforebegin',`<div class="pair">
+  <button data-roll="${part}" aria-label="${label} — змінити" title="${label}">
+   <svg aria-hidden="true"><use href="#icon-${part}"/></svg><svg class="mini" aria-hidden="true"><use href="#die"/></svg>
+  </button>
+  <button data-lock="${part}" aria-pressed="false" aria-label="${label} — закріпити">
+   <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="3"/>
+    <path d="M12 14v3"/><path class="open" d="M16 10V7a4 4 0 0 1 7-3"/><path class="closed" d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>
+  </button></div>`);
+}
+function setLock(part,value){
+ locks[part]=value;
+ $(`[data-lock="${part}"]`).setAttribute('aria-pressed',value);
+ $(`[data-roll="${part}"]`).disabled=value;
+ $('#rand').disabled=[...document.querySelectorAll('[data-lock]')].every(b=>locks[b.dataset.lock]);
+}
+// Одяг спочатку приміряємо. Поки модель завантажується, повторний дотик не міняє історію.
+async function tryLook(next,remember){
+ if(next.base!==state.base||next.costume!==state.costume)return loadPerson(next,{remember});
+ const wardrobe=['hairStyle','hat','glasses','earrings'].some(k=>next[k]!==state[k]);
+ $('aside').inert=true;$('#done').disabled=true;statusEl.textContent='';
+ try{
+  await applyAll(person,next,{wardrobe});
+ }catch(e){
+  console.error(e);
+  statusEl.textContent='Не вдалося приміряти образ. Спробуй ще раз.';
+  await applyAll(person,state,{wardrobe}).catch(err=>console.error(err));
+  return false;
+ }finally{
+  $('aside').inert=false;$('#done').disabled=false;
  }
- for(const list of Object.values(SL))for(const d of list){if(d[0]==='height')continue;if(d[8]==='girl'&&!GIRL[s.base])continue;s.shape[d[0]]=d[2]===0?Math.max(0,r()):r();}
- s.shape.weight=Math.round((Math.random()*1.6-.6)*50)/50;
- s.height=Math.round(((GIRL[s.base]?1.58:1.68)+Math.random()*.2)*100)/100;
- s.skin=pick(SKIN);s.hairColor=pick(HAIRC.slice(0,10));s.hairStyle=Math.random()<.25?-1:Math.floor(Math.random()*36);s.cloth=pick(CLOTH);
- if(GIRL[s.base])s.makeup={lip:Math.random()*.9,lipColor:pick(LIPC),blush:Math.random()*.7,blushColor:pick(BLUSHC),shadow:Math.random()*.8,shadowColor:pick(SHADOWC),liner:Math.random()<.5?.7:0};
- s.glasses=Math.random()<.2?Math.floor(Math.random()*14):-1;
- if(Math.random()<.85){const girl=!!GIRL[s.base],P=k=>pick(forSex(WARD[k],girl))[0],r=Math.random();
-  s.outfit={suit:null,top:null,bottom:null,dress:null,shoes:P('shoes'),glasses:Math.random()<.2?P('glasses'):null,hat:Math.random()<.15?P('hat'):null,tint:{}};
-  if(girl&&r<.3)s.outfit.dress=P('dress');else if(r<.6)s.outfit.suit=P('suit');else{s.outfit.top=P('top');s.outfit.bottom=P('bottom');}}
- state=s;applyAll(person,s);renderTabs();
+ if(remember)snapshot();
+ state=next;
+ piece=state.outfit?.dress?'dress':state.outfit?.suit?'suit':state.outfit?'top':'suit';
+ renderTabs();
+ return true;
+}
+$('#dice').addEventListener('click',async e=>{
+ const b=e.target.closest('button');
+ if(!b||b.disabled||$('aside').inert)return;
+ const {lock,roll}=b.dataset;
+ if(lock){setLock(lock,!locks[lock]);return;}
+ if(!roll)return;
+ const next=PersonLook.roll(state,roll,locks);
+ if(await tryLook(next,true))aimCamera(roll==='face'||roll==='hair'?'face':'body');
+});
+$('#undo').onclick=async()=>{
+ const prev=undoStack.at(-1);if(!prev)return;
+ const s=JSON.parse(prev),changed=s.base!==state.base;
+ if(!await tryLook(s,false))return;
+ undoStack.pop();$('#undo').disabled=!undoStack.length;
+ if(changed){
+  presetIndex=PRESETS.findIndex(p=>p.base===s.base&&(s.base==='elina'||p.name===s.name));
+  for(const x of people.children)x.setAttribute('aria-pressed',+x.dataset.i===presetIndex);
+ }
+ aimCamera();
 };
+$('#reset').onclick=()=>loadPerson(fresh(PRESETS[presetIndex]||PRESETS.find(p=>p.base===state.base)),{remember:true});
 
 // Готовые жители и их портреты.
 const people=$('#people');
 people.innerHTML=PRESETS.map((p,i)=>`<button aria-pressed="${i===0}" data-i="${i}">${p.base==='elina'?'<img src="models/elina-portrait.jpg?v=people6" alt="">':`<i>${p.name[0]}</i>`}${p.name}</button>`).join('');
 people.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(!await loadPerson(fresh(PRESETS[+b.dataset.i]),{remember:true}))return;
+ for(const k in locks)setLock(k,false);
  presetIndex=+b.dataset.i;
  for(const x of people.children)x.setAttribute('aria-pressed',x===b);});
 // Портрет для карточки при входе в игру.
