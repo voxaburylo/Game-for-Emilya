@@ -196,13 +196,16 @@ function createWildlife(world,surface){
         if(a&&settled(x,z)>allowed(a)&&settled(a.x,a.z)<=allowed(a))return false;
         if(world.frontier&&!world.frontier.home(x,z)){
             if(!world.frontier.within(x,z))return false;
-            const moved=world.frontier.collide(x,z,noFelled);
+            const moved=world.frontier.collide(x,z,obstacles?.felled||noFelled,x,z,a?.spec.body);
             if(moved.x!==x||moved.z!==z)return false;
         }else{
             if(!world.frontier&&(x<=world.x+1||x>=world.x+world.width-2||z<=world.z+1||z>=world.z+world.depth-2))return false;
             for(const dx of [-1,0,1])for(const dz of [-1,0,1]){
                 const near=trunks.get(key(x+dx*4,z+dz*4));
-                if(near&&near.some(([tx,tz])=>(x-tx)**2+(z-tz)**2<.85**2))return false;
+                if(near)for(const [tx,tz] of near){
+                    if((x-tx)**2+(z-tz)**2<Math.max(.85,(a?.spec.body||0)+.34)**2&&
+                        !obstacles?.felled?.has(tx+','+tz))return false;
+                }
             }
         }
         if(obstacles&&obstacles.blocked(x,z,a?a.spec.body:.5))return false;
@@ -219,7 +222,7 @@ function createWildlife(world,surface){
         if(!obstacles)return true;
         const d=Math.hypot(x1-x0,z1-z0);if(d<1e-6)return true;
         const fx=(x1-x0)/d*a.spec.body,fz=(z1-z0)/d*a.spec.body;
-        return !obstacles.cross(x0,z0,x1,z1)&&!obstacles.cross(x0+fx,z0+fz,x1+fx,z1+fz);
+        return !obstacles.cross(x0,z0,x1,z1)&&!obstacles.cross(x0,z0,x1+fx,z1+fz);
     }
 
     let saved={};
@@ -448,7 +451,9 @@ function createWildlife(world,surface){
             if(!ok&&intent!=='visit')ok=false;
         }else if(intent==='feeder'){
             const d=near(a,target),reach=target.r+a.spec.body+.35;
-            if(d<=reach+.5){eatAt(a,target);return;}
+            if(d<=reach+.5&&!obstacles?.cross(a.x,a.z,target.x,target.z)&&target.reachable?.(a)!==false){
+                eatAt(a,target);return;
+            }
             const back=Math.atan2(a.z-target.z,a.x-target.x);
             for(let i=0;i<8&&!ok;i++){
                 // подойти к кормушке с ближней стороны, а издалека — шагами по 8 м
@@ -664,7 +669,7 @@ function createWildlife(world,surface){
             }
             else if(a.tamed&&!a.stay&&!a.goal&&Math.hypot(a.x-person.x,a.z-person.z)>4.5)think(a,person,calm,still);
             else if(!a.goal&&(a.wait-=dt)<=0)think(a,person,calm,still);
-            let gaze=0;
+            let gaze=0,travelled=0;
             if(a.goal){
                 const dx=a.goal.x-a.x,dz=a.goal.z-a.z,d=Math.hypot(dx,dz);
                 if(d<.14)rest(a);
@@ -683,6 +688,7 @@ function createWildlife(world,surface){
                     const step=Math.min(d,pace*dt),x=a.x+Math.sin(a.yaw)*step,z=a.z+Math.cos(a.yaw)*step;
                     if(a.grounded===false)a.velocity=0;
                     else if(passable(a,a.x,a.z,x,z)&&clear(x,z,a)&&passage(a,a.x,a.z,x,z)&&free(a,x,z,false)){
+                        travelled=step;
                         a.x=x;a.z=z;
                         if(braking&&!a.velocity)rest(a,true);
                     }else rest(a,true);
@@ -725,7 +731,7 @@ function createWildlife(world,surface){
             a.galloping=gallop;
             a.anim=stepping||a.mood==='run'&&!gallop?'walk':a.mood;
             const run=a.anim==='run',travel=run||a.anim==='walk';
-            const pace=Math.max(a.velocity*Math.hypot(1,a.grade),stepping?Math.min(s.walk,.35+turnRate*s.span*.3):0);
+            const pace=Math.max(dt>0?travelled/dt*Math.hypot(1,a.grade):0,stepping?Math.min(s.walk,.35+turnRate*s.span*.3):0);
             const frequency=travel?pace/(run?s.gallop:s.stride):a.mood==='browse'?.32:.24;
             a.phase=(a.phase+dt*frequency)%1;
             a.rate=travel?s.frames[Number(run)]*frequency:24;

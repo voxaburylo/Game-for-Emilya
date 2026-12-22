@@ -143,7 +143,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const isFriendUid=uid=>!!(uid&&friendsApi?.isFriend?.(uid));
     // Names come from other players' games, so keep only plain short text.
     // Ник — имя: ui/uk.js его не переводит («Лиса» остаётся «Лиса», T8 21.12).
-    const safeName=text=>{const n=String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';globalThis.ukKeep?.(n);return n;};
+    const safeName=text=>{const n=String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';const shown=globalThis.Safety?.shown(n,'Гость')||n;globalThis.ukKeep?.(shown);return shown;};
     // Добавка к pos, только во время поездки. Тип, усилие/тормоз, руль
     // в миллирадианах, доля оборота в 1/1024. Никаких путей к файлам из сети.
     const turn=2*Math.PI;

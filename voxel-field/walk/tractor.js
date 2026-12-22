@@ -691,7 +691,13 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
     let cur=st[st.drive];T=machines[st.drive];
     st.trailer=okPos(st.trailer)?st.trailer:{...dealerSpot('trailer'),owned:false};
     st.load=Array.isArray(st.load)?st.load.slice(0,R.capacity):[];
-    function save(){if(earth?.job)return;try{localStorage.setItem(storage,JSON.stringify(st));}catch{}}
+    // A shift may lend the two machines. Never persist a loan as ownership.
+    let loan;
+    function save(){
+        if(earth?.job)return;
+        const data=loan?{...st,...loan}:st;   // loan.drive — на чём ездил до смены
+        try{localStorage.setItem(storage,JSON.stringify(data));}catch{}
+    }
 
     // ---------- модели ----------
     const root=new THREE.Group();root.name='tractor';scene.add(root);
@@ -761,7 +767,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
     const sign=new THREE.Group();root.add(sign);
     // T5: лицо таблички только спереди. Раньше плоскость была двусторонней, и из кабины трактора
     // надпись читалась задом наперёд. Сзади — изнанка из досок, как у настоящей таблички.
-    const board=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.8),new THREE.MeshLambertMaterial({map:signTexture(['Сельхозтехника','Трактор · ₵ '+R.tractorPrice,'JCB · ₵ '+R.jcbPrice,'Прицеп · ₵ '+R.trailerPrice])}));
+    const board=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.8),new THREE.MeshLambertMaterial({map:signTexture(['Сельхозтехника','Трактор · ₵ '+R.tractorPrice,'Экскаватор · ₵ '+R.jcbPrice,'Прицеп · ₵ '+R.trailerPrice])}));
     board.position.y=1.55;sign.add(board);
     const boardBack=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.8),new THREE.MeshLambertMaterial({color:0x6b5238}));
     boardBack.rotation.y=Math.PI;boardBack.position.set(0,1.55,-.004);sign.add(boardBack);
@@ -940,7 +946,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         root.add(shadow);
         let lastX,lastZ,lastYaw,lastRevision,lastWild,lastMask;
         return o=>{
-            shadow.visible=!!vehicle.userData.ready;
+            shadow.visible=!!vehicle.userData.ready&&vehicle.visible;
             const mask=vehicle===trailer?springP.mask:springs[vehicle.userData.vehicle].mask,wheels=vehicle.userData.wheels||[];
             if(!shadow.visible||(lastMask===mask&&lastX===o.x&&lastZ===o.z&&lastYaw===o.yaw&&lastWild===earth?.wildRevision&&lastRevision===earth?.terrainRevision))return;
             lastWild=earth?.wildRevision;lastRevision=earth?.terrainRevision;
@@ -1027,8 +1033,10 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         trailer.visible=true;
         for(const k in bodies){
             const b=bodies[k],o=st[k];
-            // некупленный погрузчик тоже стоит у «Сельхозтехники» — на витрине
-            b.visible=true;
+            // некупленный погрузчик тоже стоит у «Сельхозтехники» — на витрине,
+            // а самосвал без хозяина нужен только на смене в карьере
+            b.visible=k!=='tipper'||o.owned;
+            if(!b.visible){shades[k](o);continue;}
             if(b.userData.footboard&&(!driving||b!==tractor))b.userData.footboard.visible=false;
             if(!advanced||b!==tractor)parked(o,farmAxles[k],springs[k],dt);
             settle(b,o,springs[k],b===tractor?sway:null);
@@ -1849,7 +1857,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(rear.active){rear.close();resetInput();}
         else{
             if(car.v){whenStopped(toggleRear);return;}
-            if(blade?.debug.pour){driverNotice('Выгрузка','Останови JCB и заверши выгрузку.');return;}
+            if(blade?.debug.pour){driverNotice('Выгрузка','Останови экскаватор и заверши выгрузку.');return;}
             if(!rear.open()){driverNotice('Загрузка','Стрела ещё загружается.');return;}
             suspendDriving();finishTracks();blade?.stop(cur);
         }
@@ -1980,7 +1988,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         const L=[
             {kind:'tractor',picture:'tractor',name:'Трактор',note:'катайся по округе или вези прицеп',price:R.tractorPrice,owned:st.tractor.owned,
                 buy:()=>{st.tractor.owned=true;message('Трактор твой! Нажми «Сесть в трактор».');}},
-            {kind:'jcb',picture:'jcb',name:'Погрузчик JCB с ковшом',note:'передний ковш, задняя стрела и вызов самосвала для карьера',price:R.jcbPrice,owned:st.jcb.owned,
+            {kind:'jcb',picture:'jcb',name:'Экскаватор-погрузчик с ковшом',note:'передний ковш, задняя стрела и вызов самосвала для карьера',price:R.jcbPrice,owned:st.jcb.owned,
                 buy:()=>{st.jcb.owned=true;message('Погрузчик твой! Подойди к нему и нажми «Сесть в погрузчик».');}},
             {kind:'trailer',picture:'trailer',name:'Прицеп',note:'возить мусор на свалку (до '+R.capacity+' штук), ₵ '+(typeof litterDumpPay==='number'?litterDumpPay:6)+' за штуку',price:R.trailerPrice,owned:st.trailer.owned,
                 buy:()=>{st.trailer.owned=true;message(st.tractor.owned?'Прицеп твой! Сядь в трактор и подъедь задом к прицепу.':'Прицеп твой! Без трактора его не сдвинуть.');}}
@@ -2654,7 +2662,46 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             grip(person,tractor,contact,motion);
         });
     }
-    api={update,seat,animalHazard,poseDriver,tap,enter,exit,openShop,
+    // Смена в карьере (quarry-world.js): машину выдают на время работы. Своя машина игрока
+    // тоже переезжает в карьер, а в конце смены возвращается туда, где стояла.
+    // spots: {jcb:{x,z,yaw},tipper:{x,z,yaw}}; skin — карьерный самосвал поверх обычного.
+    function dressTruck(skin){
+        const body=bodies.tipper,data=body.userData;
+        if(data.skin){
+            body.remove(data.skin);data.setLoad=data.plainLoad;
+            for(const c of data.bare)c.visible=true;
+            data.skin=null;
+        }
+        Object.assign(machines.tipper,{len:skin?.userData.len??tipperSpec.len,width:skin?.userData.width??tipperSpec.width});
+        if(!skin)return;
+        data.bare=body.children.filter(c=>c.visible&&c.name!=='tipper-clods');
+        for(const c of data.bare)c.visible=false;
+        data.plainLoad=data.setLoad;
+        data.setLoad=(load,lift)=>{data.plainLoad(load,lift);skin.userData.setLoad(load,lift||0);};
+        data.skin=skin;body.add(skin);
+    }
+    function pitEquipment(spots,skin){
+        if(driving||loan||earth?.job||haul?.volume||haul?.busy||rear.carry||blade?.carry)return false;
+        loan={drive:st.drive};
+        for(const k of ['jcb','tipper'])if(spots[k])loan[k]={...st[k]};
+        if(spots.tipper){
+            Object.assign(st.tipper,spots.tipper,{owned:true,soil:0});
+            if(!haul){enableTruck();addTruck();setupTruck();}
+            dressTruck(skin);bodies.tipper.userData.setLoad(0);
+        }
+        if(spots.jcb)Object.assign(st.jcb,spots.jcb,{owned:true});
+        place();return true;
+    }
+    function returnEquipment(){
+        if(!loan)return true;
+        if(driving||haul?.busy)return false;
+        const was=loan;loan=null;
+        if(was.tipper){dressTruck(null);Object.assign(st.tipper,{x:undefined,z:undefined,yaw:undefined,soil:0},was.tipper);bodies.tipper.userData.setLoad((st.tipper.soil||0)/tipperSpec.capacity);}
+        if(was.jcb)Object.assign(st.jcb,{bucket:0,carry:0},was.jcb);
+        select(st[was.drive]?.owned?was.drive:'tractor');
+        place();save();return true;
+    }
+    api={pitEquipment,returnEquipment,get lent(){return !!loan;},get ownsLoader(){return (loan?.jcb||st.jcb).owned===true;},update,seat,animalHazard,poseDriver,tap,enter,exit,openShop,
         set power(v){power=Math.max(.1,Math.min(1,+v||1));},takeImpact(){const v=crash;crash=0;return v;},
         get trailerView(){
             if(!driving||!T.trailer)return 0;
@@ -2664,7 +2711,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         },
         get approaching(){return !!approach;},get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
         occupiesGarage(g){
-            for(const k in machines)if(garageOccupied(g,st[k],machines[k]))return true;
+            for(const k in machines)if((k!=='tipper'||st.tipper.owned)&&garageOccupied(g,st[k],machines[k]))return true;
             return garageOccupied(g,st.trailer,P);
         },
         get grip(){return {spin,drag,softness,lowGear};},

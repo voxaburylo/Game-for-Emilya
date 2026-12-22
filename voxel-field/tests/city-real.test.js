@@ -48,7 +48,7 @@ test('Заборы не стоят на дорогах, тротуарах и в
     }
 });
 
-test('Остановка не закрывает вход в «Аврору», почтомат у АТБ повёрнут к улице, правки не возвращаются',()=>{
+test('Остановка не закрывает вход в «Усе для дому», почтомат у маркета повёрнут к улице, правки не возвращаются',()=>{
     const door=o=>{const [dx,dz]=P.rot(0,o.d/2+1.2,o.r);return {x:o.x+dx,z:o.z+dz};};
     const avr=door(items.find(o=>o.id==='sin-avr')),stop=items.find(o=>o.id==='dt-m');
     assert.ok(Math.hypot(stop.x-avr.x,stop.z-avr.z)>5);
