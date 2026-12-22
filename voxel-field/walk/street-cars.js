@@ -106,6 +106,20 @@ function lotCarNeed(dist,owned,v=0){
     const load=owned?90:35+Math.min(25,Math.abs(v)*3);
     return {load:dist<load,show:dist<(owned?90:Math.max(55,load))};
 }
+// Место на площадке, занятое чужим кузовом (игрок поставил туда свою машину): стоим рядом в том же ряду.
+// Размеры другой машины — в осях этой, с запасом 0,35 м. Свободного места нет — null, машины пока нет.
+function lotSpot(s,others,ok=()=>true){
+    const f=Math.sin(s.rot),g=Math.cos(s.rot);
+    for(const d of [0,-5.8,5.8,-11.6,11.6]){
+        const x=s.x+f*d,z=s.z+g*d;
+        if(others.some(o=>{
+            const dx=o.x-x,dz=o.z-z,c=Math.abs(Math.cos(o.rot-s.rot)),n=Math.abs(Math.sin(o.rot-s.rot)),hw=o.hw||1,hd=o.hd||2.5;
+            return Math.abs(dx*f+dz*g)<s.hd+hd*c+hw*n+.35&&Math.abs(dx*g-dz*f)<s.hw+hw*c+hd*n+.35;
+        })||!ok(x,z))continue;
+        return {x,z};
+    }
+    return null;
+}
 // Тень на траве складывается из кузова и колёс. Салон, болты и значки её не меняют, а рисуются ещё раз каждый кадр.
 function lotCarShadow(o){
     if(o.material.transparent||/cabin|doorcard|interior|leather|seat|stitch|speaker|screen|badge|logo|engine|floor|kovr/i.test(o.material.name))return false;
@@ -307,12 +321,20 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     let rentLoading=false;
     // T5: купить внедорожник из «Предметы → Транспорт» (раньше — только подойдя к машине на площадке).
     // Машина остаётся стоять на площадке у «Сельхозтехники»; окно то же — фото, цена, ✕/✓.
+    // Кузова, мимо которых ставим новую машину: загруженные и свои, ещё не загруженные.
+    function lotTaken(s){
+        const cars=city.cars.filter(c=>c!==s&&c.mesh),known=new Set(cars.map(c=>c.key));
+        for(const [k,c] of Object.entries(earth.family?.cars||{}))if(k!==s.key&&!known.has(k)){const o=offroad.find(o=>o.key===k);cars.push({...c,hw:o?.hw||1.1,hd:o?.hd||2.3});}
+        return cars;
+    }
+    const lotPlace=s=>lotSpot(s,lotTaken(s),(x,z)=>ground(x,z)>riverLevel+.1&&collision.free(x,z,1));
     function shopBuy(key){
         const s=offroad.find(o=>o.key===key);if(!s||earth.family.cars?.[key])return;
         const [name,price]=streetSpecs[s.model],short=Math.max(0,price-earth.family.coins);
         const buy=()=>{
             if(earth.family.coins<price)return;
-            earth.family.cars??={};earth.family.cars[key]={x:s.x,z:s.z,rot:s.rot};
+            const at=s.mesh?s:lotPlace(s)||s;
+            earth.family.cars??={};earth.family.cars[key]={x:at.x,z:at.z,rot:s.rot};
             if(!earth.pay(price)){delete earth.family.cars[key];return;}
         };
         confirmItem({label:name,image:'garage-thumbs/'+s.model+'/base.webp?v=1',action:short?'− ₵ '+short:'Купить · ₵ '+price,detail:short?'Не хватает ₵ '+short:'',run:buy});
@@ -356,10 +378,12 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             if(s.mesh){if(!s.driven)s.mesh.visible=need.show;continue;}
             if(s.loading||s.retry>time)continue;   // нет сети — попробуем ещё раз через 20 с
             if(s.key!==key&&!need.load)continue;
+            if(!saved&&!lotPlace(s)){s.retry=time+5;continue;}
             s.loading=true;
             carModel(new THREE.GLTFLoader(),s.model,asset=>{
                 const m=asset.scene,saved=earth.family?.cars?.[s.key];
                 if(saved)Object.assign(s,{x:saved.x,z:saved.z,rot:saved.rot});
+                else Object.assign(s,lotPlace(s));
                 m.traverse(o=>{if(o.isMesh){o.castShadow=lotCarShadow(o);o.receiveShadow=true;}});
                 settle(m,s);
                 s.mesh=m;(city.root.parent||city.root).add(m);   // не в city.root: он гаснет в 240 м от города

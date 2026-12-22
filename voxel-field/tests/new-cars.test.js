@@ -129,3 +129,12 @@ test('Второй раз машину на колёса не разбирают
     assert.doesNotMatch(read('race-life.js'),/c\.rig=carRig/);
     assert.match(read('car-style.js'),/!c\.rig\?\.wheels\.length/);
 });
+
+test('место продаваемой машины занято своей машиной игрока — она встаёт рядом, а не внутрь неё',()=>{
+    const spot=get('lotSpot'),s={x:-35,z:-7.4,rot:Math.PI/2,hw:.98,hd:2.43};
+    assert.deepEqual({...spot(s,[])},{x:-35,z:-7.4});
+    const mine={x:-35,z:-7.4,rot:.4,hw:1.12,hd:2.98},q=spot(s,[mine]);
+    assert.ok(Math.abs(q.x+35)>5,'машина отодвинута по ряду');
+    assert.ok(spot(s,[{x:-35,z:-11.8,rot:Math.PI/2,hw:1,hd:2.17}]).x===-35,'сосед по площадке не мешает');
+    assert.equal(spot(s,[],()=>false),null,'нигде нет места — не ставим');
+});
