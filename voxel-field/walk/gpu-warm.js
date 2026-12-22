@@ -277,6 +277,43 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
             }
         }catch{}
     }
+    // Во время игры весь мир за один раз — это 100–190 мс одним куском (замер 22.12,
+    // телефон: renderer.compile перебирает тысячу материалов). Тот же самый набор
+    // вещей, тот же свет сцены, только по кусочкам между кадрами: кусок — «сцена»
+    // из части списка (свет берётся у настоящей сцены, как и при compile(scene)).
+    const SLICE_MS=8;
+    function sliceOf(list){
+        return {traverse(cb){for(const o of list)cb(o);},traverseVisible(){}};
+    }
+    async function compileInSlices(timeoutMs){
+        if(THREE.REVISION!=='160'||!renderer.compile||!renderer.properties)return compile(timeoutMs);
+        try{
+            const end=performance.now()+timeoutMs,fresh=[],rest=[];
+            // Сначала то, у чего ещё нет программы: ради него проверка и затевалась.
+            const has=m=>!m||!!renderer.properties.get(m).currentProgram;
+            scene.traverse(o=>{const m=o.material;if(!m)return;((Array.isArray(m)?m.every(has):has(m))?rest:fresh).push(o);});
+            const all=fresh.concat(rest);
+            const pending=new Set();let size=64;
+            for(let i=0;i<all.length;){
+                if(document.hidden||renderer.getContext().isContextLost())return;
+                const part=all.slice(i,i+size).filter(o=>{let top=o;while(top.parent)top=top.parent;return top===scene;});
+                const t0=performance.now();
+                if(part.length)for(const m of compileFor(renderer,scene,camera,sliceOf(part)))pending.add(m);
+                i+=size;
+                const spent=performance.now()-t0;
+                // подстраиваем кусок под ~8 мс
+                size=Math.max(8,Math.min(512,Math.round(size*(spent>0?Math.min(2,SLICE_MS/spent):2))));
+                await new Promise(r=>setTimeout(r,0));
+            }
+            while(pending.size&&performance.now()<end&&!renderer.getContext().isContextLost()){
+                for(const mat of pending){
+                    const program=renderer.properties.get(mat)?.currentProgram;
+                    if(!program||program.isReady())pending.delete(mat);
+                }
+                if(pending.size)await new Promise(resolve=>setTimeout(resolve,10));
+            }
+        }catch{}
+    }
     // During loading: everything, but never hold the loading screen for long.
     async function now(){
         // Планшет (18.12): за 1,5 с и 5 с не успевал, и остаток доделывался в первом
@@ -419,7 +456,7 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         if(busy||document.hidden||suspended()||renderer.getContext().isContextLost())return;
         if(changed()){
             busy=true;
-            compile(3000).finally(()=>{busy=false;});
+            compileInSlices(3000).finally(()=>{busy=false;});
         }
         // Большие картинки (крыши, одежда — 1024–2048 px) раньше ждали первого кадра,
         // где их видно: 12–70 мс каждая. С распаковкой в другом потоке (Chrome) их
@@ -449,5 +486,5 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         }catch{}
         for(const o of culled)o.frustumCulled=true;
     }
-    return {now,start,background,draw,drawInSteps,report};
+    return {now,start,background,draw,drawInSteps,report,compileInSlices};
 }
