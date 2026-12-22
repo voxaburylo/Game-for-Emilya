@@ -269,12 +269,14 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     let pending=null,picking=null,approach=null,hinted=false;
     try{hinted=!!localStorage.getItem(hintKey);}catch{}
     function nearest(x,z,limit){let best=null,d=limit;for(const s of spots){if(!s.obj)continue;const g=Math.hypot(s.x-x,s.z-z);if(g<d){d=g;best=s;}}return best;}
-    function tap(ray,hit,from){
+    function tap(ray,hit,from,visible){
         const objs=spots.filter(s=>s.obj).map(s=>s.obj);
         const direct=ray.intersectObjects(objs,true)[0];
         let s=null;
-        if(direct&&(!hit||direct.distance<hit.distance+.5)){let o=direct.object;while(o&&!o.userData.litter)o=o.parent;s=o?.userData.litter||null;}
-        else if(hit)s=nearest(hit.point.x,hit.point.z,.8);
+        if(direct&&(!hit||direct.distance<hit.distance+.5)){
+            if(visible&&!visible(direct.distance))return false;
+            let o=direct.object;while(o&&!o.userData.litter)o=o.parent;s=o?.userData.litter||null;
+        }else if(hit&&!visible)s=nearest(hit.point.x,hit.point.z,.8); // Рядом с деревом нужно попасть в сам предмет.
         if(!s)return false;
         if(st.bag.length>=litterBagSize){message('Мешок полон. Отнеси мусор к урне в городе или на свалку.');return true;}
         approach=pickupRoute(from,s.x,s.z,.41);
