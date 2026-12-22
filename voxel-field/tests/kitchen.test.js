@@ -93,3 +93,27 @@ test('Оплаченная еда в городе сбрасывает счёт�
     assert.equal(next.needs('mark').toilet,41);
     assert.equal(next.needs('mark').clean,37);
 });
+
+test('Домашняя книга: 12 блюд, уровень проверяется при списании, остатки сохраняются',()=>{
+    const {earth:e,reload,ctx,xp}=kitchen();
+    const recipes=vm.runInContext('kitchenRecipes',ctx);
+    const featured=Object.keys(recipes).filter(id=>!recipes[id].fish&&id!=='jamCooked');
+    assert.equal(featured.length,12);
+    const coins=e.family.coins;
+    for(const id of featured){
+        assert.ok(fs.existsSync(path.join(WALK,'icons/dishes',id+'.webp')),id);
+        if(!recipes[id].level)continue;
+        const keys=Object.keys(recipes[id].ingredients);
+        for(const k of keys)e.family.harvest[k]=1;
+        ctx.Skills.level=()=>recipes[id].level-1;
+        assert.equal(e.cook(id,'mark'),false);
+        for(const k of keys)assert.equal(e.quantity(k),1);
+        ctx.Skills.level=()=>recipes[id].level;
+        assert.equal(e.cook(id,'mark'),true,id);
+        for(const k of keys)assert.equal(e.quantity(k),0);
+        assert.equal(reload().quantity(id),1);
+    }
+    assert.equal(xp(),42);
+    assert.equal(e.family.coins,coins);
+    assert.equal(reload().quantity('salmonCooked'),1);
+});

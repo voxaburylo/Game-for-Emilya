@@ -124,6 +124,14 @@ const cityMeals={
         {name:'Круассан',price:6,gain:12},{name:'Пицца',price:14,gain:30}]
 };
 const kitchenRecipes={
+    saladCooked:{name:'Овочевий салат',ingredients:{cucumber:1,tomato:1,lettuce:1},seconds:5,art:'kitchen-salad',color:0x619333,cold:true,level:1},
+    compoteCooked:{name:'Компот з яблук і груш',ingredients:{apple:1,pear:1},seconds:6,art:'kitchen-bowl',color:0xc46723,pot:true,level:1},
+    pancakesCooked:{name:'Млинці',ingredients:{wheat:1,egg:1},seconds:6,art:'kitchen-pan',color:0xe2a54b,level:2},
+    dumplingsCooked:{name:'Вареники з капустою',ingredients:{wheat:1,cabbage:1},seconds:8,art:'kitchen-bowl',pot:true,color:0xffebbf,level:2},
+    borschtCooked:{name:'Борщ',ingredients:{beet:1,cabbage:1,carrot:1},seconds:9,art:'kitchen-soup',pot:true,color:0x98122b,level:3},
+    pizzaCooked:{name:'Піца з грибами',ingredients:{wheat:1,tomato:1,chanterelle:1},seconds:9,art:'kitchen-meal',color:0xea9734,level:3},
+    pieCooked:{name:'Ягідний пиріг',ingredients:{wheat:1,egg:1,bilberry:1},seconds:10,art:'kitchen-meal',color:0xb46530,level:4},
+
     omeletCooked:{name:'Омлет с томатом',ingredients:{egg:2,tomato:1},seconds:5,art:'kitchen-eggs',color:0xffca44},
     stewCooked:{name:'Овощное рагу',ingredients:{carrot:1,tomato:1,cabbage:1},seconds:8,art:'kitchen-salad',color:0xd05b24},
     fishSoupCooked:{name:'Уха из окуня',ingredients:{perch:1,carrot:1},seconds:9,art:'kitchen-soup',color:0xe89d42,pot:true},
@@ -306,7 +314,7 @@ function forestEarth(world,{district=false,job=null}={}){
     // Use the exact recipe selected before the walk. Commit all ingredients
     // and portions together, only after cooking has finished.
     function canCook(id){
-        return Object.hasOwn(kitchenRecipes,id)&&
+        return Object.hasOwn(kitchenRecipes,id)&&(globalThis.Skills?.level?.("cooking")??1)>=(kitchenRecipes[id].level||1)&&
             Object.entries(kitchenRecipes[id].ingredients).every(([key,n])=>quantity(key)>=n);
     }
     function cook(id,hero){
@@ -334,7 +342,7 @@ function forestEarth(world,{district=false,job=null}={}){
         cafe:['omeletCooked','pumpkinCooked','stewCooked','fishSoupCooked','mushroomCooked'],
         bakery:[{wheat:1},{wheat:1,apple:1},{wheat:1,raspberry:1},{wheat:1},{wheat:1,tomato:1}]
     };
-    const goods=['log',...Object.keys(foodStock)];
+    const goods=['log',...Object.keys(foodStock).filter(id=>!kitchenRecipes[id]?.level)];
     function supply(id,now=Date.now()){
         const entry=family.depot[id];
         if(!entry)return 0;

@@ -271,7 +271,15 @@ function poseTaskHands(person,act){
     if(kind==='cook'&&act.propObj&&act.recipe){
         pitch(-.11-.024*Math.cos(t*3.7));
         look(act.propObj.position);
-        if(act.recipe?.pot){
+        if(act.blade?.visible&&act.board.visible){
+            const blade=act.blade,hand=grip.r;
+            const target=blade.localToWorld(v(.11,.009,0));
+            reachForAction(person,'r',target,dir(1,0,0),dir(0,-1,-.35),dir(.7,-1,.25),w);
+            hand.close(w,true);
+            const palm=act.board.worldToLocal(hand.point(v(0,0,0)));
+            blade.position.lerp(palm.sub(v(.11,.009,0)),w);
+            look(blade.getWorldPosition(v(0,0,0)));
+        }else if(act.recipe?.pot){
             const left=grip.l;
             left.relax(.24,w);
             reachForAction(person,'l',point(-.19,item.size.y+.085,.23),dir(1,0,0),dir(0,-1,-.4),dir(-.6,-1,.5),w);
@@ -683,10 +691,10 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         return true;
     }
     // Ближайшее сиденье возле точки (например, диван напротив телевизора).
-    function nearestSeat(p,limit,facing){
+    function nearestSeat(p,limit,facing,freeOnly=false){
         let best=null,bd=limit;
         for(const it of items()){
-            if(!seatGroups.includes(groupOf(it.id)))continue;
+            if(!seatGroups.includes(groupOf(it.id))||freeOnly&&occupant(it))continue;
             const d=dist(it,p);if(d>bd||!sameFloor(p,it)||!clear(p,it,[p,it]))continue;
             if(facing){ // сиденье должно смотреть примерно на точку
                 const f=front(it),dx=facing.x-it.x,dz=facing.z-it.z,l=Math.hypot(dx,dz)||1;
@@ -711,34 +719,116 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         return earth.snack();
     }
     const kitchenReady=item=>available(item)&&globalThis.Appliances?.canCook?.(item)!==false;
+    // The ordinary action owns the clock, cancellation, queue and inventory commit.
+    // A tap permits one segment of the existing animation, never a second purchase.
+    function kitchenStep(a){
+        const labels=['Взяти продукти','Нарізати','Додати','Перемішати','Подати'];
+        const art=['kitchen-board','kitchen-knife',a.recipe.cold?'kitchen-bowl':a.recipe.pot?'kitchen-pot':'kitchen-pan','kitchen-whisk','kitchen-meal'];
+        const button=a.stepButton=document.createElement('button');
+        button.type='button';button.className='kitchen-step';
+        const icon=document.createElement('b'),title=document.createElement('strong');
+        button.append(icon,title);status.append(button);
+        a.refresh=()=>{
+            button.disabled=a.t<a.until;
+            icon.dataset.art=art[a.stage];
+            title.textContent=labels[a.stage]+' '+(a.stage+1)+'/5';
+        };
+        button.onclick=e=>{
+            e.stopPropagation();
+            if(act!==a||a.leaving||a.t<a.until||a.stage>=5)return;
+            a.stage++;
+            a.until=a.stage===5?a.seconds:a.seconds*a.stage/5;
+            button.disabled=true;
+            if(a.stage===5)button.hidden=true;
+        };
+        a.until=a.t=a.stage*a.seconds/5;
+        a.refresh();
+    }
+    function ingredientTray(T,recipe){
+        const tray=new T.Group();
+        const colors={egg:0xedd2aa,tomato:0xda3919,carrot:0xe37217,lettuce:0x84aa34,cucumber:0x426928,
+            cabbage:0xa9c968,beet:0x86192c,apple:0xd24824,pear:0xb5c04c,bilberry:0x43315f,wheat:0xe8c27f};
+        const base=new T.Mesh(new T.CylinderGeometry(.146,.12,.022,32),new T.MeshStandardMaterial({color:0xfff5db}));
+        tray.add(base);
+        const keys=Object.keys(recipe.ingredients);
+        keys.forEach((key,i)=>{
+            const piece=new T.Mesh(new T.SphereGeometry(.043,16,12),new T.MeshStandardMaterial({color:colors[key]??recipe.color}));
+            piece.position.set((i-(keys.length-1)/2)*.08,.047,0);
+            if(recipe.fish||key==='perch'||key==='cucumber'||key==='carrot')piece.scale.set(.72,.7,2.25);
+            if(key==='egg')piece.scale.set(.72,1,.72);
+            tray.add(piece);
+        });
+        return tray;
+    }
+    function prepBoard(a){
+        const board=a.board=new THREE.Group(),pan=a.propObj;
+        const part=(geometry,color,x,y,z)=>{
+            const mesh=new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({color}));
+            mesh.position.set(x,y,z);board.add(mesh);return mesh;
+        };
+        part(new THREE.BoxGeometry(.235,.015,.28),0xc78a48,0,.012,0);
+        a.slices=[];
+        const slice=new THREE.CylinderGeometry(.03,.03,.022,14);
+        for(let i=0;i<6;i++){
+            const p=part(slice,a.recipe.color,0,.05,(i-2.5)*.022);
+            p.rotation.x=Math.PI/2;a.slices.push(p);
+        }
+        a.blade=part(new THREE.BoxGeometry(.14,.04,.004),0xaeb9bc,0,.1,0);
+        const handle=part(new THREE.BoxGeometry(.084,.024,.019),0x673c21,.11,.009,0);
+        a.blade.add(handle);
+        board.position.copy(pan.position);board.rotation.copy(pan.rotation);board.translateX(-.25);
+        resident.parent.add(board);
+    }
+    function prepFrame(a){
+        const t=a.t*5/a.seconds;
+        if(a.t>=a.until&&a.stage<5&&a.stepButton.disabled)a.refresh();
+        if(!a.board)return;
+        const pan=a.propObj;
+        const u=THREE.MathUtils.clamp(t-2,0,1);
+        a.board.visible=t>=1&&t<3;
+        a.blade.visible=t<2;
+        a.blade.position.set(0,.104+.04*Math.cos(t*12*Math.PI),.13*(t-1.5));
+        a.slices.forEach((p,i)=>{
+            p.position.set(.25*u,.05+Math.sin(u*Math.PI)*.21+u*(pan.userData.h-.05),
+                (i-2.5)*(.022+.01*Math.min(1,t-1)));
+        });
+        for(const child of pan.children)child.visible=child===pan.userData.spoon?t>=3:!child.userData.ingredient||u>=.95;
+    }
     function kitchen(item,x=innerWidth/2,y=innerHeight/2){
         if(!['stove','microwave'].includes(groupOf(item.id)))return;
         if(!kitchenReady(item)){message('Проверь прибор и почини его перед готовкой.');return;}
         const microwave=groupOf(item.id)==='microwave';
         const dishes=Object.entries(kitchenRecipes).map(([id,recipe])=>{
             const seconds=microwave?Math.ceil(recipe.seconds*.65):recipe.seconds;
+            const locked=(recipe.level||1)>(globalThis.Skills?.level?.('cooking')??1);
             const parts=Object.entries(recipe.ingredients).map(([key,n])=>foodStock[key].name+' '+earth.quantity(key)+'/'+n);
-            return {label:recipe.name,art:recipe.art,detail:parts.join(' · '),seconds,disabled:!earth.canCook(id)&&!occupied()&&!pending.length,
+            return {label:recipe.name,dish:id,recipe,locked,art:recipe.art,detail:parts.join(' · '),seconds,disabled:locked||!earth.canCook(id)&&!occupied()&&!pending.length,
                 fn:()=>schedule(recipe.name,()=>{
-                    if(!earth.canCook(id)){message('Не хватает продуктов.');return;}
-                    const spot=faceSpot(standSpot(item,microwave?.42:.23),item);
-                    go('cook',item,{spot,approach:standIn(item,.48),seconds,recipe,prop:microwave?null:'pan',
-                        done:()=>{
+                    if(!earth.canCook(id)){message('Бракує продуктів.');return;}
+                    const fridge=microwave?null:nearestOf('fridge',item,8);
+                    const start=()=>{
+                        if(!kitchenReady(item)||!earth.canCook(id))return message('Перевір продукти й плиту');
+                        const spot=faceSpot(standSpot(item,microwave?.42:.23),item);
+                        go('cook',item,{spot,approach:standIn(item,.48),seconds,recipe,stage:fridge?1:0,prop:microwave?null:'pan',
+                            done:()=>{
                             if(!kitchenReady(item)||!earth.cook(id,hero())){
-                                message('Не удалось приготовить блюдо. Проверь продукты и плиту.');return;
+                                message('Перевір продукти й плиту.');return;
                             }
                             globalThis.Appliances?.cooked?.(item);
-                            walkNotice(recipe.name,'В рюкзаке · Готовые блюда');
+                            if(nearestOf('table',item,12))act.dinner=id;
+                            else walkNotice(recipe.name,'У рюкзаку');
                             react('smile');
                         }});
+                    };
+                    if(fridge)visitFridge(fridge,false,start,recipe);else start();
                 },item)};
         });
-        dishes.sort((a,b)=>Number(a.disabled)-Number(b.disabled));
-        const count=dishes.filter(d=>!d.disabled).length;
-        showMenu(occupied()||pending.length?'В очередь · проверим продукты перед готовкой':count?'Можно приготовить · '+count:'Не хватает продуктов',dishes,x,y);
+        dishes.sort((a,b)=>Number(a.recipe.fish||a.dish==='jamCooked')-Number(b.recipe.fish||b.dish==='jamCooked')||Number(a.locked)-Number(b.locked)||Number(a.disabled)-Number(b.disabled));
+
+        showMenu('📖 Рецепти · ⭐ '+(globalThis.Skills?.level?.('cooking')??1),dishes,x,y);
         menuItem=item;
         const close=document.createElement('button');
-        close.type='button';close.textContent='×';close.setAttribute('aria-label','Закрыть рецепты');
+        close.type='button';close.textContent='×';close.setAttribute('aria-label','Закрити рецепти');
         close.onclick=closeMenu;menu.querySelector('h3').append(close);
         menu.classList.add('recipes');
     }
@@ -839,17 +929,17 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         else{const s=standSpot(tv,1.6);go('tv',tv,{spot:faceSpot(s,tv),approach:s,seconds:20,mood:'idle'});}
     }
     // The door and handle are named nodes, so each cloned appliance moves independently.
-    function visitFridge(item,snack){
+    function visitFridge(item,snack,after,ingredients){
         const food=snack&&foodToEat();
         if(snack&&!food)return message('В холодильнике нет готовой еды.');
         if(snack&&earth.satiety(hero())>=100)return message('Житель сыт.');
         const approach=standIn(item,.53),r=side(item);
         approach.x+=r.x*.32;approach.z+=r.z*.32;
         const spot=faceSpot({...approach,pose:'stand'},item);
-        go('fridge',item,{spot,approach,seconds:4.7,food,
-            done:()=>{if(!snack)message(foodToEat()?'Есть чем перекусить.':'Готовой еды нет.');}});
+        go('fridge',item,{spot,approach,seconds:4.7,food,after,ingredients,
+            done:()=>{if(!snack&&!after)message(foodToEat()?'Есть чем перекусить.':'Готовой еды нет.');}});
     }
-    function serveSnack(item,food){
+    function serveSnack(item,food,dinner=false){
         if(!earth.quantity(food)||earth.satiety(hero())>=100)return message('Перекус отменён.');
         const table=nearestOf('table',item,12);
         const done=()=>eatNow(food);
@@ -857,12 +947,13 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             const spot=faceSpot({x:resident.position.x,z:resident.position.z,pose:"stand"},item);
             go('eat',item,{spot,approach:spot,seconds:5,done});return;
         }
-        const seat=nearestSeat(table,1.6,table);
+        const seat=nearestSeat(table,1.6,table,true);
         const target=seat||table;
         const spot=faceSpot(seat?seatSpot(seat):standSpot(table,.4),table);
         go('eat',target,{via:table,table,spot,approach:standIn(target,.45),seconds:8,prop:'plate',done});
         if(plan){
-            plan.carry=makeProp('plate');resident.parent.add(plan.carry);
+            plan.dinnerId=dinner?food:null;
+            plan.carry=kitchenRecipes[food]?homePlate(THREE,food,kitchenRecipes[food]):makeProp('plate');resident.parent.add(plan.carry);
             plan.carry.name='snack-tray';
             status.querySelector('span').textContent='Несёт еду к столу';
         }
@@ -927,7 +1018,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             hand.reach(target,v(0,1,0),v(0,0,-1).applyQuaternion(q),v(-1,-1,0).applyQuaternion(q),contact*weight);
             hand.close(contact*weight);
         }
-        if(a.food&&a.propObj){
+        if((a.food||a.after)&&a.propObj){
             const shelf=a.item.obj.localToWorld(v(.11,.84,.16));
             a.propObj.visible=t>=1.7;
             if(t>=2.1)holdTray(a.propObj,step(t,2.35,3.15),shelf);
@@ -1062,23 +1153,25 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             }
         }
         if(kind==='pan'){
-            const h=recipe.pot?.135:.058;
+            const h=recipe.pot?.135:recipe.cold?.087:.058;
             function part(geo,mat,x,y,z,parent=g){
                 const mesh=new THREE.Mesh(geo,mat);mesh.position.set(x,y,z);parent.add(mesh);return mesh;
             }
             const steel=m(0xc1c8c9,{metalness:.48,roughness:.32});
-            const dark=m(recipe.pot?0x246662:0x2d3035,{side:THREE.DoubleSide});
-            part(new THREE.CylinderGeometry(.116,.102,h,32,1,true),dark,0,h/2,0);
+            const dark=m(recipe.cold?0xf4edda:recipe.pot?0x246662:0x2d3035,{side:THREE.DoubleSide});
+            part(new THREE.CylinderGeometry(.116,recipe.cold?.063:.102,h,32,1,true),dark,0,h/2,0);
             part(new THREE.TorusGeometry(.116,.005,6,32),steel,0,h,0).rotation.x=Math.PI/2;
-            part(new THREE.CircleGeometry(.115,32),m(recipe.color),0,h-.015,0).rotation.x=-Math.PI/2;
+            const filling=part(new THREE.CircleGeometry(.115,32),m(recipe.color),0,h-.015,0);
+            filling.rotation.x=-Math.PI/2;filling.userData.ingredient=true;
             part(new THREE.CircleGeometry(.102,32),dark,0,0,0).rotation.x=Math.PI/2;
             if(recipe.pot){
                 for(const side of [-1,1])part(new THREE.TorusGeometry(.03,.006,6,16),steel,side*.116,h*.72,0).rotation.x=Math.PI/2;
-            }else{
+            }else if(!recipe.cold){
                 const handle=part(new THREE.BoxGeometry(.032,.024,.208),dark,-.15,h*.8,.15);
                 handle.rotation.y=-Math.PI/4;
                 part(new THREE.BoxGeometry(.034,.026,.045),steel,-.09,h*.8,.09).rotation.y=-Math.PI/4;
             }
+            const start=g.children.length;
             const topping=m(recipe.fish?0xf8c68b:recipe===kitchenRecipes.jamCooked?0xef334c:0x82b238);
             const bit=new THREE.SphereGeometry(.013,10,6);
             if(recipe.fish){
@@ -1093,6 +1186,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                     piece.scale.set(1,.65,1);
                 }
             }
+            for(const o of g.children.slice(start))o.userData.ingredient=true;
             const spoon=new THREE.Group();g.add(spoon);
             const oak=m(0xb0703a);
             part(new THREE.CylinderGeometry(.009,.006,.34,10),oak,0,.17,0,spoon);
@@ -1181,13 +1275,20 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
       font:600 15px/1.2 var(--ui-font,system-ui);max-width:min(260px,calc(100vw - 20px))}
     html body #object-acts.recipes{width:min(325px,var(--hud-width));max-width:var(--hud-width)}
     #object-acts.recipes h3{display:flex;align-items:center;justify-content:space-between;text-align:left}
-    html body #object-acts.recipes h3 button{width:44px;padding:0;justify-content:center;font-size:24px;margin:0}
+    html body #object-acts.recipes h3 button{animation:none;opacity:1;width:44px;padding:0;justify-content:center;font-size:24px;margin:0}
     #object-acts.recipes>button{animation:none;padding:9px;--icon-size:38px}
     #object-acts.recipes>button:enabled{border-color:#81a786}
     #object-acts.recipes small{display:block;font:500 12px/1.4 var(--ui-font,system-ui);margin-top:3px}
     #object-acts.recipes em{margin-left:auto;white-space:nowrap;font:600 13px var(--ui-font,system-ui)}
     html body #act-status.cooking:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;border-radius:16px;padding-left:12px}
     #act-status.cooking span{font-size:13px;white-space:normal;align-self:end}
+    #object-acts.recipes>button img{width:72px;height:66px;object-fit:contain}
+    #object-acts.recipes small b,#act-status .kitchen-step b{display:inline-flex;width:42px;height:40px;align-items:end;justify-content:end;--icon-size:32px;font-size:17px;color:#146230;text-shadow:0 1px 3px white}
+    #object-acts.recipes small b.need{color:#b42819}
+    html body #act-status.cooking .kitchen-step{grid-column:1/-1;grid-row:3;justify-content:center;color:white;background:#236a49;min-height:54px}
+    #act-status .kitchen-step:before{display:none}
+    #act-status .kitchen-step:disabled{opacity:.6}
+    #act-status .kitchen-step[hidden]{display:none}
     #act-status.cooking i{width:100%;grid-row:2;align-self:start}
     #act-status.cooking button{grid-column:2;grid-row:1/3}
     #object-acts h3{margin:0 0 2px;padding:4px 12px;font:800 13px/1.2 var(--ui-font,system-ui);color:#fff;text-shadow:0 1px 3px #000a;text-align:center}
@@ -1401,7 +1502,21 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         opts.forEach((o,i)=>{
             const b=document.createElement('button');b.type='button';b.style.animationDelay=(i*.03)+'s';
             if(o.ghost)b.className='ghost';b.disabled=!!o.disabled;
-            if(o.food){
+            if(o.dish){
+                const pic=document.createElement('img'),label=document.createElement('span');
+                pic.src='icons/dishes/'+(o.recipe.fish?'fishCooked':o.dish)+'.webp';pic.alt='';
+                label.textContent=o.label;
+                const row=document.createElement('small');
+                if(o.locked)row.textContent='🔒 ⭐ '+o.recipe.level;
+                else for(const [key,n] of Object.entries(o.recipe.ingredients)){
+                    const icon=document.createElement('b');
+                    icon.dataset.art=globalThis.goodArt?.(key)||o.recipe.art;
+                    icon.textContent=(earth.quantity(key)>=n?'✓':'×')+(n>1?n:'');
+                    icon.className=earth.quantity(key)>=n?'have':'need';
+                    row.append(icon);
+                }
+                b.title=o.detail;label.append(row);b.append(pic,label);
+            }else if(o.food){
                 b.dataset.art=o.food;b.append(o.label);
             }else if(o.art){
                 const text=document.createElement('span'),details=document.createElement('small'),time=document.createElement('em');
@@ -1531,8 +1646,8 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             act.stream.visible=false;resident.parent.add(act.stream);
         }
         if(act.kind==='fridge')act.door=act.item.obj.getObjectByName?.('cold-door');
-        if(act.food){
-            act.propObj=makeProp('plate');act.propObj.visible=false;resident.parent.add(act.propObj);
+        if(act.food||act.after){
+            act.propObj=act.ingredients?ingredientTray(THREE,act.ingredients):makeProp('plate');act.propObj.visible=false;resident.parent.add(act.propObj);
         }
         if(act.kind==='tv'&&!tvOn.has(act.via||act.item)){
             act.screen=act.via||act.item;toggleTv(act.screen);
@@ -1560,9 +1675,10 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                 act.held=true;act.propObj.visible=false;resident.parent.add(act.propObj);
             }
         }
+        if(act.stage!=null){kitchenStep(act);if(act.propObj)prepBoard(act);}
         status.hidden=false;status.className=act.recipe?'cooking':'';
         status.querySelector('span').textContent=act.order?'Накрываем на стол':act.recipe?.name||labels[act.kind]||'';
-        status.querySelector('button').textContent=act.recipe?'Отмена':act.spot.pose==='stand'?'Хватит':'Встать';
+        status.querySelector('button').textContent=act.recipe?'Скасувати':act.spot.pose==='stand'?'Хватит':'Встать';
         status.querySelector('i').hidden=!act.seconds;
         emit(act.kind,act.item,'start',act.seconds);
     }
@@ -1595,7 +1711,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             act.stream.geometry.dispose();act.stream.material.dispose();
         }
         const resources=new Set();
-        for(const o of [act?.propObj,act?.mouthProp,act?.quilt]){
+        for(const o of [act?.propObj,act?.mouthProp,act?.quilt,act?.board]){
             if(!o)continue;
             o.removeFromParent();
             if(o!==canModel)o.traverse(m=>{
@@ -1610,6 +1726,10 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             resident.position.set(x,y,z);
             resident.rotation.set(0,yaw,0,'YXZ');
         }else{resident.rotation.order='XYZ';resident.rotation.x=0;}
+        if(act?.diners)for(const [body,g] of act.diners){
+            if(g){g.plate.removeFromParent();body.position.copy(g.from);body.rotation.y=g.yaw;}
+        }
+        act?.stepButton?.remove();
         act=null;status.hidden=true;
     }
     // Прервать: сразу встать возле предмета (чтобы не застрять внутри дивана).
@@ -1683,6 +1803,17 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(act){
             if(!act.leaving){
                 act.k=Math.min(1,act.k+dt/(act.rest?2.65:act.spot.pose==='sit'?1.12:.7));act.t+=dt;
+                if(act.stage!=null){
+                    act.t=Math.min(act.t,act.until);
+                    prepFrame(act);
+                }
+                if(act.dinnerId&&act.propObj){
+                    let portions=1;
+                    if(act.diners)for(const g of act.diners.values())if(g)portions++;
+                    const share=(1-THREE.MathUtils.smoothstep(act.t,2,7.8))/Math.cbrt(portions);
+                    act.propObj.children[1].scale.setScalar(share);
+                    if(act.diners)for(const g of act.diners.values())if(g)g.plate.children[1].scale.setScalar(share);
+                }
                 if(act.order){
                     const plate=act.propObj;
                     plate.visible=act.t>=.85;
@@ -1704,19 +1835,21 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                 if(act.seconds){status.querySelector('s').style.width=Math.min(100,act.t/act.seconds*100)+'%';if(act.t>=act.seconds)finish();}
                 if(act.recipe){
                     const left=Math.max(0,Math.ceil(act.seconds-act.t));
-                    if(act.left!==left){
+                    if(act.stage==null&&act.left!==left){
                         act.left=left;
                         status.querySelector('span').textContent=act.recipe.name+' · '+left+' с';
                     }
-                    if(act.propObj&&act.t>1)puff(tmp.copy(act.propObj.position).setY(act.propObj.position.y+act.propObj.userData.h),dt,4);
+                    if(act.propObj&&!act.recipe.cold&&act.t>1&&(act.stage==null||act.stage>=3&&act.t<act.until))puff(tmp.copy(act.propObj.position).setY(act.propObj.position.y+act.propObj.userData.h),dt,4);
                 }
 
             }else{
                 act.k=Math.max(0,act.k-dt/(act.rest?2.15:act.spot.pose==='sit'?.91:.6));
                 if(act.k<=0){
-                    const {approach:a,nextWater,serve,item,food}=act;
+                    const {approach:a,nextWater,serve,item,food,after,dinner,t,seconds}=act;
                     if(!act.pose){resident.position.x=a.x;resident.position.z=a.z;}cleanup();
                     if(serve)serveSnack(item,food);
+                    if(after&&t>=seconds)after();
+                    if(dinner){if(earth.satiety(hero())<100)serveSnack(item,dinner,true);else message('Страва в рюкзаку');}
                     nextWater?.();
                 }
             }
@@ -1808,7 +1941,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         if(act.kind==='fridge'||act.kind==='mirror'&&groupOf(act.item.id)==='wardrobe')reachAppliance(act,e);
         poseTaskHands(person,act);
-        if(act.recipe&&act.propObj)stir(act.propObj,e,act.t);
+        if(act.recipe&&act.propObj&&(act.stage==null||act.stage>=4))stir(act.propObj,e,act.t);
         if((act.held||act.inHand)&&act.propObj)holdProp(dt);
         if(act.mouthProp)poseMouthProp(person,act);
         return true;
@@ -1825,7 +1958,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const v=(x,y,z)=>new THREE.Vector3(x,y,z);
         const target=spoon.localToWorld(v(0,.286,0));
         const axis=spoon.localToWorld(v(0,.34,0)).sub(target).normalize();
-        if(!act.recipe.pot){
+        if(!act.recipe.pot&&!act.recipe.cold){
             const support=pan.localToWorld(v(-.182,h*.8,.182));
             const dir=(x,y,z)=>v(x,y,z).applyQuaternion(pan.quaternion);
             person.grip.l.reach(support,dir(-1,0,1).normalize(),dir(0,-1,0),dir(-.55,-1,.3),weight);
@@ -1927,6 +2060,53 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         perform('nap',{spot:{...here,pose:'lie'},approach:here,seconds:12});
     }
     function perform(kind,o){if(kind==="water")cancelWater();schedule(o.label||labels[kind]||kind,()=>go(kind,o.item||null,o),o.item);}
+    // Only local actors can join. Never move another network player's avatar.
+    function dine(actor,body,dt){
+        if(!act?.dinnerId||act.leaving||!act.table||!actor||!body)return false;
+        const {table}=act,guests=act.diners??=new Map();
+        if(guests.has(body)&&!guests.get(body))return false;
+        let guest=guests.get(body);
+        if(!guest){
+            if(act.t>1.5||!sameFloor(body.position,table)||dist(body.position,table)>4)return false;
+            const chairs=items().filter(o=>groupOf(o.id)==='chair'&&o!==act.item&&sameFloor(o,table)&&dist(o,table)<1.65&&
+                !occupant(o)&&![...guests.values()].some(g=>g?.chair===o)&&clear(o,table,[o,table])&&clear(body.position,o,[o]));
+            const chair=chairs.sort((a,b)=>dist(a,body.position)-dist(b,body.position))[0];
+            if(!chair||dist(body.position,chair)>3.8){guests.set(body,null);return false;}
+            const spot=faceSpot(seatSpot(chair),table);
+            const from=body.position.clone(),yaw=body.rotation.y;
+            const travel=Math.max(.35,dist(from,spot)/1.55);
+            // Clone the tray's scene nodes only. Geometry and materials are
+            // owned and released by the original, and food is debited once.
+            const plate=act.propObj.clone();
+            plate.name='guest-serving';
+            const radius=Math.max(0,Math.min(table.size.x,table.size.z)/2-.16);
+            const distance=dist(spot,table)||1;
+            const x=table.x+(spot.x-table.x)*radius/distance,z=table.z+(spot.z-table.z)*radius/distance;
+            if(dist({x,z},act.propObj.position)<.26||[...guests.values()].some(g=>g&&dist({x,z},g.plate.position)<.26)){
+                guests.set(body,null);return false;
+            }
+            plate.position.set(x,topAt(table,x,z)+.01,z);
+            resident.parent.add(plate);
+            guest={chair,spot,from,yaw,travel,plate,start:act.t,x:chair.x,z:chair.z,rot:chair.rot};
+            guests.set(body,guest);
+        }
+        const {chair,from,spot,yaw,travel,start}=guest;
+        if(!available(chair)||chair.x!==guest.x||chair.z!==guest.z||chair.rot!==guest.rot){
+            guest.plate.removeFromParent();body.position.copy(from);body.rotation.y=yaw;guests.delete(body);return false;
+        }
+        const time=Math.min(act.t-start,act.seconds-act.t);
+        const k=Math.min(1,Math.max(0,time/travel)),sit=THREE.MathUtils.smoothstep(time,travel,travel+.55);
+        body.position.lerpVectors(from,spot,k);body.position.y=from.y;
+        const leaving=act.seconds-act.t<travel;
+        const facing=k<1?Math.atan2(from.x-spot.x,from.z-spot.z)+(leaving?Math.PI:0):spot.yaw;
+        body.rotation.y=yaw+Math.atan2(Math.sin(facing-yaw),Math.cos(facing-yaw))*Math.min(1,k*4);
+        actor.play(k<1?'walk':actor.has?.('sit_eat')?'sit_eat':'sit',24,dt);
+        if(sit&&actor.joints?.thighl){
+            actor.joints.thighl.getWorldPosition(tmp);
+            body.position.y+=(spot.y+.12-tmp.y)*sit;
+        }
+        return true;
+    }
     function atTable(item){
         const task=plan||act;
         return !!(task?.table&&item&&(item===task.table||item===task.chairItem));
@@ -1944,7 +2124,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
-    return {carryPose,schedule,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
+    return {carryPose,schedule,dine,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
         get soundKind(){
             if(!act||act.leaving||act.k<.48)return null;
             return act.recipe?'cook':act.kind;
@@ -2055,4 +2235,49 @@ function createPairPose(){
         }
         return true;
     };
+}
+// One serving, shared by the book, tray and table. Dimensions in metres.
+function homePlate(T,id,recipe){
+    const g=new T.Group(),food=new T.Group(),materials=new Map();
+    g.name=id;
+    const round=new T.SphereGeometry(1,16,10),disc=new T.CylinderGeometry(1,.96,1,40);
+    function piece(geo,color,x,y,z,w,h,d,parent=food){
+        if(!materials.has(color))materials.set(color,new T.MeshStandardMaterial({color,roughness:.48}));
+        const o=new T.Mesh(geo,materials.get(color));
+        o.position.set(x,y,z);o.scale.set(w,h,d);o.castShadow=true;parent.add(o);return o;
+    }
+    const soup=recipe.pot&&id!=='dumplingsCooked',y=soup?.065:.031;
+    piece(new T.CylinderGeometry(.142,.093,soup?.069:.026,48),0xfff8ec,0,soup?.027:.006,0,1,1,1,g);
+    g.add(food);
+    piece(new T.TorusGeometry(.139,.003,6,48),0x23666a,0,y-.006,0,1,1,1,g).rotation.x=Math.PI/2;
+    if(id==='dumplingsCooked'){
+        for(let i=0;i<6;i++){
+            const a=i*Math.PI/3;
+            const dumpling=piece(new T.SphereGeometry(1,18,10,0,Math.PI),0xffe8b2,.069*Math.cos(a),.026,.069*Math.sin(a),.034,.024,.053);
+            dumpling.rotation.y=Math.PI/2-a;
+        }
+    }else if(id==='pancakesCooked'){
+        for(let i=0;i<5;i++)piece(disc,i%2?0xe7aa50:0xc78136,.004*Math.sin(i),.026+.009*i,0,.105,.009,.105);
+        piece(new T.BoxGeometry(1,1,1),0xffeb86,0,.072,0,.04,.013,.035).rotation.y=.32;
+    }else{
+        if(!recipe.cold)piece(disc,recipe.color,0,y-.006,0,.123,.014,.123);
+        if(['pieCooked','pizzaCooked'].includes(id)){
+            piece(new T.TorusGeometry(.112,.012,9,36),0xd88939,0,y+.005,0,1,1,1).rotation.x=Math.PI/2;
+        }
+        const colors=recipe.fish?[0xeb8941,0xb0582a]:({
+            saladCooked:[0x417521,0xb42812,0x9aca52],pieCooked:[0x342040,0x5e314b],
+            pizzaCooked:[0xb42211,0xffda80,0x8b5125],borschtCooked:[0xba2234,0xe67932,0x51803b],
+            compoteCooked:[0xffcc77,0xe59636],jamCooked:[0xa50c30,0xd33045],
+            mushroomCooked:[0xe18c24,0x9a5223]
+        })[id]||[0xe4792c,0x72923c,0xffdfa0];
+        for(let i=0;i<15;i++){
+            const a=i*2.4,r=.025*Math.sqrt(i);
+            piece(round,colors[i%colors.length],r*Math.cos(a),y+(recipe.cold?.022:.006),r*Math.sin(a),
+                recipe.cold?.034:.019,recipe.cold?.021:.007,.016).rotation.y=a;
+        }
+        if(id==='borschtCooked')piece(round,0xfff7da,0,y+.015,0,.032,.012,.026);
+        if(id==='pieCooked')for(let i=-2;i<=2;i++)for(let j=0;j<2;j++)
+            piece(round,0xf1b35c,j?0:i*.037,y+.02,j?i*.037:0,.007,.007,.113-.009*i*i).rotation.y=j*Math.PI/2;
+    }
+    return g;
 }
