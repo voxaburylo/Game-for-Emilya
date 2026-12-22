@@ -243,8 +243,21 @@ test('Тесный старый двор сохраняет занимаемое
     assert.equal(f.items.length,2);assert.equal(o.paid,true);
     assert.equal(records.get(storage),original);
 });
-test('Отмена сноса стены не прячет купленные позже перила и не меняет деньги',async()=>{
+test('Отмена идёт по порядку: сначала покупка перил, потом снос стены',async()=>{
     const {earth,f,ctx,press}=setup();
+    assert.equal(earth.editWalls({x:0,z:0,axis:'x'},0,'removeWall').count,1);
+    const coins=earth.family.coins;
+    await ghostOf(ctx,f,'railing_metal');
+    f.tap(down(0,-.45),{x:0,z:-.45});press('place');
+    assert.equal(f.items.length,1);assert.ok(earth.family.coins<coins);
+    assert.ok(!earth.replayBuild().reason);
+    assert.equal(f.items.length,0);assert.equal(earth.family.coins,coins);assert.equal(earth.walls.size,0);
+    assert.equal(earth.replayBuild().count,1);assert.equal(earth.walls.size,1);
+});
+
+test('Отмена сноса стены не прячет перила, которых нет в истории, и не меняет деньги',async()=>{
+    const {earth,f,ctx,press}=setup();
+    earth.rememberParts=null;   // перила поставили с другого устройства
     assert.equal(earth.editWalls({x:0,z:0,axis:'x'},0,'removeWall').count,1);
     const g=await ghostOf(ctx,f,'railing_metal');
     f.tap(down(0,-.45),{x:0,z:-.45});
