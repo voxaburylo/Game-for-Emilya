@@ -674,6 +674,9 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
  background:#173b30e6;color:#fff;box-shadow:0 3px 12px #132d2640;cursor:pointer;pointer-events:auto;
  touch-action:manipulation;font:800 14px var(--ui-font,system-ui)}
 #quarry-panel #front-collect{background:#ffcf69;color:#432f12}
+:is(#front-collect,#blade-lever .dump).cue{animation:blade-cue .9s ease-in-out infinite}
+@keyframes blade-cue{50%{box-shadow:0 0 0 7px #ffcf6988}}
+@media(prefers-reduced-motion:reduce){:is(#front-collect,#blade-lever .dump).cue{animation:none;outline:4px solid #fff}}
 /* «Карьер» остаётся под тем же пальцем, пока ковш работает. */
 #quarry-panel #front-collect[hidden]{display:block;visibility:hidden;pointer-events:none}
 #quarry-panel #quarry-toggle[aria-pressed=true]{background:#faf8ec;color:#204e37}
@@ -785,5 +788,5 @@ body.pc-drive #quarry-toggle:after{content:' · K'}
     }
     return {get debug(){return {boom,lift,level,tw:tw.toArray(),clods:clodList.length,inScene:!!clodScene,tilt:bucketWorld,pour:!!pour};},group,rules:B,park,update(dt,o,obj,v,driving){update(dt,o,obj,v,driving);clods(dt,obj);tick(dt);},press,release,cancelPress,lower,raise,dump,stop,drag,ui,
         get owned(){return st.owned;},get usable(){return usable();},buy(){st.owned=true;save();},
-        get lip(){return lipWorld();},get pouring(){return !!pour;},get quarry(){return quarry;},get level(){return level;},get carry(){return carry();},get mass(){return st.carry*st.density;},get load(){return carry()+berm;}};
+        get lip(){return lipWorld();},get pouring(){return !!pour;},get collecting(){return collecting;},get quarry(){return quarry;},get level(){return level;},get carry(){return carry();},get mass(){return st.carry*st.density;},get load(){return carry()+berm;}};
 }

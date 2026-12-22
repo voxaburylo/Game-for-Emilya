@@ -32,6 +32,11 @@ function createBackhoeControls({rear,toggle,truck,transfer,unload,read,
   background:#15372eeb;border-radius:14px;font-size:clamp(11px,3vw,12px);line-height:1.35;white-space:nowrap}
 #dig-pad .dig-stick span{display:flex;align-items:center;justify-content:center;gap:4px;font-variant-emoji:text}
 #dig-pad .dig-stick kbd{color:white;background:#ffffff29}
+/* Дети не читают: на стиках и кнопках рисунки, слова остаются для озвучивания. */
+#dig-pad :is(.dig-stick strong,button>span,button>em){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+body:not(.pc-drive) #dig-pad .dig-stick b{display:none}
+#dig-pad button i{display:grid;place-items:center}#dig-pad button i svg{width:44px;height:40px}
+#dig-pad .dig-stick .way{fill:currentColor;stroke:none}
 #dig-pad .dig-stick.on i{background:#ffcf69}
 #dig-pad .dig-stick.on b{color:#ffda87}
 /* «Копать» и «Стоп» остаются на месте при появлении процента и кнопки выгрузки. */
@@ -65,6 +70,27 @@ body:has(#dig-pad:not([hidden])) :is(#tractor-speed,#tractor-keys,#tractor-drive
     tools.innerHTML='<button id="rear-toggle" aria-keyshortcuts="B">'+icon('arm')+'<span></span><kbd>B</kbd></button>'+
         '<button id="rear-truck" aria-keyshortcuts="T">'+icon('truck')+'<span></span><kbd>T</kbd></button>'+
         '<button id="tip-dump" class="accent" aria-keyshortcuts="G">'+icon('dump')+'<span></span><kbd>G</kbd></button>';
+    // Ковш сбоку: поворот показывает, что с ним станет, стрелка — куда пойдёт стрела.
+    const scoop=(x,y,turn,more='')=>'<g transform="translate('+x+' '+y+') rotate('+turn+')"><path class="way" d="M-8-5h16l-3 8q-5 4-10 0z"/>'+more+'</g>';
+    const ways={
+        // Поворот стрелы по дуге, рука дальше и ближе.
+        'rear-stick':'<path d="M39 13l11-7 11 7M39 23l11-7 11 7M39 78l11 7 11-7M39 87l11 7 11-7"/>'+
+            '<path d="M24 32Q12 42 13 60M7 53l6 8 7-6M76 32q12 10 11 28M93 53l-6 8-7-6"/>',
+        // Опустить, поднять, набрать землю, высыпать.
+        'rear-boom':scoop(41,14,0)+'<path d="M61 7v15M55 16l6 6 6-6"/>'+scoop(41,88,0)+'<path d="M61 95V80M55 86l6-6 6 6"/>'+
+            scoop(15,51,-18)+'<path class="way" d="M8 44q3-6 8-4 5-3 7 1z"/>'+
+            scoop(85,46,70)+'<path d="M81 58v1M88 60v1M84 65v1M91 67v1" stroke-width="4"/>'};
+    const bucket='<path d="M9 7h25l-5 16H14z" fill="currentColor"/>',ground='<path d="M3 34h38" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>';
+    const down='<path d="M21 18v12m-6-6 6 6 6-6" stroke="#fff" stroke-width="3.500" fill="none" stroke-linecap="round" stroke-linejoin="round"/>';
+    const tipped='<path d="M8 12 25 3l9 13-16 5z" fill="currentColor"/><path d="M13 24v2m7-2v2m-3 3v2m8-5v2" stroke="currentColor" stroke-width="3.500" stroke-linecap="round"/>';
+    const wrap=s=>'<svg viewBox="0 0 44 38" fill="none" aria-hidden="true">'+s+'</svg>';
+    const deeds={
+        'Копать':wrap(bucket+ground+down),
+        'Стоп':wrap('<rect x="10" y="7" width="24" height="24" rx="4" fill="currentColor"/>'),
+        'Высыпать':wrap(tipped+ground),
+        'В кузов':wrap('<path d="M11 2h15l-3 8h-9z" fill="currentColor"/><path d="M18 11v3" stroke="currentColor" stroke-width="3" stroke-linecap="round"/><path d="M3 16h25v13H6zm27 3h7l4 5v5H30z" fill="currentColor"/><circle cx="12" cy="31" r="4" fill="currentColor"/><circle cx="33" cy="31" r="4" fill="currentColor"/>'),
+        'Ставим опоры':wrap('<path d="M22 5v12M7 13h30M9 13v18M35 13v18M4 32h11M29 32h11" stroke="currentColor" stroke-width="3.500" stroke-linecap="round"/>')
+    };
     const axes=[
         {x:['A D','↔ Поворот','← Влево','→ Вправо'],y:['W S','↕ Вылет','↑ Дальше','↓ Ближе']},
         {x:['X Z','↔ Ковш','← Набрать','→ Высыпать'],y:['F R','↕ Стрела','↑ Опустить','↓ Поднять']}
@@ -72,11 +98,10 @@ body:has(#dig-pad:not([hidden])) :is(#tractor-speed,#tractor-keys,#tractor-drive
     const caption=(axis,[keys,name])=>'<span><strong class="dig-'+axis+'">'+name+'</strong><kbd>'+keys+'</kbd></span>';
     const stick=(id,{x,y},hint)=>'<div id="'+id+'" class="dig-stick" role="group" aria-label="'+hint+'" title="'+hint+'">'+
         '<b>'+caption('y',y)+caption('x',x)+'</b>'+
-        '<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+
-        '<path d="M43 16l7-6 7 6M43 84l7 6 7-6M16 43l-6 7 6 7M84 43l6 7-6 7"/></svg><i></i></div>';
+        '<svg viewBox="0 0 100 100" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+ways[id]+'</svg><i></i></div>';
     pad.innerHTML=stick('rear-stick',axes[0],'Дальше (W), ближе (S), поворот влево (A) или вправо (D)')+
-        '<div class="dig-mid"><output></output><small></small><button id="rear-dig" class="accent" aria-keyshortcuts="Space"><span></span><kbd>Пробел</kbd></button>'+
-        '<button id="rear-dump" aria-keyshortcuts="G">На землю<kbd>G</kbd></button></div>'+
+        '<div class="dig-mid"><output></output><small></small><button id="rear-dig" class="accent" aria-keyshortcuts="Space"><i></i><span></span><kbd>Пробел</kbd></button>'+
+        '<button id="rear-dump" aria-keyshortcuts="G" aria-label="На землю" title="На землю"><i>'+deeds['Высыпать']+'</i><kbd>G</kbd></button></div>'+
         stick('rear-boom',axes[1],'От себя — опустить (F), на себя — поднять (R), влево — набрать (X), вправо — высыпать (Z)');
     document.body.append(tools,pad);
     const mode=tools.querySelector('#rear-toggle'),call=tools.querySelector('#rear-truck'),tip=tools.querySelector('#tip-dump');
@@ -158,6 +183,8 @@ body:has(#dig-pad:not([hidden])) :is(#tractor-speed,#tractor-keys,#tractor-drive
         text(info,rear.notice);
         main.disabled=rear.phase==='opening';
         label(main,main.disabled?'Ставим опоры':rear.phase?'Стоп':truck?'В кузов':load?'Высыпать':'Копать');
+        const deed=main.querySelector('span').textContent;
+        if(main.deed!==deed){main.deed=deed;main.querySelector('i').innerHTML=deeds[deed];}
         dump.hidden=!truck||!!rear.phase;
     }
     for(const [b,fn] of [[mode,toggle],[call,()=>read().near?transfer():truck()],[tip,unload],

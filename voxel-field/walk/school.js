@@ -179,6 +179,8 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         jobs.push(put('WoodenTable_01',-2.7,-2.45,0),put('SchoolChair_01',-2.7,-3.15,0),put('standing_chalkboard_01',3.35,-2.6,-.5),
             put('wooden_bookshelf_worn',-W/2+.35,1.6,Math.PI/2),put('wall_clock',0,-D/2+.06,0).then(c=>{if(c)c.position.y=2.95;}),
             ...[-2.1,2.1].map(x=>put('modern_ceiling_lamp_01',x,-1.2).then(c=>{if(c){const h=new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;c.position.y=H-h;}})));
+        // Плакаты, книги, тетради, цветы (school-decor.js).
+        globalThis.dressClassroom?.(THREE,scene,{W,D,H,rows,cols,mobile,tex});
         // Одноклассники за партами (venue-crew.js): тянут руку, радуются, машут в ответ.
         if(globalThis.VenueCrew?.classroom)view.crew=VenueCrew.classroom(THREE,{scene,mobile});
         teacher().then(a=>{if(!a||!mine.alive)return;a.body.position.set(-1.3,0,-2.75);a.body.rotation.y=Math.PI+.35;scene.add(a.body);mine.actor=a;mine.crew?.attachTeacher(a);});

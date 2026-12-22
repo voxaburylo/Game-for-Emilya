@@ -168,3 +168,14 @@ The mesh, painted features, hairstyle and three clothing textures come from that
 asset. The rig uses the game's joint hierarchy and retargeted motion from
 `elina.glb`. See [the build notes](../../tools/girl36/README.md). This entry
 does not grant a separate licence for the clothing artwork.
+
+## Реалистичный город (22.12.2026)
+Poly Haven, лицензия CC0 (https://polyhaven.com/license):
+- city/ua/seat.glb — modular_street_seating (собрана одна лавочка, упрощена); city/ua/covered-car.glb — covered_car (упрощена, чехол осветлён); city/ua/pot.glb — planter_pot_clay.
+- city/paving-tile.webp — concrete_pavers; city/silicate.webp — whitewashed_brick; city/plaster.webp — painted_plaster_wall; city/concrete.webp — brushed_concrete; city/green-metal.webp — green_metal_rust; roof/box_profile_metal_sheet_grey.webp — box_profile_metal_sheet в сером цвете.
+
+## Внутри зданий города (22.12.2026)
+Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощены и сведены в один атлас (`tools/venue-goods.mjs`):
+- city/inside/goods.glb — food_apple_01, food_pears_asian_01, food_lime_01, food_kiwi_01, lemon, yellow_onion, food_pomegranate_01, bananas, long_life_food, plastic_bottle_gallon, all_purpose_cleaner, bleach_bottle, multi_cleaner_bottle, multi_cleaner_5_litre, cardboard_box_01, plastic_crate_02, jug_01, pot_enamel_01, wooden_bowl_02, binder_notebook, clipboard, stationery_supplies, office_notepads, vintage_stapler, vintage_electric_kettle, korean_fire_extinguisher_01, security_camera_01, WetFloorSign_01, medical_box, wheelchair_01, potted_plant_04, potted_plant_02, football, rubber_duck_toy, plastic_container, throw_pillows_01, croissant, hamburger_buns, carrot_cake, strawberry_chocolate_cake, tea_set_01.
+- city/inside/floor-tile.webp — large_floor_tiles_02; linoleum.webp — linoleum_brown; wall-tile.webp — long_white_tiles.
+- city/inside/prints.webp — упаковки, плакаты и вывески нарисованы для игры (`tools/venue-prints.html`), значки — [Noto Color Emoji](https://github.com/googlefonts/noto-emoji), SIL Open Font License 1.1.

@@ -536,8 +536,8 @@ function forestEarth(world,{district=false,job=null}={}){
     // An entry may touch several stores at once (a room is foundation, floor and walls);
     // a hook part runs code of its own, such as sliding furniture with a moved wall.
     const undoStack=[],redoStack=[];
-    function rememberParts(parts,cost,tool){
-        undoStack.push({parts,cost,tool});
+    function rememberParts(parts,cost,tool,checks={}){
+        undoStack.push({parts,cost,tool,...checks});
         if(undoStack.length>40)undoStack.shift();
         redoStack.length=0;
     }
@@ -557,8 +557,12 @@ function forestEarth(world,{district=false,job=null}={}){
     }
     function replayBuild(redo=false){
         const from=redo?redoStack:undoStack,to=redo?undoStack:redoStack;
+        // Вещь уже убрали или изменили с другого устройства — такую запись пропускаем.
+        while(from.at(-1)?.stale?.(redo))from.pop();
         const action=from.at(-1);
         if(!action)return {reason:'История пуста.'};
+        const blocked=action.reason?.(redo);
+        if(blocked)return {reason:blocked};
         if(action.canReplay&&!action.canReplay())return {reason:'Проверь права на участок и предметы на стене.'};
         const {parts,cost,tool}=action;
         const source=redo?1:2,destination=redo?2:1;
@@ -2641,7 +2645,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {buildingChecks,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,buildShort,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,buildShort,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -2842,7 +2846,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const toolLabels=new Map(Array.from(menu.querySelectorAll('[data-tool]'),button=>
         [button.dataset.tool,button.querySelector('span').textContent]));
     toolLabels.set('wallImpact','Повреждение стены');
-    toolLabels.set('level-land','Выровнять землю');toolLabels.set('moveWall','Сдвиг стены');toolLabels.set('removeWall','Снести стену');
+    toolLabels.set('furniture','Мебель');toolLabels.set('level-land','Выровнять землю');toolLabels.set('moveWall','Сдвиг стены');toolLabels.set('removeWall','Снести стену');
     const yardTools=new Map(Array.from(menu.querySelectorAll('[data-parent="garden"] [data-tool]'),button=>
         [button.dataset.tool,button.closest('[data-page]').dataset.page]));
     let currentPage=null,lastBuildPage='rooms';
@@ -2869,6 +2873,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     globalThis.syncBuildBar=syncBuildBar;
     function historyAction(redo){
         if(buildBar.hidden)return;
+        if(globalThis.furnitureShop?.cancelHeld?.())return;
         if(awaitingBuild||selection||wallLine||roomMove||roomRemoval||stroke){discardBuild.click();return;}
         cancel();
         const result=earth.replayBuild(redo);

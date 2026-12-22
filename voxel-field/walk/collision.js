@@ -68,6 +68,21 @@ function createCollision(){
         if(hits(shapes,x,z,r*.9)&&!hits(shapes,oldX,oldZ,r*.9))return {x:oldX,z:oldZ,hit};
         return {x,z,hit};
     }
+    // Упёрся почти «в лоб» в косяк двери или угол дома, а проход совсем рядом (до 0,45 м):
+    // подсказываем короткий шаг вбок, чтобы пройти, а не стоять у стены.
+    // (ux,uz) — куда идёт житель, length — длина шага. null — обойти сбоку нечего.
+    const SLIP=.45,AHEAD=.4;
+    function slip(x,z,ux,uz,length,r=BODY){
+        const pad=r+SLIP+AHEAD+.8,shapes=gather(x-pad,z-pad,x+pad,z+pad);
+        for(let off=.05;off<=SLIP+1e-6;off+=.05)for(const side of [1,-1]){
+            const sx=-uz*side,sz=ux*side,tx=x+sx*off,tz=z+sz*off;
+            // сбоку свободно по всей дорожке, и оттуда можно идти вперёд
+            if(!clearLine(shapes,x,z,tx,tz,r-.02)||!clearLine(shapes,tx,tz,tx+ux*AHEAD,tz+uz*AHEAD,r))continue;
+            const step=Math.min(off,length*.8);
+            return {x:x+sx*step,z:z+sz*step};
+        }
+        return null;
+    }
     function free(x,z,r=BODY){return !hits(gather(x-r-.8,z-r-.8,x+r+.8,z+r+.8),x,z,r);}
 
     // Для работы у грядки нужна стойка шириной с персонажа и свободный
@@ -178,5 +193,5 @@ function createCollision(){
         }
         return out;
     }
-    return {add,gather,move,free,clearReach,clearInteraction,route,body:BODY,shapes:gather};
+    return {add,gather,move,slip,free,clearReach,clearInteraction,route,body:BODY,shapes:gather};
 }

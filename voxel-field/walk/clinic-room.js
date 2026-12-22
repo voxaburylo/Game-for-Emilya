@@ -25,9 +25,11 @@ function clinicRoomPlan(o,{solid,place}){
         plants.push(fixture(s*(X-.88),Z-.95,.66,.66));
         tables.push(fixture(s*2.01,Z-.95,.68,.68));
     }
+    // A wheelchair and a scale with a height rod stand under the side windows.
+    const chair=fixture(X-.95,1.15,.9,.9),scale=fixture(-X+.62,1.7,.5,.6);
     // Waiting patients (clinic-life.js) sit on the inner ends of both sofas.
     const seats=[-1,1].map(s=>({x:s*3.2,z:Z-1.02}));
-    return {counter,exam,vet,doctor,receptionist,desk,couch,table,dividers,plants,cabinets,shelves,tables,seats,room:{X,Z}};
+    return {counter,exam,vet,doctor,receptionist,desk,couch,table,dividers,plants,cabinets,shelves,tables,seats,chair,scale,room:{X,Z}};
 }
 
 // One small atlas per city, independent of plot dimensions. The wall owns its
@@ -56,9 +58,9 @@ function clinicSignMaterial(THREE,shared){
 }
 
 // The regular furniture pool only covers home plots. Keep these soft shadows
-// local to the clinic so a hidden room never draws its furniture contacts.
-function clinicContacts(THREE,inside,plan,shared){
-    const c=plan.clinic,position=[],color=[],index=[];
+// local to the room so a hidden one never draws its furniture contacts.
+function cityRoomContacts(THREE,inside,spots,shared){
+    const position=[],color=[],index=[];
     function spot(x,z,w,d){
         const base=position.length/3,n=16;
         position.push(x,.004,z);color.push(0,0,0,.48);
@@ -70,7 +72,7 @@ function clinicContacts(THREE,inside,plan,shared){
             index.push(base,k,j,j,k,k+1,j,k+1,j+1);
         }
     }
-    for(const a of [c.doctor,c.receptionist,c.desk,c.couch,c.table,...c.cabinets,...c.dividers,...c.plants,...c.tables,...plan.props]){
+    for(const a of spots){
         spot(a.x,a.z,a.w+.09,a.d+.09);
     }
     const g=new THREE.BufferGeometry();
@@ -240,7 +242,7 @@ function furnishClinicRoom(THREE,{o,plan,inside,sides,details,merger,shared}){
         b.box(white,x,.651,z,.241,.006,.052);
     }
     b.finish(inside).castShadow=true;
-    clinicContacts(THREE,inside,plan,shared);
+    cityRoomContacts(THREE,inside,[c.doctor,c.receptionist,c.desk,c.couch,c.table,...c.cabinets,...c.dividers,...c.plants,...c.tables,...plan.props],shared);
 
     const rear=new THREE.Group(),wall=details.batch(),signs=merger(),z=-Z+.24;
     sides.find(part=>part.nz===-1).side.add(rear);

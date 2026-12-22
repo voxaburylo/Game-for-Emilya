@@ -67,7 +67,7 @@ test('У фонтана 16 струй, обе ступени попадают в
             assert.ok(Math.hypot(end.x,end.z)<pool.r);
             assert.ok(path.getPoint(.1).y>path.getPoint(0).y);
         }
-        for(const geom of [d.terrace(),d.planter(),group.children[0].geometry]){
+        for(const geom of [d.terrace(),group.children[0].geometry]){
             assert.ok(geom.attributes.position.array.every(Number.isFinite));
             assert.equal(geom.attributes.color.count,geom.attributes.position.count);
         }

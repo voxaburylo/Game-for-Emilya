@@ -272,7 +272,11 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
             else {bank.via=null;walkTo(bank);approach={best:Infinity,at:performance.now()/1000};show('Идём к берегу');}
         };
         // Сначала над водой появляется значок «рыба с удочкой»; нажали его — идём к берегу и садимся рыбачить.
-        if(mini()&&pointer){if(!FishingGame.active){offerAt={...pointer};FishingGame.preload();FishingGame.offer(pointer.x,pointer.y,go);}return;}
+        // 22.12: здесь раньше был FishingGame.preload() — он разбирал все модели рыб и готовил их
+        // картинки для видеокарты при первом же касании воды. Ребёнок плывёт и касается воды
+        // постоянно, и планшет замирал на секунды. Теперь только тихая докачка в кеш (warm),
+        // а модели разбираются за экраном загрузки рыбалки, когда нажат значок.
+        if(mini()&&pointer){if(!FishingGame.active){offerAt={...pointer};FishingGame.warm();FishingGame.offer(pointer.x,pointer.y,go);}return;}
         go();
     }
     function update(now){
