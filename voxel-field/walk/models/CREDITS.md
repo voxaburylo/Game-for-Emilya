@@ -214,3 +214,7 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 - market/fair.glb и market/fair-lite.glb (`tools/venue-goods.mjs`, слова market и market-lite) — food_avocado_01, food_lychee_01, food_ginger_01, sweet_potato, CheeseBox_01, wooden_crate_01, wine_barrel_01, wicker_basket_01, wicker_basket_02, wooden_bucket_01, wooden_lantern_01, ceramic_vase_01…04, antique_ceramic_vase_01, brass_vase_02, brass_vase_03, brass_pot_01, brass_goblets, wooden_bowl_01, wooden_spoon, potted_plant_04, planter_box_01, planter_pot_clay, ceramic_pot, rubber_duck_toy, football, jug_01, tea_set_01, fishermans_hat и продукты из city/inside/goods.glb.
 - Вещи для дома, `furniture/<id>/<id>.glb` (`tools/market-items.mjs`) — garden_gnome, lambis_shell, Ukulele_01, concrete_cat_statue, dutch_ship_medium, carved_wooden_elephant, mantel_clock_01, bronze_whale_statue, chess_set, horse_statue_01, treasure_chest, bronze_shark_statue, ceramic_vase_02, ceramic_vase_04, jug_01, brass_vase_02, wooden_lantern_01, tea_set_01, potted_plant_04.
 - Прилавки, навесы, гирлянды, флажки, банки мёда, головки сыра, помидоры, тыквы и арбузы — собственная геометрия игры.
+
+# City park build
+
+`city/town-park.glb` holds `horse_statue_01`, `wooden_picnic_table`, `cement_bag`, `wooden_lantern_01` and one stone of `rock_moss_set_01` from Poly Haven (CC0), simplified and packed by `tools/town-park.mjs`. [Poly Haven licence](https://polyhaven.com/license). The pond, deck, pergola, benches and arch are original game geometry with Poly Haven textures already in the game.

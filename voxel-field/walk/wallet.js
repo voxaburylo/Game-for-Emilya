@@ -85,6 +85,24 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
             return res;
         }finally{busy=false;}
     }
+    // Покупка прямо на сервере (общая стройка города): функция name сама списывает монеты
+    // и возвращает {coins,took,…}. Ошибка — монеты не тронуты.
+    async function pay(name,args){
+        if(base===null||!earth)throw new Error('нет кошелька');
+        await sync();
+        while(busy)await new Promise(r=>timers.setTimeout(r,50));
+        busy=true;
+        const sent=earth.family.coins,pre=sent-base;
+        try{
+            const res=await call(name,args);
+            if(!Number.isSafeInteger(res?.coins))throw new Error('wallet');
+            const during=earth.family.coins-sent;
+            base=res.coins;
+            setCoins(res.coins+pre+during,Number.isSafeInteger(res.took)?res.took:0);
+            remember();
+            return res;
+        }finally{busy=false;}
+    }
     async function sync(){
         if(busy||base===null||!earth)return false;
         busy=true;
@@ -103,7 +121,7 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
     }
     // Игра открыта в другом месте: больше ничего не отправляем, иначе та же разница ушла бы дважды.
     function stop(){if(timer!=null)timers.clearInterval?.(timer);timer=null;base=null;stopped=true;}
-    return {attach,sync,stop,movePiggy,get base(){return base;},get cut(){return cut;},get ready(){return base!==null;}};
+    return {attach,sync,stop,movePiggy,pay,get base(){return base;},get cut(){return cut;},get ready(){return base!==null;}};
 }
 
 if(typeof window!=='undefined'){
@@ -125,7 +143,8 @@ if(typeof window!=='undefined'){
         piggy:null,   // последний ответ сервера про копилку {coins,piggy,grew}
         // Перевод в копилку на сервере; null — копилка на устройстве (гость, нет связи).
         get piggyReady(){return !!this.inner?.ready&&!!this.piggy;},
-        movePiggy(amount){return this.inner.movePiggy(amount);}
+        movePiggy(amount){return this.inner.movePiggy(amount);},
+        pay(name,args){return this.inner?this.inner.pay(name,args):Promise.reject(new Error('нет кошелька'));}
     };
     window.Wallet=Wallet;
 }
