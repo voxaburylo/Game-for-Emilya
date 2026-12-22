@@ -31,6 +31,12 @@ THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_f
         color = mix( vec3( luma ), color, 1. - .35 * lead );
         float x = min( color.r, min( color.g, color.b ) );
         float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
+        // Ночью (weather.js поднимает экспозицию до 1.35) тёмное не проваливается в чёрное и
+        // не становится «кислотным»: глаз в темноте видит цвета слабее, но различает предметы.
+        float night = clamp( ( toneMappingExposure - 1. ) / .35, 0., 1. );
+        offset *= 1. - .75 * night;
+        float dim = night * ( 1. - smoothstep( .02, .3, luma ) );
+        color = mix( color, vec3( luma ) * vec3( .72, .95, 1.45 ), .3 * dim );
         color -= offset;
         float peak = max( color.r, max( color.g, color.b ) );
         if ( peak < startCompression ) return color;
