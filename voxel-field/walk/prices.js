@@ -30,6 +30,11 @@ const GameBalance=Object.freeze({
         garden:Object.freeze({full:3,after:12}),      // «вскопай 3 клетки»: дальше 12 ₵ вместо 48
         clinic:Object.freeze({full:5,after:12}),      // смена в больнице: дальше 12 ₵
         monster:Object.freeze({full:1,after:.2}),     // осётр и крокодил: дальше пятая часть (30 и 60 ₵)
+        pit_truck:Object.freeze({full:4,after:.4}),   // большой карьер: рейсы, дальше меньше
+        pit_dig:Object.freeze({full:3,after:.4}),
+        pit_blast:Object.freeze({full:2,after:.3}),
+        pit_fix:Object.freeze({full:4,after:.3}),
+        pit_sort:Object.freeze({full:4,after:.3}),
         drift:Object.freeze({full:3,after:.25}),      // дрифт: дальше четверть
         record:Object.freeze({full:1,after:0})        // свой лучший круг: награда раз в день
     }),
@@ -53,6 +58,9 @@ const GameBalance=Object.freeze({
         sand:Object.freeze({bag:1.5,hired:1,clean:28,packed:34,load:40}),
         stone:Object.freeze({bag:1.5,hired:1,clean:40,packed:48,load:56})
     }),
+    // Большой карьер на карте (quarry-world.js): сколько платят за одно дело по найму.
+    // Рейс самосвала ~2,5 минуты, остальные дела 0,5–1,5 минуты. own — во сколько раз больше у совладельца.
+    pit:Object.freeze({truck:60,dig:36,blast:32,fix:16,sort:12,own:1.5}),
     business:Object.freeze({      // «Дом и бизнес» (property.js), смена = 3 минуты
         rate:1.5,                 // выручка помощника за смену ×1,5
         rent:1.5,                 // аренда ×1,5

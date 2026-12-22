@@ -125,7 +125,8 @@ const cityPlan=(()=>{
     }
     for(const b of bridges){const dx=b.b[0]-b.a[0],dz=b.b[1]-b.a[1],l=Math.hypot(dx,dz);b.dir={x:dx/l,z:dz/l,len:l};}
     // Round little squares where a dirt road reaches its district: the road never just stops.
-    const ends=dirt.map(r=>{const p=r.samples[r.samples.length-1];return {x:p.x,z:p.z,y:p.y,r:4.5,name:r.to};});
+    // Дорога к карьеру кончается воротами двора (quarry-world.js): без площадки, вывески и лавок.
+    const ends=dirt.filter(r=>r.to!=='Карьер').map(r=>{const p=r.samples[r.samples.length-1];return {x:p.x,z:p.z,y:p.y,r:4.5,name:r.to};});
     // Spatial index of road pieces in 8 m cells so the ground can ask quickly.
     const CELL=8,index=new Map(),reach=12;
     let bx0=Infinity,bx1=-Infinity,bz0=Infinity,bz1=-Infinity;
@@ -2450,7 +2451,19 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const sight=new THREE.Ray(),hit=new THREE.Vector3();
     const wallMask=cityWallMask(THREE);
     const homes=createCityHomes(THREE,{P,root,ground,details,tex,furniture,camera,earth});
+    // Комнаты карьера за городом: контора, столовая, мастерская (quarry-world.js).
+    let pitDoors=[];
+    const pitFloor=(x,z)=>pitDoors.find(d=>d.room.plan.contains(x,z))?.room.base;
+    function addPitRoom(o,plan,parent){
+        const {obj,door}=venues.make(o,plan);
+        parent.add(obj);pitDoors.push(door);
+        venues.reset([...doors,...pitDoors]);
+    }
     function updateView(p,sun){
+        if(pitDoors.length&&Math.abs(p.x-325)<70&&Math.abs(p.z-84)<70){
+            frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+            for(const d of pitDoors)d.room.view(frustum);
+        }
         if(!root.visible)return;
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         // На телефоне дымка к 63 м уже сплошная: лавочки, люки и вещи в витринах за ней не рисуем.
@@ -2542,7 +2555,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Doors: the same array object (odd jobs keep it), refilled.
         doors.length=0;
         for(const o of items){const b=built.get(o.id);if(!b)continue;if(b.door)doors.push(b.door);}
-        venues.reset(doors);
+        venues.reset([...doors,...pitDoors]);
         facades=items.filter(item=>item.t==='building'||item.t==='model'&&P.dims(item).solid).map(item=>{
             const o=item.t==='model'?{...P.dims(item),...item}:item;
             const entry=built.get(o.id),{obj,door}=entry;
@@ -2860,8 +2873,8 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
-        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??globalThis.CityBuild?.floorAt(x,z),
+    return {addPitRoom,updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
+        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??globalThis.CityBuild?.floorAt(x,z)??pitFloor(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
             const a=venues.active;
