@@ -37,7 +37,7 @@ const Safety=typeof document==='undefined'?null:(()=>{
     const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n;};
     const get=k=>{try{return localStorage.getItem(k);}catch{return null;}};
     const put=(k,v)=>{try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch{}};
-    const account=()=>globalThis.Account||null;
+    const account=()=>typeof Account!=='undefined'?Account:null;   // const из account.js: в globalThis его нет
     const uid=()=>account()?.id||'';
     const say=text=>{if(typeof walkNotice==='function')walkNotice(text,'',5000);};
 
