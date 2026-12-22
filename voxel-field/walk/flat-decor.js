@@ -75,7 +75,13 @@ const FlatDecor=(()=>{
         document.body.append(bar);
         const tools=bar.children[0],tabs=bar.children[1],wares=bar.children[2];
         const svg=d=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+d+'</svg>';
-        function tool(cls,label,html,fn){const b=document.createElement('button');b.type='button';b.className=cls;b.innerHTML=html;b.setAttribute('aria-label',label);b.title=label;b.onclick=fn;tools.append(b);return b;}
+        function tool(cls,label,html,fn){const b=document.createElement('button');b.type='button';b.className=cls;b.innerHTML=html;b.setAttribute('aria-label',label);b.title=label;tools.append(b);
+            // Сразу после перетаскивания браузер может проглотить click: пальцу отвечаем на отпускание.
+            let down=null,done=-1e9;
+            b.onpointerdown=e=>{down=e.pointerType==='touch'?e.pointerId:null;};b.onpointercancel=()=>{down=null;};
+            b.onpointerup=e=>{if(e.pointerId!==down||b.disabled)return;down=null;done=performance.now();fn();};
+            b.onclick=()=>{if(performance.now()-done>400)fn();};
+            return b;}
         const turnB=tool('turn','Повернути',svg('<path d="M19 12a7 7 0 1 1-2.2-5.1"/><path d="M20 3v5h-5"/>'),()=>turn());
         const sellB=tool('sell','Прибрати',svg('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>')+'<b></b>',()=>remove());
         tool('done','Готово',svg('<path d="m4 12.5 5 5L20 6.5"/>'),()=>edit(false));
