@@ -147,7 +147,7 @@ function bankPlantPatch(world,earth,ground,chunks=null){
     // Both shores use the same world-space patches. Short stretches of
     // shingle, wet meadow and reeds continue across streaming boundaries.
     function shoreline(x,z,h){
-        if(bridgeKeep(x,z)>.28)return null;
+        if(bridgeKeep(x,z)>.28||globalThis.ForestCamp?.underBridge(x,z))return null;
         const pierNear=typeof fishingPierSpots!=='undefined'&&fishingPierSpots.find(q=>Math.abs(z-q.z)<2.7&&(x-3)*q.side>0);
         if(pierNear){
             // У мостков: на берегу чисто (проход), а на воде по бокам настила — кувшинки.

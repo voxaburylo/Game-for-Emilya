@@ -614,6 +614,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const grove=groveChunk?field.groveMask(x,z):0;
                 if(!grove&&n>14&&seed%3)continue;
                 const type=woodlandPlant(field,x,z,y,grove,seed);
+                if(type&&globalThis.ForestCamp?.clearing(x,z))continue;
                 if(!type)continue;
                 if(!patches.has(type))patches.set(type,[]);
                 patches.get(type).push({x,y,z,seed});
