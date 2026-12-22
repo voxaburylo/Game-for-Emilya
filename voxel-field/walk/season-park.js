@@ -300,11 +300,11 @@ function seasonStars(day,count=8){
         if(now==='winter'||now==='autumn'){
             const geo=new THREE.SphereGeometry(1,18,8,0,6.2832,0,Math.PI/2),p=geo.attributes.position;
             for(let i=0;i<p.count;i++){const x=p.getX(i),z=p.getZ(i),n=1+.09*Math.sin(x*7+z*3)+.07*Math.cos(z*8-x*4);p.setXYZ(i,x*n,p.getY(i)*n,z*n);}geo.computeVertexNormals();
-            const mat=ice?new THREE.MeshStandardMaterial({color:0xf3f7fc,roughness:1}):new THREE.MeshStandardMaterial({map:pic('models/ground-forest.webp',2),color:0x9c6a3a,roughness:1});
+            const mat=ice?new THREE.MeshStandardMaterial({color:0xf3f7fc,roughness:1}):new THREE.MeshStandardMaterial({map:pic('models/ground-forest.webp',2),color:0xb87a34,roughness:1});
             for(const h of heaps)h.mesh=mesh(geo,mat,h.u,.02,h.v);
             if(!ice){
                 // Осенняя куча вся в листьях: одна пачка листьев на кучу, приминается вместе с ней.
-                const leaf=new THREE.PlaneGeometry(.2,.2).rotateX(-Math.PI/2),leafMat=new THREE.MeshLambertMaterial({map:pic('garden/leaf-aspen.webp'),alphaTest:.45,side:THREE.DoubleSide});
+                const leaf=new THREE.PlaneGeometry(.36,.36).rotateX(-Math.PI/2),leafMat=new THREE.MeshLambertMaterial({map:pic('garden/leaf-aspen.webp'),alphaTest:.45,side:THREE.DoubleSide});
                 const N=mobile?110:240,k=new THREE.Object3D(),up=new THREE.Vector3(0,1,0),n=new THREE.Vector3(),c=new THREE.Color(),rnd=i=>{const x=Math.sin(i*127.1)*43758.5453;return x-Math.floor(x);};
                 for(const [j,h] of heaps.entries()){
                     const im=new THREE.InstancedMesh(leaf,leafMat,N);
@@ -329,7 +329,7 @@ function seasonStars(day,count=8){
         }else{
             slab(3.6,12,6.2,14.2);
             batch(new THREE.CylinderGeometry(.12,.14,.05,14),steel,heaps.map(h=>[h.u,.07,h.v]),false);
-            jets=batch(new THREE.CylinderGeometry(.075,.03,1,10,1,true).translate(0,.5,0),new THREE.MeshBasicMaterial({color:0xeaf8ff,transparent:true,opacity:.55,depthWrite:false,side:THREE.DoubleSide}),heaps.map(h=>[h.u,.08,h.v]),false);
+            jets=batch(new THREE.CylinderGeometry(.075,.03,1,10,1,true).translate(0,.5,0),new THREE.MeshBasicMaterial({color:0xeaf8ff,transparent:true,opacity:.4,depthWrite:false,side:THREE.DoubleSide}),heaps.map(h=>[h.u,.08,h.v]),false);
             jets.frustumCulled=false;jets.receiveShadow=false;
         }
         const size=h=>{if(!h.mesh||now==='spring')return;h.mesh.scale.set(h.s*(.8+.2*h.k),h.s*.62*h.k+.03,h.s*(.8+.2*h.k));};heaps.forEach(size);
@@ -381,7 +381,7 @@ function seasonStars(day,count=8){
             return new THREE.ExtrudeGeometry(s,{depth:.05,bevelEnabled:true,bevelSize:.012,bevelThickness:.026,bevelSegments:mobile?2:4,curveSegments:mobile?4:8}).translate(0,0,-.025).rotateY(Math.PI/2);
         })();
         const v3=new THREE.Vector3(),q1=new THREE.Quaternion(),q2=new THREE.Quaternion(),H1=.075;
-        // Конёк привязан к стопе и стоит под подошвой: место меряем в стойке.
+        // Конёк привязан к стопе и стоит под подошвой.
         function boots(actor){
             if(actor.seasonSkates)return actor.seasonSkates;
             actor.body.updateMatrixWorld(true);const s=actor.height/1.7,out=[];
@@ -392,12 +392,12 @@ function seasonStars(day,count=8){
                 const hold=new THREE.Mesh(holdGeo,ice?steel:rubber);hold.position.y=-.015;skate.add(hold);
                 if(ice){const b=new THREE.Mesh(bladeGeo,chrome);b.position.y=-.052;skate.add(b);}
                 else for(let i=0;i<4;i++){const w=new THREE.Mesh(wheelGeo,chrome);w.position.set(0,-.04,-.105+i*.07);skate.add(w);}
-                foot.getWorldPosition(v3);actor.body.worldToLocal(v3);
-                // Пятка сзади лодыжки, носок впереди: центр подошвы на 5 см дальше к носку (лицо жителя смотрит в −z тела).
-                v3.y=0;v3.z-=.055*s;actor.body.localToWorld(v3);
-                foot.worldToLocal(v3);skate.position.copy(v3);
-                foot.getWorldQuaternion(q1).invert();actor.body.getWorldQuaternion(q2);skate.quaternion.copy(q1.multiply(q2));
-                foot.getWorldScale(v3);skate.scale.setScalar(s/v3.x);
+                // Центр подошвы: под лодыжкой и на 5 см ближе к носку (лицо жителя смотрит в −z тела).
+                // Прямая стойка измерена один раз при загрузке, поэтому надеть можно и на бегу.
+                const rest=actor.rideFeet[side==='l'?0:1];q1.copy(rest.neutral).invert();
+                foot.getWorldScale(v3);const size=v3.x;
+                skate.position.set(0,-rest.sole,-.055*s).applyQuaternion(q1).divideScalar(size);
+                skate.quaternion.copy(q1);skate.scale.setScalar(s*1.06/size);
                 foot.add(skate);out.push(skate);
             }
             return actor.seasonSkates=out;
