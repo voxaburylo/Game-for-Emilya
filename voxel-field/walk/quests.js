@@ -313,6 +313,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
             else {family.coins+=16;ignoreCoins+=16;note+=' · подарок: ₵ 16';}
         }
         earth.touch();
+        globalThis.GameAudio?.cue?.(gift==='rod'?'item':'success');
         coinFly(coins);
         return note;
     }

@@ -462,6 +462,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         next(ok);
     }
     function next(ok){
+        globalThis.GameAudio?.cue?.(ok?'success':'error');
         quiz.res[quiz.i]=ok;if(ok)quiz.right++;
         if(view?.actor)view.actor.react?.(ok?'happy':'sad');
         view?.crew?.cheer(ok);

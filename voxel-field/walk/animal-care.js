@@ -214,6 +214,7 @@ html body #animal-panel .pics button{display:grid;justify-items:center;align-con
                 accept(){
                     if(feeding&&!spend(food)){message('Этой еды нет в рюкзаке.');return;}
                     message(feeding?wildlife.feed(a,food):wildlife.pet(a));
+                    globalThis.GameAudio?.cue?.(a.type==='husky'?'dog':feeding?'feed':'paw');
                 }
             }))close();
             return;

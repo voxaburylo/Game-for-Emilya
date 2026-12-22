@@ -678,6 +678,7 @@ ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</but
                         p.love=clamp(p.love+8);p.fun=clamp(p.fun+4);p.heart=now()+3e3;
                         p.doing='sit';p.until=now()+4e3;play(p,K.sit,{hold:K.sitAt});message('❤️ '+K.sounds[1]);
                     }
+                    globalThis.GameAudio?.cue?.(bowl?'feed':p.kind==='cat'?'cat':'dog');
                     dirty=true;
                 }
             }))closePanel();

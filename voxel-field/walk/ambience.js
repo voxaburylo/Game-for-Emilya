@@ -50,12 +50,14 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     function load(name){
         return fetch('sounds/'+name+'.mp3').then(r=>r.ok?r.arrayBuffer():Promise.reject(r.status))
             .then(data=>new Promise((ok,fail)=>audio.decodeAudioData(data,ok,fail)))
-            .then(buffer=>{buffers[name]=buffer;return buffer;}).catch(()=>null);
+            .catch(()=>null);
     }
     const tracks=new Map(),pending=new Map();
     let previousActivity=null;
     let sample={},nextPulse=0,timer=0,detail=1,previousCar=false,previousRoom='',lastCall=-1;
+    const retryAt=new Map();
     function bufferFor(name){
+        if(audio.currentTime<(retryAt.get(name)||0))return Promise.resolve(null);
         if(!pending.has(name)){
             let b;
             if(name.startsWith('pulse:')&&typeof exhaustBuffer==='function')
@@ -73,7 +75,15 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             }
             if(b)pending.set(name,Promise.resolve(b));
             else if(name.includes(':')||['noise','whine','squeal'].includes(name))return Promise.resolve(null);
-            else pending.set(name,load(name));
+            else{
+                const request=load(name).then(buffer=>{
+                    if(pending.get(name)!==request)return null;
+                    if(buffer){buffers[name]=buffer;retryAt.delete(name);}
+                    else{pending.delete(name);retryAt.set(name,audio.currentTime+15);}
+                    return buffer;
+                });
+                pending.set(name,request);
+            }
         }
         return pending.get(name);
     }
@@ -87,18 +97,31 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         return {gain,filter,stereo};
     }
     // One decoder per recording. Inactive loops fade away before being released.
+    function release(id,b){
+        b.src?.stop();b.gain.disconnect();b.stereo?.disconnect();tracks.delete(id);
+        if(id.startsWith('music-')){
+            pending.delete(id);delete buffers[id];
+        }
+    }
     function layer(id,name,level,freq,pan=0,rate=1){
+        const song=id.startsWith('music-');
         const fast=id.startsWith('exhaust:')||['engine','skid','rubber','intake','reverse'].includes(id);
         let b=tracks.get(id);
         const now=audio.currentTime;
-        if(level<.002&&!b)return;
+        if(!b&&(level<.002||now<(retryAt.get(name)||0)))return;
         if(!b){
             b=bus(freq,pan);tracks.set(id,b);b.gain.gain.value=0;
             bufferFor(name).then(buffer=>{
-                if(!buffer||tracks.get(id)!==b)return;
+                if(tracks.get(id)!==b)return;
+                if(!buffer){release(id,b);return;}
+                // Запізнілий файл не повинен раптово заграти на повну гучність.
+                const t=audio.currentTime;
+                b.gain.gain.cancelScheduledValues?.(t);
+                b.gain.gain.setValueAtTime(0,t);
+                b.gain.gain.setTargetAtTime(b.level,t,b.fade);
                 const s=b.src=audio.createBufferSource();
                 s.buffer=buffer;s.loop=true;s.playbackRate.value=b.rate;
-                s.connect(b.filter);s.start(audio.currentTime,Math.random()*buffer.duration);
+                s.connect(b.filter);s.start(audio.currentTime,song?0:Math.random()*buffer.duration);
             });
         }
         if(level<.002){
@@ -106,7 +129,9 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             b.since=now;
         }else b.since=null;
         b.rate=rate;
-        b.gain.gain.setTargetAtTime(level,now,fast?.035:.21);
+        b.level=level;
+        b.fade=fast?.035:song?(level?.65:.36):.23;
+        b.gain.gain.setTargetAtTime(level,now,b.fade);
         b.filter.frequency.setTargetAtTime(freq,now,fast?.045:.2);
         b.stereo?.pan.setTargetAtTime(pan,now,.16);
         b.src?.playbackRate.setTargetAtTime(rate,now,fast?.034:.09);
@@ -120,10 +145,91 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             s.connect(b.filter);s.start(at);
         });
     }
+    // Тиха зміна теми без завантаження цілої доби наперед.
+    let score='',wanted='',volume=0;
+    function music(){
+        if(!audio||muted)return;
+        const next=fx?.music?wanted:'';
+        if(score&&score!==next)layer(score,score,0,4200);
+        score=next;
+        if(score)layer(score,score,volume,4200);
+    }
+    fx?.attachSounds?.((...args)=>{
+        if(audio&&!muted&&!document.hidden)play(...args);
+    },music);
+    // Лише раз на кілька секунд шукаємо одне найближче джерело.
+    let nextAnimal=0;
+    function yard(state,p){
+        if(audio.currentTime<nextAnimal||sample.room||sample.night||sample.car||fx?.fishing)return;
+        nextAnimal=audio.currentTime+7+Math.random()*8;
+        let near,d=8;
+        for(const group of [state.hens,state.yard,state.pets]){
+            if(!group)continue;
+            for(const a of group){
+                if(a.lost||a.sick||a.doing==='sleep'||a.model?.visible===false)continue;
+                const distance=Math.hypot(a.x-p.x,a.z-p.z);
+                if(distance<d){d=distance;near=a;}
+            }
+        }
+        if(!near)return;
+        const axis=sample.axis;
+        const pan=axis?Math.max(-.68,Math.min(.68,((near.x-p.x)*axis[0]+(near.z-p.z)*axis[2])/Math.max(d,2))):0;
+        const pet=near.kind==='dog'||near.kind==='cat';
+        if(pet&&near.doing!=='eat'&&near.doing!=='look'&&near.doing!=='sit')return;
+        play(pet?(near.kind==='dog'?'dog':'purr'):'hen',.094*(1-d/8),.91+Math.random()*.1,pan);
+    }
+    let nextDetail=0,nextDrop=0;
+    function household(activity,room,rain,night){
+        const now=audio.currentTime;
+        const wash=activity==='wash',bath=activity==='bath',water=activity==='water';
+        const shower=activity==='shower',cooking=activity==='cook';
+        layer('sink','basin',wash?.185:0,3700,0,.91);
+        layer('tap','spray',shower?.221:bath?.147:water?.135:0,shower?4200:2650,0,shower?1.07:water?.81:.69);
+        layer('stove','noise',cooking?.064:0,4100);
+        layer('fan','motor',activity==='microwave'?.076:activity==='fridge'?.043:room==='shop'?.03:0,470,0,.74);
+        layer('screen','avenue',activity==='tv'?.068:0,1180,0,1.15);
+        const home=room==='home'||room==='apartment';
+        layer('room','wind-loop',home?(night?.066:.036):0,night?480:680,0,.56);
+        if(home&&rain>.16&&now>=nextDrop){
+            play('drop',.043,.7+Math.random()*.4,Math.random()-.5);
+            nextDrop=now+1.1+Math.random()*2.4;
+        }
+        if(activity!==previousActivity){
+            if(previousActivity==='read')play('book',.102,.92);
+            if(previousActivity==='bath')play('drain',.118,.94);
+            if(previousActivity==='wash')play('drop',.084,.85);
+            if(activity==='fridge'||previousActivity==='fridge')
+                play('latch',.17,activity==='fridge'?1.23:.81,0,0,2400);
+            if(activity==='eat'||activity==='drink')play('cups',.113,activity==='drink'?1.13:.93);
+            if(activity==='drink')fx?.burst(364,750,.14,.035,{delay:.28});
+            if(activity==='shake')fx?.burst(2280,720,.55,.13,{type:'noise',attack:.065});
+            if(cooking)play('pot',.123,.84,0,0,3300);
+            if(['sit','nap','sleep','mirror','pick','plant'].includes(activity))
+                play('linen',.137,activity==='plant'?.7:activity==='pick'?1.19:.94);
+            if(['tv','switch','microwave'].includes(activity))play('click',.13,.88);
+            if(activity==='play')fx?.placement?.(true);
+            if(activity==='plant')fx?.burst(1340,410,.27,.081,{type:'noise',delay:.23});
+            previousActivity=activity;nextDetail=now;
+        }
+        if(now<nextDetail)return;
+        nextDetail=now+3+Math.random()*2;
+        if(activity==='read')play('page',.19,.91+Math.random()*.15);
+        if(activity==='computer'){
+            for(let i=0;i<3;i++)play('click',.066,1.23+Math.random()*.32,0,i*.135,2200);
+            nextDetail=now+1.2+Math.random()*1.6;
+        }
+        if(activity==='warm'){
+            fx?.burst(1240,380,.18,.068,{type:'noise'});
+            fx?.burst(790,250,.29,.05,{type:'noise',delay:.19});
+            nextDetail=now+.42+Math.random()*.97;
+        }
+        if(cooking)play('cups',.082,.82,0,.65);
+        if(home&&night&&!activity)play('click',.041,.59,0,0,1150);
+    }
     function mix(p,wet){
         for(const [id,b] of tracks){
             if(b.since==null||audio.currentTime-b.since<1.65)continue;
-            b.src?.stop();b.gain.disconnect();b.stereo?.disconnect();tracks.delete(id);
+            release(id,b);
         }
         const state=environment(p);
         sample=acousticScene(p,ground,riverLevel,state,typeof cityPlan==='undefined'?null:cityPlan);
@@ -135,18 +241,14 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             rain:fishing.rain?.68:0,leaves:fishing.rain?.69:.32,outdoors:1,zone:'fishing'});
         const {room,car,outdoors,water,waterPan,fountain,fountainPan,night,rain,street,leaves}=sample;
         const activity=fishing?null:state.activity;
-        const washing=activity==='shower'||activity==='bath',watering=activity==='water';
-        layer('tap','spray',washing?.24:watering?.13:0,washing?4300:2550,0,watering?.81:1.07);
-        layer('stove','noise',activity==='cook'?.071:0,5250);
-        if(activity!==previousActivity){
-            if(activity==='fridge'||previousActivity==='fridge')
-                play('latch',.18,activity==='fridge'?1.23:.81,0,0,2400);
-            if(activity==='eat'||activity==='drink'||activity==='cook')
-                play('cups',.113,activity==='drink'?1.13:.93);
-            if(activity==='drink')fx?.burst(364,750,.14,.035,{delay:.28});
-            if(activity==='shake')fx?.burst(2280,720,.55,.13,{type:'noise',attack:.065});
-            previousActivity=activity;
-        }
+        yard(state,p);
+        household(activity,room,rain,night);
+        const evening=state.minute>=990;
+        const lesson=document.getElementById?.('school')?.open;
+        wanted=lesson||night||state.minute==null||activity==='sleep'||activity==='nap'||activity==='tv'?'':
+            winter?'music-winter':evening?'music-evening':'music-morning';
+        volume=car||fishing?.054:room?.083:.098;
+        music();
         if(state.treating&&audio.currentTime>=nextPulse){
             const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
             o.frequency.value=740;
@@ -161,17 +263,19 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         layer('river','river-loop',winter&&!fishing?0:(.35*water*water+(wet?.075:0))*outdoors,
             glass?580:780+2520*water,waterPan);
         layer('spray','spray',.3*fountain*fountain*outdoors,glass?950:6150,fountainPan);
-        layer('canopy','wind-loop',.17*leaves*outdoors*gust,800+leaves*3450,0,.85+.32*leaves);
+        // Навіть у штиль під кронами залишається тихий шелест.
+        const canopy=leaves+.29*sample.trees*(1-leaves)*(winter?.22:1);
+        layer('canopy','wind-loop',.17*canopy*outdoors*gust,800+canopy*3450,0,.85+.32*canopy);
         layer('rain','shower',drops*(glass?.112:.236),glass?1250:5750,0,.86+.2*drops);
         layer('street','avenue',street*(night?.038:.114)*outdoors,glass?490:1550);
         layer('snow','wind-loop',state.snowing&&!fishing?.078*gust*outdoors:0,1050,0,.63);
         if(room!==previousRoom){
             if(room==='shop'||room==='bakery')play('bell',.11,room==='shop'?1:.87);
-            else if(room||previousRoom)play('latch',.17,room?1.15:.92);
+            else if(room||previousRoom)play(room?'door-in':'door-out',.166,room?1.03:.95,0,0,3500);
             detail=1+Math.random()*2;previousRoom=room;
         }
         if(!!car!==previousCar){
-            play('latch',.45,car?.95:1.07,0,.65);
+            play('latch',.24,car?.95:1.07,0,.65);
             previousCar=!!car;
         }
     }
@@ -257,7 +361,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         }
         master=audio.createGain();master.gain.value=muted?0:.8;
         master.connect(fx?.output||audio.destination);
-        for(const name of Object.keys(stepSets))bufferFor('steps-'+name);
+
     }
     if(!fx){
         window.addEventListener('pointerdown',start,{passive:true});
@@ -327,12 +431,25 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         }
         return 'grass';
     }
+    let stepRequest=0;
     function footstep(p,wet,pace){
+        const floor=surfaceAt(p.x,p.z);
+        const snow=!wet&&!sample.room&&sample.snow>.24&&['grass','gravel','dirt'].includes(floor);
+        const kind=snow?'gravel':sample.room&&sample.room!=='home'?
+            (['cafe','bakery','apartment'].includes(sample.room)?'wood':'stone'):floor;
+        const name=wet?'river-loop':'steps-'+kind;
+        const ticket=++stepRequest,t=audio.currentTime;
+        if(buffers[name])return playStep(wet,pace,kind,snow);
+        bufferFor(name).then(clip=>{
+            if(!clip||ticket!==stepRequest||muted||document.hidden||carState()||fx?.fishing||audio.currentTime-t>.25)return;
+            playStep(wet,pace,kind,snow);
+        });
+    }
+    function playStep(wet,pace,set,snow){
         const t=audio.currentTime;stepSide=-stepSide;
         const out=audio.createGain(),pan=audio.createStereoPanner?audio.createStereoPanner():null;
         if(pan){pan.pan.value=stepSide*.12;out.connect(pan).connect(master);}else out.connect(master);
         const run=Math.min(1.25,.8+pace*.15);
-        if(wet)bufferFor('river-loop');
         if(wet&&buffers['river-loop']){
             // Wading: a short slosh cut from the stream recording.
             const src=audio.createBufferSource();src.buffer=buffers['river-loop'];src.playbackRate.value=.85+Math.random()*.3;
@@ -341,13 +458,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             src.connect(f).connect(g).connect(out);src.start(t,1+Math.random()*(src.buffer.duration-3),.42);
             return;
         }
-        const floor=surfaceAt(p.x,p.z);
-        const snow=!sample.room&&sample.snow>.24&&['grass','gravel','dirt'].includes(floor);
-        const kind=snow?'gravel':sample.room&&sample.room!=='home'?
-            (['cafe','bakery','apartment'].includes(sample.room)?'wood':'stone'):floor;
-        const buffer=buffers['steps-'+kind]||buffers['steps-grass'];
-        if(!buffer)return;
-        const set=buffers['steps-'+kind]?kind:'grass',lens=stepSets[set],tone=stepTone[set];
+        const buffer=buffers['steps-'+set],lens=stepSets[set],tone=stepTone[set];
         let i=Math.floor(Math.random()*lens.length);
         if(set+i===lastStep)i=(i+1)%lens.length;lastStep=set+i;
         const src=audio.createBufferSource();src.buffer=buffer;src.playbackRate.value=.93+Math.random()*.12;
@@ -438,8 +549,9 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             if(!muted&&!audio)start();
             if(master)master.gain.setTargetAtTime(muted?0:.8,audio.currentTime,.05);
             if(muted){
-                for(const b of tracks.values())b.src?.stop(audio.currentTime+.08);
-                tracks.clear();gearbox?.reset();engine=null;lastHit=undefined;
+                stepRequest++;
+                for(const [id,b] of tracks)release(id,b);
+                score='';gearbox?.reset();engine=null;lastHit=undefined;
             }
             timer=0;motorTimer=.04;airTime=0;
         }
@@ -459,6 +571,8 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         if(detail<=0){
             detail=5+Math.random()*9;
             if(room==='cafe'||room==='bakery')play('cups',.16,room==='bakery'?.77:.97+Math.random()*.17,Math.random()-.5);
+            else if(room==='post'||room==='office')play('page',.089,.81,.18);
+            else if(room==='shop')play('click',.063,.77,-.24);
             else if(!room&&!car&&!rain&&night&&!street&&sample.snow<.1)call('cricket',.7,Math.random()*1.6-.8);
             else if(!room&&!car&&!rain&&!night&&trees>.2&&audio.currentTime-lastCall>4){
                 call(Math.random()<.6?'sparrow':'starling',.45,Math.random()*1.6-.8);

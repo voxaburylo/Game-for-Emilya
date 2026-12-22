@@ -81,7 +81,7 @@ globalThis.GameAudio=(()=>{
     document.addEventListener('click',e=>{
         if(!ctx||!e.isTrusted||!enabled()||ctx.currentTime-lastTap<.09)return;
         const button=e.target.closest?.('dialog button,.life-card button');
-        if(!button||button.disabled||button.id==='life-sound')return;
+        if(!button||button.disabled||button.id==='life-sound'||button.id==='life-music')return;
         lastTap=ctx.currentTime;
         burst(730,390,.054,.024);
         burst(1960,970,.032,.017,{type:'noise'});
@@ -91,5 +91,51 @@ globalThis.GameAudio=(()=>{
         burst(furniture?780:1730,306,.146,.119,{type:'noise'});
         if(!furniture)burst(264,130,.14,.061,{delay:.126,type:'triangle'});
     }
-    return {wake,sync,enabled,burst,grain,placement,fishing:null,get context(){return ctx;},get output(){return master;}};
+    // Музика має власну настройку. Загальний вимикач заглушає весь мікс.
+    let music=true,playClip,refreshMusic;
+    try{music=localStorage.getItem('riverside.music')!=='false';}catch{}
+    const tile=document.getElementById?.('life-music');
+    function showMusic(){
+        tile?.setAttribute('aria-pressed',String(music));
+    }
+    function setMusic(on){
+        music=!!on;
+        try{localStorage.setItem('riverside.music',String(music));}catch{}
+        showMusic();
+        refreshMusic?.();
+    }
+    if(tile){showMusic();tile.onclick=()=>setMusic(!music);}
+
+    // Результат визначає сама дія, а не текст повідомлення чи натискання.
+    const notes={success:[392,523.25],error:[349.23,293.66],item:[392,493.88,659.25]};
+    const clips={dog:['dog',.119,.87],cat:['purr',.168,1],hen:['hen',.104,.93],
+        paw:['linen',.139,.78],feed:['page',.15,.81],light:['click',.127,1],
+        earn:['coins',.165,1.06],spend:['coins',.135,.82],flush:['flush',.113,.94]};
+    let lastResult=-1,lastCash=-1,lastClip=-1;
+    function cue(kind){
+        if(!ctx||!enabled()||ctx.state==='closed')return;
+        const now=ctx.currentTime;
+        if(Object.hasOwn(notes,kind)){
+            if(now-lastResult<.35)return;
+            lastResult=now;
+            notes[kind].forEach((hz,i)=>burst(hz,hz,kind==='error'?.29:.42,
+                kind==='error'?.041:.048,{delay:i*.125,attack:.023}));
+        }else if(Object.hasOwn(clips,kind)){
+            if(kind==='earn'||kind==='spend'){
+                if(now-lastCash<.42)return;
+                lastCash=now;
+            }else{
+                if(now-lastClip<.16)return;
+                lastClip=now;
+            }
+            playClip?.(...clips[kind]);
+        }
+    }
+    window.addEventListener('skill-levelup',()=>cue('success'));
+    window.addEventListener('riverside:joy',()=>cue('success'));
+    window.addEventListener('walk:act',({detail:d})=>{
+        if(d?.act==='toilet'&&d.phase==='end'&&d.completed)cue('flush');
+    });
+    function attachSounds(play,musicChanged){playClip=play;refreshMusic=musicChanged;}
+    return {cue,attachSounds,setMusic,get music(){return music;},wake,sync,enabled,burst,grain,placement,fishing:null,get context(){return ctx;},get output(){return master;}};
 })();

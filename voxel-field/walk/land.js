@@ -797,16 +797,18 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
     async function buyFrom(l,id,price){
         if(buying)return;
         const o=others[l.id];if(!o?.stock[id])return;
-        if(earth.family.coins<price){message?.('Не хватает монет.');return;}
+        if(earth.family.coins<price){globalThis.GameAudio?.cue?.('error');message?.('Не хватает монет.');return;}
         buying=true;render();
         try{
             const r=await net.buy(l.id,id,price);
             if(!r.serverPaid&&!earth.pay(r.price))earth.family.coins=Math.max(0,earth.family.coins-r.price);
             toBag(id,1);
+            globalThis.GameAudio?.cue?.('item');
             if(r.shop)others[l.id]={...o,stock:r.shop.stock,prices:r.shop.prices,level:r.shop.level};
             showGoods();
             message?.(goodIcon(id)+' +1 · −₵ '+r.price);
         }catch(e){
+            globalThis.GameAudio?.cue?.('error');
             message?.(/закончил/.test(e.message)?'Этот товар уже раскупили.':/цена/.test(e.message)?'Цена изменилась, посмотри ещё раз.':'Не получилось купить: '+e.message);
             sync();
         }finally{buying=false;render();}
