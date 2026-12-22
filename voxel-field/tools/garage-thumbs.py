@@ -143,7 +143,7 @@ with sync_playwright() as pw:
     ev("()=>g.resident.position.set(-22.6,g.resident.position.y,-3)")
     for i in range(60):
         frames(5)
-        if ev("()=>['offroad-0','offroad-1','offroad-2'].every(k=>g.city.cars.some(c=>c.key===k))"):break
+        if ev("()=>['offroad-0','offroad-1','offroad-2','offroad-3','offroad-4','offroad-5','offroad-6'].every(k=>g.city.cars.some(c=>c.key===k))"):break
     p.wait_for_timeout(3000);frames(5)
     for i in range(60):
         if ev("()=>['tractor','jcb'].every(k=>g.tractor.objects[k]?.userData.ready)"):break

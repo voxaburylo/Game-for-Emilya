@@ -29,6 +29,8 @@ function triangles(mesh,f,pick=()=>true,kit=false){
     });
     return {p:Float32Array.from(out),mats};
 }
+// factoryAirfoil, factoryHood, factoryPipes: parts a car comes with. Ours replace them (car-style.js), so they are not the body.
+const extraOf=o=>{for(let q=o;q;q=q.parent)if(q.name.startsWith('factory'))return true;return false;};
 const wheelOf=o=>{for(let q=o;q;q=q.parent)if(q.name.startsWith('wheel'))return true;return false;};
 // Nearest hit of a ray. Bounds along two axes are checked first, which is enough at this size.
 function caster({p,mats}){
@@ -60,7 +62,7 @@ const STEPS=12,ROWS=[0,.06,.12,.18];   // samples of a bumper outline: along the
 
 async function measure(model,old={}){
     const mesh=await open(model),spec=c.carSpec({model}),f=spec.flip?-1:1;
-    const all=triangles(mesh,f,o=>!wheelOf(o)),ray=caster(all),box=[9,9,9,-9,-9,-9];
+    const all=triangles(mesh,f,o=>!wheelOf(o)&&!extraOf(o)),ray=caster(all),box=[9,9,9,-9,-9,-9];
     for(let i=0;i<all.p.length;i++){box[i%3]=Math.min(box[i%3],all.p[i]);box[3+i%3]=Math.max(box[3+i%3],all.p[i]);}
     const wheels=mesh.children.filter(m=>m.name.startsWith('wheel')).map(m=>{const b=new T.Box3().setFromObject(m),q=b.getCenter(new T.Vector3());
         return {x:Math.abs(q.x),z:q.z*f,r:(b.max.y-b.min.y)/2,half:(b.max.x-b.min.x)/2,front:m.name.includes('F')};});
@@ -77,6 +79,8 @@ async function measure(model,old={}){
         const track=Math.max(...wheels.map(w=>w.x+w.half)),low=y0;
         while(y0<low+.3&&Math.min(ahead(track*.62,y0+.02),ahead(-track*.62,y0+.02))<far-.33)y0+=.01;
         if(y0>=low+.3)y0=low;
+        // The skirt of a sports car almost touches the road. A part there would drag, an exhaust too.
+        y0=Math.max(y0,s>0?.18:.27);
         // Where the body side starts again in front of the wheel.
         let end=axle+R*.8;for(;end<far-.05;end+=.01){const h=ray([2.2,y0+.08,s*end],[-1,0,0]);if(h&&Math.abs(h.x)>track-.22)break;}
         end=Math.max(end>=far-.05?0:end+.015,axle+R*1.13+.03);if(process.env.DEBUG)console.log({s,axle,R,track,y0,far,end});
@@ -120,6 +124,7 @@ async function measure(model,old={}){
         let x=.36;for(let q=.36;q<.60;q+=.02){const a=down(q-.05,-z),b=down(q+.05,-z);if(!a||!b||Math.abs(a.y-b.y)>.016)break;x=q;}
         deck={z,x:Math.min(x,.50)};
     }
+    if(old.feet)deck={z:old.feet[0],x:old.feet[1]};   // hand-set place of the spoiler
     const at=(x,z)=>{const h=[down(x,z),down(-x,z)].filter(Boolean).map(q=>q.y);return h.length?h.reduce((a,b)=>a+b)/h.length:top;};
     const sx=bed?.03:.06,sz=.08,y=at(deck.x,-deck.z);
     const slope=[(at(deck.x,-deck.z+sz)-at(deck.x,-deck.z-sz))/(2*sz),(at(deck.x+sx,-deck.z)-at(deck.x-sx,-deck.z))/(2*sx)];
@@ -171,14 +176,14 @@ function read(){
     const src=fs.readFileSync(path.join(walk,'car-style.js'),'utf8'),a=src.indexOf(START),b=src.indexOf(END);
     return {src,a,b,table:a<0?{}:vm.runInNewContext('({'+src.slice(a+START.length,b)+'})')};
 }
-module.exports={open,triangles,caster,measure,wheelOf,row,read,STEPS,ROWS,T,c};
+module.exports={extraOf,open,triangles,caster,measure,wheelOf,row,read,STEPS,ROWS,T,c};
 if(require.main===module)(async()=>{
     const write=process.argv.includes('--write'),names=process.argv.slice(2).filter(s=>!s.startsWith('--'));
     const models=names.length?names:Object.keys(c.carSpecs),{src,a,b,table}=read();
     for(const m of models){
         const old=table[m]||{},now=await measure(m,old);
         // Values that only an eye can judge stay as they are; a new car gets the guess.
-        const keep=Object.fromEntries(['belt','seat','stock','shell'].filter(k=>old[k]!==undefined).map(k=>[k,old[k]]));
+        const keep=Object.fromEntries(['belt','seat','stock','shell','feet'].filter(k=>old[k]!==undefined).map(k=>[k,old[k]]));
         for(const k of ['front','back'])if(old[k]?.plate)now[k]={y:now[k].y,plate:old[k].plate,rows:now[k].rows};
         table[m]={...now,...keep};
         if(!write)console.log(row(m,table[m]));else console.log(m,'measured');

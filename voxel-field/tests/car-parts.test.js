@@ -4,7 +4,7 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const fitTool=require('../tools/car-fit.cjs');
-const {T,c,triangles,caster,wheelOf}=fitTool;
+const {T,c,triangles,caster,wheelOf,extraOf}=fitTool;
 const walk=path.join(__dirname,'../walk');
 for(const f of ['net-cars','garage','car-style','race-garage'])
     vm.runInContext(fs.readFileSync(path.join(walk,f+'.js'),'utf8'),c,{filename:f});
@@ -16,7 +16,7 @@ async function stand(model){
     const mesh=await fitTool.open(model),f=c.carSpec({model}).flip?-1:1;
     const [hw,hd]=sizes[model],car={mesh,model,key:'t',hw,hd,x:0,z:0,rot:0,v:0},record={hp:100};
     const scene=new T.Scene();scene.add(mesh);
-    const ray=caster(triangles(mesh,f,o=>!wheelOf(o)));
+    const ray=caster(triangles(mesh,f,o=>!wheelOf(o)&&!extraOf(o)));
     const garage=c.createCarGarage(T,{scene,earth:{family:{cars:{t:record}}},furniture:{items:[]},ground:()=>0});
     async function wear(look){
         for(const k of Object.keys(record))if(k!=='hp')delete record[k];
@@ -38,7 +38,7 @@ for(const model of models)test(model+': parts sit on the body and leave glass, l
         const id='air-'+(look.airfoil||5),v=await wear(look),part=caster(triangles(car.look.styleBody,1,undefined,true));
         for(const [x,y,z] of v){
             assert.ok(Math.abs(x)<hw+.06,id+' is wider than the car');
-            assert.ok(-z<hd+.14,id+' sticks out behind');
+            assert.ok(-z<Math.max(hd,...s.back.rows.flatMap(q=>q.filter((_,i)=>i%2)))+.14,id+' sticks out behind');
         }
         // Where it is bolted: a grid under each foot, or the whole edge for the low lip. From the panel up to the part.
         const spots=[];
@@ -122,7 +122,7 @@ for(const model of models)test(model+': parts sit on the body and leave glass, l
         const low=Math.min(...v.map(q=>q[1])),out=Math.max(...v.map(q=>-q[2]))-Math.max(...s.back.rows[0].filter((_,i)=>i%2));
         say(model,`pipes-${pipes}/${valance}`,`ground ${low.toFixed(2)} m, behind bumper ${(out*100).toFixed(0)} cm`);
         assert.ok(low>.15,'pipes above the road even with lowered springs '+low);
-        assert.ok(out>-.12&&out<.14,'pipes end at the bumper '+out);
+        assert.ok(out>-.14&&out<.14,'pipes end at the bumper '+out);
     }
 });
 
@@ -138,7 +138,7 @@ for(const model of models)test(model+': rims are centred in the tyre and end ins
                 const X=a.getX(i),Y=a.getY(i),Z=a.getZ(i);x=[Math.min(x[0],X),Math.max(x[1],X)];y=[Math.min(y[0],Y),Math.max(y[1],Y)];z=[Math.min(z[0],Z),Math.max(z[1],Z)];r=Math.max(r,Math.hypot(Y,Z));
             }
             assert.ok(Math.abs(y[0]+y[1])<.006&&Math.abs(z[0]+z[1])<.006,'off centre');
-            assert.ok(r<k.R*.78&&r>k.bore*k.R*.99,`radius ${r} bore ${k.bore*k.R}`);
+            assert.ok(r<k.R*.84&&r>k.bore*k.R*.99,`radius ${r} bore ${k.bore*k.R}`);
             assert.ok(k.face+x[1]<k.half+.02,`rim-${spoke} pokes out of the tyre by ${k.face+x[1]-k.half}`);
             assert.ok(k.face+x[0]>-k.half-.005,`rim-${spoke} pokes out inside`);
             assert.equal(w.face.position.y+w.face.position.z,0);

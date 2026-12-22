@@ -132,7 +132,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const paintRef={hatchback:.09,Hybrid:.7,suv:.55};
     const texLoader=new T.TextureLoader(),masks={};
     const mask=model=>masks[model]??=(()=>{const t=texLoader.load('city/cars/'+model+'-paint.webp');t.flipY=false;return t;})();
-    const bodyNames=['Hybrid','Hatchback','SUV_Body','kuzov','RaptorM_CarPaint_Max1','CarPaint1'],wheelNames=['Wheels3','SUV_Wheels','disk','RaptorM_Rim_Main_Max_002'];
+    const bodyNames=['Hybrid','Hatchback','SUV_Body','kuzov','RaptorM_CarPaint_Max1','CarPaint1','CarPaint'],wheelNames=['Rim','Wheels3','SUV_Wheels','disk','RaptorM_Rim_Main_Max_002'];
     let open=false,current=null,tab='fix',working=0,ui=null,dash=null,picking='';
     // Примерка (D3): платная деталь сначала ставится на машину бесплатно. Зелёная галочка — купить,
     // красный крестик — машина возвращается как была. trial = {what, price, r0 (запись до примерки), before (полоски до)}.
@@ -240,7 +240,8 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             if(w.brake?.userData.real&&!r.spoke){c.mesh.remove(w.brake);w.brake=null;}   // настоящий суппорт за сквозными спицами (car-style.js)
             caliper(c,w,brakes,!!race&&w.m.isMesh);
         }
-        const rise=wheels[0].baseR*(k-1)+liftRise[lift];
+        // У спорткаров арки вплотную к колесу: под большие шины кузов поднимается сильнее, иначе шина лезет в крыло.
+        const rise=wheels[0].baseR*(k-1)*(carSpec(c).tight?2.1:1)+liftRise[lift];
         if(Math.abs(rise-(look.rise||0))>1e-4){
             const d=rise-(look.rise||0);look.rise=rise;
             const skip=new Set([look.neon,...wheels.map(w=>w.pivot),...wheels.map(w=>w.brake)]);
@@ -1080,7 +1081,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
     // фотостудией tools/garage-thumbs, трактор/JCB/самосвал — farm-<машина>). Какие снимки есть — garage-thumbs/index.json;
     // нет снимка (новая машина ещё не снята) — прежний рисунок.
     let thumbIndex=null;
-    const thumbModels=new Set(['hatchback','Hybrid','suv','niva','canyon','raptor','farm-tractor','farm-jcb','farm-tipper']);
+    const thumbModels=new Set(['hatchback','Hybrid','suv','niva','canyon','raptor','zhiguli','muscle','coupe','supercar','farm-tractor','farm-jcb','farm-tipper']);
     if(typeof fetch==='function')fetch('garage-thumbs/index.json?v=3').then(r=>r.ok?r.json():null).then(j=>{if(j){thumbIndex=j;tabModel=undefined;if(open)render();}}).catch(()=>{});
     const hasPics=c=>!!c&&(thumbIndex?!!thumbIndex[c.model]:thumbModels.has(c.model));
     const hasPic=(model,id)=>thumbIndex?!!thumbIndex[model]?.includes(id):thumbModels.has(model);

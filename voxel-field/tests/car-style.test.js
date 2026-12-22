@@ -93,7 +93,7 @@ for(const model of models)test(model+' mounts on body and hubs, follows suspensi
     const spec=style.fit[model],f=c.carSpec(car).flip?-1:1;
     const base=[];
     mesh.updateMatrixWorld(true);
-    mesh.traverse(o=>{if(o.isMesh&&o.material.name&&!wheels.some(w=>w.pivot.getObjectById(o.id)))base.push(o);});
+    mesh.traverse(o=>{if(o.isMesh&&o.material.name&&!o.name.startsWith('factory')&&!wheels.some(w=>w.pivot.getObjectById(o.id)))base.push(o);});
     function surface(x,z){
         const ray=new T.Raycaster(new T.Vector3(x,4,z*f),new T.Vector3(0,-1,0));
         return ray.intersectObjects(base,false)[0].point.y;
