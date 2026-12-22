@@ -46,6 +46,7 @@ function exhaustBuffer(ctx,model){
     const impulses={
         hatchback:[1,.85,.94,.81],Hybrid:[.78,.76,.8,.79],niva:[1,.72,.92,.8],
         suv:[1,.75,.86,.92,.74,.88],
+        zhiguli:[1,.79,.9,.84],muscle:[1,.7,.9,.62,.98,.74,.84,.66],coupe:[1,.88,.95,.9,.97,.86],supercar:[1,.93,.98,.95,1,.92,.97,.94],
         tractor:[1,.69,.85,.63],jcb:[1,.73,.93,.65],tipper:[1,.69,.94,.82,.78,.92]
     };
     const order=impulses[model]||impulses.hatchback;

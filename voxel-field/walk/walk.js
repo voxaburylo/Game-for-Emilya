@@ -1967,7 +1967,7 @@ ${bedLight('terrainPoint.y')}
         e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();
     },true);
     document.addEventListener('keydown',e=>{
-        if(e.key==='Escape'&&panelOpen()){e.preventDefault();e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();}
+        if(e.key==='Escape'&&panelOpen()&&!document.querySelector('dialog[open]')){e.preventDefault();e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();}
     },true);
     // Wall view, as in a house builder: walls up, cutaway (the walls between the camera
     // and a room are lowered) or all walls down.
@@ -2737,6 +2737,9 @@ ${bedLight('terrainPoint.y')}
         // Правая и средняя кнопки мыши только крутят камеру, меню у вещей не открывают.
         look={x:e.clientX,y:e.clientY,moved:0,cameraOnly:!!(input.forward||input.right)||e.pointerType==='mouse'&&e.button>0};
         if(garden.enabled&&!camPan){
+            // «Снести комнату» просит убрать мебель: касание самой вещи выбирает её (продать, переставить).
+            const thing=garden.wrecking&&furniture.pick(pointerRay(e).ray);
+            if(thing){look.thing=thing;return;}
             let point=fieldPoint(e);
             const grip=wallGrip(e,point);if(grip){point=grip.point;if(point.grip)look.gripY=grip.y;}
             if(!point||garden.begin(point)===false){look=null;movePlotBadge(e);return;}
@@ -2791,6 +2794,7 @@ ${bedLight('terrainPoint.y')}
             return;
         }
         if(look.dev){look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;cityDev.move(e,fieldPoint(e));return;}
+        if(look.thing)return;
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         if(look.plot){
             if(!garden.selection||garden.selection!==look.selection)return;
@@ -2811,6 +2815,7 @@ ${bedLight('terrainPoint.y')}
     function lookUp(e){
         if(!look)return;
         if(look.cam){look=null;return;}
+        if(look.thing){const {thing,x,y}=look;look=null;if(Math.hypot(e.clientX-x,e.clientY-y)<9){garden.cancel();furniture.select(thing);}return;}
         if(look.flat){look.flat.release();look=null;return;}
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
         if(look.furn){
