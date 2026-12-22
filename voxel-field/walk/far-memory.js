@@ -62,7 +62,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
         r.items.add(item);
     }
     function texture(t,d){
-        if(!t?.isTexture||t.isRenderTargetTexture||t.isVideoTexture||t.isFramebufferTexture||t.isCubeTexture||!t.image)return;
+        if(!t?.isTexture||t.isRenderTargetTexture||t.isVideoTexture||t.isFramebufferTexture||t.isCubeTexture||t.isDataArrayTexture||!t.image)return;
         const g=release?.group?.(t);
         note(g||t.source,d,t);
     }
@@ -106,7 +106,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
         const near=packed?limit.fog+LEAD:limit.sight,out=packed?near+GAP:near+EDGE;
         if(r.d<near||r.pinned){
             r.far=0;
-            if(r.out&&!r.queued){r.queued=true;queue.push(r);}
+            if(r.out&&!r.queued&&!(r.wait>last)){r.queued=true;queue.push(r);}
             return;
         }
         if(r.d<out){r.far=0;return;}
@@ -138,7 +138,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
         r.out=false;stats.returned++;
         if(!release?.is?.(r.key)){upload(r);return;}
         growing++;
-        release.grow(r.key).then(()=>upload(r)).catch(()=>{r.out=true;}).finally(()=>{growing--;});
+        release.grow(r.key).then(()=>upload(r)).catch(()=>{r.out=true;r.wait=now()+3000;}).finally(()=>{growing--;});
     }
     function update(p){
         if(stopped)return;

@@ -7,8 +7,10 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const THREE=require('../walk/three.min.js');
 
-function setup(){
-    const timers=[];
+async function until(ok){for(let i=0;i<200&&!ok();i++)await new Promise(r=>setTimeout(r,5));}
+
+function setup(fetch){
+    const timers=[],asked=[];
     let created=0;
     class KTX2Loader{
         _createTexture(buffer){
@@ -20,12 +22,17 @@ function setup(){
             return Promise.resolve(texture);
         }
     }
-    const T={...THREE,KTX2Loader};
+    class FileLoader{
+        setPath(){} setCrossOrigin(){} setResponseType(){} setWithCredentials(){}
+        load(url,ok){asked.push('load '+url);ok(new Uint8Array([9,8,7,6,5,4,3,2,1,1,2,3,4,5,6,7]).buffer);}
+    }
+    const T={...THREE,KTX2Loader,FileLoader};
     T.Texture=THREE.Texture;
     const ctx=vm.createContext({THREE:T,WeakRef,localStorage:{getItem:()=>null},
-        setTimeout:(fn)=>{timers.push(fn);return timers.length;},ArrayBuffer,Uint8Array,Promise});
+        setTimeout:(fn)=>{timers.push(fn);return timers.length;},ArrayBuffer,Uint8Array,Promise,Blob,Error,
+        fetch:url=>{asked.push('fetch '+url);return fetch(url);}});
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/texture-release.js'),'utf8'),ctx);
-    return {T,loader:new KTX2Loader(),timers,created:()=>created};
+    return {T,loader:new KTX2Loader(),timers,asked,created:()=>created};
 }
 
 test('KTX2: копия освобождается после загрузки и восстанавливается для повторной',async()=>{
@@ -44,7 +51,7 @@ test('KTX2: копия освобождается после загрузки и
     assert.equal(blank.byteLength,16);
     assert.ok(blank.every(v=>v===0));
     const version=clone.version;
-    await new Promise(r=>setImmediate(r));
+    await until(()=>clone.version>version);
     assert.deepEqual([...clone.mipmaps[0].data],[9,8,7,6,5,4,3,2,1,1,2,3,4,5,6,7],'картинка та же');
     assert.deepEqual([...texture.mipmaps[1].data],[9,8,7,6],'и у оригинала');
     assert.ok(clone.version>version,'копия отправится в видеокарту заново');
@@ -79,4 +86,35 @@ test('KTX2: копия, сделанная после освобождения, 
     const v=fresh.source.version;fresh.clone();
     assert.equal(fresh.source.version,v+1);
     assert.equal(T2.TextureRelease.stats().freed,0);
+});
+
+test('KTX2: отдельный файл не хранится в памяти, а при нужде берётся по адресу ещё раз',async()=>{
+    // 22.12: упакованные копии всех картинок занимали ~46 МБ в городе.
+    let online=false;
+    const bytes=[9,8,7,6,5,4,3,2,1,1,2,3,4,5,6,7];
+    const {T,loader,timers,asked}=setup(async()=>{
+        if(!online)throw new Error('offline');
+        return {ok:true,arrayBuffer:async()=>new Uint8Array(bytes).buffer};
+    });
+    const texture=await new Promise((ok,no)=>loader.load('decor/oak.ktx2',ok,undefined,no));
+    texture.onUpdate(texture);timers.shift()();
+    assert.equal(T.TextureRelease.stats().freed,20);
+    assert.ok(texture.mipmaps[0].data.every(v=>v===0));
+    // Связи нет: пробуем ещё, а не оставляем пустую картинку навсегда.
+    await until(()=>timers.length);
+    online=true;timers.shift()();
+    await until(()=>T.TextureRelease.stats().restored);
+    assert.deepEqual([...texture.mipmaps[0].data],bytes);
+    assert.deepEqual(asked,['load decor/oak.ktx2','fetch decor/oak.ktx2','fetch decor/oak.ktx2']);
+});
+
+test('Формы лица: копия в памяти уходит после отправки в видеокарту',()=>{
+    const {T}=setup();
+    const shapes=new T.DataArrayTexture(new Float32Array(64),4,2,2);shapes.type=THREE.FloatType;
+    shapes.onUpdate(shapes);
+    assert.equal(shapes.image.data,null);
+    assert.deepEqual([shapes.image.width,shapes.image.height,shapes.image.depth],[4,2,2]);
+    assert.equal(T.TextureRelease.stats().shapes,256);
+    const bytes=new T.DataArrayTexture(new Uint8Array(4),1,1,1);
+    assert.ok(!bytes.onUpdate,'чужие картинки не трогаем');
 });
