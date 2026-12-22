@@ -64,6 +64,10 @@ function createFrontier(world){
         if(memo)vertexMemo.set(mk,y);
         return y;
     }
+    // The developer's relief brush changed the ground in a box: drop what was remembered there.
+    function forget(x0,z0,x1,z1){
+        for(let z=Math.floor(z0)+.5;z<=z1;z++)for(let x=Math.floor(x0)+.5;x<=x1;x++)vertexMemo.delete((z+4096.5)*16384+x+4096.5);
+    }
     // Автодром на «Дальних лугах» (race-track.js): луг выровнен, трассы со своим рельефом.
     function shapedVertex(x,z){
         const y=plainVertex(x,z);
@@ -99,7 +103,10 @@ function createFrontier(world){
         const rimX=Math.max(vw,Math.min(ve,x)),rimZ=Math.max(vn,Math.min(vs,z));
         const gap=Math.hypot(x-rimX,z-rimZ),blend=smooth(0,15,gap);
         const y=mix(.5+.5*world.heights[Math.round(rimZ-north)*world.width+Math.round(rimX-west)],h+.5,blend);
-        return typeof cityPlan==='undefined'?y:cityPlan.shape(x,z,y,gap);
+        if(typeof cityPlan==='undefined')return y;
+        // Hills, hollows, rivers and road beds sculpted in the developer mode (city.js relief):
+        // on top of everything, the town included; it fades out towards the home valley.
+        return cityPlan.shape(x,z,y,gap)+cityPlan.reliefAt(x,z)*blend;
     }
     // Keep the pre-existing surface for every buildable lot, including the
     // estates that belong to other districts. Inactive estates also use this
@@ -368,7 +375,7 @@ function createFrontier(world){
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,ruts,height,mapHeight:(x,z)=>liveVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
+    return {id:'riverside-v1',size,limit,within,home,ruts,height,forget,mapHeight:(x,z)=>liveVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep
@@ -685,8 +692,49 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         }
     }
     let builtRevision=earth.revision;
+    // Relief brush of the developer mode (city-editor.js). While painting only the ground's
+    // vertices move; when the stroke ends (or another player's relief arrives) the chunks are
+    // built again, one a frame: water in new hollows, trees and grass on the new slopes.
+    // The same idea as TerraBrush (github.com/spimort/TerraBrush, MIT): sculpt, then
+    // updateObjectsHeight at the end of the stroke.
+    const remake=new Set();
+    function reshape(box,full){
+        const n=field.size,stride=n+1;
+        if(box)field.forget(box.x0-1,box.z0-1,box.x1+1,box.z1+1);
+        for(const c of stream.active.values()){
+            if(box&&(c.x+n<box.x0-1||c.z+n<box.z0-1||c.x>box.x1+1||c.z>box.z1+1))continue;
+            if(full||!box){remake.add(c);continue;}
+            const g=c.land.geometry,pos=g.attributes.position,normals=g.attributes.normal,normal=new THREE.Vector3();
+            const i0=Math.max(0,Math.floor(box.x0-c.x)),i1=Math.min(n,Math.ceil(box.x1-c.x)),j0=Math.max(0,Math.floor(box.z0-c.z)),j1=Math.min(n,Math.ceil(box.z1-c.z));
+            let dirty=false;
+            for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+                const k=j*stride+i,y=field.mapHeight(c.x+i,c.z+j);
+                if(c.heights[k]===Math.fround(y))continue;
+                c.heights[k]=y;pos.setY(k,y);dirty=true;
+            }
+            if(!dirty)continue;
+            for(let j=Math.max(0,j0-1);j<=Math.min(n,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(n,i1+1);i++){
+                const x=c.x+i,z=c.z+j;
+                normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
+                normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
+            }
+            pos.needsUpdate=true;normals.needsUpdate=true;g.computeBoundingSphere();
+        }
+    }
+    function remakeOne(){
+        for(const c of remake){
+            remake.delete(c);
+            if(![...stream.active.values()].includes(c))continue;
+            clearProps(c);lands.splice(lands.indexOf(c.land),1);
+            for(const mesh of [c.land,c.water])if(mesh){scene.remove(mesh);mesh.geometry.dispose();}
+            c.water=null;
+            const fresh=field.chunk(c.cx,c.cz);c.heights=fresh.heights;c.props=fresh.props;
+            surface(c);populate(c);
+            return;
+        }
+    }
     function update(x,z){
-        syncRuts();
+        syncRuts();remakeOne();
         // Построили или снесли фундамент — спрятать/вернуть траву и цветы рядом.
         if(builtRevision!==earth.revision){
             builtRevision=earth.revision;
@@ -695,7 +743,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         playerX=x;playerZ=z;stream.update(x,z);
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
-    return {update,lands,chunks:stream.active};
+    return {update,reshape,lands,chunks:stream.active};
 }
 
 function frontierMap(field,atlas){
