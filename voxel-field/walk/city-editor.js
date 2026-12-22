@@ -229,7 +229,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const defaultSign=k=>S[k]?.name?buildings[k]:'';
     const signText=o=>o.name===S[o.s||o.use]?.name?defaultSign(o.s||o.use):o.name||'';
     const catalog={
-        'Вулиця':[['lamp','🏮','Ліхтар'],['bench','🪑','Лавка'],['bin','🗑️','Смітник'],['planter','🌷','Вазон із квітами'],['table','☕','Столик кафе'],['crossing','🦓','Зебра'],['fountain','⛲','Фонтан'],['board','📋','Дошка оголошень'],
+        'Вулиця':[['lamp','🏮','Ліхтар'],['bench','🪑','Лава'],['bin','🗑️','Смітник'],['planter','🌷','Вазон із квітами'],['table','☕','Столик кафе'],['crossing','🦓','Зебра'],['fountain','⛲','Фонтан'],['board','📋','Дошка оголошень'],
             ['locker','📦','Поштомат'],['busstop','🚏','Зупинка'],['kiosk','☕','Кіоск'],['container','🗑️','Сміттєвий контейнер'],['flagpole','🇺🇦','Прапор'],['chair','🪑','Пластиковий стілець'],['chalkboard','🪧','Дошка з меню'],['manhole','⚫','Люк'],['utilitybox','🔌','Електрощиток'],['utilitybox2','🔌','Широкий електрощиток']],
         'Будівлі':Object.keys(S).map(k=>['building:'+k,{shop:'🛒',cafe:'☕',bakery:'🥐',office:'🏢',hospital:'🏥',police:'🚓',fire:'🚒',school:'🏫',house:'🏠',post:'📦'}[k]||'🏠',buildings[k]]),
         'Готові будинки':[...P.models.values()].map(m=>['model:'+m.id,m.pack==='k'?'🗿':m.pack==='s'?'🛣️':m.pack==='a'?'🏮':m.pack===3?(m.id.startsWith('gate')?'🚧':m.id==='footbridge'?'🌉':'⛩️'):'🏛️',models[m.id]]),

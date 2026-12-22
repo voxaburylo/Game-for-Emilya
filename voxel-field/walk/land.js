@@ -1054,7 +1054,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                 const hire=card('models/mark-portrait.jpg',s.seller?'✓ Відпустити':'Продавець · 8 ₵/день',0,!sellerOk&&!s.seller);
                 hire.onclick=()=>{if(hire.disabled)return;s.seller=!s.seller;if(!save()){s.seller=!s.seller;return;}globalThis.BizLadder?.check();message?.(s.seller?'Продавец нанят.':'Продавец ушёл домой.');render();};
                 actions.append(hire);
-                b.append(el('small',null,'Без тебе крамничка працює 8 годин, із продавцем — 24. Зарплата входить у рахунок за дім.'));
+                b.append(el('small',null,'Без тебе крамничка працює 8 годин, із продавцем — 24. Зарплата додається до рахунку за дім.'));
                 if(!sellerOk)b.append(el('small',null,'🔒 '+BizLadder.sold+' / '+BizLadder.need('seller')+' → ⭐'));
             });
         }
