@@ -221,3 +221,6 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 # City ship build
 
 `city/town-ship.glb` holds `dutch_ship_medium`, one barrel of `wooden_barrels_01`, `treasure_chest` and `wooden_lantern_01` from Poly Haven (CC0), simplified, sorted in building order and packed by `tools/town-ship.mjs`, then `tools/ktx2-compress.sh` and `tools/meshopt-compress.mjs`. [Poly Haven licence](https://polyhaven.com/license). The gangplank, stairs, wheel, benches, life rings and flag are original game geometry.
+
+## Мастерская у пенька (22.12.2026, `walk/wood-shop.js`)
+Poly Haven, лицензия CC0 (https://polyhaven.com/license): models/wood-shop.glb — tree_stump_01, handsaw_wood, wooden_hammer_01, wooden_axe_03, упрощены и сжаты (`tools/woodshop.mjs`, `tools/ktx2-compress.sh`). Кора и доски — bark_brown_02 и brown_planks_09 из furniture/tex. Верстак и поленница — собственная геометрия игры.

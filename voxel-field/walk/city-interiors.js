@@ -272,11 +272,11 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
     function workplace(b,st,a,turn,i,s){
         const at=place(a.x,a.z,turn),y=a.h,bar=(c,u,Y,v,W,H,D,rx=0)=>{const [X,Z]=at(u,v);b.box(c,X,Y,Z,W,H,D,turn,rx);};
         for(const u of i%2?[-.02]:[-.29,.29]){
-            bar(dark,u,y+.01,-.16,.2,.02,.16);bar(dark,u,y+.12,-.18,.04,.22,.03);
+            bar(dark,u,y+.013,-.16,.2,.026,.16);bar(dark,u,y+.12,-.18,.04,.22,.03);
             bar(dark,u,y+.34,-.16,.54,.33,.03);
             const [x,z]=at(u,-.143);st.print(s==='police'&&u>0?'screenCams':u<0?'screenIcons':'screenText',x,y+.34,z,.51,.3,turn);
         }
-        bar(0xd9dcdf,0,y+.01,.1,.44,.018,.15);bar(0xd9dcdf,.31,y+.012,.12,.06,.022,.1);
+        bar(0xd9dcdf,0,y+.014,.1,.44,.02,.15);bar(0xd9dcdf,.31,y+.016,.12,.06,.022,.1);
         let p=at(-.52,.12);st.put(i%2?'notepads':'clipboard',p[0],y+.004,p[1],{s:i%2?.42:1,ry:turn+.25});
         p=at(.56,.1);st.put('stationery',p[0],y+.004,p[1],{s:.85,ry:turn});
         p=at(.6,-.2);if(i%2)st.put('succulent',p[0],y,p[1],{s:.8});else st.put('binder',p[0],y+.004,p[1],{ry:turn+.4});

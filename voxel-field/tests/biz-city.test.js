@@ -77,7 +77,7 @@ test('Каждая ступенька окупается без игрока з�
         assert.ok(invested(s,grown)/d5<=14.5,id+' ступенька 5: '+(invested(s,grown)/d5).toFixed(1)+' дня');
         assert.ok(d6<=1200&&d6>d5,id+' компания '+d6);
         assert.ok(companyCost(s)/d6<=14,id+' компания окупается: '+(companyCost(s)/d6).toFixed(1));
-        assert.equal(s.gear[2][0],'trailer');   // грузовичок
+        assert.equal(s.gear[2][1],'Своя машина');
     }
     assert.equal(companyCost(catalog.cafe),2040);
 });

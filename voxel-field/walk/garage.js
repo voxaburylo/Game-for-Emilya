@@ -1107,7 +1107,8 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
         tabIcons();
         const r=record(current),coins=earth.family.coins;
         ui.querySelector('.gu-coins').innerHTML=coinSvg+' '+coins;
-        const tabs=current.farm?farmTabs:order.filter(k=>k!=='farmkit');
+        // Прокатную машину только чинят: купленный для неё тюнинг пропал бы после выхода из игры.
+        const tabs=current.rent?['fix']:current.farm?farmTabs:order.filter(k=>k!=='farmkit');
         if(!tabs.includes(tab))tab=tabs[0];
         for(const b of ui.querySelectorAll('[data-tab]')){b.setAttribute('aria-pressed',String(b.dataset.tab===tab));b.hidden=!tabs.includes(b.dataset.tab);}
         const body=ui.querySelector('.gu-body'),hp=r.hp??100;

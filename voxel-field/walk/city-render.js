@@ -2,6 +2,12 @@
 
 // Retain face seams, UVs and normals, but reference shared vertices by index.
 // The caller supplies static position/normal/uv geometry in one coordinate space.
+// On the street seat the iron arms lie in the very plane of the slats: the arms win.
+function seatArms(material){
+    if(/seating_armrests/.test(material.name))Object.assign(material,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4});
+}
+globalThis.seatArms=seatArms;
+
 function cityGeometry(THREE,parts){
     let vertices=0,indices=0;
     for(const part of parts){

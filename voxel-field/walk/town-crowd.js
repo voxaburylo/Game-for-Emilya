@@ -113,7 +113,8 @@ function createTownCrowd(THREE,{scene,player,collision,mobile,shadow,prepare,sur
         for(const {r,d} of keep){
             let slot=slots.get(r.id);
             if(!slot||(slot.retry&&slot.retry<Date.now()&&!slot.actor)){if(!loading)load(r);slot=slots.get(r.id);}
-            if(slot)active.push({slot,d});
+            // Место работы могли поменять (двор своего бизнеса расширили): берём свежее расписание.
+            if(slot){slot.role=r;active.push({slot,d});}
         }
     }
     function hide(slot){

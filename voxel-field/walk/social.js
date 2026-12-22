@@ -343,7 +343,8 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
     // 21.12 (T8): не «в гости» — так на карте называется поход к другу. Здесь горожане приходят к тебе.
     function companyLabel(on){entry.replaceChildren(WalkPanels.picture('chat'),on?'Гости у меня':'Позвать к себе');}
     companyLabel(false);
-    menu.querySelector('.life-card').append(entry);
+    // «Позвать к себе» живёт в телефоне, рядом с «Горожанами».
+    (document.getElementById('phone-people')||menu.querySelector('.life-card')).append(entry);
     const box=document.createElement('dialog');
     box.id='social';box.setAttribute('aria-labelledby','talk-name');
     box.innerHTML=`<div class="talk-head">

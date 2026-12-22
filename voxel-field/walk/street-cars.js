@@ -104,11 +104,11 @@ function createBackKey(){
         return on;
     }};
 }
-function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
+function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
     const terrain=ground;
     ground=(x,z)=>Math.max(terrain(x,z),earth.foundationAt?.(x,z)?.deck??-Infinity);
-    let spray=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
+    let spray=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,dark=false,time=0,clock=0,info='',until=0;
     let panel;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
     let audioThrottle=0;
@@ -124,6 +124,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
                     return raceTraction(t,wx.wxWet.value,wx.wxSnow.value,v);
                 },
                 smash,
+                rivals:()=>globalThis.RaceTrack?.rivals||[],
                 home:(x,z,yaw)=>{const id=globalThis.RaceTrack?.active;return typeof raceHome==='function'?raceHome(x,z,yaw,raceTracks[id]?.line?id:null):[];},
                 sink:(x,z)=>typeof bogDepth==='function'?bogDepth(x,z,ground(x,z)):0,
                 ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&terrain(x,z)>=riverLevel-.04,
@@ -488,6 +489,8 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         const t=exit?phase:1-phase;
         p.set(c.x+(side.x-c.x)*t,floor(c.x,c.z),c.z+(side.z-c.z)*t);
         resident.visible=t>.76;resident.rotation.y=c.rot+sign*Math.PI/2;
+        // Стемнело — фары включаются сами (на телефоне клавиши L нет), рассвело — гаснут.
+        if(!!night?.()!==dark){dark=!dark;lights=dark;}
         r.beam.visible=lights;
         c.lightsOn=lights;c.blink=-Math.sign(turn);   // для других игроков (net-cars.js)
         for(const {side,end,bulb} of r.lamps){
