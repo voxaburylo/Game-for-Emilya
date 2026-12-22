@@ -94,23 +94,25 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     }
 
     // ---------- кучи камня и щебня ----------
-    const gravel=texture('models/ground-gravel.webp',3),rough=texture('models/ground-gravel.webp',1.3),stone=texture('models/ground-gravel.webp',1.2);
-    function heap(x,z,r,h,map,color,seed=0){
+    // Одна картинка щебня на все кучи: три её варианта с разным repeat чернели на миг,
+    // если вариант впервые попадал на экран, когда texture-release.js уже выгрузил исходник.
+    const gravel=texture('models/ground-gravel.webp');
+    function heap(x,z,r,h,fine,color,seed=0){
         const rings=7,seg=mobile?22:34,p=[],uv=[],idx=[];
         for(let i=0;i<=rings;i++)for(let j=0;j<=seg;j++){
             const a=j/seg*Math.PI*2,k=i/rings,wob=1+.08*Math.sin(a*3+seed)+.05*Math.sin(a*7+seed*2),R=r*k*wob;
             const y=h*(1-Math.pow(k,1.25))+(i&&i<rings?.09*Math.sin(a*11+i*2.3+seed)*r/3:0);
-            p.push(Math.cos(a)*R,Math.max(-.12,y-(i===rings?.12:0)),Math.sin(a)*R);uv.push(Math.cos(a)*k*.5+.5,Math.sin(a)*k*.5+.5);
+            p.push(Math.cos(a)*R,Math.max(-.12,y-(i===rings?.12:0)),Math.sin(a)*R);uv.push((Math.cos(a)*k*.5+.5)*fine,(Math.sin(a)*k*.5+.5)*fine);
             if(i<rings&&j<seg){const q=i*(seg+1)+j;idx.push(q,q+1,q+seg+2,q,q+seg+2,q+seg+1);}
         }
         const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();
-        const m=new T.Mesh(geo,new T.MeshStandardMaterial({map,color,roughness:1}));
+        const m=new T.Mesh(geo,new T.MeshStandardMaterial({map:gravel,color,roughness:1}));
         m.position.set(x,floor(x,z),z);m.castShadow=m.receiveShadow=true;root.add(m);return m;
     }
-    const raw=heap(Q.raw.x,Q.raw.z,Q.raw.r,2.7,rough,0xa39b8f,1);let rawFill=.7;
-    for(const [i,[x,z,r]] of Q.ready.entries()){heap(x,z,r,r*.62,gravel,i?0xd9cbb0:0xc9c9c6,i*2);boxes.push({x,z,hw:r*.62,hd:r*.62,rot:0});}
+    const raw=heap(Q.raw.x,Q.raw.z,Q.raw.r,2.7,1.3,0xa39b8f,1);let rawFill=.7;
+    for(const [i,[x,z,r]] of Q.ready.entries()){heap(x,z,r,r*.62,3,i?0xd9cbb0:0xc9c9c6,i*2);boxes.push({x,z,hw:r*.62,hd:r*.62,rot:0});}
     const [px,pz]=Q.loader.pile;
-    heap(px,pz,4.4,2.5,rough,0x9d958a,3);boxes.push({x:px,z:pz,hw:2.6,hd:2.6,rot:0});
+    heap(px,pz,4.4,2.5,1.3,0x9d958a,3);boxes.push({x:px,z:pz,hw:2.6,hd:2.6,rot:0});
     // Пандус к приёмному бункеру: погрузчик заезжает и сыплет сверху.
     const wedge={x:322,z0:84.5,z1:75.6,h:1.35,w:5.4};
     {
@@ -119,7 +121,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         const f=[[0,3,2],[0,2,1],[3,5,4],[3,4,2],[0,6,9],[0,9,3],[3,9,5],[1,8,7],[1,2,8],[2,4,8],[0,1,7],[0,7,6]],p=[],uv=[];
         for(const t of f)for(const i of t){p.push(...v[i]);uv.push(v[i][0]*.35+v[i][1]*.2,v[i][2]*.35+v[i][1]*.2);}
         g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.computeVertexNormals();
-        const m=new T.Mesh(g,new T.MeshStandardMaterial({map:texture('models/ground-gravel.webp'),color:0xb9afa0,roughness:1,side:T.DoubleSide}));
+        const m=new T.Mesh(g,new T.MeshStandardMaterial({map:gravel,color:0xb9afa0,roughness:1,side:T.DoubleSide}));
         m.receiveShadow=true;root.add(m);boxes.push({x,z:(z0+z1)/2-.6,hw:w/2+.3,hd:(z0-z1)/2-1,rot:0});
     }
     const rampLift=z=>wedge.h*Math.max(0,Math.min(1,(wedge.z0-z)/(wedge.z0-wedge.z1-1.6)));
@@ -234,7 +236,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     }
 
     // ---------- самосвал и погрузчики ----------
-    const rubbleMaterial=new T.MeshStandardMaterial({map:stone,color:0xa39b8f,roughness:1});
+    const rubbleMaterial=new T.MeshStandardMaterial({map:gravel,color:0xa39b8f,roughness:1});
     const dumperScale=.85,loaderScale=.8;
     function dumper(gltf){
         const g=new T.Group(),m=gltf.scene.clone(true),s=dumperScale;m.scale.setScalar(s);g.add(m);g.name='dumper';
