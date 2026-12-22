@@ -179,3 +179,9 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 - city/inside/goods.glb — food_apple_01, food_pears_asian_01, food_lime_01, food_kiwi_01, lemon, yellow_onion, food_pomegranate_01, bananas, long_life_food, plastic_bottle_gallon, all_purpose_cleaner, bleach_bottle, multi_cleaner_bottle, multi_cleaner_5_litre, cardboard_box_01, plastic_crate_02, jug_01, pot_enamel_01, wooden_bowl_02, binder_notebook, clipboard, stationery_supplies, office_notepads, vintage_stapler, vintage_electric_kettle, korean_fire_extinguisher_01, security_camera_01, WetFloorSign_01, medical_box, wheelchair_01, potted_plant_04, potted_plant_02, football, rubber_duck_toy, plastic_container, throw_pillows_01, croissant, hamburger_buns, carrot_cake, strawberry_chocolate_cake, tea_set_01.
 - city/inside/floor-tile.webp — large_floor_tiles_02; linoleum.webp — linoleum_brown; wall-tile.webp — long_white_tiles.
 - city/inside/prints.webp — упаковки, плакаты и вывески нарисованы для игры (`tools/venue-prints.html`), значки — [Noto Color Emoji](https://github.com/googlefonts/noto-emoji), SIL Open Font License 1.1.
+
+## Дом культуры (22.12.2026)
+- `culture/props.glb` — Poly Haven, CC0 (https://polyhaven.com/license), упрощены и сведены в один атлас (`tools/venue-goods.mjs` со списком `tools/culture-props.json`): Ukulele_01, boombox, carved_wooden_elephant, filmstrip_projector_8mm, brass_goblets, marble_bust_01, spray_paint_bottles. `culture/velvet.webp` — velour_velvet, CC0.
+- `culture/film/bunny-*.mp4` — отрывки [Big Buck Bunny](https://peach.blender.org/), © 2008 Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); разрезан и сжат.
+- `culture/icons/*.webp` — [Fluent Emoji 3D](https://github.com/microsoft/fluentui-emoji), © Microsoft, MIT.
+- Сцена, кресла, занавес, колонны, задники и раскраски построены кодом игры (`culture-house.js`, `culture-games.js`); мелодии — народные и классические, «Щедрик» Н. Леонтовича.

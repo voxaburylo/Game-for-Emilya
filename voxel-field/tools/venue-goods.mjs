@@ -7,11 +7,11 @@
 import {NodeIO,Logger} from '@gltf-transform/core';import {ALL_EXTENSIONS} from '@gltf-transform/extensions';
 import {flatten,weld,simplify,prune,dedup,join} from '@gltf-transform/functions';
 import {MeshoptSimplifier} from 'meshoptimizer';import sharp from 'sharp';
-const [src,out]=process.argv.slice(2);
+const [src,out,list]=process.argv.slice(2);
 const quiet=new Logger(Logger.Verbosity.ERROR);
 const io=new NodeIO().setLogger(quiet).registerExtensions(ALL_EXTENSIONS);await MeshoptSimplifier.ready;
 // [имя, модель, треугольников, размер клетки, какие сетки взять (номера) или все]
-const jobs=[
+const goods=[
  ['apple','food_apple_01',200,128],['pear','food_pears_asian_01',180,128,[0]],['lime','food_lime_01',140,128],
  ['kiwi','food_kiwi_01',140,128],['lemon','lemon',140,128],['onion','yellow_onion',180,128],
  ['pomegranate','food_pomegranate_01',200,128],
@@ -32,11 +32,13 @@ const jobs=[
  ['croissant','croissant',300,128],['bun','hamburger_buns',260,128,[0]],
  ['carrotcake','carrot_cake',700,256],['chococake','strawberry_chocolate_cake',1100,256],['teaset','tea_set_01',3000,256]
 ];
-const SIZE=2048,GUTTER=6,layers=[];
+// Другой набор вещей: третий параметр, JSON {size, jobs} (Дом культуры: tools/culture-props.json).
+const custom=list&&JSON.parse(await (await import('node:fs/promises')).readFile(list,'utf8'));
+const jobs=custom?.jobs||goods,SIZE=custom?.size||2048,ROW=SIZE/256,GUTTER=6,layers=[];
 // Клетки: сначала 256, потом по четыре 128 в одной.
 let big=0,small=0,quad=null;
 function cell(s){
-    const next=()=>{const i=big++;if(i>=64)throw Error('Атлас полон');return [i%8*256,Math.floor(i/8)*256];};
+    const next=()=>{const i=big++;if(i>=ROW*ROW)throw Error('Атлас полон');return [i%ROW*256,Math.floor(i/ROW)*256];};
     if(s===256)return next();
     if(small%4===0)quad=next();
     const k=small++%4;return [quad[0]+k%2*128,quad[1]+(k>>1)*128];
