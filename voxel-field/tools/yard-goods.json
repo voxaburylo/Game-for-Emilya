@@ -1,0 +1,6 @@
+{"size":1024,"jobs":[
+["crate","wooden_crate_01",500,256],["box","wooden_crate_02",400,256],["barrel","wooden_barrels_01",900,256,[0]],
+["drum","Barrel_01",500,256],["cement","cement_bag",300,256],["tyre","old_tyre",420,256],
+["handtruck","hand_truck",1300,256],["chest","metal_tool_chest",1100,256],["ladder","wooden_ladder_02",700,256],
+["planter","planter_box_01",700,256],["compost","compost_bags",1100,256],["bucket","wooden_bucket_01",600,256],
+["wheel","rusted_wheel_rim_01",900,256],["compressor","old_military_compressor",3200,256]]}

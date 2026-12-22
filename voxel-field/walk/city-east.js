@@ -91,11 +91,11 @@ function extendCityEast(l,{dims,smoothLine,styles,has=()=>true}){
         items.push({id:'east-parking',t:'area',k:'asphalt',x:177.2,z:28,w:10.4,d:5.4,r:Math.PI/2});
         area(185.2,22.4,21.2,2.6);area(185.2,35.6,21.2,2.6);area(195.9,28,3,17.8);
         for(const [z,d] of [[16,8],[41.6,9.2]])area(175.1,z,1.5,d);
-        for(const [x,z] of [[175.3,20.9],[175.3,38.2],[169.3,28],[169.3,44]])add('lamp',x,z);
+        for(const [x,z] of [[174.6,20.6],[174.6,38.2],[169.3,28],[169.3,44]])add('lamp',x,z);
         for(const [x,z] of [[183.5,24.4],[191.5,24.4],[183.5,33.4],[191.5,33.4]]){
             const up=z<28;add('bench',x,z,up?0:Math.PI);add('bin',x+1.5,z);
             if(x<187)plant(['birch',x-2.4,z+(up?1.3:-1.3)]);
-            plant(['flowers',x+2.6,z+(up?.9:-.9)],['bush',x+3.4,z+(up?.6:-.6)]);
+            plant(['flowers',x+2.1,z+(up?.9:-.9)],['bush',x+2.7,z+(up?.6:-.6)]);
     }
     add('lamp',187.7,24.3);
     add('container',168.6,40,Math.PI/2);
@@ -122,9 +122,9 @@ function extendCityEast(l,{dims,smoothLine,styles,has=()=>true}){
     if(todo&2){
         group='m';n=0;
         // Дорожка к рынку: от южной улицы и от дороги на Ольховую слободу.
-        road('market','path',[[78.4,68.4],[84,70.4],[92,74.8]]);
+        road('market','path',[[78.4,68.3],[81.2,68.5],[85,70.4],[92,74.8]]);
         road('market2','path',[[92,74.8],[99,73.2],[104.6,70.2]]);
-        for(const [x,z] of [[88.5,71],[96.5,72.1]])add('lamp',x,z);
+        for(const [x,z] of [[88.9,70.9],[96.5,72.1]])add('lamp',x,z);
         for(const x of [81,87,97.5,103])plant([x%2?'birch':'oak',x,94.4],['bush',x+1.8,94.2]);
 
     }

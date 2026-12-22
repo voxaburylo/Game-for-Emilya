@@ -9,11 +9,18 @@ function citySideWindows(depth){
     return Array.from({length:count},(_,i)=>({z:pitch*(i-(count-1)/2),width}));
 }
 
+// The mosaic round a fountain lies above every kind of paving that can meet it (pavers .14,
+// a path up to .145), so the circle is whole. City.js raises the floor under it as well.
+const FOUNTAIN_RING={lift:.16,middle:3.4,half:.25};
+
 function createCityDetails(THREE,{shared,mobile,sky}){
     const tau=Math.PI*2,brass=0xc89445,ivory=0xffefd3,bronze=0x684328;
     const paint=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
     const clock={value:0};
     shared.add(paint);
+    const onPaving=paint.clone();
+    Object.assign(onPaving,{polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
+    globalThis.WorldWeather?.liftOverSnow?.(onPaving);shared.add(onPaving);
     // Transform reusable primitives into one vertex-coloured buffer per moving
     // group. No separate materials or meshes for individual petals or tiles.
     const cube=new THREE.BoxGeometry(),bud=new THREE.IcosahedronGeometry(1,0);
@@ -27,12 +34,46 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             if(!palette.has(c))palette.set(c,new THREE.Color(c));
             return palette.get(c);
         }
+        // Two boxes of different colours whose sides lie in one plane flicker: the video card
+        // can't tell which is nearer. The later box gets that side a millimetre further out.
+        const sides=new Map(),axes=[0,1,2].map(()=>new THREE.Vector3());
+        function clearance(c,x,y,z,size){
+            const out=[0,0,0,0,0,0],at=[x,y,z],half=size.map(v=>Math.abs(v)/2);
+            matrix.extractBasis(...axes);axes.forEach((a,i)=>size[i]?a.divideScalar(size[i]):a.set(0,0,0));
+            for(let f=0;f<6;f++){
+                const k=f>>1,n=axes[k].toArray().map(v=>f%2?-v:v),near=[];
+                if(!size[k]||n[1]<-.9)continue;   // undersides stand on the floor
+                const u=axes[(k+1)%3].toArray(),v=axes[(k+2)%3].toArray(),a=half[(k+1)%3],b=half[(k+2)%3];
+                const centre=at.map((p,i)=>p+n[i]*half[k]),dir=n.map(q=>Math.round(q*200)).join();
+                // How far the rectangle reaches along each world axis.
+                const reach=[0,1,2].map(i=>Math.abs(u[i])*a+Math.abs(v[i])*b);
+                const d=n[0]*centre[0]+n[1]*centre[1]+n[2]*centre[2];
+                let list=sides.get(dir);if(!list)sides.set(dir,list=new Map());
+                const cell=Math.round(d*100);
+                for(let i=cell-1;i<=cell+1;i++)for(const s of list.get(i)||[]){
+                    if(s.c!==c&&s.centre.every((p,j)=>Math.abs(p-centre[j])<s.reach[j]+reach[j]+(Math.abs(n[j])>.02?.012:-.0005)))near.push(s.d);
+                }
+                // House fronts are seen from afar, where depth is coarser than inside a shop.
+                const step=Math.max(a,b)>1.25?.003:.0012;let push=0;
+                while(push<.012&&near.some(q=>Math.abs(q-d-push)<.0009))push+=step;
+                out[f]=push;
+                const slot=Math.round((d+push)*100);
+                if(!list.has(slot))list.set(slot,[]);
+                list.get(slot).push({c,centre,reach,d:d+push});
+            }
+            return out;
+        }
         function add(shape,c,x,y,z,w=1,h=1,d=1,ry=0,rx=0,rz=0){
             const base=position.length/3,points=shape.attributes.position,ink=tint(c),shade=shape.userData.shade;
             rotation.setFromEuler(angles.set(rx,ry,rz,'YXZ'));
             matrix.compose(v.set(x,y,z),rotation,scale.set(w,h,d));
+            const out=shape===cube&&clearance(c,x,y,z,[w,h,d]);
             for(let i=0;i<points.count;i++){
-                v.fromBufferAttribute(points,i).applyMatrix4(matrix);
+                v.fromBufferAttribute(points,i);
+                if(out){
+                    const px=v.x>0?out[0]:-out[1],py=v.y>0?out[2]:-out[3],pz=v.z>0?out[4]:-out[5];
+                    v.applyMatrix4(matrix).addScaledVector(axes[0],px).addScaledVector(axes[1],py).addScaledVector(axes[2],pz);
+                }else v.applyMatrix4(matrix);
                 const value=shade?.[i]??1;
                 position.push(v.x,v.y,v.z);color.push(ink.r*value,ink.g*value,ink.b*value);
             }
@@ -105,7 +146,7 @@ function createCityDetails(THREE,{shared,mobile,sky}){
         }
         wall.box(.24,top-bottom,Z-.24-edge,x,(top+bottom)/2,(edge+Z-.24)/2,0,2);
         b.box(0x77746d,x,.1,0,.275,.2,part.d+.035);
-        b.box(0x77746d,n*(X-.24),.72,0,.082,.08,part.d);
+        b.box(0x77746d,n*(X-.24),.72,0,.082,.08,part.d-.02);
         b.finish(side);
     }
 
@@ -242,8 +283,8 @@ function createCityDetails(THREE,{shared,mobile,sky}){
         float streak=pow(.5+.5*sin(travel*45.-cityTime*12.+pond.y),3.);
         diffuseColor.rgb+=streak*vec3(.52,.25,.1);
         diffuseColor.a*=.74+.26*streak;`);
-    function fountain(group,merger){
-        const b=batch(),seg=mobile?32:48,flow=merger(),pools=merger();
+    function fountain(group,merger,mosaicTop=.11){
+        const b=batch(),mosaic=batch(),seg=mobile?32:48,flow=merger(),pools=merger();
         const at=(angle,r,y)=>[Math.cos(angle)*r,y,Math.sin(angle)*r];
         function drum(c,y,r,h,top=r){
             b.add(new THREE.CylinderGeometry(top,r,h,seg),c,0,y+h/2,0);
@@ -251,17 +292,17 @@ function createCityDetails(THREE,{shared,mobile,sky}){
         function ring(c,y,r,depth){
             b.add(new THREE.TorusGeometry(r,depth,6,seg),c,0,y,0,1,1,1,0,Math.PI/2);
         }
-        function stone(c,y,r,R,h,k,n){
+        function stone(c,y,r,R,h,k,n,into=b){
             const a=tau*k/n+.002,d=tau*(k+1)/n-.002;
-            b.face(c,at(a,r,y+h),at(d,r,y+h),at(d,R,y+h),at(a,R,y+h));
+            into.face(c,at(a,r,y+h),at(d,r,y+h),at(d,R,y+h),at(a,R,y+h));
             if(!h)return;
-            b.face(c,at(a,R,y),at(a,R,y+h),at(d,R,y+h),at(d,R,y));
-            b.face(c,at(a,r,y),at(d,r,y),at(d,r,y+h),at(a,r,y+h));
+            into.face(c,at(a,R,y),at(a,R,y+h),at(d,R,y+h),at(d,R,y));
+            into.face(c,at(a,r,y),at(d,r,y),at(d,r,y+h),at(a,r,y+h));
         }
-        // The mosaic is flush with the plaza, outside the solid 3.14 m rim.
+        // The mosaic is a low step round the solid 3.14 m rim, drawn over the paving.
         for(let k=0;k<64;k++){
-            stone(k%2?0x24494b:0xe7ca99,.065,3.14,3.54,0,k,64);
-            stone(0xb49162,.064,3.535,3.64,0,k,64);
+            stone(k%2?0x24494b:0xe7ca99,mosaicTop-.12,3.1,3.54,.12,k,64,mosaic);
+            stone(0xb49162,mosaicTop-.12,3.54,3.64,.12,k,64,mosaic);
         }
         drum(0x77634b,0,3.13,.2,3.02);
         drum(0x97806a,.18,3.01,.26);
@@ -298,6 +339,7 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             }
         }
         b.finish(group);
+        mosaic.finish(group).material=onPaving;
         pools.mesh(water,group);
         flow.mesh(stream,group).renderOrder=3;
     }

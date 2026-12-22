@@ -14,7 +14,7 @@ function setup(coins=20000){
         if(blocked)throw Error('quota');
         values.set(k,v);
     }};
-    for(const file of ['turned-soil','earth','property','property-sites','land','collision','world-map'])
+    for(const file of ['turned-soil','earth','property','property-yard','property-sites','land','collision','world-map'])
         vm.runInContext(fs.readFileSync(path.join(WALK,file+'.js'),'utf8'),ctx);
     const rules=vm.runInContext('PropertyBook',ctx);
     const open=()=>{

@@ -12,28 +12,28 @@ const PropertyBook=(()=>{
             detail:'Простора оселя з вікнами на ратушу, спальнею та обідньою зоною.'},
         flatSouth:{name:'Квартира на бульварі',art:'../walk/icons/interiors/bedroom.webp',place:'Південний квартал',price:950,rent:18,model:'tenement',
             detail:'Велика сімейна квартира з широкою вітальнею та кухнею.'},
-        cottage:{name:'Загородный дом',art:'house',place:'Ольховая слобода',price:720,rent:14,
+        cottage:{name:'Загородный дом',photo:'icons/places/cottage.webp',art:'house',place:'Ольховая слобода',price:720,rent:14,
             x:111,z:95,color:'#b76a46',detail:'Домик с верандой за городом. Отдыхай здесь или сдавай его семье.'},
-        garage:{name:'Гараж',art:'garage',place:'Берег притока',price:160,rent:4,
+        garage:{name:'Гараж',photo:'icons/places/garage.webp',art:'garage',place:'Берег притока',price:160,rent:4,
             x:-151,z:201,color:'#608695',detail:'Место для транспорта. Сдай гараж соседям и получай арендную плату.'},
-        farm:{name:'Ферма',art:'tractor',place:'Западная ферма',price:280,rate:9,
+        farm:{name:'Ферма',photo:'icons/places/farm.webp',art:'tractor',place:'Западная ферма',price:280,rate:9,
             x:-197,z:10,color:'#ba5947',faces:[1,3,4],team:['Вера','Иван','Ася'],role:'Фермер',
-            gear:[['water','Поливочная система'],['tractor','Мини-трактор']],room:'Теплица',
+            gear:[['water','Поливочная система'],['icons/machines/tractor.webp','Мини-трактор']],room:'Теплица',
             orders:[['egg','Яйца'],['apple','Яблоки'],['seeds','Семена']],detail:'Собирай заказы на ферме и продавай урожай вместе с помощниками.'},
-        store:{name:'Магазин',art:'market',place:'Центр',door:'shop',price:360,rate:11,
+        store:{name:'Магазин',photo:'icons/places/shop.webp',art:'market',place:'Центр',door:'shop',price:360,rate:11,
             faces:[5,1,3],team:['Коля','Рита','Федя'],role:'Продавец',gear:[['chest','Витрина'],['abacus','Новая касса']],room:'Торговый зал',
             orders:[['soap','Мыло'],['book','Книга'],['ball_game','Мяч']],detail:'Открой отдел в городском магазине. Поставщики привозят товар сами.'},
-        cafe:{name:'Кафе',art:'dish',place:'Центр',door:'cafe',price:510,rate:13,
+        cafe:{name:'Кафе',photo:'icons/places/cafe.webp',art:'dish',place:'Центр',door:'cafe',price:510,rate:13,
             faces:[4,2,1],team:['Соня','Миша','Даша'],role:'Повар',gear:[['icons/furniture/electric_stove.webp','Новая печь'],['icons/furniture/kitchen_sink.webp','Кухонная линия']],room:'Веранда',
             orders:[['dish','Горячий обед'],['fish','Рыба'],['water','Вода']],detail:'Готовь заказы для гостей. Обслуживание столиков в городе продолжается.'},
-        mill:{name:'Лесопилка',art:'logs',place:'Северные холмы',price:630,rate:15,
+        mill:{name:'Лесопилка',photo:'icons/places/mill.webp',art:'logs',place:'Северные холмы',price:630,rate:15,
             x:-37,z:-186,color:'#976043',faces:[5,4,3],team:['Пётр','Таня','Степан'],role:'Столяр',
-            gear:[['tools','Пильный станок'],['loader','Погрузчик']],room:'Сушильный цех',
+            gear:[['tools','Пильный станок'],['icons/machines/jcb.webp','Погрузчик']],room:'Сушильный цех',
             orders:[['logs','Брёвна'],['axe','Топор'],['chest','Ящик']],detail:'Готовь древесину и отправляй заказы строителям.'},
-        builder:{name:'Строительная компания',art:'blocks',place:'Центр',door:'office',price:960,rate:20,
-            faces:[1,2,4],team:['Оля','Максим','Яна'],role:'Строитель',gear:[['tools','Бетономешалка'],['loader','Экскаватор']],room:'Проектный отдел',
+        builder:{name:'Строительная компания',photo:'icons/places/office.webp',art:'blocks',place:'Центр',door:'office',price:960,rate:20,
+            faces:[1,2,4],team:['Оля','Максим','Яна'],role:'Строитель',gear:[['tools','Бетономешалка'],['icons/machines/jcb.webp','Экскаватор']],room:'Проектный отдел',
             orders:[['pencil','Карандаш'],['blocks','Блоки'],['spade','Лопата']],detail:'Принимай заказы на стройку в офисе у площади.'},
-        service:{name:'Автосервис',art:'tools',place:'Дальние луга',price:770,rate:17,
+        service:{name:'Автосервис',photo:'icons/places/service.webp',art:'tools',place:'Дальние луга',price:770,rate:17,
             x:231,z:-5,color:'#357f85',faces:[3,1,5],team:['Рома','Настя','Женя'],role:'Механик',
             gear:[['tools','Подъёмник'],['gear','Диагностика']],room:'Ремонтный бокс',
             orders:[['tools','Инструменты'],['gear','Шестерня'],['water','Вода']],detail:'Помогай водителям с ремонтом и открывай новые боксы.'}
@@ -80,7 +80,7 @@ const PropertyBook=(()=>{
     for(const spec of Object.values(catalog)){
         if(spec.rate)spec.rate=Math.round(spec.rate*boost.rate);
         if(spec.rent)spec.rent=Math.round(spec.rent*boost.rent);
-        if(daily&&spec.gear)spec.gear.push(['trailer','Свой грузовичок']);
+        if(daily&&spec.gear)spec.gear.push(['icons/cars/niva.webp','Своя машина']);
     }
     const keys=Object.keys(catalog);
     for(const id of Object.keys(repairs))catalog[id].repairs=repairs[id];

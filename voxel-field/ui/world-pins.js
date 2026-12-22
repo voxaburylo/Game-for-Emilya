@@ -129,6 +129,11 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
             if(!r.width||!r.height)continue;
             if(el.classList.contains('world-pin')&&el._pinOff)continue;   // вещь за краем экрана: значок спрятан
             if(!el.classList.contains('main')&&covers(boxes,r.left+r.width/2,r.top+r.height/2)){el.classList.add('pin-crowd');continue;}
+            // Главный значок (гонки) не прячем, а опускаем под кнопку, на которую он налез.
+            if(el.classList.contains('main')){
+                const x=r.left+r.width/2,b=boxes.filter(q=>covers([q],x,r.top+r.height/2,31));
+                if(b.length&&Math.max(...b.map(q=>q.bottom))<H*.4)el.style.top=Math.max(...b.map(q=>q.bottom))+33+'px';
+            }
             items.push({x:r.left+r.width/2,y:r.top+r.height/2,main:el.classList.contains('main')});els.push(el);
         }
         let h={x:W/2,y:H/2};

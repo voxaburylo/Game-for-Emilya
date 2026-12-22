@@ -183,7 +183,15 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
             rutDirty=true;
         }
     }
-    return {receive,update,drop,get cars(){return cars;},car:pid=>cars.get(pid)};
+    // Машина игрока pid для столкновений в гонке: как её сейчас видно на экране.
+    function solid(pid){
+        const c=cars.get(pid);
+        if(!c?.mesh||!c.shown||c.mesh.visible===false)return null;
+        const yaw=c.rot+(globalThis.carSpec?.(c)?.flip?Math.PI:0),v=c.v||0;
+        return {key:'net:'+pid,x:c.x,y:c.mesh.position.y,z:c.z,yaw,vx:Math.sin(yaw)*v,vz:Math.cos(yaw)*v,hw:c.hw,hd:c.hd,
+            mass:globalThis.carSpec?.(c)?.mass};
+    }
+    return {receive,update,drop,solid,get cars(){return cars;},car:pid=>cars.get(pid)};
 }
 // Своя машина → то, что уходит в сеть (вызывает net.js через street-cars.js).
 function netCarState(c,record){

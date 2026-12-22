@@ -2,24 +2,30 @@
 (()=>{
     const byId=id=>document.getElementById(id);
     const menu=byId('life-menu'),panel=menu.querySelector('.life-card'),heading=byId('play-heading');
-    const settings=byId('play-settings'),back=byId('settings-back'),summary=menu.querySelector('summary');
-    function page(on,focus=true){
-        menu.classList.toggle('preferences',on);
-        heading.textContent=on?'Настройки':'Меню';
-        settings.setAttribute('aria-expanded',String(on));
+    const settings=byId('play-settings'),work=byId('open-work'),back=byId('settings-back'),summary=menu.querySelector('summary');
+    // Страницы меню: главная (6 плиток), «Работа» и настройки .
+    const pages={preferences:['Настройки',settings],work:['Работа',work]};
+    let shown='';
+    function page(name,focus=true){
+        const from=pages[shown]?.[1];shown=name;
+        for(const [key,[,button]] of Object.entries(pages)){
+            menu.classList.toggle(key,key===name);button.setAttribute('aria-expanded',String(key===name));
+        }
+        heading.textContent=pages[name]?.[0]||'Меню';
         panel.scrollTop=0;
-        if(focus)(on?back:settings).focus({preventScroll:true});
+        if(focus)(name?back:from||settings).focus({preventScroll:true});
     }
     menu.addEventListener('toggle',()=>{
-        if(!menu.open)page(false,false);
+        if(!menu.open)page('',false);
         summary.setAttribute('aria-label',menu.open?'Закрыть меню':'Меню');
     });
-    settings.onclick=()=>page(true);
-    back.onclick=()=>page(false);
+    settings.onclick=()=>page('preferences');
+    work.onclick=()=>page('work');
+    back.onclick=()=>page('');
     byId('play-close').onclick=()=>{menu.open=false;summary.focus();};
     document.addEventListener('keydown',e=>{
-        if(e.key==='Escape'&&menu.open&&menu.classList.contains('preferences')&&!document.querySelector('dialog[open]')){
-            e.preventDefault();page(false);
+        if(e.key==='Escape'&&menu.open&&shown&&!document.querySelector('dialog[open]')){
+            e.preventDefault();page('');
         }
     },true);
 

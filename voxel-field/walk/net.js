@@ -94,7 +94,7 @@ function mergeHouseJoin(server,local,owner,seen){
     return out;
 }
 
-function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride,car}){
+function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride,car,uniform}){
     const params=new URLSearchParams(location.search);
     if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[],friendIds:new Set()};
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
@@ -164,6 +164,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     function releaseRide(o){
         o.rider?.dispose();o.rider=null;o.pose=null;o.rideTime=0;
     }
+    // Форма профессии (врач, повар…) надета поверх внешности и в look не входит.
+    const uniforms=['farmer','builder','driver','doctor','cook'];
+    const uniformId=v=>uniforms.includes(v)?v:'';
     function releaseTag(o){
         if(!o.tag)return;
         scene.remove(o.tag);o.tag.material.map.dispose();o.tag.material.dispose();o.tag=null;
@@ -191,7 +194,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                     // Измерить ноги в исходной стойке, до первого кадра плавания или работы.
                     const gait=typeof createResidentGait==='function'?createResidentGait(actor,{support:floor,falling:false}):null;
                     releaseRide(o);
+                    o.wear?.('');
                     if(o.actor)scene.remove(o.actor.body);
+                    o.wear=typeof careerUniform==='function'?careerUniform(THREE,actor):null;
                     o.actor=actor;o.gait=gait;o.stepping=false;
                     if(!o.tag){o.tag=nameTag(o.name,isFriendUid(o.uid));scene.add(o.tag);}
                 }).catch(e=>console.warn('net resident',e));
@@ -200,6 +205,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const uidNow=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
         if(o.tag&&(o.name!==msg.name||!!o.tag.friendTag!==isFriendUid(uidNow))){releaseTag(o);o.tag=nameTag(msg.name,isFriendUid(uidNow));scene.add(o.tag);}
         o.canTalk=msg.social===1;
+        o.uniform=uniformId(msg.job);
         // В машине: житель спрятан, рисуем его машину; вышел — машину убираем.
         const inCar=!!(netCars&&msg.car&&netCars.receive(msg.id,msg.car,msg.tune,msg.t));
         if(o.inCar&&!inCar)netCars?.drop(msg.id);
@@ -231,6 +237,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     function drop(pid){
         const o=others.get(pid);if(!o)return;
         releaseRide(o);releaseTag(o);netCars?.drop(pid);
+        o.wear?.('');
         if(o.actor)scene.remove(o.actor.body);
         others.delete(pid);paintBadge();
     }
@@ -461,7 +468,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             const o=others.get(pid);
             if(!o||!netCars?.receive(pid,data,tune,time))return;
             o.inCar=true;
-        }}):null;
+        },rivalCar:pid=>netCars?.solid?.(pid)}):null;
     globalThis.RaceNet=race;
 
     // ---------- friends and voice (friends.js) ----------
@@ -477,6 +484,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         if(online&&now-lastSend>(race?.racing?1000:120)){
             const s=self();
             const msg={id,social:1,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined,star:globalThis.BizCompany?.()?1:undefined};
+            const job=uniformId(uniform?.());
+            if(job)msg.job=job;
             const transport=packRide(ride?.snapshot?.());
             if(transport)msg.ride=transport;
             // Своя машина (street-cars.js): место, наклон, руль, фары; тюнинг — раз в 3 с или сразу после смены.
@@ -486,7 +495,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                 const tune=JSON.stringify(drive.tune||{});
                 if(tune!==lastTune||now-lastTuneAt>3000){msg.tune=drive.tune||{};lastTune=tune;lastTuneAt=now;}
             }else lastTune='';
-            const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim+','+(transport||'')+','+(wheels||'');
+            const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim+','+(transport||'')+','+(wheels||'')+','+job;
             if(key!==lastSent||now-lastSend>1500){
                 // Своя внешность уходит с каждым редким сообщением, чтобы её увидели и те, кто зашёл позже.
                 if(now-lastLook>3000){msg.look=(look&&look())||null;lastLook=now;}
@@ -522,6 +531,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                 continue;
             }
             if(o.carHidden){o.actor.body.visible=true;o.carHidden=false;}
+            // Жилет кроится по видимой одежде, поэтому не раньше, чем житель показан.
+            o.wear?.(o.uniform);
             const ground=o.grounded||!Number.isFinite(o.ty)?floor(o.x,o.z):null;
             // Разные постройки у игроков не должны переносить гостя на чужой этаж.
             const onFloor=o.grounded&&(!Number.isFinite(o.ty)||
