@@ -58,6 +58,9 @@ function residentExpressions(scene,skin){
     const style=smileProfiles[geo.userData.portrait]||smileProfiles.resident;
     const mouth=['smile','lipPart','open','sad'],forehead=['brow','frown'],lids=['squint','winkL','winkR'];
     const face=targets(skin,[...mouth,...forehead,...lids]);
+    // Use the fitted MakeHuman CC0 delta for rounded vowels when available.
+    // Read the displacement once, never animate the saved mouth-width slider.
+    const narrow=geo.morphAttributes.position.find(a=>a.name==='mouth_width-');
     // The smile can lift both corners with lips still touching. A second
     // shape separates the lips without stretching the whole face.
     for(let i=0;i<p.count;i++){
@@ -90,7 +93,7 @@ function residentExpressions(scene,skin){
             mm*(part*(jaw?-(4.14+.80*inside):3.36+1.18*inside)-1.84*jawline),
             -mm*(.95*jawline+1.1*inside*part+recess));
         face.open.setXYZ(i,
-            -mm*side*(2.45*corner+Math.min(1,a*.1)*part),
+            narrow?narrow.getX(i)*.56:-mm*side*(2.45*corner+Math.min(1,a*.1)*part),
             mm*(part*(jaw?-10.1:2.56)-6.2*jawline-.8*corner),
             mm*(1.6*corner-2.75*jawline+.58*part-recess));
         face.sad.setXYZ(i,-mm*side*1.09*corner,-mm*(4.8*corner+.85*cheek)+mm*part*.94,mm*(1.35*corner+1.63*jawline));
@@ -147,6 +150,28 @@ function residentExpressions(scene,skin){
             s.weights[s.index]=(1-blink)*current[s.key];
     }
     const head=skin.skeleton.bones.findIndex(b=>b.name==='head');
+    // Short dialogue, timed by the text rather than an audio clock. A pair
+    // of existing lip/jaw weights per letter. No new morphs or frame timers.
+    let speech=null;
+    function speak(text,seconds){
+        if(!text){speech=null;return;}
+        // The player's short prompt has to yield to the incoming reply.
+        // Cap its syllables instead of speeding up an entire sentence.
+        const count=seconds?Math.max(2,Math.round(seconds/.075)-1):74;
+        const line=text.slice(0,count).toLowerCase();
+        const beats=[[0,0]];
+        for(const ch of line){
+            if(/[аяa]/u.test(ch))beats.push([.36,.39]);
+            else if(/[оёуюou]/u.test(ch))beats.push([.06,.41]);
+            else if(/[иеыэієїei]/u.test(ch))beats.push([.45,.06]);
+            else if(/[пбмpbm ]/u.test(ch))beats.push([0,0]);
+            else if(/[.,?!…—]/u.test(ch))beats.push([0,0],[0,0]);
+            else beats.push([.14,.04]);
+        }
+        beats.push([0,0]);
+        const duration=seconds||Math.min(5.6,Math.max(.4,beats.length*.074));
+        speech={beats,duration,time:0};
+    }
     function dispose(){
         if(!mouthMesh)return;
         mouthMesh.parent.removeFromParent();
@@ -154,10 +179,29 @@ function residentExpressions(scene,skin){
         mouthMesh.material.dispose();
         mouthMesh=null;
     }
-    return {...motion,eyelids,dispose,refit(){dirty=true;},update(dt){
+    return {...motion,eyelids,dispose,speak,preview(...args){speech=null;motion.preview(...args);},refit(){dirty=true;},update(dt){
         current=motion.update(dt);
+        let {lipPart,open}=current;
+        if(speech){
+            const {beats,duration}=speech;
+            if(Number.isFinite(dt)&&dt>0)speech.time+=dt;
+            const t=speech.time;
+            if(t>=duration)speech=null;
+            else {
+                const phase=t/duration*(beats.length-1),k=Math.min(beats.length-2,Math.floor(phase));
+                const f=smooth(phase-k,0,1),weight=smooth(Math.min(t,duration-t),0,.10);
+                const a=beats[k],b=beats[k+1];
+                lipPart+=weight*(a[0]+(b[0]-a[0])*f-lipPart);
+                open+=weight*(a[1]+(b[1]-a[1])*f-open);
+            }
+        }
         for(const s of slots)s.weights[s.index]=current[s.key];
-        const opening=current.lipPart+current.open;
+        if(speech){
+            const dict=skin.morphTargetDictionary;
+            skin.morphTargetInfluences[dict.lipPart]=lipPart;
+            skin.morphTargetInfluences[dict.open]=open;
+        }
+        const opening=lipPart+open;
         if(opening>.008&&head>=0){
             if(!mouthMesh){
                 mouthMesh=residentMouth(style);
@@ -165,7 +209,7 @@ function residentExpressions(scene,skin){
             }
             if(dirty)fit();
             mouthMesh.visible=true;
-            mouthMesh.morphTargetInfluences[0]=.052*current.lipPart+.77*current.open;
+            mouthMesh.morphTargetInfluences[0]=.052*lipPart+.77*open;
         }else if(mouthMesh)mouthMesh.visible=false;
     }};
 }

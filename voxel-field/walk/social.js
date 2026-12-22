@@ -358,7 +358,14 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
     const mine=get('p'),theirs=get('p:last-child'),choices=get('.talk-choices');
     let timer,remoteTimeout,waitingForChild=null,page=0,lock=0,signature='';
     const sequence=new Map();
+    let speaker;
+    function say(actor,text,seconds){
+        speaker?.speak?.('');
+        speaker=actor?.expression;
+        speaker?.speak?.(text,seconds);
+    }
     function clear(){
+        say(null);
         clearTimeout(timer);clearTimeout(remoteTimeout);waitingForChild=null;link.cancel();
     }
     function close(){
@@ -522,6 +529,7 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         if(gain>0)reward();
         meter(t,t.joy()-before);
         exchange('',line);
+        say(t.actor,line);
         globalThis.KidHints?.speak?.(line);
         render(t);
     }
@@ -543,6 +551,7 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         face.src=t.portrait||portrait(t.model);
         meter(t);render(t);
         exchange('',t.citizen?t.greeting():t.sleeping?'Тихонько, я сплю…':t.pid?'Что скажем?':t.stage==='baby'?'Агу!':'Привет! Давай поболтаем?');
+        if(!t.sleeping&&!t.pid&&!t.kid)say(t.actor,theirs.textContent);
         show();
     }
     function refresh(t){
@@ -616,9 +625,10 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
             }
             meter(t,t.joy()-before);
             exchange(line,line?'…':reply);
+            if(line)say(person,line,.48);
             timer=setTimeout(()=>{
                 theirs.textContent=reply;
-                if(!t.kid){t.actor.gesture(a.gesture);t.actor.react('smile');}
+                if(!t.kid){t.actor.gesture(a.gesture);t.actor.react('smile');say(t.actor,reply);}
                 globalThis.KidHints?.speak?.(line?line+' '+reply:reply);
             },line?480:0);
         }

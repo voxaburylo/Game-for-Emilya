@@ -250,10 +250,11 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         function recolor(m){
             if(m.userData.recolor)return;
             m.userData.recolor={value:new THREE.Vector4(0,0,0,0)};
-            m.onBeforeCompile=sh=>{sh.uniforms.uRe=m.userData.recolor;
+            const hairSurface=m.onBeforeCompile,key=m.customProgramCacheKey();
+            m.onBeforeCompile=(sh,renderer)=>{hairSurface.call(m,sh,renderer);sh.uniforms.uRe=m.userData.recolor;
                 sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec4 uRe;')
                 .replace('#include <map_fragment>','#include <map_fragment>\nif(uRe.w>.5){float l=dot(diffuseColor.rgb,vec3(.3,.55,.15));diffuseColor.rgb=uRe.rgb*(.25+2.2*l);}');};
-            m.customProgramCacheKey=()=>'hair-recolor';m.needsUpdate=true;
+            m.customProgramCacheKey=()=>key+'-hair-recolor';m.needsUpdate=true;
         }
         function hairTint(){
             const target=hairColor?new THREE.Color(hairColor):null;
