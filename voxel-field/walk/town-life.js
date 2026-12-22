@@ -22,7 +22,19 @@ const TownLife=(()=>{
         park:'Сквер',hall:'Ратуша',market:'У лавки',bridge:'Набережная'};
     const time=m=>[Math.floor(m/60)%24,Math.floor(m%60)].map(v=>String(v).padStart(2,'0')).join(':');
     const distance=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+    // Сон в палатке (forest-camp.js) проматывает ночь: все часы города сдвигаются вместе.
+    // saved — сколько минут уже записано в originKey: новые часы их второй раз не прибавят.
+    let ahead=0,saved=0;
+    const skip=minutes=>{if(minutes>0)ahead+=minutes;};
+    function keepSkip(store){
+        if(ahead===saved)return;
+        try{
+            const zero=Number(store.getItem(originKey));
+            if(Number.isSafeInteger(zero)&&zero>0){store.setItem(originKey,String(Math.round(zero-(ahead-saved)*minuteMs)));saved=ahead;}
+        }catch{}
+    }
     function clock(store,now=Date.now){
+        const base=saved;
         const start=now();
         let zero;
         try{zero=Number(store.getItem(originKey));}catch{}
@@ -30,7 +42,7 @@ const TownLife=(()=>{
             zero=start;
             try{store.setItem(originKey,String(zero));}catch{}
         }
-        return ()=>435+Math.max(0,now()-zero)/minuteMs;
+        return ()=>435+Math.max(0,now()-zero)/minuteMs+ahead-base;
     }
     // Узлы следуют изгибам тротуаров. Переходы через главную улицу
     // привязаны к трём зебрам, подходы к дверям — к фасадам из редактора.
@@ -368,5 +380,5 @@ const TownLife=(()=>{
         return {...p,walk,meeting,meetAt:metAt,carry,tasting,showing,handoff,action,at:a,next,cash,bond,minute,meters,atWork:!walk&&a.where===r.work,
             indoors:!walk&&(a.where==='home'&&a.action==='Спит'||r.behind&&a.where===r.work)};
     }
-    return {build,staffed,clock,time,sample,point,companion,minuteMs,day,raining};
+    return {build,staffed,clock,skip,keepSkip,time,sample,point,companion,minuteMs,day,raining};
 })();

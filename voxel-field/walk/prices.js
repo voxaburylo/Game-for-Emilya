@@ -27,6 +27,7 @@ const GameBalance=Object.freeze({
     // Полная награда — столько раз в день, дальше меньше, но не ноль (22.12).
     // Раньше эти занятия можно было повторять без конца, и они обгоняли всё остальное.
     daily:Object.freeze({
+        treasure:Object.freeze({full:2,after:2}),     // скриня в лісі: двічі по 10 ₵, далі по 2 ₵
         garden:Object.freeze({full:3,after:12}),      // «вскопай 3 клетки»: дальше 12 ₵ вместо 48
         clinic:Object.freeze({full:5,after:12}),      // смена в больнице: дальше 12 ₵
         monster:Object.freeze({full:1,after:.2}),     // осётр и крокодил: дальше пятая часть (30 и 60 ₵)

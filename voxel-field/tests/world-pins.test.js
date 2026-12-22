@@ -26,6 +26,14 @@ test('главное действие (руль у трактора) остаё�
     const keep=P.choose([{x:10,y:10},{x:20,y:200},{x:30,y:400},{x:900,y:900,main:true}],{x:0,y:0});
     assert.ok(keep.has(3));assert.equal(keep.size,3);
 });
+test('в комнате (подъезд, Дом культуры) видны все значки, но не друг на друге',()=>{
+    const hall=[{x:100,y:100},{x:200,y:100},{x:300,y:100},{x:200,y:400},{x:40,y:250},{x:310,y:105}].map(p=>({...p,room:true}));
+    assert.deepEqual([...P.choose(hall,{x:200,y:300})].sort(),[0,1,2,3,4]);
+    // Обычных значков по-прежнему не больше трёх, даже рядом с комнатными.
+    const mix=[...hall.slice(0,2),{x:0,y:700},{x:100,y:700},{x:200,y:700},{x:300,y:700}];
+    assert.equal(P.choose(mix,{x:200,y:300}).size,5);
+    for(const f of ['apartment-life.js','culture-house.js'])assert.match(read('walk/'+f),/room:true/);
+});
 test('дверь, доска и машина ставят круглый значок у самой вещи, а не кнопку со словами',()=>{
     assert.match(read('walk/city.js'),/WorldPins\.set\(act,/);
     assert.match(read('walk/street-cars.js'),/WorldPins\.set\(offer,/);
@@ -40,4 +48,12 @@ test('дверь, доска и машина ставят круглый зна�
 test('значок вещи не ложится на кнопки экрана',()=>{
     const goals={left:10,right:155,top:660,bottom:730};
     assert.deepEqual([...P.clearOf([{x:80,y:690},{x:200,y:300},{x:170,y:650}],[goals])],[1],'на кнопке и вплотную к ней — прячем');
+});
+test('значок комнаты под верхней кнопкой опускается под неё, а внизу экрана остаётся на месте',()=>{
+    const exit={left:200,right:260,top:77,bottom:137},pad={left:10,right:100,top:560,bottom:640},H=740;
+    assert.equal(P.below([exit,pad],210,103,H),170);
+    assert.equal(P.covers([exit,pad],210,170),false,'после сдвига не закрыт кнопкой');
+    assert.equal(P.below([exit,pad],50,600,H),600);
+    assert.equal(P.below([exit,pad],330,300,H),300);
+    assert.match(read('ui/world-pins.js'),/#venue-bar>button/);
 });

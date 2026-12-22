@@ -181,3 +181,28 @@ test('Follow exits through a diagonal kennel door even with the hero behind it',
     hero.set(-2,0,-2);click('follow');run(10);
     assert.ok(Math.hypot(p.x-hero.x,p.z-hero.z)<1.65);
 });
+
+test('Sick pet: a doctor picture instead of grey tricks, tapping it calls the ambulance',async()=>{
+    const w=await world({pets:[{...pet(),sick:true}]});let calls=0;
+    c.cityServices={clinic:{callAmbulance(){calls++;}}};
+    w.click('doctor');
+    assert.equal(calls,1);assert.ok(w.panel.hidden);
+    assert.doesNotMatch(w.panel.innerHTML,/data-pet="paw"|Лежанка та будка/);
+    c.Pets.cure(w.p.id);w.click('sit');assert.doesNotMatch(w.panel.innerHTML,/data-pet="doctor"/);
+    delete c.cityServices;
+});
+
+test('Care and wait have different pictures, a waiting pet can be sent home, moods fit cats too',async()=>{
+    const w=await world({pets:[pet('cat')]});w.click('home');
+    w.p.mode='stay';w.click('home');assert.equal(w.p.mode,'home');
+    w.p.mode='follow';w.ps.tap({ray:new T.Ray(new T.Vector3(w.p.x,1,w.p.z),new T.Vector3(0,-1,0))});
+    const pic=k=>w.panel.innerHTML.match(new RegExp('data-pet="'+k+'"[\\s\\S]*?src="([^"]+)"'))[1];
+    assert.notEqual(pic('pet'),pic('stay'));
+    assert.doesNotMatch(w.panel.innerHTML,/Доволен|Счастлив|ленивый|игривый|любопытный/);
+});
+
+test('Buying a pet can be cancelled with a cross and the price is on the button',()=>{
+    const src=read('pets');
+    assert.match(src,/class="no"/);assert.match(src,/querySelector\('\.no'\)\.onclick=\(\)=>nameDlg\.close\(\)/);
+    assert.match(src,/\},K\.price\);/);
+});

@@ -43,10 +43,11 @@ globalThis.ForestCamp=(()=>{
 // Усе спорядження належить галявині. Похід не додає полів до збереження.
 // Їжа проходить через звичайну кухню та рюкзак родини.
 function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resident,weather,hero,
-    guide,blocked,stop,message,react,mobile}){
+    guide,blocked,stop,message,react,mobile,forage=()=>null}){
     const {places,secrets}=ForestCamp,p=resident.position,world=new T.Group();
     const nodes={},solids=[],vector=(...a)=>new T.Vector3(...a);
     let ready=false,day=null,pitched=false,lit=false,nightRest=false,roasting=null;
+    const NIGHT=16;   // секунд триває ніч у наметі
     let view=null,dialog,nightDots,glow,embers,fireSound=0,owlSound=0,found=false;
     const art=k=>'forest/'+k+'.webp';
     const fish='models/catch-trout.webp',fungi='models/harvest-chanterelle.png';
@@ -211,10 +212,13 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
         }
         stop();
         const row=document.createElement('div');
-        for(const [label,path,run] of options){
+        // extra: {over — ещё одна картинка сверху, go — «туда надо сходить»: стрелка-метка в углу}
+        for(const [label,path,run,extra={}] of options){
             const b=document.createElement('button');
             b.type='button';b.setAttribute('aria-label',label);
             const img=new Image();img.alt='';img.src=path;b.append(img);
+            if(extra.over){const top=new Image();top.alt='';top.src=extra.over;top.className='over';b.append(top);}
+            if(extra.go){const pin=new Image();pin.alt='';pin.src='../ui/toys/map_pin.webp';pin.className='go';b.append(pin);}
             b.onclick=()=>{dialog.close();if(!blocked())run();};
             row.append(b);
         }
@@ -265,8 +269,24 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
             opts.rest={edge:vector(x,y,z+.82),centre:vector(x,y,z),out:foot,foot,
                 height:spot.y,seatHeight:spot.y,width:1.03,length:2.13};
             nightRest=weather.night;
+            if(nightRest){opts.seconds=NIGHT+2;opts.as='sleep';}   // ціла ніч — справжній сон, а не дрімота (mood.js)
         }
         acts.perform(kind,opts);
+    }
+    // Ніч у наметі минає приблизно за NIGHT секунд: небо світлішає на очах (TownLife.skip).
+    let nightRate=0;
+    function sleepOn(dt){
+        if(typeof TownLife==='undefined')return;
+        if(!nightRate){
+            // До ранку: від поточної хвилини до 07:00, не менше години.
+            const left=((420-weather.total)%1440+1440)%1440;
+            nightRate=Math.max(60,left)/NIGHT;
+        }
+        TownLife.skip(nightRate*Math.min(dt,.25));
+    }
+    function sleepEnd(){
+        if(!nightRate)return;
+        nightRate=0;TownLife.keepSkip(localStorage);
     }
     function kitchen(){
         const {raw,ready}=ForestCamp.meal(earth,kitchenRecipes);
@@ -274,16 +294,19 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
         const choices=[['Сісти','icons/acts/sit.webp',()=>rest('seat','sit',0)]];
         if(!lit)choices.push(['Запалити багаття',art('fire'),()=>{lit=true;}]);
         else{
-            if(raw)choices.push(['Підсмажити',food(raw),()=>{
+            // Їжа над вогнем: смажимо просто тут, на багатті, а не на плиті.
+            if(raw)choices.push(['Підсмажити',art('fire'),()=>{
                 roasting=raw;
                 rest('seat','cook',6,()=>{
                     if(!lit||!earth.cook(raw,hero()))return;
                     react('smile');message('Страва в рюкзаку');
                 });
-            }]);
-            else choices.push(['Потрібні риба або дві лисички','icons/acts/cook.webp',()=>panel([
-                ['Спіймай рибу',fish,()=>message('Спіймай рибу')],
-                ['Збери дві лисички',fungi,()=>message('Збери дві лисички')]])]);
+            },{over:food(raw)}]);
+            else for(const [kind,label,pic] of [['fish','Спіймай рибу',fish],['fungi','Збери дві лисички',fungi]]){
+                // Їжі немає: риба й лисички з міткою ведуть туди, де їх узяти.
+                const way=forage(kind);
+                if(way)choices.push([label,pic,()=>{way();message(label);},{go:true}]);
+            }
             choices.push(['Загасити вогонь',art('water'),()=>{lit=false;}]);
         }
         if(ready)choices.unshift(['Поїсти','icons/acts/eat.webp',()=>rest('seat','eat',3,()=>{
@@ -297,7 +320,7 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
             ['Багаття',art('fire'),kitchen],['Стежка',art('sign'),map],['Зібрати табір',art('pack'),()=>setup(false)]
         ]:[['Поставити намет',art('tent'),()=>setup(true)],['Стежка',art('sign'),map]]);
         if(['seat','fire','flames','roast','fungi'].includes(id))return kitchen();
-        if(id==='tent')return panel([['Спати','icons/acts/sleep.webp',()=>rest('tent','nap',weather.night?0:14)],
+        if(id==='tent')return panel([['Спати','icons/acts/sleep.webp',()=>rest('tent','nap',14)],
             ['Зібрати табір',art('pack'),()=>setup(false)]]);
         if(id==='spring'){
             const {x,y,z}=nodes.spring.position;
@@ -309,6 +332,9 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
         if(id==='chest'&&!found){
             found=true;react('smile');
             globalThis.Mood?.happen('fun',1,'Скарб!');
+            // У скрині золоті монети — отже, монети й отримуємо (GameBalance.daily.treasure).
+            const coins=earth.earnDaily?.('treasure',10)||0;
+            if(coins>0&&typeof walkNotice==='function')walkNotice('🪙 +'+coins,'');
             for(let i=0;i<3;i++)globalThis.GameAudio?.burst(520+i*140,650+i*155,.23,.036,{delay:.14*i});
         }
         if(id==='oak'&&weather.night)id='owl';
@@ -337,7 +363,7 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
     function update(dt,t){
         if(!near()){
             if(trailIcon){guide(null,trailIcon);trailIcon=null;}
-            world.visible=false;view=null;lit=false;return;
+            world.visible=false;view=null;lit=false;sleepEnd();return;
         }
         if(!ready)initialise();
         world.visible=true;
@@ -354,7 +380,8 @@ function createForestCamp(T,{scene,ground,texture,oak,collision,acts,earth,resid
         for(const id of ['tent','fire','seat'])nodes[id].visible&&=pitched;
         if(!acts.busy){roasting=null;nightRest=false;}
         if(nightRest&&acts.soundKind==='nap'&&!weather.night){nightRest=false;acts.wake();}
-        if(acts.soundKind==='nap'&&nightRest)lit=false;
+        if(acts.soundKind==='nap'&&nightRest){lit=false;sleepOn(dt);}
+        else sleepEnd();
         const cooking=!!roasting&&acts.soundKind==='cook';
         nodes.fungi.visible=cooking&&roasting==='mushroomCooked';
         nodes.roast.visible=cooking&&!nodes.fungi.visible;

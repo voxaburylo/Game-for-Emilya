@@ -17,6 +17,14 @@
 .apt-lift [aria-current] b{background:var(--ui-primary,#2f7a52);color:#fff}
 .apt-lift span{display:flex;align-items:center;gap:8px}
 .apt-lift img{width:34px;height:34px;object-fit:contain}
+.apt-ok{color:var(--ui-primary,#2f7a52);font-size:44px}
+/* Телефон лёжа: этажи в три столбика, как кнопки лифта, — первый этаж виден сразу. */
+@media (max-height:480px) and (orientation:landscape){
+ .apt-lift{max-width:min(94vw,680px)}
+ .apt-lift .apt-body{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .apt-lift [data-floor]{gap:7px;padding-right:8px}
+ .apt-lift span{gap:4px}
+}
 .apt-need,.apt-look{position:relative;display:inline-flex}
 .apt-lift .apt-need::after{content:'';position:absolute;right:-6px;bottom:-4px;width:18px;height:18px;border-radius:50%;background:#fff url("../ui/toys/cheer.webp") center/14px no-repeat;border:1.5px solid #2f7a52}
 .apt-lift .apt-look{animation:apt-bob 1s ease-in-out infinite alternate}

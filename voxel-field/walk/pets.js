@@ -45,9 +45,9 @@ const petRules=Object.freeze({max:3,foodPack:5,foodPrice:15,bowlPortions:3,
     rideSpeed:5,           // м/с: так быстро пешком не ходят — значит, хозяин едет или перенёсся
     offlineRate:.15,offlineHours:12});
 const petCharacters={
-    playful:{label:'игривый',play:1.4,sleep:.8,wander:1.1},
-    lazy:{label:'ленивый',play:.7,sleep:1.4,wander:.7},
-    curious:{label:'любопытный',play:1,sleep:1,wander:1.5},
+    playful:{label:'любит играть',play:1.4,sleep:.8,wander:1.1},
+    lazy:{label:'любит поспать',play:.7,sleep:1.4,wander:.7},
+    curious:{label:'всё интересно',play:1,sleep:1,wander:1.5},
 };
 if(typeof furnitureSpecial!=='undefined')Object.assign(furnitureSpecial,{pet_bed:40,pet_kennel:60,pet_bowl:15});   // цены в каталоге мебели
 
@@ -838,6 +838,8 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
 #pet-panel .acts img{width:100%;height:38px;object-fit:contain;pointer-events:none}
 #pet-panel .tricks img{height:clamp(46px,14vw,60px)}
 #pet-panel .tricks button{background:#e3eee5}
+#pet-panel .doctor button{grid-auto-flow:column;align-items:center;justify-content:center;gap:14px;min-height:92px;background:#fde6e2;box-shadow:inset 0 0 0 3px #d8483b;font-size:17px}
+#pet-panel .doctor img{width:96px;height:78px}
 #pet-panel .dots{display:flex;gap:4px}
 #pet-panel .dots i{width:8px;height:8px;background:#bbccbf;border-radius:50%}
 #pet-panel .dots .filled{background:#297451}
@@ -852,7 +854,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
  #pet-panel .who{grid-column:1;grid-row:2;margin:0}
  #pet-panel .bars{grid-column:2;grid-row:1/3;margin:0}
  #pet-panel .acts{margin:0}
- #pet-panel .tricks{grid-column:2;grid-row:3/5}
+ #pet-panel :is(.tricks,.doctor){grid-column:2;grid-row:3/5}
  #pet-panel .tricks img{height:65px}
  #pet-panel .tip{grid-column:1/-1;margin:0}
  #pet-panel .acts img{max-height:32px}
@@ -869,16 +871,18 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
 #pet-name-dlg::backdrop{background:#0003}#pet-name-dlg h2{margin:0 0 10px;font-size:19px}
 #pet-name-dlg input{width:100%;box-sizing:border-box;font:700 17px var(--ui-font,system-ui);padding:10px 12px;border-radius:12px;border:1px solid var(--ui-line,#e2dccb);margin-bottom:10px}
 #pet-name-dlg .names{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}#pet-name-dlg .names button{border:0;border-radius:99px;padding:6px 10px;background:var(--ui-paper-2,#f3efe2);font:700 13px var(--ui-font,system-ui)}
+#pet-name-dlg .no{position:absolute;right:10px;top:10px;width:48px;height:48px;min-height:0;padding:0;border:0;border-radius:50%;background:var(--ui-paper-2,#f3efe2);color:inherit;font:600 30px/1 system-ui}
+#pet-name-dlg .cost{display:inline-flex;align-items:center;gap:4px;margin-left:8px;vertical-align:middle}#pet-name-dlg .cost img{width:24px;height:24px}
 #pet-name-dlg .ok{width:100%;border:0;border-radius:999px;padding:12px;background:var(--ui-primary,#2f7a52);color:#fff;font:800 16px var(--ui-font,system-ui)}`;
     document.head.append(css);
     const panel=document.createElement('section');panel.id='pet-panel';panel.hidden=true;panel.setAttribute('role','dialog');document.body.append(panel);
     let open=null;
     function mood(p){
-        if(p.lost)return '❓ Потерялся';if(p.sick)return '🤒 Болеет — нужен врач';
+        if(p.lost)return '❓ Надо найти';if(p.sick)return '🤒 Болеет — нужен врач';
         if(p.doing==='sleep')return '💤 Спит';
-        if(p.food<25)return '🍖 Голодный';if(p.energy<20)return '😴 Сонный';if(p.fun<25)return '😕 Скучает';
+        if(p.food<25)return '🍖 Хочет есть';if(p.energy<20)return '😴 Хочет спать';if(p.fun<25)return '😕 Скучает';
         const avg=(p.food+p.fun+p.energy+p.love)/4;
-        return avg>75?'😊 Счастлив':avg>50?'🙂 Доволен':'😐 Так себе';
+        return avg>75?'😊 Всё отлично':avg>50?'🙂 Всё хорошо':'😐 Так себе';
     }
     const bar=(label,v,color)=>`<span>${label}</span><span class="bar"><i style="width:${Math.round(v)}%;background:${color}"></i></span>`;
     function renderPanel(){
@@ -899,25 +903,25 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
 <div class="who">${mood(p)} · ${petCharacters[p.character].label}${age?' · разом '+age+' дн.':''}</div>
 <div class="bars">${bar('🍖 Ситість',p.food,'#d08a3a')}${bar('🎾 Гра',p.fun,'#3f7fc4')}${bar('⚡ Енергія',p.energy,'#8a6fc0')}${bar('❤️ Ласка',p.love,'#d0506a')}</div>
 <div class="acts care">
-${picture('pet','Ласка','wave',near)}
+${picture('pet','Ласка','cheer',near)}
 ${picture('feed',(bowls?'Миска':'Їжа')+' · '+food,'food',food>0&&!p.lost)}
 ${picture('bath','Купати','soap',near)}
 ${picture('brush','Щітка','pets/brush',near)}
 ${picture('play','Грати','pets/ball',near&&!p.sick)}
 </div>
-<div class="acts tricks">
+${p.sick?`<div class="acts doctor">${picture('doctor','Лікар','ambulance',!p.lost)}</div>`:`<div class="acts tricks">
 ${trick('sit','Сидіти')}${trick('down','Лежати')}${trick('paw','Дай лапу')}${trick('fetch','Принеси')}
-</div>
+</div>`}
 <div class="acts travel">
 ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
     picture('leash',p.leashed?'Зняти':'Повідок','pets/leash',p.leashed||near&&!p.sick),
     p.mode==='follow'?picture('stay','Чекай','wave'):picture('follow','За мною','paw'),
-    p.mode==='follow'?picture('home','Додому','house'):'',
+    p.mode==='follow'||p.mode==='stay'?picture('home','Додому','house'):'',
     items('pet_bed').length?picture('bed','Лежанка','furniture/pet_bed',!!bedFor(p,'pet_bed')):'',
     items('pet_kennel').length?picture('kennel','Будка','furniture/pet_kennel',!!bedFor(p,'pet_kennel')):''
 ].join('')}
 </div>
-<p class="tip">${p.lost?'Підійди ближче або зателефонуй у поліцію.':!near?'Підійди ближче.':!food?'Корм є в телефоні у розділі «Улюбленці».':!items('pet_bed').length&&!items('pet_kennel').length?'Лежанка та будка є в каталозі меблів.':''}</p>`;
+<p class="tip">${p.lost?'Підійди ближче або зателефонуй у поліцію.':p.sick?'':!near?'Підійди ближче.':!food?'Корм є в телефоні у розділі «Улюбленці».':!items('pet_bed').length&&!items('pet_kennel').length?'Лежанка та будка є в каталозі меблів.':''}</p>`;
         if(panel.dataset.html!==html){panel.dataset.html=html;panel.innerHTML=html;}
     }
     const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -929,6 +933,13 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
         if(act==='close'||!p)return closePanel();
         if(act==='rename'){askName(p.kind,p.name,name=>{p.name=name;dirty=true;renderPanel();});return;}
         if(b.disabled||p.lost&&act!=='find')return;
+        // Питомец болеет: скорая приезжает сюда и лечит его (clinic.js, бесплатно).
+        if(act==='doctor'){
+            closePanel();
+            const clinic=globalThis.cityServices?.clinic;
+            if(clinic?.callAmbulance)clinic.callAmbulance();else message('Отведи питомца в больницу.');
+            return;
+        }
         if(act==='bed'||act==='kennel'){
             const bed=bedFor(p,'pet_'+act);if(!bed)return;
             cancel(p);p.mode='home';toBed(p,bed);dirty=true;return closePanel();
@@ -1002,14 +1013,15 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
 
     // ---------- имя ----------
     const nameDlg=document.createElement('dialog');nameDlg.id='pet-name-dlg';document.body.append(nameDlg);
-    function askName(kind,current,done){
+    function askName(kind,current,done,price=0){
         const K=petKinds[kind];
         // Имя уже вписано: ребёнку, который не читает, хватит одного касания «Готово».
         const first=current||K.names[Math.floor(Math.random()*K.names.length)];
-        nameDlg.innerHTML=`<img class="face" src="../ui/toys/${kind}.webp" alt=""><h2>${current?'Как назовёшь питомца?':kind==='cat'?'Как назовёшь котёнка?':'Как назовёшь щенка?'}</h2><input maxlength="20" value="${esc(first)}" placeholder="Имя"><div class="names">${K.names.map(n=>`<button type="button">${n}</button>`).join('')}</div><button type="button" class="ok">✓ Готово</button>`;
+        nameDlg.innerHTML=`<button type="button" class="no" aria-label="Закрыть">×</button><img class="face" src="../ui/toys/${kind}.webp" alt=""><h2>${current?'Как назовёшь питомца?':kind==='cat'?'Как назовёшь котёнка?':'Как назовёшь щенка?'}</h2><input maxlength="20" value="${esc(first)}" placeholder="Имя"><div class="names">${K.names.map(n=>`<button type="button">${n}</button>`).join('')}</div><button type="button" class="ok">✓ Готово${price?` <span class="cost"><img alt="" src="../ui/toys/coins.webp">${price}</span>`:''}</button>`;
         const input=nameDlg.querySelector('input');
         nameDlg.querySelector('.names').onclick=e=>{if(e.target.tagName==='BUTTON')input.value=e.target.textContent;};
         const finish=()=>{const v=input.value.trim().slice(0,20)||K.names[Math.floor(Math.random()*K.names.length)];nameDlg.close();done(v);};
+        nameDlg.querySelector('.no').onclick=()=>nameDlg.close();   // передумал: ничего не куплено и не списано
         nameDlg.querySelector('.ok').onclick=finish;input.onkeydown=e=>{if(e.key==='Enter')finish();};
         nameDlg.showModal();if(current)input.focus();else nameDlg.querySelector('.ok').focus();
     }
@@ -1059,7 +1071,7 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
             if(food<3)food+=3;   // в подарок к питомцу — немного корма
             p.mode='follow';dirty=true;save();renderShop();
             message('🎉 У тебя '+K.baby+' '+name+'! Он идёт за тобой. Нажми на него, чтобы покормить, поиграть или отправить домой.');
-        });
+        },K.price);
     };
 
     // ---------- касание ----------
