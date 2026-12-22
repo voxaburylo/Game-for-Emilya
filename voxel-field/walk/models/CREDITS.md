@@ -191,3 +191,7 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 - city/fun/paint.webp — blue_metal_plate (обесцвечена), rubber.webp — rubberized_track, sand.webp — playground_sand, wood.webp — wood_floor_worn: текстуры Poly Haven, CC0.
 - city/fun/icons/{popcorn,cocoa}.webp — [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), MIT, Microsoft; остальные значки — снимки самих аттракционов.
 - Карусель, колесо обозрения, качели, горка, качалка и батуты собраны для игры из труб и досок (`fun-park.js`). Зимой карусель играет «Щедрик» М. Леонтовича (1916, общественное достояние).
+
+# City park build
+
+`city/town-park.glb` holds `horse_statue_01`, `wooden_picnic_table`, `cement_bag`, `wooden_lantern_01` and one stone of `rock_moss_set_01` from Poly Haven (CC0), simplified and packed by `tools/town-park.mjs`. [Poly Haven licence](https://polyhaven.com/license). The pond, deck, pergola, benches and arch are original game geometry with Poly Haven textures already in the game.
