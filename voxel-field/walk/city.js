@@ -1163,6 +1163,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
     // Roads and squares of the layout can be anywhere, so they never hide with the town.
     const lanes=new THREE.Group();lanes.name='city-lanes';scene.add(lanes);
+    // Дороги и тротуары рисуются склеенными по материалу (static-merge.js): меньше вызовов отрисовки.
+    const lanesMerge=typeof StaticMerge!=='undefined'?StaticMerge.create(THREE,lanes,{scene}):null;
     const loader=new THREE.TextureLoader(),texCache=new Map();
     function tex(url){
         if(texCache.has(url))return texCache.get(url);
@@ -1361,6 +1363,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     light?.applyTerrain(dirtMat);overSnow(dirtMat);
     const plankMat=lambert({map:tex('furniture/tex/rough_pine_door_Diffuse.jpg'),color:0xb79b78});
     const shared=new Set(Object.values(mat).concat(dirtMat,plankMat));
+    let curbWallMat=null;
     const details=createCityDetails(THREE,{shared,mobile,sky});
     // Repeat a texture by real size: UVs of each box face scaled to metres/size.
     function boxGeo(w,h,d,size){
@@ -2270,7 +2273,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const cp=[],cu=[],ci=[];
             ring.forEach(([x,z],k)=>{const y=ground(x,z);cp.push(x,y+K.lift+.02,z,x,y-.08,z);cu.push((x+z),.2,(x+z),0);const a=k*2,b=((k+1)%ring.length)*2;ci.push(a,a+1,b,b,a+1,b+1);});
             const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(cp,3));cg.setAttribute('uv',new THREE.Float32BufferAttribute(cu,2));cg.setIndex(ci);cg.computeVertexNormals();
-            const curbMat=mat.curb.clone();curbMat.side=THREE.DoubleSide;const wall=new THREE.Mesh(cg,curbMat);g.add(wall);
+            // Один общий материал бокового бордюра на все площадки: их куски склеиваются в одну отрисовку.
+            if(!curbWallMat){curbWallMat=mat.curb.clone();curbWallMat.side=THREE.DoubleSide;shared.add(curbWallMat);}
+            const wall=new THREE.Mesh(cg,curbWallMat);g.add(wall);
             // A stone border along the edge, a little above the paving: the kerb's top.
             const bp=[],bu=[],bi=[],inset=.15;
             const loc=[];for(let i=0;i<nx;i++)loc.push([-o.w/2+o.w*i/nx,-o.d/2]);for(let j=0;j<nz;j++)loc.push([o.w/2,-o.d/2+o.d*j/nz]);
@@ -2586,6 +2591,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             else if(o.t==='sign')obstacles.push({x:o.x,z:o.z,r:.12});
         }
         for(const p of layout.plants||[]){const K=P.plantKinds[p[0]];if(K.solid)obstacles.push({x:p[1],z:p[2],r:K.src==='rock'?1.1*P.plantLook(p).s:K.solid});}
+        lanesMerge?.later(0);
     }
     // Parks, the market and the new street, each built when the resident comes near (city-parts.js).
     const parts=typeof createCityParts==='function'?createCityParts(THREE,{scene,mobile,shared,gltf,ground,surface,tex,P,earth,hero,walkTo,camera,plants:plantModels}):null;
