@@ -246,17 +246,18 @@ const cityPlan=(()=>{
     }
     const onBridge=(b,x,z)=>{const ox=x-b.a[0],oz=z-b.a[1];return [ox*b.dir.x+oz*b.dir.z,-ox*b.dir.z+oz*b.dir.x];};
     // Height of a bridge deck under (x,z), or null when not on one.
-    function deck(x,z){
+    // pad: запас по бокам (карниз и перила), нужен камере.
+    function deck(x,z,pad=0){
         if(!inBound(x,z))return null;
         for(const b of bridges){
             if(b.stone){
                 // The viaduct's deck runs a little past the road's bridge at both ends.
                 const [t,s]=viaLocal(x,z);
-                if(Math.abs(t)<=viaduct.end-.2&&Math.abs(s)<=b.half)return b.y;
+                if(Math.abs(t)<=viaduct.end-.2&&Math.abs(s)<=b.half+pad)return b.y;
                 continue;
             }
             const [t,s]=onBridge(b,x,z);
-            if(t>=-.5&&t<=b.dir.len+.5&&Math.abs(s)<=b.half)return b.y;
+            if(t>=-.5&&t<=b.dir.len+.5&&Math.abs(s)<=b.half+pad)return b.y;
         }
         return null;
     }
@@ -976,6 +977,7 @@ const cityPlan=(()=>{
         return q;
     }
     // Bridge rails: keep the resident on the deck (houses and the rest are in collision.js).
+    // The old position gets 10 cm of slack: exactly on the line, rounding let the next step through.
     function collide(x,z,oldX,oldZ){
         if(!inBound(x,z))return null;
         let moved=false;
@@ -983,23 +985,24 @@ const cityPlan=(()=>{
             if(b.stone){
                 // The viaduct's railing runs its whole length, a little past the road's bridge.
                 const [t0,s0]=viaLocal(oldX,oldZ),[t1,s1]=viaLocal(x,z);
-                if(Math.abs(t1)<viaduct.end-.5&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
+                if(Math.abs(t1)<viaduct.end-.5&&Math.abs(s0)<=b.rail+.1&&Math.abs(s1)>b.rail){
                     const s=Math.sign(s1)*b.rail;
                     x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
                 }
                 continue;
             }
             const [t0,s0]=onBridge(b,oldX,oldZ),[t1,s1]=onBridge(b,x,z);
-            if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
+            if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail+.1&&Math.abs(s1)>b.rail){
                 const s=Math.sign(s1)*b.rail;
                 x=b.a[0]+b.dir.x*t1-b.dir.z*s;z=b.a[1]+b.dir.z*t1+b.dir.x*s;moved=true;
             }
         }
         // The viaduct's brick walls: nobody walks in under the deck from the side (the deck
-        // above would lift them onto the road).
+        // above would lift them onto the road). The river's drift can nudge a swimmer a little
+        // past w between steps, so anyone still outside the wall itself (V.half) is held.
         {
             const V=viaduct,[t0,o0]=viaLocal(oldX,oldZ),[t1,o1]=viaLocal(x,z),w=V.half+.3;
-            if(Math.abs(t1)<V.side+.4&&Math.abs(o0)>=w&&Math.abs(o1)<w){
+            if(Math.abs(t1)<V.side+.4&&Math.abs(o0)>=V.half&&Math.abs(o1)<w){
                 const s=Math.sign(o0)*w;x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
             }
         }
@@ -1717,6 +1720,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const slate=o.wall==='brick_wall_001'?0x5d6466:0x6a3a32;
         if(cottage){
             const top=b.h+.02,peak=top+1.75,W=w/2+.42,D=fz+.42;
+            g.userData.roof={peak,eave:.42};   // скатная крыша тоже заслоняет жителя (facades)
             const faces=[];
             for(const side of [-1,1]){
                 faces.push(side>0?[[-W,top,D],[W,top,D],[W-1.5,peak,0],[-W+1.5,peak,0]]:[[W,top,-D],[-W,top,-D],[-W+1.5,peak,0],[W-1.5,peak,0]]);
@@ -2415,7 +2419,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         facades=items.filter(item=>item.t==='building'||item.t==='model'&&P.dims(item).solid).map(item=>{
             const o=item.t==='model'?{...P.dims(item),...item}:item;
             const entry=built.get(o.id),{obj,door}=entry;
-            const box=new THREE.Box3(new THREE.Vector3(-o.w/2,0,-o.d/2),new THREE.Vector3(o.w/2,o.h+.21,o.d/2));
+            const roof=obj.userData.roof,out=roof?.eave||0;
+            const box=new THREE.Box3(new THREE.Vector3(-o.w/2-out,0,-o.d/2-out),new THREE.Vector3(o.w/2+out,roof?.peak??o.h+.21,o.d/2+out));
             return {o,obj,room:door?.room,box,entry};
         });
         const groups={lamp:[],pole:[],bench:[],bin:[],planter:[],table:[],crossing:[]};
