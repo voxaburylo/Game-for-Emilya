@@ -11,7 +11,6 @@
         'life-sound':['utility-sound','Звук'],
         'world-atlas':['kid-map','Карта','Карта районов'],
         'center':['kid-home','Домой'],
-        'edit-look':['kid-look','Внешность','Настроить внешность'],
         'change-hero':['kid-heroes','Жители','Сменить жителя'],
         'sign-out':['arrow',null],
         'cdev-open':['tools',null],
@@ -21,9 +20,11 @@
     // 21.12 (T8): #voice-bar больше не здесь — полоска звонка живёт поверх всего (popover в friends.js),
     // иначе её прятало открытое меню ☰ или любое окно.
     const CHIPS=['fire-act','appl-act','city-act','land-act','home-pick-chip','home-net-chip'];
-    // Главный экран — не место для кнопок (просьба 14.12.2026): друзья, самочувствие и мешок
-    // с мусором живут плитками в меню ☰. Если там есть новость — на ☰ красная точка.
-    const TRAY={'friends-open':['kid-friends','Друзья'],'health-badge':[null,null],'litter-bag':['kid-bin',null]};
+    // Главный экран — не место для кнопок (просьба 14.12.2026), и меню ☰ тоже (22.12.2026): там только
+    // то, что нужно каждый день. Всё про героя живёт в окне героя: самочувствие, внешность, мешок с мусором.
+    const TRAY={'friends-open':['kid-friends','Друзья']};
+    const HERO={'health-badge':'#hero-care','edit-look':'#care-figure','litter-bag':'#pantry-scroll'};
+    const dot=(el,on)=>{if(el&&el.classList.contains('kid-news')!==on)el.classList.toggle('kid-news',on);};
     function fixTray(){
         const card=document.querySelector('#life-menu>.life-card');if(!card)return;
         for(const [id,[art,word]] of Object.entries(TRAY)){
@@ -31,10 +32,18 @@
             if(el.parentElement!==card){el.classList.add('kid-tray');card.append(el);}
             if(art&&el.getAttribute('data-art')!==art)el.setAttribute('data-art',art);
         }
+        for(const [id,place] of Object.entries(HERO)){
+            const el=document.getElementById(id),home=document.querySelector(place);
+            if(!el||!home||el.parentElement===home)continue;
+            id==='health-badge'?home.prepend(el):home.append(el);
+            // «Внешность» открывает редактор, остальное закрывает окно героя и показывает дело в мире.
+            if(id!=='edit-look')el.addEventListener('click',()=>document.getElementById('pantry-close')?.click());
+            else{el.textContent='';el.title='Внешность';el.setAttribute('aria-label','Настроить внешность');el.setAttribute('data-art','kid-look');}
+        }
         const friends=document.getElementById('friends-open'),count=friends?.querySelector('b:not([hidden])')?.textContent?.trim();
-        const sick=document.getElementById('health-badge'),news=!!(count&&count!=='0')||!!(sick&&!sick.hidden);
-        const sum=document.querySelector('#life-menu>summary');
-        if(sum&&sum.classList.contains('kid-news')!==news)sum.classList.toggle('kid-news',news);
+        const sick=document.getElementById('health-badge');
+        dot(document.querySelector('#life-menu>summary'),!!(count&&count!=='0'));
+        dot(document.getElementById('hero-toggle'),!!(sick&&!sick.hidden));
     }
     let dock=null;
     function fixMenu(){

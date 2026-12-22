@@ -88,7 +88,7 @@ globalThis.furnitureBuilds={
         add(new THREE.BoxGeometry(W,.035,D),oak,0,H-.0175,0);
         for(const sx of[-1,1])for(const sz of[-1,1])add(new THREE.BoxGeometry(.04,H-.035,.04),frame,sx*(W/2-.05),(H-.035)/2,sz*(D/2-.05));
         add(new THREE.BoxGeometry(W-.1,.06,.02),frame,0,H-.07,-D/2+.05);
-        add(new THREE.BoxGeometry(.4,.14,D-.08),oak,W/2-.25,H-.12,0);                         // ящик
+        add(new THREE.BoxGeometry(.4,.14,D-.084),oak,W/2-.25,H-.12,0);                         // ящик
         add(new THREE.BoxGeometry(.1,.012,.02),metal(0xc9c9c9),W/2-.25,H-.12,D/2-.03);
         try{
             const lap=(await loader.loadAsync('furniture/extra/classic_laptop.glb')).scene;
