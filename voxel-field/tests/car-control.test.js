@@ -115,3 +115,19 @@ test('Карта высот под машиной совпадает с земл
     const q=m.P.pose();
     assert.ok(m.car.z>50&&Math.abs(q.y-ground(m.car.x,m.car.z))<.35,'высота '+q.y.toFixed(2)+' земля '+ground(m.car.x,m.car.z).toFixed(2));
 });
+
+test('Упёрлась в отбойник под газом — возвращается на дорогу, а не за отбойник',async()=>{
+    // Дорога вдоль z, отбойник на x=7; за ним свободный луг.
+    const free=(x,z,r)=>Math.abs(x-7)>.14+r;
+    const wall=[{x:7,z:0,hw:.14,hd:60,rot:0,tag:'rail'}];
+    const {load}=require('../tools/harness'),{ctx}=load();
+    const T=vm.runInContext('raceTracks',ctx),ring=T.ring,p=ring.line[40];
+    const spots=ctx.raceHome(p.x+p.tz*6,p.z-p.tx*6,0,'ring');
+    assert.ok(spots.length&&spots.every(s=>ctx.raceNear(s.x,s.z,'ring').dist<.5),'места на середине дороги');
+    assert.ok(Math.abs(Math.sin(spots[0].yaw-Math.atan2(ring.line[42].tx,ring.line[42].tz)))<.01,'носом по ходу');
+    const P=createCarPhysics(await cannon,{ground:()=>0,collision:{gather:()=>wall,free},soft:()=>.1,home:(x,z)=>[{x:0,z:z+4,yaw:0}]});
+    const car={model:'hatchback',x:3,z:0,rot:Math.PI/2,hw:.85,hd:2.05,v:0,steer:0,slip:0};
+    P.attach(car,[[.75,1.3,true],[-.75,1.3,true],[.75,-1.25,false],[-.75,-1.25,false]].map(([x,z,front])=>({pivot:{position:{x,y:.31,z}},hub:.31,radius:.31,front})));
+    let far=0;for(let i=0;i<60*7;i++){P.step(1/60,1,0);far=Math.max(far,car.x);}
+    assert.ok(car.rescued>=1&&far<7,'спасений '+(car.rescued||0)+', дальше всего x='+far.toFixed(1));
+});

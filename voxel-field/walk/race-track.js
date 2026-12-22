@@ -129,6 +129,17 @@ function raceTrackAt(x,z){
     const n=raceNear(x,z);
     return n&&n.dist<=n.track.half?n:null;
 }
+// Куда вернуть застрявшую у трассы машину: на середину дороги носом по ходу, чуть впереди.
+// Без заезда (id пуст) — туда, куда машина и смотрела.
+function raceHome(x,z,yaw,id){
+    const n=raceNear(x,z,id);
+    if(!n||n.dist>n.track.half+(id?14:4))return [];
+    const L=n.track.line;
+    return [2,5,8,11,-3,-6].map(k=>{
+        const p=L[(n.i+k+L.length)%L.length],back=!id&&Math.sin(yaw)*p.tx+Math.cos(yaw)*p.tz<0;
+        return {x:p.x,z:p.z,yaw:Math.atan2(p.tx,p.tz)+(back?Math.PI:0)};
+    });
+}
 // Подъезд: грунтовка от конца дороги «Горный перевал» (63,−120) до грунтовой трассы.
 // Открытая линия, не трасса заезда: дойти или доехать без карты. Профиль — сглаженная земля.
 const raceSpur=(()=>{

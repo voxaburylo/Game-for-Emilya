@@ -72,7 +72,7 @@ function raceTraction(t,wet,snow,speed){
     const loss=film*(t.race===1?.48:t.race===2?.35:t.tyre===2?.33:.24);
     return 1-Math.max(loss,Math.min(1,Math.max(0,snow))*(t.tyre?.39:t.race===1?.68:.55));
 }
-function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null}){
+function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null,home=null}){
     const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});
     world.broadphase=new C.SAPBroadphase(world);
     world.solver.iterations=10;
@@ -387,6 +387,8 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
     }
     function rescue(dir){
         const p=chassis.position,f=forward(),yaw=Math.atan2(f.x,f.z),head=dir>0?yaw:yaw+Math.PI;
+        // На гоночной трассе — назад на дорогу носом по ходу. Иначе «вперёд» от отбойника — это за него.
+        for(const h of home?.(p.x,p.z,yaw)||[])if(spotOk(h.x,h.z,h.yaw)){place(h.x,h.z,h.yaw);car.rescued=(car.rescued||0)+1;return true;}
         // Машина в яме или канаве (вокруг выше, чем под ней): ставим только наверх,
         // иначе её переставит по дну той же канавы и она снова застрянет.
         const here=ground(p.x,p.z);let around=0;
