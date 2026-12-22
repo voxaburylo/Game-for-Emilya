@@ -956,13 +956,14 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
  border:3px solid #fff;background:#d8892b;box-shadow:0 6px 18px #0005;display:grid;place-items:center;padding:0;animation:garage-pulse 1.6s infinite}
 #garage-key svg{width:44px;height:44px}
 @keyframes garage-pulse{50%{transform:scale(1.08)}}
-#garage-hp{position:fixed;z-index:90;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 150px);display:flex;gap:6px;align-items:center;
+#garage-hp{position:fixed;z-index:90;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 64px);display:flex;gap:6px;align-items:center;
  background:#14271ddb;border-radius:14px;padding:6px 9px;pointer-events:none}
 #garage-hp svg{width:24px;height:24px}#garage-hp i{display:block;width:84px;height:12px;border-radius:7px;background:#ffffff33;overflow:hidden}
 #garage-hp b{display:block;height:100%;border-radius:7px;transition:width .4s,background .4s}
 #garage-ui{position:fixed;z-index:95;left:50%;transform:translateX(-50%);bottom:0;width:min(100vw,760px);box-sizing:border-box;background:#fbfaf5f7;
  border-radius:22px 22px 0 0;box-shadow:0 -8px 28px #0004;padding:10px 12px max(12px,env(safe-area-inset-bottom));font:700 15px system-ui;color:#24302a}
 #garage-ui[hidden],#garage-key[hidden],#garage-hp[hidden]{display:none}
+body:has(#race-hud:not([hidden])) #garage-hp{top:calc(max(10px,env(safe-area-inset-top)) + 134px)}
 #garage-ui .gu-springs{display:flex;gap:6px;flex-basis:100%;max-width:368px}
 #garage-ui .gu-springs button{flex:1;min-height:52px;padding:3px;border-radius:12px;background:white;border:2px solid #dfe3d6;font-size:14px;display:grid;place-items:center}
 #garage-ui .gu-springs button svg{width:42px;height:42px}
@@ -1017,6 +1018,13 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
 body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor-drive,body.garage-open #tractor-keys,body.garage-open #blade-lever{display:none!important}
 @media (max-width:620px){#garage-ui .gu-tabs{order:3;flex-basis:100%;display:grid;grid-template-columns:repeat(8,1fr);gap:5px}#garage-ui .gu-coins{margin-left:auto}
  #garage-ui .gu-tabs button{width:auto;height:auto;aspect-ratio:1;border-radius:11px}#garage-ui .gu-tabs button svg{width:30px;height:30px}}
+/* Телефон лёжа: все разделы видны, но мельче, и окно не выше 3/4 экрана — машину видно. */
+@media (max-height:500px){#garage-ui{padding:6px 10px max(6px,env(safe-area-inset-bottom))}
+ #garage-ui .gu-top{flex-wrap:nowrap}#garage-ui .gu-tabs{gap:4px;min-width:0}
+ #garage-ui .gu-tabs button{width:42px;height:42px;border-radius:11px}#garage-ui .gu-tabs button svg{width:28px;height:28px}
+ #garage-ui .gu-close{flex:none;width:46px;height:46px}
+ #garage-ui .gu-body{max-height:calc(74dvh - 104px);min-height:0;padding:6px 2px;gap:6px 8px}}
+body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){visibility:hidden!important}
 `;
     document.head.append(css);
     const wrench='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M31 6a10 10 0 0 0-9.3 13.6L7.5 33.8a3.6 3.6 0 0 0 5.1 5.1l14.2-14.2A10 10 0 0 0 40.6 15l-6 6-6.3-1.4-1.4-6.3 6-6A10 10 0 0 0 31 6Z" fill="#fff" stroke="#3a2a18" stroke-width="2.2" stroke-linejoin="round"/></svg>';
@@ -1278,7 +1286,7 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         const here=seated&&Math.abs(c.v)<.4&&inGarage(c);
         dash.querySelector('#garage-key').hidden=open||!here;
         const bar=dash.querySelector('#garage-hp');
-        bar.hidden=!seated||open||!!c.farm;
+        bar.hidden=!seated||open||!!c.farm||r.hp>=60;   // машина цела — полоска не занимает экран
         const fill=bar.querySelector('b');fill.style.width=r.hp+'%';fill.style.background=hpColor(r.hp);
         if(open&&(!here&&!working))show(false);
         if(!seated){current=null;dash.querySelector('#garage-key').hidden=true;bar.hidden=true;if(open)show(false);}

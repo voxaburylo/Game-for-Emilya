@@ -94,7 +94,7 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
     const css=document.createElement('style');css.textContent=`
 #biz-ladder{border:0;border-radius:20px;padding:0;width:min(520px,96vw);max-height:92dvh;background:#fbfaf3;color:#24302a;overflow:auto}
 #biz-ladder::backdrop{background:#14231bcc}
-#biz-ladder header{position:static!important;background:none!important;box-shadow:none!important;display:flex;align-items:center;gap:10px;padding:12px 12px 4px 16px}
+#biz-ladder header{position:sticky!important;top:0;z-index:2;background:#fbfaf3!important;box-shadow:none!important;display:flex;align-items:center;gap:10px;padding:12px 12px 4px 16px}
 #biz-ladder header img{width:40px;height:40px}
 #biz-ladder h2{flex:1;margin:0;font:800 19px system-ui}
 #biz-ladder header button{width:44px;height:44px;border:0;border-radius:50%;background:#eef1e8;font-size:24px;color:#24302a}
@@ -154,7 +154,7 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
         }
         dlg.append(head,ol);
     }
-    function open(){ladder.check();draw();if(!dlg.open)dlg.showModal();}
+    function open(){ladder.check();draw();if(!dlg.open)dlg.showModal();dlg.querySelector('li.next')?.scrollIntoView({block:'center'});}
     function cheer(n){
         const s=ladder.list[n-1];if(!s)return;
         document.getElementById('bl-cheer')?.remove();

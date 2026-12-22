@@ -110,8 +110,7 @@ with sync_playwright() as pw:
     page('#help-book','mail');screen('history','#help-book')
     assert 'Джойстик' in p.locator('.help-history').inner_text()
     click('#help-book header button')
-    assert present('#menu-skills')
-   click('#menu-skills');screen('skills','#skills-panel')
+   click('#life-menu summary');click('#skills-open');screen('skills','#skills-panel')
    if not base:
     for k in ('sport','garden','trade','social','animals','wood','cooking','build','fishing'):
      click('[data-skill='+k+']')
