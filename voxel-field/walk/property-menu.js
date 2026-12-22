@@ -690,5 +690,5 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         if(globalThis.BizLadder?.register)globalThis.BizLadder.register(step,api);
         else (globalThis.__bizLadderQueue||=[]).push([step,api]);
     }
-    return {open,update};
+    return {open,update,outside:p=>life?.outside?.(p)||null};
 }

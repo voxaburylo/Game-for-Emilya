@@ -2278,7 +2278,7 @@ ${bedLight('terrainPoint.y')}
     }catch{}
     // Подъезд и квартиры многоэтажки — комнаты над улицей: после обновления страницы житель
     // встал бы на траву внутри дома. Поэтому запоминаем место у подъезда, где он стоял до входа.
-    let outdoors=null;
+    let outdoors=null,oldSaveChecked=false;
     const noteOutdoors=p=>{if(!city?.homes?.active)outdoors={x:p.x,z:p.z};};
     bindFrontierAtlas(world,()=>city?.homes?.active&&outdoors?outdoors:resident.position,(x,z)=>{
         garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
@@ -3337,6 +3337,8 @@ ${bedLight('terrainPoint.y')}
         gate.update(p,tractor.driving,dt);
         quarryRooms.update(p,weather);
         noteOutdoors(p);
+        // Первый кадр: житель из старого сохранения стоит внутри многоэтажки — к подъезду.
+        if(!oldSaveChecked&&!city?.homes?.active){oldSaveChecked=true;const q=propertyMenu.outside?.(p);if(q){reset();resident.position.set(q.x,ground(q.x,q.z),q.z);wilderness.update(q.x,q.z);}}
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         perf?.part(2);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;

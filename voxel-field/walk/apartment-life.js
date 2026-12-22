@@ -267,7 +267,17 @@ function createApartmentLife({earth,sites,book:property,travel,blocked,openAsset
         if(decor?.editing&&!r?.mine())decor.edit(false);
         if(r?.hall&&!dlg.open){const s=A.today(Date.now());if(update.day!==s){update.day=s;refresh();}}
     }
-    return {update,enterHall:(...a)=>go(()=>enterHall(...a)),enterFlat:key=>go(()=>enterFlat(key)),get room(){return active();},
+    // Старое сохранение изнутри многоэтажки (до 22.12 запоминалась точка внутри дома):
+    // вернуть место у подъезда этого дома, иначе null.
+    function outside(p){
+        for(const b of A.blocks){
+            const o=item(b.id);if(!o)continue;
+            const {w,d}=P.dims(o),s=Math.sin(o.r||0),c=Math.cos(o.r||0),dx=p.x-o.x,dz=p.z-o.z;
+            if(Math.abs(dx*c-dz*s)<w/2&&Math.abs(dx*s+dz*c)<d/2){const depth=d/2+2;return {x:o.x+s*depth,z:o.z+c*depth};}
+        }
+        return null;
+    }
+    return {outside,update,enterHall:(...a)=>go(()=>enterHall(...a)),enterFlat:key=>go(()=>enterFlat(key)),get room(){return active();},
         leave:()=>active()?.leave(),get flat(){const r=active();return r?.flat?r.key:null;},book,get decor(){return decor;},
         useDoor,openLift,refresh,get moving(){return moving;}};
 }
