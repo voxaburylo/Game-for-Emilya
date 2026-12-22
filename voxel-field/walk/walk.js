@@ -2440,6 +2440,13 @@ ${bedLight('terrainPoint.y')}
     globalThis.woodShop=woodShop;
     globalThis.walkSpruce=templates.get('forest_spruce');   // ёлка для фотостудии значков
     globalThis.winterFest=winterFest;
+    // Вечером в окнах домов игроков горит свет там, где кто-то есть (home-windows.js).
+    let heroAsleep=false;
+    addEventListener('walk:act',e=>{if(['sleep','nap'].includes(e.detail?.act))heroAsleep=e.detail.phase==='start';});
+    const homeWindows=typeof HomeWindows==='undefined'?null:HomeWindows.create(THREE,{scene,earth,furniture,life:city.windowLife,clock:()=>TownBrain.now(),
+        people:()=>[{x:resident.position.x,y:resident.position.y,z:resident.position.z,asleep:heroAsleep},
+            ...(globalThis.riversidePeople?.()||[]),
+            ...(family?.kids()||[]).filter(k=>Number.isFinite(k.x)&&!k.inside&&!k.away).map(k=>({x:k.x,z:k.z,asleep:k.asleep,small:true}))]});
     const cityTree=typeof createCityTree==='function'?createCityTree(THREE,scene,{spot:{x:69.6,z:-2.9},height:floor,camera,
         spruce:templates.get('forest_spruce'),collision,hero:()=>resident.position,react:(...a)=>person.react(...a)}):null;
     const camp=pine&&weather?createForestCamp(THREE,{scene,ground,texture,oak:templates.get('forest_oak'),
@@ -3617,6 +3624,7 @@ ${bedLight('terrainPoint.y')}
         updateWallView(dt);
         doorContact.begin(onFoot&&!editing&&!body.falling&&!ride.riding,dt);
         furniture.update(dt,resident.position,currentLevel,levels.transition,doorContact);
+        homeWindows?.update(dt);
         doorContact.finish();
         roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.

@@ -113,6 +113,7 @@ const WindowLife=(()=>{
             const on=b-a>=DAY?hash(room.key,'duty')<share:m>=a&&m<b?hash(room.key,'day')<.85:hash(room.key,'duty')<share;
             return on?{...dark,on:.85,hue:.5}:dark;
         }
+        if(room.look)return {...dark,...room.look()};   // дома игроков (home-windows.js)
         if(room.empty?.())return dark;
         const home=room.home;let out=dark;
         for(const who of home.people){
@@ -289,7 +290,7 @@ const WindowLife=(()=>{
             const on=night>.08+.4*hash(r.home?.id||r.key,'dusk')?s.on:0;
             data[i]=on;data[i+1]=s.hue;data[i+2]=s.x;data[i+3]=(s.size<1?1:0)+Math.min(.99,s.near);
             const close=p&&Math.hypot(r.x-p.x,r.z-p.z)<75;
-            if(close&&(s.near>0||on>0&&(on<1||s.hue===1)))hot.add(r);else hot.delete(r);
+            if(close&&(r.look||s.near>0||on>0&&(on<1||s.hue===1)))hot.add(r);else hot.delete(r);
         }
         function update(p,night,t=clock()){
             power.value=night>0?.45+.55*night:0;
@@ -305,7 +306,7 @@ const WindowLife=(()=>{
             }
             map.needsUpdate=true;
         }
-        return {mark,apply,facade,update,rooms,map,glow};
+        return {mark,apply,facade,update,room,rooms,map,glow,get night(){return power.value;}};
     }
     return {create,family,person,resident,state,hash,facades};
 })();

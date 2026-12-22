@@ -262,14 +262,16 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const rail=box(1.76,.05,.02,iron,.43,h+.12,.16);rail.userData.fixed=true;g.add(rail);for(const x of[-.25,.25])g.add(box(.03,.2,.012,iron,x,h+.03,.09));
         casing(g,w,h,paint(0xf4f2ee));return g;
     }
+    // Стекло окна: вечером home-windows.js зажигает за ним свет.
+    function pane(mesh){mesh.userData.pane=true;return mesh;}
     function windowClassic(frame,{w=.8,h=1.3,y=.85,cols=2,rows=3,shutters=null,arch=false}={}){
         const g=new THREE.Group(),f=.06,t=.08;
         g.add(box(w,f,t,frame,0,y+h-f/2,0),box(w,f*1.2,t,frame,0,y+f*.6,0),box(f,h,t,frame,-w/2+f/2,y+h/2,0),box(f,h,t,frame,w/2-f/2,y+h/2,0));
-        g.add(box(w-2*f,.05,t*.9,frame,0,y+h/2,0),box(w-2*f,h-2*f,.008,glass,0,y+h/2,0));
+        g.add(box(w-2*f,.05,t*.9,frame,0,y+h/2,0),pane(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0)));
         for(let i=1;i<cols;i++)g.add(box(.022,h-2*f,.03,frame,-w/2+f+i*(w-2*f)/cols,y+h/2,0));
         for(let j=1;j<rows*2;j++)if(j!==rows)g.add(box(w-2*f,.022,.03,frame,0,y+f+j*(h-2*f)/(rows*2),0));
         if(arch){const a=new THREE.Mesh(new THREE.TorusGeometry(w/2-f/2,f/2,8,32,Math.PI),frame);a.position.set(0,y+h,0);g.add(a);
-            const ag=new THREE.Mesh(new THREE.CircleGeometry(w/2-f,32,0,Math.PI),glass);ag.position.set(0,y+h,0);g.add(ag);
+            const ag=new THREE.Mesh(new THREE.CircleGeometry(w/2-f,32,0,Math.PI),glass);ag.position.set(0,y+h,0);g.add(pane(ag));
             // the wall above an arched window stays closed: fill the corners
             const fill=paint(0xe9e3d8,.9);for(const s of[-1,1])g.add(box(.001,.001,.001,fill,s,0,0));}
         if(shutters)for(const s of[-1,1]){const sh=new THREE.Group(),sw=w/2;
@@ -280,7 +282,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function pictureWindow(frame){
         const g=new THREE.Group(),w=1.8,h=1.6,y=.55,f=.06,t=.08;
         g.add(box(w,f,t,frame,0,y+h-f/2,0),box(w,f,t,frame,0,y+f/2,0),box(f,h,t,frame,-w/2+f/2,y+h/2,0),box(f,h,t,frame,w/2-f/2,y+h/2,0),box(f,h,t,frame,0,y+h/2,0));
-        g.add(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0));casing(g,w,h,paint(0xf4f2ee),y,true);return g;
+        g.add(pane(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0)));casing(g,w,h,paint(0xf4f2ee),y,true);return g;
     }
     function glassDoor(frame,{w=.8,h=2.05}={}){
         const g=new THREE.Group(),f=.07,t=.05;
