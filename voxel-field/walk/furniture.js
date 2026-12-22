@@ -1443,15 +1443,20 @@ body.furn-drag canvas{cursor:grabbing}
 
     // ---------- saving ----------
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify(placed.map(({id,x,y,z,rot,wall,manual,flip,paid,sy,run,steep})=>({id,x,y,z,rot,wall,manual,flip,paid,sy,run:stepMaterials[id]||steep?run:undefined}))));}catch{}
+        try{localStorage.setItem(storage,JSON.stringify([...placed,...waiting].map(({id,x,y,z,rot,wall,manual,flip,paid,sy,run,steep})=>({id,x,y,z,rot,wall,manual,flip,paid,sy,run:stepMaterials[id]||steep?run:undefined}))));}catch{}
     }
+    // Вещи, чья модель ещё грузится или не загрузилась (пропала связь): в комнате их пока не видно,
+    // но в сохранении они остаются, иначе дом решил бы, что их продали (22.12.2026).
+    let waiting=[];
     async function restoreAll(){
         let data=[];try{data=JSON.parse(localStorage.getItem(storage)||'[]');}catch{}
-        for(const d of data){
-            if(globalThis.landStray?.(d?.x,d?.z))continue;   // ничья вещь в реке (20.12.2026)
+        waiting=data.filter(Boolean);
+        for(const d of waiting.slice()){
+            const here=()=>{waiting=waiting.filter(w=>w!==d);};
+            if(globalThis.landStray?.(d?.x,d?.z)){here();continue;}   // ничья вещь в реке (20.12.2026)
             try{const obj=await instance(d.id);const item={...d,userRot:d.rot,obj,size:obj.userData.size};
                 if(item.wall&&!item.wall.every(k=>earth.walls.has(k)))item.wall=null;
-                if(furnitureOpenings[item.id]&&!item.wall)continue;
+                if(furnitureOpenings[item.id]&&!item.wall){here();continue;}
                 if(kindOf(item.id)==='wallHang'){
                     const axis=Math.abs(Math.sin(item.rot))>.5?'z':'x';
                     item.mount=nearestWall(item.x,item.z,wallWidth/2+item.size.z/2+.02,axis)?.key;
@@ -1459,7 +1464,7 @@ body.furn-drag canvas{cursor:grabbing}
                 if(item.wall||item.mount)alignToWall(item);
                 item.obj.visible=!hiddenByLevel(item);
                 if(!stepMaterials[item.id])pose(item);
-                placed.push(item);root.add(obj);if(item.wall)for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);}catch{}
+                here();placed.push(item);root.add(obj);if(item.wall)for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);}catch{}
         }
         for(const item of placed)if(stepMaterials[item.id]){
             refitPorch(item);pose(item);

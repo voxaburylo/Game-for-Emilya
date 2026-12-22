@@ -260,7 +260,7 @@ function createHomestead({world}){
     local=local.filter(id=>byId.has(id));
     const listeners=new Set();
     const changed=()=>{for(const f of listeners)try{f();}catch(e){console.warn(e);}};
-    let loaded=!server;
+    let loaded=!server,settled=!server,moving=false;   // settled — участок гостя уже переехал на аккаунт (moveIn)
     const me=()=>acc?.id||null;
     function mine(){
         if(!server)return new Set(local);
@@ -281,14 +281,16 @@ function createHomestead({world}){
             // Таблицы ещё нет (SQL не вставлен) — играем с выбором на этом устройстве.
             if(error.code==='PGRST202'||error.code==='42883'||error.code==='42P01'||/does not exist|schema cache/i.test(error.message||'')){
                 console.warn('homestead: участки только на этом устройстве',error.message);
-                server=false;loaded=true;changed();return;
+                server=false;loaded=settled=true;changed();return;
             }
             // Иначе это сбой связи: не решаем, что участка нет, а спросим ещё раз.
             throw new Error(error.message||'нет связи');
         }
         owners.clear();
         for(const r of data||[])if(byId.has(r.plot))owners.set(r.plot,{uid:r.owner,nick:r.nick||'?'});
-        loaded=true;changed();
+        loaded=true;
+        if(!settled&&!moving){moving=true;try{await moveIn();}catch(e){console.warn('homestead',e);}finally{moving=false;settled=true;}}
+        changed();
     }
     async function claim(id){
         const l=byId.get(id);if(!l)return {ok:false,why:'Нет такого участка.'};
@@ -322,6 +324,21 @@ function createHomestead({world}){
         if(server)return;
         let added=false;for(const id of ids)if(byId.has(id)&&!local.includes(id)){local.push(id);added=true;}
         if(added){saveLocal();changed();}
+    }
+    // Гость создал аккаунт: участок, где стоит его дом, записываем на аккаунт. Раньше участок снова
+    // становился «свободным», и на месте дома мог поселиться другой (22.12).
+    async function moveIn(){
+        if(!server||mine().size||!local.length)return;
+        const wanted=[homeId,...local].filter((id,i,all)=>all.indexOf(id)===i&&local.includes(id)&&!ownerOf(id));
+        // Соседние участки сервер отдаёт только рядом со своим, поэтому несколько кругов.
+        for(let again=true;again&&wanted.length;){
+            again=false;
+            for(const id of [...wanted])if(!mine().size||[...mine()].some(o=>neighbours(byId.get(o),byId.get(id)))){
+                const r=await claim(id);wanted.splice(wanted.indexOf(id),1);
+                if(r.ok)again=true;
+            }
+        }
+        if(mine().size){local=[];saveLocal();}
     }
     const homeOf=have=>have.includes(homeId)?homeId:[...have].sort()[0];
     // Дом в районе, а мир построен без его усадьбы (участок выбран только что или на
@@ -363,7 +380,7 @@ function createHomestead({world}){
     setInterval(()=>{if(server&&!document.hidden&&loaded)load().catch(()=>{});},60000);
     setInterval(()=>{if(server&&!loaded&&!document.hidden)load().catch(()=>{});},15000);
     return {lots,byId,room,ready,load,claim,grantLocal,spawn,nearFriends,neighbours,ownerOf,taken,needsReload,rememberHome,
-        get mine(){return mine();},get loaded(){return loaded;},get server(){return server;},
+        get mine(){return mine();},get loaded(){return loaded&&settled;},get server(){return server;},
         get canClaim(){return !!(acc&&acc.signedIn);},
         onChange(f){listeners.add(f);return ()=>listeners.delete(f);}};
 }

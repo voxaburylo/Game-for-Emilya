@@ -13,7 +13,7 @@
 // аккаунту, которому отданы монеты устройства (CLAIM) — второй аккаунт её не видит.
 function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=globalThis,piggy=null}={}){
     const STATE='riverside.wallet.v1',CLAIM='riverside.wallet.claimed';
-    let earth=null,uid=null,base=null,busy=false,timer=null,cut=0;
+    let earth=null,uid=null,base=null,busy=false,timer=null,cut=0,stopped=false;
     const read=key=>{try{return store.getItem(key);}catch{return null;}};
     const write=(key,value)=>{try{store.setItem(key,value);}catch{}};
     function remember(){write(STATE,JSON.stringify({uid,base}));}
@@ -37,8 +37,9 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
         earth=e;uid=id;
         let saved=null;try{saved=JSON.parse(read(STATE));}catch{}
         const claimed=read(CLAIM);
-        const claim=!claimed||claimed===uid;
+        const claim=!claimed||claimed===uid,start=earth.family.coins;
         for(let attempt=0;;attempt++){
+            if(stopped)return false;
             const sent=earth.family.coins;
             try{
                 const res=await call('wallet_open',{p_device:sent,p_claim:claim});
@@ -46,14 +47,15 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
                 if(claim)write(CLAIM,uid);
                 const during=earth.family.coins-sent;
                 // То, что накопилось на этом устройстве с прошлой связи (тот же аккаунт), не теряем.
-                const offline=!res.created&&saved?.uid===uid&&Number.isSafeInteger(saved.base)?sent-saved.base:0;
+                // Кошелёк не отвечал, а игрок уже играл: заработанное за это время тоже его.
+                const offline=res.created?(claim?0:sent-start):saved?.uid===uid&&Number.isSafeInteger(saved.base)?sent-saved.base:sent-start;
                 base=res.coins;
                 setCoins(res.coins+offline+during);
                 remember();
                 break;
             }catch{
-                if(attempt>=5){earth=null;uid=null;return false;}
-                await new Promise(r=>timers.setTimeout(r,2000*(attempt+1)));
+                // 22.12: раньше после 6 неудач (30 с) кошелёк молчал до перезахода. Теперь пробуем раз в полминуты.
+                await new Promise(r=>timers.setTimeout(r,Math.min(30000,2000*(attempt+1))));
             }
         }
         timer=timers.setInterval?.(()=>sync(),every);
@@ -99,7 +101,8 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
         }catch{return false;}
         finally{busy=false;}
     }
-    function stop(){if(timer!=null)timers.clearInterval?.(timer);timer=null;}
+    // Игра открыта в другом месте: больше ничего не отправляем, иначе та же разница ушла бы дважды.
+    function stop(){if(timer!=null)timers.clearInterval?.(timer);timer=null;base=null;stopped=true;}
     return {attach,sync,stop,movePiggy,get base(){return base;},get cut(){return cut;},get ready(){return base!==null;}};
 }
 

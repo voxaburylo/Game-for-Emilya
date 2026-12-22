@@ -26,9 +26,11 @@ const Account=(()=>{
         const hash=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));
         return 'p'+[...hash].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,32)+'@'+ACCOUNT_MAIL;
     }
+    const pause=ms=>new Promise(r=>setTimeout(()=>r(null),ms));
     async function loadProfile(){
-        const {data}=await client.from('profiles').select('nick').eq('id',user.id).maybeSingle();
-        nick=data?.nick||user.user_metadata?.nick||'';
+        // Сервер молчит — ник берём из записи о входе.
+        const res=await Promise.race([(async()=>client.from('profiles').select('nick').eq('id',user.id).maybeSingle())().catch(()=>null),pause(5000)]);
+        nick=res?.data?.nick||user.user_metadata?.nick||cleanNick(localStorage.getItem('riverside.nick'))||'';
         globalThis.ukKeep?.(nick);
     }
     async function signIn(n,password){
@@ -58,6 +60,8 @@ const Account=(()=>{
         await signIn(n,password);
     }
     async function signOut(automatic=false){
+        // Перед выходом отдаём серверу всё, что ещё не ушло (ждём не дольше 4 с).
+        if(user&&automatic!==true)await globalThis.Progress?.saveAll?.(4000).catch(()=>{});
         if(client){
             // A rejected heartbeat concerns this session only. Do not reload in a
             // loop if a temporary network issue also prevents clearing the session.
@@ -178,12 +182,19 @@ const Account=(()=>{
         });
     }
 
+    // Запись о входе на этом устройстве. Если сервер отказал во входе, библиотека её сама стирает.
+    function storedUser(){
+        try{const s=JSON.parse(localStorage.getItem('riverside.account'));return s?.refresh_token&&s.user?.id?s.user:null;}catch{return null;}
+    }
     async function start(){
         if(!client)return false;
         try{
-            const {data}=await client.auth.getSession();
-            if(data.session){user=data.session.user;await loadProfile();if(nick)return true;}
-        }catch{}
+            // 22.12: вход старше часа нужно продлить на сервере. Если он молчит, библиотека ждёт 25 с
+            // и говорит «входа нет», хотя запись о нём цела, и ребёнок видел окно с паролем.
+            const res=await Promise.race([(async()=>client.auth.getSession())().catch(()=>null),pause(navigator.onLine===false?800:6000)]);
+            user=res?.data?.session?.user||storedUser();
+            if(user){await loadProfile();if(nick)return true;user=null;}
+        }catch{user=null;}
         if(guestBefore())return false;
         return dialog();
     }
@@ -229,6 +240,8 @@ body.signed-in .resident-choice .nick-field{display:none}`;
         const choose=ResidentChoice.choose;
         ResidentChoice.choose=async()=>{
             const ok=await start();
+            // Записи этого игрока (progress.js). Поменялись — страница начинается заново уже с ними.
+            if(await globalThis.Progress?.enter(client,ok?user:null))await new Promise(()=>{});
             if(ok&&nick){ResidentChoice.setNick(nick);document.body.classList.add('signed-in');}
             // Житель и его внешность запоминаются за аккаунтом: на другом телефоне выбирать заново не нужно.
             const meta=ok?user?.user_metadata||{}:null;
