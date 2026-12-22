@@ -45,7 +45,7 @@ const cityServer=(()=>{
     };
 })();
 
-function createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,message,rayAt}){
+function createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,message,rayAt,terrain}){
     const P=cityPlan;
     const CACHE='riverside.city.v1',DRAFT='riverside.city.draft',FLAG='riverside.city.dev';
     const params=new URLSearchParams(location.search);
@@ -238,7 +238,16 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         'Майдани':[['area:cobble','🧱','Бруківка'],['area:pavers','▦','Плитка'],['area:asphalt','⬛','Асфальт']],
         'Пензлі':[['brush:grass','🌱','Трава'],['brush:meadow','🌾','Лука'],['brush:flowers','🌼','Квіти'],['brush:fern','🌿','Папороть'],['brush:bush','🪴','Кущі'],
             ['brush:leafy','🌳','Дерева'],['brush:conifer','🌲','Ялини й сосни'],['brush:stone','🪨','Каміння'],['brush:boulder','⛰️','Валуни'],['brush:trail','👣','Стежка'],['brush:erase','🧽','Гумка']],
+        // Рельєф: сама земля поза долиною дому (ділянки гравців не змінюються).
+        'Рельєф':terrain?[['brush:up','⛰️','Гора'],['brush:down','🕳️','Яма'],['brush:flat','🟰','Вирівняти'],['brush:smooth','〰️','Згладити'],
+            ['brush:river','🏞️','Річка'],['brush:dirt','🟫','Ґрунтова дорога'],['brush:asphalt','🛣️','Асфальт'],
+            ['brush:leafy','🌳','Дерева'],['brush:conifer','🌲','Ялини й сосни'],['brush:stone','🪨','Каміння'],['brush:boulder','🗿','Валуни']]:[],
     };
+    if(!terrain)delete catalog['Рельєф'];
+    const sculptKinds=new Set(['up','down','flat','smooth','river']),roadBrush=new Set(['trail','dirt','asphalt']);
+    const reliefSizes=[['Малий',3],['Середній',7],['Великий',14]],reliefPower=[['Слабко',.35],['Звичайно',.7],['Сильно',1.3]];
+    const sculpting=()=>!!tool&&sculptKinds.has(tool.slice(6));
+    const toolLabel=k=>{for(const list of Object.values(catalog)){const c=list.find(c=>c[0]===k);if(c)return c[2];}return '';};
     // What each brush grows: [kind, share].
     const brushes={grass:[['grass',.85],['meadow',.15]],meadow:[['meadow',.7],['grass',.3]],flowers:[['flowers',.6],['grass',.4]],fern:[['fern',.8],['grass',.2]],
         bush:[['bush',1]],leafy:[['oak',.55],['birch',.45]],conifer:[['pine',.5],['spruce',.5]],stone:[['stone',1]],boulder:[['boulder',1]]};
@@ -376,10 +385,11 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     function paintPanel(){
         const o=selected&&find(selected);
         if(tool?.startsWith('brush:')){
-            selBox.hidden=false;const b=tool.slice(6),label=catalog['Пензлі'].find(c=>c[0]===tool)[2];
+            selBox.hidden=false;const b=tool.slice(6),label=toolLabel(tool),relief=sculpting();
+            const sizes=relief?reliefSizes:brushSizes,dens=relief?reliefPower:brushDensity;
             selBox.innerHTML=`<div class="title">Пензель · ${label}</div>
-<div class="row">${brushSizes.map(([n],i)=>`<button type="button" data-s="bsize:${i}" aria-pressed="${i===brushSize}">${n}</button>`).join('')}</div>
-${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<button type="button" data-s="bdense:${i}" aria-pressed="${i===brushDense}">${n}</button>`).join('')}</div>`}
+${roadBrush.has(b)&&b!=='trail'?'':`<div class="row">${sizes.map(([n],i)=>`<button type="button" data-s="bsize:${i}" aria-pressed="${i===brushSize}">${n}</button>`).join('')}</div>`}
+${b==='trail'||b==='erase'||b==='river'||roadBrush.has(b)?'':`<div class="row">${dens.map(([n],i)=>`<button type="button" data-s="bdense:${i}" aria-pressed="${i===brushDense}">${n}</button>`).join('')}</div>`}
 <div class="row"><button type="button" data-s="bstop" class="go">✓ Готово</button></div>`;
             return;
         }
@@ -458,6 +468,12 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
         if(k?.startsWith('brush:')){
             const b=k.slice(6);
             hint(b==='trail'?'Проведи пальцем по землі, щоб прокласти стежку. Щоб пересунути камеру, натисни ✋ праворуч.':
+                b==='dirt'||b==='asphalt'?'Веди пальцем по землі — там буде дорога, земля під нею вирівняється. Щоб пересунути камеру, натисни ✋ праворуч.':
+                b==='up'?'Веди пальцем або тримай на місці — земля підніметься горою. На ділянках гравців земля не змінюється.':
+                b==='down'?'Веди пальцем або тримай на місці — земля опуститься. Нижче за річку вийде ставок.':
+                b==='flat'?'Натисни там, якої висоти має бути земля, і веди — усе довкола стане такої ж висоти.':
+                b==='smooth'?'Веди пальцем — гострі краї й горбики стануть м’якшими.':
+                b==='river'?'Веди пальцем від річки чи ставка — земля опуститься нижче води, і там потече вода. Краще низиною.':
                 b==='erase'?'Проведи пальцем, щоб стерти рослини й каміння. Щоб пересунути камеру, натисни ✋ праворуч.':
                 'Проведи пальцем по землі. На дорогах і в будинках нічого не росте. Щоб пересунути камеру, натисни ✋ праворуч.',true);
             paintCatalog();paintSelection();return;
@@ -594,6 +610,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
     function dab(pt){
         const b=tool.slice(6),R=brushSizes[brushSize][1];
         stroke.last={x:pt.x,z:pt.z};
+        if(sculptKinds.has(b)){sculpt(pt);return;}
         if(b==='erase'){
             const before=layout().plants.length;
             layout().plants=layout().plants.filter(p=>Math.hypot(p[1]-pt.x,p[2]-pt.z)>R);
@@ -616,16 +633,103 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
         if(added){stroke.changed=true;commit(true);}
         if(layout().plants.length>=40000)hint('Уже є 40 000 рослин. Щоб додати нові, зітри зайві гумкою.');
     }
+    // ---------- relief: raise, lower, flatten, smooth, river beds, road beds ----------
+    // Add/remove/flatten/smooth as in TerraBrush (github.com/spimort/TerraBrush, MIT, sculpt_tool.cpp):
+    // a soft round brush, smoothing = blend towards the average of the four neighbours.
+    function brushRadius(){
+        const b=tool?.slice(6);
+        if(b==='river')return [3,5.5,9][brushSize];
+        return sculpting()?reliefSizes[brushSize][1]:brushSizes[brushSize][1];
+    }
+    const waterLevel=()=>typeof riverLevel!=='undefined'?riverLevel:4.38;
+    function grow(box,x0,z0,x1,z1){
+        if(!box)return {x0,z0,x1,z1};
+        box.x0=Math.min(box.x0,x0);box.z0=Math.min(box.z0,z0);box.x1=Math.max(box.x1,x1);box.z1=Math.max(box.z1,z1);return box;
+    }
+    // Roads, squares, houses and players' house pads stay where they are; the ground right
+    // next to them changes less, so no cliff opens at their edge.
+    const builtAt=(x,z)=>P.paved(x,z)||typeof estatePadAt==='function'&&!!estatePadAt(x,z,1);
+    function keepOut(x,z){
+        if(builtAt(x,z))return 1;
+        for(const [r,w] of [[1.5,.7],[3,.35]])for(let k=0;k<8;k++){const a=k*Math.PI/4;if(builtAt(x+Math.cos(a)*r,z+Math.sin(a)*r))return w;}
+        return 0;
+    }
+    // changes: [[x,z,Δmetres]] on terrain vertices (x+.5, z+.5).
+    function shift(changes,box){
+        let moved=false;
+        for(let [x,z,d] of changes){
+            if(Math.abs(d)<.005)continue;
+            d*=1-keepOut(x,z);if(Math.abs(d)<.005)continue;
+            const k=P.reliefKey(x,z);
+            if(P.relief.size>=150000&&!P.relief.has(k))continue;
+            P.setRelief(k,(P.relief.get(k)||0)+d);moved=true;
+        }
+        if(moved)terrain.reshape(box,false);
+        if(P.relief.size>=150000)hint('Рельєфу вже дуже багато, більше не вміститься. Вирівнюй і згладжуй те, що є.');
+        return moved;
+    }
+    function sculpt(pt){
+        const b=tool.slice(6),R=brushRadius(),power=reliefPower[brushDense][1],H=terrain.height,water=waterLevel();
+        const changes=[];
+        for(let z=Math.floor(pt.z-R)+.5;z<=pt.z+R;z++)for(let x=Math.floor(pt.x-R)+.5;x<=pt.x+R;x++){
+            const d=Math.hypot(x-pt.x,z-pt.z);if(d>R||terrain.home(x,z))continue;
+            const f=(1-(d/R)**2)**2,cur=H(x,z);let next=cur;
+            if(b==='up')next=cur+.4*power*f;
+            else if(b==='down')next=cur-.4*power*f;
+            else if(b==='flat')next=cur+(stroke.start-cur)*Math.min(1,.45*power*f+.05);
+            else if(b==='smooth'){const avg=(H(x-1,z)+H(x+1,z)+H(x,z-1)+H(x,z+1)+cur)/5;next=cur+(avg-cur)*Math.min(1,power*f);}
+            else if(b==='river'){
+                // A bed below the water with gentle banks up to the old ground.
+                const bed=water-1.3+Math.max(0,d-R*.45)*.9;
+                if(bed<cur)next=cur+(bed-cur)*.6;
+            }
+            changes.push([x,z,next-cur]);
+        }
+        stroke.at=performance.now();
+        const box={x0:pt.x-R-1,z0:pt.z-R-1,x1:pt.x+R+1,z1:pt.z+R+1};
+        if(shift(changes,box)){stroke.changed=true;stroke.box=grow(stroke.box,box.x0,box.z0,box.x1,box.z1);}
+    }
+    // Holding the finger still keeps raising (or lowering…) the ground.
+    function holdBrush(){
+        if(!stroke||stroke.trail||!sculpting())return;
+        if(stroke.last&&performance.now()-stroke.at>120){sculpt(stroke.last);paintStroke();}
+        requestAnimationFrame(holdBrush);
+    }
+    // The ground under a new road: level across, a smooth climb along, never under the water.
+    function roadBed(line,half){
+        const H=terrain.height,water=waterLevel();
+        let ys=line.map(p=>Math.max(H(p.x,p.z),water+.6));
+        for(let pass=0;pass<4;pass++)ys=ys.map((y,i)=>{let s=0,n=0;for(let j=Math.max(0,i-3);j<=Math.min(ys.length-1,i+3);j++){s+=ys[j];n++;}return s/n;});
+        const reach=half+3.5;let box=null;
+        for(const p of line)box=grow(box,p.x-reach-1,p.z-reach-1,p.x+reach+1,p.z+reach+1);
+        const changes=[];
+        for(let z=Math.floor(box.z0)+.5;z<=box.z1;z++)for(let x=Math.floor(box.x0)+.5;x<=box.x1;x++){
+            if(terrain.home(x,z))continue;
+            let best=Infinity,target=0;
+            for(let i=0;i<line.length-1;i++){
+                const a=line[i],c=line[i+1],dx=c.x-a.x,dz=c.z-a.z,l2=dx*dx+dz*dz||1;
+                const t=Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/l2)),d=Math.hypot(x-a.x-dx*t,z-a.z-dz*t);
+                if(d<best){best=d;target=ys[i]+(ys[i+1]-ys[i])*t;}
+            }
+            if(line.length===1){best=Math.hypot(x-line[0].x,z-line[0].z);target=ys[0];}
+            if(best>reach)continue;
+            const t=Math.max(0,Math.min(1,(best-half-.8)/(reach-half-.8))),w=1-t*t*(3-2*t),cur=H(x,z);
+            changes.push([x,z,(target-cur)*w]);
+        }
+        if(shift(changes,box)){P.storeRelief();terrain.reshape(box,true);}
+    }
     function brushRing(x,z,r){const c=[];for(let k=0;k<=28;k++)c.push([x+Math.cos(k/28*Math.PI*2)*r,z+Math.sin(k/28*Math.PI*2)*r]);return c;}
     function paintStroke(){
         clearMarks();if(!stroke)return;
         if(stroke.trail){if(stroke.trail.length>1)loop(stroke.trail);}
-        else if(stroke.last)loop(brushRing(stroke.last.x,stroke.last.z,brushSizes[brushSize][1]),true);
+        else if(stroke.last)loop(brushRing(stroke.last.x,stroke.last.z,brushRadius()),true);
     }
     function brushDown(pt){
         snapshot();
         stroke={grid:plantGrid(),changed:false,last:null};
-        if(tool==='brush:trail'){stroke.trail=[roadPoint(pt)];paintStroke();return;}
+        const b=tool.slice(6);
+        if(roadBrush.has(b)){stroke.kind=b;stroke.trail=[roadPoint(pt)];paintStroke();return;}
+        if(sculptKinds.has(b)){stroke.start=terrain.height(pt.x,pt.z);stroke.at=0;requestAnimationFrame(holdBrush);}
         dab(pt);paintStroke();
     }
     function brushMove(pt){
@@ -634,7 +738,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
             if(Math.hypot(pt.x-l[0],pt.z-l[1])>=2&&stroke.trail.length<200){stroke.trail.push([+pt.x.toFixed(2),+pt.z.toFixed(2)]);paintStroke();}
             return;
         }
-        if(!stroke.last||Math.hypot(pt.x-stroke.last.x,pt.z-stroke.last.z)>brushSizes[brushSize][1]*.4){dab(pt);paintStroke();}
+        if(!stroke.last||Math.hypot(pt.x-stroke.last.x,pt.z-stroke.last.z)>brushRadius()*(sculpting()?.25:.4)){dab(pt);paintStroke();}
     }
     function brushUp(pt){
         const s=stroke;stroke=null;
@@ -642,9 +746,16 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
             if(pt){const l=s.trail[s.trail.length-1];if(Math.hypot(pt.x-l[0],pt.z-l[1])>.8)s.trail.push([+pt.x.toFixed(2),+pt.z.toFixed(2)]);}
             if(s.trail.length>=2){
                 s.trail[s.trail.length-1]=roadPoint({x:s.trail[s.trail.length-1][0],z:s.trail[s.trail.length-1][1]});
-                layout().items.push({id:P.uid(),t:'road',k:'trail',pts:s.trail});hint('Стежка готова. Проведи пальцем ще раз, щоб додати іншу.');commit();
-            }else{undo.pop();clearMarks();hint('Щоб прокласти стежку, веди пальцем по землі, не відриваючи його.');}
+                const kind=s.kind||'trail';
+                if(kind!=='trail'){const line=P.smoothLine(s.trail);roadBed(line,P.roadKinds[kind].half);}
+                layout().items.push({id:P.uid(),t:'road',k:kind,pts:s.trail});
+                hint(kind==='trail'?'Стежка готова. Проведи пальцем ще раз, щоб додати іншу.':'Дорога готова. Проведи пальцем ще раз, щоб додати іншу.');commit();
+            }else{undo.pop();clearMarks();hint('Щоб прокласти дорогу, веди пальцем по землі, не відриваючи його.');}
             paintSelection();return;
+        }
+        if(s.start!==undefined){
+            if(s.changed){P.storeRelief();terrain.reshape(s.box,true);commit();}else{undo.pop();hint('Тут землю змінювати не можна: тут дорога, будинок або ділянка гравця.');clearMarks();}
+            return;
         }
         if(!s.changed){undo.pop();hint(tool==='brush:erase'?'Тут нічого стирати. Гумка прибирає лише те, що додали пензлем.':'Тут нічого не виросло. Спробуй на вільній землі подалі від доріг, площ, будинків і води.');}
         commit();

@@ -1659,6 +1659,8 @@ ${bedLight('terrainPoint.y')}
     light.applyTerrain(outsideMaterial);
     {const own=outsideMaterial.onBeforeCompile;outsideMaterial.onBeforeCompile=function(shader,...args){own.call(this,shader,...args);globalThis.WorldWeather?.patchGround(shader);};}
     const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material,landscape);
+    // Рельеф из режима разработчика пришёл с сервера (или отменён): перестроить землю вокруг.
+    if(typeof cityPlan!=='undefined')cityPlan.onRelief(()=>wilderness.reshape(null,true));
     // Real grass blades around the resident, out in the wild (not on paths, roads, water or rock).
     // On the home plot the blades grow on the painted lawn only: not on beds, paths,
     // flower beds, foundations or the sand by the river.
@@ -2479,7 +2481,8 @@ ${bedLight('terrainPoint.y')}
     const camFocus=new THREE.Vector3();
     let freeCam=false,buildZoom=1.7,walkPitch=pitch;
     // Режим разработчика: владелец строит город (city-editor.js).
-    const cityDev=createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,message:t=>{hint.textContent=t;hint.hidden=!t;},
+    const cityDev=createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,
+        terrain:{reshape:(box,full)=>wilderness.reshape(box,full),home:(x,z)=>field.home(x,z),height:(x,z)=>field.mapHeight(x,z)},message:t=>{hint.textContent=t;hint.hidden=!t;},
         rayAt:e=>{const r=canvas.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);return ray;}});
     // Aim at the resident's floor. Averaging nearby houses can put the
     // camera in an empty yard, outside the reach of both floor selectors.
