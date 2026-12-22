@@ -58,7 +58,7 @@ test('У фонтана 16 струй, обе ступени попадают в
                 const obj=new THREE.Mesh(undefined,m);parent.add(obj);return obj;
             }
         }));
-        assert.equal(group.children.length,3);
+        assert.equal(group.children.length,4);   // чаши, мозаика вокруг, вода, струи
         assert.equal(water.length,2);
         assert.equal(jets.length,16);
         for(const [i,jet] of jets.entries()){
