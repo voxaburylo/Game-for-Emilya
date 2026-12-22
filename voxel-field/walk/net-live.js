@@ -327,13 +327,4 @@ function createNetLive({client,id,hood,where,friends=null,on,server=NET_SERVER,S
     };
 }
 
-// Приём редких позиций. msg.p — через сколько мс придёт следующая: проходим отрезок ровно за это
-// время, а большой шаг едущего не считаем переносом по карте (в remote() порог 3 м).
-function netSpread(others,msg,remote){
-    const p=Number.isFinite(msg?.p)&&msg.p>250&&msg.p<=7000?msg.p/1000:0,o=p&&others.get(msg.id);
-    if(o&&Number.isFinite(msg.x)&&Number.isFinite(msg.z)&&Math.hypot(msg.x-o.tx,msg.z-o.tz)<3+(msg.ride||msg.car?25:9)*p){o.tx=msg.x;o.tz=msg.z;}
-    remote(msg);
-    const n=p&&others.get(msg.id);
-    if(n){n.period=p;n.remaining=p+.08;}
-}
-Object.assign(globalThis,{createNetLive,netZone,netPeriod,netSpread,netPlan});
+Object.assign(globalThis,{createNetLive,netZone,netPeriod,netPlan});

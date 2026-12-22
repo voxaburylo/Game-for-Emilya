@@ -16,7 +16,7 @@ function client(uniform){
         document:{createElement:()=>({getContext:()=>tags}),head:sink,body:sink},window:{},setInterval(){},addEventListener(){},
         Account:{client:{channel:()=>channel}},supabase:{},console,PersonLook:{clean:l=>l},
         careerUniform(T,actor){return id=>worn.push([actors.indexOf(actor),id,actor.body.visible]);}});
-    vm.runInContext(read('net.js'),ctx);
+    for(const f of ['net-crowd.js','net.js'])vm.runInContext(read(f),ctx);
     let pending;
     const net=ctx.createNet(THREE,new THREE.Scene(),{earth:{},furniture:{},floor:()=>0,uniform,names:{mark:'Марк'},
         self:()=>({x:0,y:0,z:0,yaw:0,anim:'idle',rate:24,model:'mark'}),

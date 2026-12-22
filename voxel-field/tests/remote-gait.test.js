@@ -3,7 +3,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {THREE,context}=require('../tools/actor-harness');
-const source=fs.readFileSync(path.join(__dirname,'../walk/net.js'),'utf8');
+const source=['net-crowd.js','net.js'].map(f=>fs.readFileSync(path.join(__dirname,'../walk',f),'utf8')).join('\n');
 
 // No sockets, database or timers. Feed the actual receiver the same rounded
 // samples sent by the other client. Time advances only in step().

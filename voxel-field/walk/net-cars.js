@@ -50,7 +50,7 @@ function cleanNetTune(t){
     return out;
 }
 
-function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
+function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now(),allow=()=>true}={}){
     const Snap=globalThis.Snap?.SnapshotInterpolation;
     // Колея (tyre-tracks.js, те же следы, что у своей машины и трактора): чужие колёса продавливают
     // землю у меня на экране. tyres — объект или функция, которая его возвращает (появляется позже).
@@ -74,12 +74,26 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
     dress??=c=>globalThis.carGarage?.dress(c);
     function drop(pid){
         const c=cars.get(pid);if(!c)return;
+        cars.delete(pid);undress(c);
+    }
+    function undress(c){
         if(c.mesh)scene.remove(c.mesh);
         // Only these buffers are unique to the remote car. The city GLB,
         // sticker maps and workshop materials are shared by other cars.
         globalThis.CarStyle?.release(c.look);
         for(let i=0;i<(c.rig?.wheels?.length||0);i++)trail()?.lift(c.key+i);
-        cars.delete(pid);
+        c.mesh=c.rig=c.look=null;c.loading=false;
+    }
+    // В толпе машины видны только у ближних (net-crowd.js), остальные едут без модели: точкой на карте.
+    function fill(pid,c){
+        c.loading=true;
+        load(c.model).then(mesh=>{
+            if(cars.get(pid)!==c||!c.loading||c.mesh)return;
+            c.loading=false;c.mesh=mesh;scene.add(mesh);
+            if(typeof carRig==='function')c.rig=carRig(T,c);
+            for(const w of c.rig?.wheels||[])w.pivot.rotation.order='YXZ';
+            c.dressed=false;place(c,c.shown||c.last);
+        }).catch(e=>{c.loading=false;console.warn('net car',c.model,e);c.failed=true;});
     }
     // Одно сообщение от игрока pid: car — массив из pos, tune — тюнинг (иногда), time — его часы.
     function receive(pid,raw,tune,time){
@@ -92,13 +106,7 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
             c={key:'net:'+pid,model:s.model,hw,hd,x:s.x,z:s.z,rot:0,steer:0,v:0,remote:true,netTune:{},
                 si:Snap?new Snap(8,{autoCorrectTimeOffset:false}):null,last:null,mesh:null};
             cars.set(pid,c);
-            load(s.model).then(mesh=>{
-                if(cars.get(pid)!==c){return;}
-                c.mesh=mesh;scene.add(mesh);
-                if(typeof carRig==='function')c.rig=carRig(T,c);
-                for(const w of c.rig?.wheels||[])w.pivot.rotation.order='YXZ';
-                c.dressed=false;place(c,c.last);
-            }).catch(e=>console.warn('net car',s.model,e));
+            if(allow(pid))fill(pid,c);
         }
         const clean=cleanNetTune(tune);
         const key=clean&&JSON.stringify(clean);
@@ -113,14 +121,19 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
             else c.lag+=(lag-c.lag)*Math.max(.04,1/c.packets);
             c.si._timeOffset=c.lag;
         }
-        // В людной копии позиции приходят реже (net-live.js): запас снимков — на полтора промежутка.
-        const step=c.newest?t-c.newest.t:0;
-        // Стоящая машина шлёт редко, это не считаем.
-        if(step>0&&step<3000&&Math.abs(s.v)>.3&&Math.abs(c.newest.v)>.3)c.step=step>(c.step||0)?step:c.step+(step-c.step)*.1;
+        // Обычно машина шлёт место 8 раз в секунду, в полной копии города — раз в 0,5–1 с.
+        const gap=c.newest?(t-c.newest.t)/1000:0;
+        if(gap>.02&&gap<3&&Math.hypot(s.x-c.newest.x,s.z-c.newest.z)>.1)c.gap=c.gap?c.gap+.3*(gap-c.gap):Math.min(gap,.125);
         if(!c.newest||t>c.newest.t||c.newest.t-t>1500)c.newest={...s,t};
         c.si?.snapshot.add({id:String(t),time:t,state:[{id:'car',x:s.x,y:s.y,z:s.z,q:s.q,steer:s.steer,v:s.v}]});
         c.flags=s;c.last??=s;if(!c.si)c.last=s;
         return c;
+    }
+    // Показ отстаёт на 0,375 с: этого хватает частым сообщениям. Для редких запас должен быть больше
+    // промежутка между ними, иначе машина едет рывками. Меняем запас понемногу, чтобы она не дёрнулась.
+    function rhythm(c,dt){
+        const buffer=c.si.interpolationBuffer,want=c.gap>.3?Math.min(2600,c.gap*1400):375,have=buffer.get();
+        if(want!==have)buffer.set(have+Math.max(-250*dt,Math.min(250*dt,want-have)));
     }
     function place(c,s){
         if(!c.mesh||!s)return;
@@ -141,11 +154,12 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
         return a;
     }
     function update(dt){
-        for(const c of cars.values()){
+        for(const [pid,c] of cars){
+            const seen=allow(pid);
+            if(!seen&&(c.mesh||c.loading))undress(c);
+            else if(seen&&!c.mesh&&!c.loading&&!c.failed)fill(pid,c);
             if(c.si){
-                // Запас меняем понемногу, иначе машина прыгнет назад.
-                const b=c.si.interpolationBuffer,want=Math.min(2600,Math.max(375,(c.step||0)*1.5)),d=want-b.get();
-                if(Math.abs(d)>1)b.set(b.get()+Math.sign(d)*Math.min(Math.abs(d),dt*400));
+                rhythm(c,dt);
                 const out=c.si.calcInterpolation('x y z steer v q(quat)');
                 const e=out?.state?.[0];
                 if(e)c.last={...c.flags,...e};

@@ -97,7 +97,7 @@ function mergeHouseJoin(server,local,owner,seen){
     return out;
 }
 
-function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride,car,uniform}){
+function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride,car,uniform,shade}){
     const params=new URLSearchParams(location.search);
     if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[],friendIds:new Set()};
     const hood=globalThis.HomeHood;   // район домов (hood.js)
@@ -132,18 +132,11 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     function hidden(pid){const o=others.get(pid);return shunned.has(pid)||!!(o?.uid&&friendsApi?.isBlocked?.(o.uid));}
     // Чужие машины с тюнингом (net-cars.js): без физики, плавно по снимкам.
     let tyres=null;   // колея (tyre-tracks.js через трактор): чужие машины тоже оставляют следы
-    const netCars=typeof createNetCars==='function'?createNetCars(THREE,scene,{tyres:()=>tyres,ground:floor}):null;
-    // 21.12 (T8): ник крупнее и с тёмной обводкой (виден на светлой траве); у друга — зелёная плашка с 💚.
-    function nameTag(text,friend=false){
-        if(friend)text='💚 '+text;
-        const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
-        g.font='700 30px system-ui';const w=Math.min(250,g.measureText(text).width+28);
-        g.fillStyle=friend?'rgba(47,143,78,.95)':'rgba(251,250,245,.95)';g.beginPath();g.roundRect((256-w)/2,10,w,44,22);g.fill();
-        if(g.stroke){g.lineWidth=3;g.strokeStyle=friend?'#1c5a31':'rgba(25,62,51,.55)';g.stroke();}
-        g.fillStyle=friend?'#fff':'#193e33';g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,32,w-20);
-        const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));
-        s.scale.set(1.5,.375,1);s.renderOrder=10;s.friendTag=friend;return s;
-    }
+    const netCars=typeof createNetCars==='function'?createNetCars(THREE,scene,{tyres:()=>tyres,ground:floor,allow:pid=>crowd?.car(pid)??true}):null;
+    // Кто из чужих игроков получает тело, полное или лёгкое, и плавность движения — net-crowd.js.
+    const crowd=typeof createNetCrowd==='function'?createNetCrowd(THREE,{scene,load:loadResident,viewer:self,hidden,shade,
+        friend:uid=>isFriendUid(uid),mobile:typeof mobileGraphics==='function'&&mobileGraphics()}):null;
+    if(crowd)crowd.floor=floor;
     const isFriendUid=uid=>!!(uid&&friendsApi?.isFriend?.(uid));
     // Names come from other players' games, so keep only plain short text.
     // Ник — имя: ui/uk.js его не переводит («Лиса» остаётся «Лиса», T8 21.12).
@@ -171,10 +164,6 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // Форма профессии (врач, повар…) надета поверх внешности и в look не входит.
     const uniforms=['farmer','builder','driver','doctor','cook'];
     const uniformId=v=>uniforms.includes(v)?v:'';
-    function releaseTag(o){
-        if(!o.tag)return;
-        scene.remove(o.tag);o.tag.material.map.dispose();o.tag.material.dispose();o.tag=null;
-    }
     function remote(msg){
         if(!msg||(names&&!Object.hasOwn(names,msg.model))||!Number.isFinite(msg.x)||!Number.isFinite(msg.z)||!Number.isFinite(msg.yaw))return;
         msg.name=safeName(msg.name);
@@ -185,36 +174,22 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         let o=others.get(msg.id);
         if(!o){
             o={x:msg.x,z:msg.z,yaw:msg.yaw,tx:msg.x,tz:msg.z,tyaw:msg.yaw,anim:'idle',rate:24,model:msg.model,seen:0,actor:null,lookKey:null};
-            others.set(msg.id,o);paintBadge();
+            others.set(msg.id,o);crowd?.add(msg.id,o);paintBadge();
         }
         // Внешность из редактора приходит время от времени; когда она меняется, жителя собираем заново.
-        if(msg.look!==undefined||!o.lookKey||msg.model!==o.model){
-            const l=typeof PersonLook!=='undefined'&&msg.look?PersonLook.clean(msg.look):null;
-            const key=l&&l.base===msg.model?JSON.stringify(l):'plain:'+msg.model;
-            if(key!==o.lookKey){
-                const token={};o.model=msg.model;o.lookKey=key;o.loading=token;
-                loadResident(msg.model,key.startsWith('plain:')?null:l).then(actor=>{
-                    if(others.get(msg.id)!==o||o.loading!==token){scene.remove(actor.body);return;}
-                    // Измерить ноги в исходной стойке, до первого кадра плавания или работы.
-                    const gait=typeof createResidentGait==='function'?createResidentGait(actor,{support:floor,falling:false}):null;
-                    releaseRide(o);
-                    o.wear?.('');
-                    if(o.actor)scene.remove(o.actor.body);
-                    o.wear=typeof careerUniform==='function'?careerUniform(THREE,actor):null;
-                    o.actor=actor;o.gait=gait;o.stepping=false;o.winded=null;o.bend=0;
-                    if(!o.tag){o.tag=nameTag(o.name,isFriendUid(o.uid));scene.add(o.tag);}
-                }).catch(e=>console.warn('net resident',e));
-            }
+        const uid=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
+        o.name=msg.name;o.uid=uid;
+        if(msg.look!==undefined||!o.want||msg.model!==o.model){
+            o.model=msg.model;
+            crowd?.dress(o,msg.model,typeof PersonLook!=='undefined'&&msg.look?PersonLook.clean(msg.look):null,msg.look!==undefined);
         }
-        const uidNow=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
-        if(o.tag&&(o.name!==msg.name||!!o.tag.friendTag!==isFriendUid(uidNow))){releaseTag(o);o.tag=nameTag(msg.name,isFriendUid(uidNow));scene.add(o.tag);}
+        crowd?.tag(o);
         o.canTalk=msg.social===1;
         o.uniform=uniformId(msg.job);
         // В машине: житель спрятан, рисуем его машину; вышел — машину убираем.
         const inCar=!!(netCars&&msg.car&&netCars.receive(msg.id,msg.car,msg.tune,msg.t));
         if(o.inCar&&!inCar)netCars?.drop(msg.id);
         o.inCar=inCar;
-        o.uid=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
         const now=performance.now(),interval=(now-o.seen)/1000,anim=msg.anim||'idle';
         // Высота из пакета относится к концу отрезка. Пол берём под каждым
         // шагом только если отправитель действительно стоит на этом полу.
@@ -223,26 +198,17 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         o.trip=trip;
         o.grounded=(!!trip||anim==='idle'||anim==='walk'||anim==='run'||anim==='sprint'||anim==='winded')&&
             (!Number.isFinite(msg.y)||Math.abs(msg.y-floor(msg.x,msg.z))<.065);
-        if(o.grounded||trip){
-            // При переносе по карте не проигрываем бег через весь район.
-            if(Math.hypot(msg.x-o.tx,msg.z-o.tz)>3){
-                o.x=msg.x;o.z=msg.z;o.yaw=msg.yaw;
-                if(trip)releaseRide(o);
-                if(o.stepping){o.gait.reset();o.stepping=false;}
-            }
-            // Равномерно проходим отрезок за один период пакетов с небольшим
-            // запасом на разброс времени. После паузы не тянем первый шаг.
-            if(!o.period||interval>.3)o.period=.13;
-            else o.period+=.2*(interval-o.period);
-            o.remaining=Math.max(.12,o.period+.024,Math.hypot(msg.x-o.x,msg.z-o.z)/(trip?14:8));
+        const jump=crowd?.arrive(o,msg,interval,trip);
+        if(jump&&(o.grounded||trip||o.slow)){
+            o.x=msg.x;o.z=msg.z;o.yaw=msg.yaw;o.y=NaN;
+            if(trip)releaseRide(o);
+            if(o.stepping){o.gait.reset();o.stepping=false;}
         }
-        Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim,rate:msg.rate||24,seen:now,name:msg.name});
+        Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim,rate:msg.rate||24,seen:now});
     }
     function drop(pid){
         const o=others.get(pid);if(!o)return;
-        releaseRide(o);releaseTag(o);netCars?.drop(pid);
-        o.wear?.('');
-        if(o.actor)scene.remove(o.actor.body);
+        netCars?.drop(pid);crowd?.remove(o);
         others.delete(pid);paintBadge();
     }
 
@@ -636,13 +602,15 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     let onTalk;
     const hear={
         social(payload){
-            if(payload?.to===id&&payload.from!==id&&typeof payload.from==='string'&&others.get(payload.from)?.canTalk&&!hidden(payload.from))
+            if(payload?.to===id&&payload.from!==id&&typeof payload.from==='string'&&others.get(payload.from)?.canTalk&&!hidden(payload.from)){
+                crowd?.meet(others.get(payload.from));
                 onTalk?.(payload.from,payload);
+            }
         },
     // 21.12 (T8): блокировка 🚫 убирает игрока из мира с обеих сторон. Кто заблокировал, тот
     // время от времени шлёт заблокированному «не показывай меня» — и они больше не видят друг друга.
         shun(payload){if(payload?.to===id&&typeof payload.from==='string'&&payload.from!==id)shunned.add(payload.from);},
-        pos(payload){typeof netSpread==='function'?netSpread(others,payload,remote):remote(payload);},
+        pos(payload){remote(payload);},
         drop
     };
     const live=typeof createNetLive==='function'?createNetLive({client,id,hood:room,where:self,
@@ -685,7 +653,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         feedCar(pid,data,tune,time){
             const o=others.get(pid);
             if(!o||!netCars?.receive(pid,data,tune,time))return;
-            o.inCar=true;
+            o.inCar=true;crowd?.racing(o);
         },rivalCar:pid=>netCars?.solid?.(pid)}):null;
     globalThis.RaceNet=race;
 
@@ -732,19 +700,21 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                     lastLook=now;live?.lookSent();
                     if(fresh&&wheels)msg.tune=drive.tune||{};
                 }
-                if(moved&&gap>250)msg.p=gap;   // следующая позиция через столько мс (netSpread)
+                if(moved&&gap>250)msg.p=gap;   // следующая позиция через столько мс (net-crowd.js)
                 if(live)live.send('pos',msg);else channel.send({type:'broadcast',event:'pos',payload:msg});
                 lastSent=key;lastSend=now;
             }
         }
         netCars?.update(dt);
-        const blend=1-Math.exp(-dt*10),viewer=others.size&&self();
+        if(others.size)crowd?.update(dt);
+        const viewer=others.size&&self();
         if(online&&now-lastShun>2000){
             lastShun=now;
             for(const [pid,o] of others)if(o.uid&&friendsApi?.isBlocked?.(o.uid))sayTo('shun',{to:pid,from:id});
         }
         for(const [pid,o] of others){
             if(now-o.seen>8000){drop(pid);continue;}
+            if(!crowd)continue;
             if(hidden(pid)){
                 if(o.actor)o.actor.body.visible=false;if(o.tag)o.tag.visible=false;
                 const m=netCars?.car(pid)?.mesh;if(m)m.visible=false;
@@ -752,20 +722,17 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             }
             if(o.blockHidden){o.blockHidden=false;if(o.actor)o.actor.body.visible=!o.inCar;if(o.tag)o.tag.visible=true;const m=netCars?.car(pid)?.mesh;if(m)m.visible=true;}
             const x=o.x,z=o.z;
-            let k=blend;
-            if(o.grounded||o.trip){
-                k=o.remaining>0?Math.min(1,dt/o.remaining):1;
-                o.remaining=Math.max(0,o.remaining-dt);
-            }
+            const k=crowd.share(o,dt);
             o.x+=(o.tx-o.x)*k;o.z+=(o.tz-o.z)*k;
             let d=o.tyaw-o.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));o.yaw+=d*k;
-            if(!o.actor)continue;
             if(o.inCar){
-                o.actor.body.visible=false;o.carHidden=true;
+                if(o.actor)o.actor.body.visible=false;
+                o.carHidden=true;
                 const m=netCars.car(pid)?.mesh;
                 if(o.tag&&m)o.tag.position.set(m.position.x,m.position.y+2.4,m.position.z);
                 continue;
             }
+            if(!o.actor)continue;
             if(o.carHidden){o.actor.body.visible=true;o.carHidden=false;}
             // Жилет кроится по видимой одежде, поэтому не раньше, чем житель показан.
             o.wear?.(o.uniform);
@@ -773,9 +740,15 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             // Разные постройки у игроков не должны переносить гостя на чужой этаж.
             const onFloor=o.grounded&&(!Number.isFinite(o.ty)||
                 Math.abs(ground-o.ty)<.08+.7*Math.hypot(o.tx-o.x,o.tz-o.z));
-            const y=onFloor||!Number.isFinite(o.ty)?ground:o.ty;
+            let y=onFloor||!Number.isFinite(o.ty)?ground:o.ty;
+            if(o.slow&&!onFloor&&Number.isFinite(o.y))y=o.y+(y-o.y)*k;
+            o.y=y;
             o.actor.body.position.set(o.x,y,o.z);o.actor.body.rotation.y=o.yaw;
-            const near=(viewer.x-o.x)**2+(viewer.z-o.z)**2<26*26;
+            // Кто за кадром или далеко в толпе, тот меняет позу реже: beat — время с прошлой позы, 0 — не сейчас.
+            o.path=(o.path||0)+Math.hypot(o.x-x,o.z-z);
+            const beat=crowd.beat(o,dt),near=crowd.near(o,viewer)&&beat<=dt+.02;
+            const speed=beat>0?o.path/beat:0;
+            if(beat)o.path=0;
             if(o.trip){
                 if(o.stepping){o.gait.reset();o.stepping=false;}
                 if(!o.rider){
@@ -794,39 +767,41 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                 pose.phase=(pose.phase+delta*k+turn)%turn;
                 // Вдали оставляем плавное перемещение, реже решаем суставы.
                 o.rideTime+=dt;
-                if(near||o.rideTime>=.08){
+                if(beat&&(near||o.rideTime>=.08)){
+                    // За секунду педали делают больше оборота: фаза из сообщения уже не годится, крутим по скорости.
                     o.rider.update(o.rideTime,dt>0?Math.hypot(o.x-x,o.z-z)/dt:0,
-                        onFloor?floor:()=>y,pose);
+                        onFloor?floor:()=>y,o.slow&&pose.pedaling?{...pose,phase:undefined}:pose);
                     o.rideTime=0;
                 }
                 o.tag.position.set(o.x,y+2.15,o.z);
                 continue;
             }
             if(o.skating&&!globalThis.IceSkates?.inside(o.x,o.z)){o.skating=false;SeasonPark.barefoot(o.actor);}
+            o.tag.position.set(o.x,y+2.15,o.z);
+            if(!beat)continue;
             // Вблизи согласуем шаг с реальным перемещением на экране.
             // Вдали не тратим время кадра на решение суставов обеих ног.
             if(onFloor&&globalThis.IceSkates?.inside(o.x,o.z)){
                 // На катке в парке друзья тоже едут на коньках (season-park.js).
                 if(o.stepping){o.gait?.reset();o.stepping=false;}
-                o.skating=true;globalThis.IceSkates.other(o.actor,dt,dt>0?Math.hypot(o.x-x,o.z-z)/dt:0);
+                o.skating=true;globalThis.IceSkates.other(o.actor,beat,speed);
             }else if(onFloor&&o.gait&&near){
-                o.gait.update(dt,dt>0?Math.hypot(o.x-x,o.z-z)/dt:0);
+                o.gait.update(beat,speed);
                 o.stepping=true;
                 // Друг выдохся после быстрого бега: видно, как он переводит дух (sprint.js).
                 const tired=o.anim==='winded'?1:0;
-                o.bend=(o.bend||0)+(tired-(o.bend||0))*(1-Math.exp(-dt*5));
-                if(o.bend>.004)(o.winded??=createWindedPose(o.actor)).update(dt,o.bend,o.bend);
+                o.bend=(o.bend||0)+(tired-(o.bend||0))*(1-Math.exp(-beat*5));
+                if(o.bend>.004)(o.winded??=createWindedPose(o.actor)).update(beat,o.bend,o.bend);
             }else{
                 if(o.stepping){o.gait.reset();o.stepping=false;}
-                o.actor.play(o.anim,o.rate,dt);
+                o.actor.play(crowd.clip(o,speed),o.rate,beat);
             }
-            o.tag.position.set(o.x,y+2.15,o.z);
         }
     }
     // Объятия из семей: партнёр на моём экране тоже обнимает (или берёт за руку).
     addEventListener('riverside:hug',e=>{
         const d=e.detail||{};
-        for(const o of others.values())if(d.withUid&&o.uid===d.withUid)o.actor?.gesture?.(d.kind==='hand'?'hand':'hug');
+        for(const o of others.values())if(d.withUid&&o.uid===d.withUid){crowd?.meet(o);o.actor?.gesture?.(d.kind==='hand'?'hand':'hug');}
     });
     // Рядом (своя копия) и друзья из других мест: из города любого района, из долины — своего.
     const people=()=>{
@@ -848,12 +823,14 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         return list;
     }
     function sendSocial(to,msg){
-        if((live?live.ready:online)&&others.get(to)?.canTalk)sayTo('social',{...msg,to,from:id});
+        if(!(live?live.ready:online)||!others.get(to)?.canTalk)return;
+        crowd?.meet(others.get(to));
+        sayTo('social',{...msg,to,from:id});
     }
     function companionActor(uid){
         for(const [pid,o] of others)if(uid&&o.uid===uid&&o.actor?.body.visible&&!o.inCar&&
             !hidden(pid)&&performance.now()-o.seen<seenFor)return o.actor;
     }
-    return {update,companionActor,useCar(fn,trail){car=fn;if(trail)tyres=trail;},socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
+    return {update,companionActor,useCar(fn,trail){car=fn;if(trail)tyres=trail;},socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},crowd,get players(){return others.size+1;},
         get people(){return people();},get friendIds(){return friendsApi?.friendIds||new Set();}};
 }
