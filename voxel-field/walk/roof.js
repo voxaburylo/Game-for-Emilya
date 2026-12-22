@@ -547,7 +547,15 @@ function createRoofs(THREE,scene,earth){
     const save=()=>{try{
         localStorage.setItem('riverside.walk.roofStyle',JSON.stringify({style,color}));
         localStorage.setItem('riverside.walk.roof',shown?'on':'off');
-    }catch{}};
+    }catch{}
+        // Выбор крыши — тоже шаг истории: «Отменить» возвращает прежнюю крышу, а не сносит что-то другое (22.12.2026).
+        const now={style,color,shown},was=kept;kept=now;
+        if(was.style===now.style&&was.color===now.color&&was.shown===now.shown)return;
+        const set=v=>{({style,color,shown}=v);save();signature='';paint();};
+        if(!undoing)earth.rememberParts?.([{hook:redo=>{undoing=true;try{set(redo?now:was);}finally{undoing=false;}}}],0,'roof');
+        globalThis.syncBuildBar?.();
+    };
+    let kept={style,color,shown},undoing=false;
     function paint(){
         button.textContent=(shown?'🏠 Крыша':'⌂ Без крыши')+' ▾';button.setAttribute('aria-pressed',String(shown));button.title='Крыша: показать, тип и цвет';
         panel.replaceChildren();
