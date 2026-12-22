@@ -60,7 +60,7 @@ function setArt(k){
         '<path d="M14 45c8-3 18-3 30-1" stroke="#222" stroke-width="1.6" fill="none" stroke-dasharray="3 2"/></svg>';
 }
 // Силуэт своей машины в её цвете (вкладка «Машины»).
-const defaultPaint={hatchback:0x22252a,Hybrid:0xd9dadc,suv:0x6d7f8c,niva:0xb3ad92,canyon:0xcfcdc8,raptor:0x3c5a7a};
+const defaultPaint={hatchback:0x22252a,Hybrid:0xd9dadc,suv:0x6d7f8c,niva:0xb3ad92};
 function carArt(model,paint){
     const col='#'+(paint??defaultPaint[model]??0x888888).toString(16).padStart(6,'0');
     const body={
@@ -68,16 +68,15 @@ function carArt(model,paint){
         Hybrid:'M3 33c0-4 3-6 7-6h4l8-8h11l9 8h3c2 0 4 2 4 4v5H3Z',
         suv:'M4 33v-6c0-2 2-4 4-4h3l4-8h22l5 8c3 0 4 2 4 4v6H4Z',
         niva:'M6 33v-6c0-2 1-3 3-3h3l4-8h18l3 8h3c2 0 3 2 3 3v6H6Z',
-        canyon:'M2 33v-6c0-2 2-3 4-3h12l4-8h11l3 8h11c2 0 3 2 3 3v6H2Z',
-        raptor:'M2 32v-6c0-2 2-3 4-3h12l4-8h12l3 8h10c3 0 4 2 4 4v5H2Z',
     }[model]||'M5 33c0-4 3-7 7-7h3l6-8h13l7 8c3 0 5 2 5 5v5H5Z';
-    const big=['suv','niva','canyon','raptor'].includes(model),r=big?6:5;
+    const big=['suv','niva'].includes(model),r=big?6:5;
     return `<svg viewBox="0 0 50 48"><path d="${body}" fill="${col}" stroke="#0006" stroke-width="1"/><path d="M${big?17:19} ${big?23:26}l${big?3:4}-${big?6:6}h9l${big?3:4} ${big?6:6}Z" fill="#cfe3ee" opacity=".9"/>`+
         `<circle cx="13" cy="${big?35:35}" r="${r}" fill="#222"/><circle cx="13" cy="35" r="${r*.45}" fill="#aaa"/><circle cx="38" cy="35" r="${r}" fill="#222"/><circle cx="38" cy="35" r="${r*.45}" fill="#aaa"/></svg>`;
 }
 const flagSvg=setArt('ring').replace(/<path d="M5 31[^]*$/,'</svg>');
 function modelOf(key){
-    const m=/^offroad-(\d)$/.exec(key);if(m)return ['niva','raptor','canyon'][+m[1]];
+    // offroad-1 и offroad-2 — места убранных пикапов: у купивших там стоит замена (street-cars.js offroadSpecs).
+    const m=/^offroad-(\d)$/.exec(key);if(m)return ['niva','suv','niva'][+m[1]]||'niva';
     if(key.startsWith('urban-east'))return 'Hybrid';
     const i=+key.slice(-1);return i===2?'Hybrid':i===3?'suv':'hatchback';
 }

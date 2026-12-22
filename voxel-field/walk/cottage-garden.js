@@ -100,7 +100,7 @@ function valleyShrubs(world){
         if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return;
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return;
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return;
-        if(typeof countryFarmClear==='function'&&countryFarmClear(x,z))return;
+        if(typeof countryFarmClear==='function'&&countryFarmClear(x,z)||typeof propertyYardClear==='function'&&propertyYardClear(x,z))return;
         const y=height(x,z);
         if(y<riverLevel+.6||y>35||sandMargin(x,z,y)<-.25)return;
         if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))return;

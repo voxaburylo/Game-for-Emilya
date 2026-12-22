@@ -69,7 +69,8 @@ function createLadder({store,steps,emit=()=>{}}={}){
         // Своя цена ступеньки (property-menu.js) важнее примерной из prices.js:
         // ребёнок видит одну и ту же цену здесь и в окне дела. −1 — бесплатно, цену не рисуем.
         const priceOf=s=>{try{const v=checks.get(s.id)?.price?.();return v>0?Math.round(v):v===-1?0:s.price;}catch{return s.price;}};
-        return list.map((s,i)=>({...s,price:priceOf(s),done:i<at||isDone(i),next:i===at,locked:i>at,progress:progress(s.id),
+        const own=(s,k)=>{try{return checks.get(s.id)?.[k]?.();}catch{return null;}};
+        return list.map((s,i)=>({...s,pic:own(s,'pic')||s.pic,cash:own(s,'cash')||0,price:priceOf(s),done:i<at||isDone(i),next:i===at,locked:i>at,progress:progress(s.id),
             open:checks.get(s.id)?.open||null}));
     }
     return {list,stage,check,can,need,addSold,seed,register,progress,view,
@@ -109,6 +110,9 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
 #biz-ladder .bl-need{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:6px;font:700 14px system-ui;color:#5a6670}
 #biz-ladder .bl-need img{width:24px;height:24px}
 #biz-ladder .bl-need span{white-space:nowrap}
+#biz-ladder .bl-cash{display:flex;width:fit-content;align-items:center;gap:5px;margin-top:5px;padding:2px 10px 2px 4px;border-radius:14px;background:#ffedbc;color:#6d451a;font:800 14px system-ui}
+#biz-ladder .bl-cash img{width:24px;height:24px}
+#biz-ladder li img[src*='places/']{object-fit:cover}
 #biz-ladder .bl-bar{flex:1;height:10px;border-radius:5px;background:#eee6d1;overflow:hidden;min-width:50px}
 #biz-ladder .bl-bar b{display:block;height:100%;background:#f2b417;border-radius:5px}
 @keyframes bl-glow{to{box-shadow:0 0 0 7px #f2b41733}}
@@ -149,6 +153,8 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
                 if(s.price){need.append(art('coins'),el('span',null,s.price+' ₵'));if(coins!==null&&coins<s.price)need.lastChild.style.color='#c0392b';}
                 mid.append(need);
             }
+            // Касса своих дел видна прямо на ступеньке: ребёнок знает, где ждут монеты.
+            if(s.cash>0){const till=el('div','bl-cash');till.append(art('coins'),el('span',null,'+'+s.cash));mid.append(till);}
             b.append(art(s.pic),mid,el('span','bl-mark',s.done?'✓':s.locked?'🔒':'›'));
             b.onclick=()=>tap(s);li.append(b);ol.append(li);
         }

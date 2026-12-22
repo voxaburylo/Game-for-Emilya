@@ -70,7 +70,7 @@ function createFrontier(world){
     }
     // Автодром на «Дальних лугах» (race-track.js): луг выровнен, трассы со своим рельефом.
     function shapedVertex(x,z){
-        const y=plainVertex(x,z);
+        const y=pitElevation(x,z,plainVertex(x,z));
         return typeof raceTrackShape==='function'?raceTrackShape(x,z,y,plainVertex):y;
     }
     function plainVertex(x,z){
@@ -325,7 +325,7 @@ function createFrontier(world){
             const r=hash(gx*3+i,gz*3+j,57),x=gx*8+1+3*i+r%2,z=gz*8+1+3*j+Math.floor(r/5)%2;
             if(main&&Math.abs(main.x-x)<2&&Math.abs(main.z-z)<2)continue;
             const m=groveMask(x,z);
-            if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z,3)||typeof countryFarmClear==='function'&&countryFarmClear(x,z,3))continue;
+            if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3)||pitClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z,3)||typeof countryFarmClear==='function'&&countryFarmClear(x,z,3)||typeof propertyYardClear==='function'&&propertyYardClear(x,z,1.5))continue;
             const y=height(x,z,heightVertex);
             if(y<riverLevel+1.15||y>38)continue;
             if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))continue;
@@ -337,7 +337,7 @@ function createFrontier(world){
     }
     function prop(gx,gz){
         const r=hash(gx,gz,31),x=gx*8+1+r%6,z=gz*8+1+Math.floor(r/9)%6;
-        if(home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z,3)||typeof countryFarmClear==='function'&&countryFarmClear(x,z,3))return null;
+        if(home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3)||pitClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z,3)||typeof countryFarmClear==='function'&&countryFarmClear(x,z,3)||typeof propertyYardClear==='function'&&propertyYardClear(x,z,1.5))return null;
         const y=height(x,z,heightVertex),roll=Math.floor(r/19)%100;
         if(y<riverLevel+.12)return null;
         if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))return null;
@@ -462,6 +462,9 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     const place=new THREE.Object3D();
     let playerX=0,playerZ=0;
     function churn(x,z){
+        // Values through 1 are soil disturbance. Higher values select exposed
+        // quarry rock, leaving the loading apron and spiral as compacted dirt.
+        if(pitClear(x,z))return quarrySoil(x,z);
         const edit=field.ruts.digAt(x,z);
         return edit?Math.min(1,(Math.abs(edit.delta)+edit.loose)*16):0;
     }
@@ -607,7 +610,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const seed=field.hash(c.cx*n+i,c.cz*n+j,76);
                 const x=c.x+(i+.12+(seed%73)/100)*field.size/n;
                 const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/n;
-                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z)||typeof raceTrackClear==='function'&&raceTrackClear(x,z)||typeof countryFarmClear==='function'&&countryFarmClear(x,z)||typeof townShipClear==='function'&&townShipClear(x,z,.4))continue;
+                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z)||pitClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z)||typeof countryFarmClear==='function'&&countryFarmClear(x,z)||typeof propertyYardClear==='function'&&propertyYardClear(x,z)||typeof townShipClear==='function'&&townShipClear(x,z,.4))continue;
                 const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;
                 if(y<riverLevel+3.2&&sandMargin(x,z,y)<.05+(seed%19)*.018)continue;

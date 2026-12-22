@@ -21,11 +21,11 @@ function loadCar(model){
 }
 
 test('Своя машина упаковывается коротко и читается обратно; мусор из сети отбрасывается',()=>{
-    const s={model:'raptor',x:12.345,y:1.2,z:-40.5,q:{x:0,y:.7071,z:0,w:.7071},steer:.3,v:11.2,brake:true,lights:false,blink:-1};
+    const s={model:'niva',x:12.345,y:1.2,z:-40.5,q:{x:0,y:.7071,z:0,w:.7071},steer:.3,v:11.2,brake:true,lights:false,blink:-1};
     const p=context.packNetCar(s);
     assert.ok(JSON.stringify(p).length<64,'слишком длинное сообщение');
     const u=context.unpackNetCar(p);
-    assert.equal(u.model,'raptor');
+    assert.equal(u.model,'niva');
     assert.ok(Math.abs(u.x-12.35)<.01&&Math.abs(u.z+40.5)<.01);
     assert.ok(Math.abs(u.q.y-.7071)<.002);
     assert.equal(u.brake,true);assert.equal(u.blink,-1);

@@ -1,0 +1,43 @@
+{
+  "packageId": "ua.pribrezhnyrayon.game",
+  "host": "pribrezhny-rayon.vercel.app",
+  "name": "Прибережний район",
+  "launcherName": "Прибережжя",
+  "display": "fullscreen",
+  "themeColor": "#263e34",
+  "themeColorDark": "#263e34",
+  "navigationColor": "#263e34",
+  "navigationColorDark": "#263e34",
+  "navigationDividerColor": "#263e34",
+  "navigationDividerColorDark": "#263e34",
+  "backgroundColor": "#263e34",
+  "enableNotifications": false,
+  "startUrl": "/walk/index.html",
+  "iconUrl": "https://pribrezhny-rayon.vercel.app/ui/riverside-512.png",
+  "maskableIconUrl": "https://pribrezhny-rayon.vercel.app/ui/riverside-512.png",
+  "splashScreenFadeOutDuration": 300,
+  "signingKey": {
+    "path": "C:\\Users\\neo\\Documents\\pribrezhny-android-key\\upload-keystore.jks",
+    "alias": "upload"
+  },
+  "appVersionName": "1.0.0",
+  "appVersionCode": 1,
+  "shortcuts": [],
+  "generatorApp": "bubblewrap-cli",
+  "webManifestUrl": "https://pribrezhny-rayon.vercel.app/manifest.webmanifest",
+  "fallbackType": "customtabs",
+  "features": {},
+  "alphaDependencies": {
+    "enabled": false
+  },
+  "enableSiteSettingsShortcut": false,
+  "isChromeOSOnly": false,
+  "isMetaQuest": false,
+  "fullScopeUrl": "https://pribrezhny-rayon.vercel.app/",
+  "minSdkVersion": 24,
+  "orientation": "default",
+  "fingerprints": [],
+  "additionalTrustedOrigins": [],
+  "retainedBundles": [],
+  "appVersion": "1.0.0"
+}

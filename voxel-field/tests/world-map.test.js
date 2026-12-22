@@ -149,5 +149,5 @@ test('Карта читает все переулки и дома Старого
     for(const b of homes)assert.ok(map.places.some(p=>p.id==='city:'+b.id&&p.x===b.item.x&&p.z===b.item.z));
     for(const r of lanes)assert.ok(map.roads.some(o=>o.samples===r.samples));
     const {D}=require('../tools/harness').load({roads:false});
-    assert.equal(D.filter(d=>!d.home&&!d.city).length,9);
+    assert.equal(D.filter(d=>!d.home&&!d.city).length,10);
 });

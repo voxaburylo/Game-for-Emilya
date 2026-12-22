@@ -78,7 +78,7 @@ function workVehicle(id,tractor){
     const picture=machine==='tractor'?'tractor':'jcb';
     return {owned:!!fleet[machine]?.owned,spot:loader?fleet.jcb:tractor.rules.dealer,
         picture:'icons/machines/'+picture+'.webp',
-        label:loader?'Викликати самоскид із JCB':machine==='tractor'?'Купити трактор':'Купити JCB для самоскида'};
+        label:loader?'Викликати самоскид з екскаватора':machine==='tractor'?'Купити трактор':'Купити екскаватор для самоскида'};
 }
 function createProfessionPanel({earth,city,tractor,services,person,stop,message,guide}){
     const game=Professions.create(earth),wear=careerUniform(THREE,person);

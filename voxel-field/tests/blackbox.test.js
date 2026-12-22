@@ -58,7 +58,7 @@ test('чёрный ящик: посекундная запись, медленн
 });
 
 test('чёрный ящик шлёт кусок в таблицу perf_log только с согласия и по https',async()=>{
-    for(const [protocol,consent,expect] of [['https:',null,1],['http:',null,0],['https:','no',0]]){
+    for(const [protocol,consent,expect] of [['https:','yes',1],['http:','yes',0],['https:','no',0],['https:',null,0]]){
         const {frame,sent,ctx,listeners}=run();
         ctx.location.protocol=protocol;ctx.localStorage.getItem=()=>consent;
         for(let i=0;i<60;i++)frame(16);
