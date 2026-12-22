@@ -1751,9 +1751,12 @@ ${bedLight('terrainPoint.y')}
     // Живой слой героя: эмоции зовут через AnimLayers.emote(...), взгляд ищем ниже в кадре.
     if(typeof AnimLayers!=='undefined')AnimLayers.hero=person.life;
     // Объятия и «за руку» из семей: повернуться к партнёру и сыграть движение.
+    const pairPose=createPairPose(),salePhone=document.getElementById('sale-phone');
+    let embracing=null,previousPartner=null;
     addEventListener('riverside:hug',e=>{
         const d=e.detail||{};
         if(Number.isFinite(d.x)&&Number.isFinite(d.z))resident.rotation.y=Math.atan2(d.x-resident.position.x,d.z-resident.position.z)+Math.PI;
+        if(d.withUid)embracing={uid:d.withUid,kind:d.kind==='hand'?'hand':'hug',left:2.7};
         person.gesture?.(d.kind==='hand'?'hand':'hug');
     });
     const lookPoint=new THREE.Vector3(),workPoint=new THREE.Vector3();
@@ -2133,6 +2136,12 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkFriendIds=()=>net.friendIds;   // object-acts.js: в доме друга можно всё, кроме перестановки
     // Семьи и дети (family.js): дети живут у кроватки, ходят по дому и сами выбирают, чем заняться.
     const family=typeof createFamily==='function'?createFamily(THREE,scene,{earth,floor,collision,heights,
+        approachPartner(x,z){
+            if(acts.busy||garden.action||garden.building||ride.riding||tractor.driving||autos.active||
+                fishing.cast||city.busy||!collision.free(x,z)||Math.abs(resident.position.y-floor(x,z))>.4)return;
+            const goal=target=new THREE.Vector3(x,floor(x,z),z);
+            return ()=>target===goal?'moving':!target&&Math.hypot(resident.position.x-x,resident.position.z-z)<.08?'arrived':'cancelled';
+        },
         player:()=>({x:resident.position.x,z:resident.position.z,yaw:resident.rotation.y})}):null;
     const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
@@ -3002,7 +3011,10 @@ ${bedLight('terrainPoint.y')}
             resident.rotation.y=work.entryYaw+Math.atan2(Math.sin(turn),Math.cos(turn))*THREE.MathUtils.smoothstep(phase,0,.19);
             resident.position.y=work.floor;person.play(work.kind==='pickup'?'harvest':work.kind,24,dt,gardenWorkPhase(work,phase));
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
-            else fitGardenContacts(person,work,phase,ground);
+            else{
+                fitGardenContacts(person,work,phase,ground);
+                if(work.kind==='harvest')poseHarvestGrip(person,work,phase);
+            }
         }
         else if(tractor.driving)tractor.poseDriver(person,dt,armView);
         else if(acts.pose(dt)){}
@@ -3340,6 +3352,23 @@ ${bedLight('terrainPoint.y')}
         traffic?.update(dt);
         country?.update(dt,social.talking);
         social.update(dt);
+        const freeArms=onFoot&&!handsBusy&&!editing&&!autos.active&&!litter.picking&&!berries.picking&&!mushrooms.picking;
+        const calling=freeArms&&salePhone?.open;
+        updateActionPhone(person,calling,dt,!freeArms);
+        if(embracing&&(embracing.left-=dt)<=0)embracing=null;
+        const familyPair=embracing?{actor:net.companionActor?.(embracing.uid),kind:embracing.kind}:family?.companion?.();
+        const companion=familyPair?.actor;
+        if(freeArms&&!calling&&companion){
+            const other=companion.body.getWorldPosition(workPoint);
+            if(collision.clearInteraction(p.x,p.z,other.x,other.z)){
+                pairPose(person,companion,familyPair.kind,dt);
+                previousPartner=companion;
+            }else previousPartner=null;
+        }else if(previousPartner){
+            if(!freeArms||calling||!previousPartner.body.visible||!pairPose(person,previousPartner,null,dt)){
+                pairPose(null,null,null,0);previousPartner=null;
+            }
+        }
         perf?.part(7);
         if(!worldPaused){
             try{

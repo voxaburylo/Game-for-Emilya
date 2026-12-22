@@ -96,6 +96,7 @@ function createServiceCrew(THREE,scene,{heightAt}){
         body.position.set(c.x,y,c.z);
         if(walking)actor.play('walk',24*1.7/1.4,dt);
         else actor.play(c.kind==='police'&&c.state==='help'&&c.t>3?'phone':'idle',24,dt);
+        globalThis.updateActionPhone?.(actor,!walking&&c.kind==='police'&&c.state==='help'&&c.t>3,dt);
         if(hero&&actor.life){tmp.set(hero.x,hero.y+1.5,hero.z);actor.life.lookAt(c.state==='help'?tmp:null);}
     }
     // Откуда пожарный льёт пену: из рук.
