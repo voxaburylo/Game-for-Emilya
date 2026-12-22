@@ -27,11 +27,13 @@ test('20 продаж → ближайшая свободная вывеска, 
 test('стрелки обновляются до прибытия, затем гаснут',()=>{
     let frames=0;
     const goalTrail={show(t){this.target=t;},update(){frames++;},hide(){this.target=null;}};
-    const ctx={goalTrail,questTarget:{}};
+    const ctx={goalTrail,questTarget:{},wayGuide:{active:false}};
     vm.runInNewContext(block('walk','let guided=null;', '// Где выполняется шаг задания'),ctx);
     ctx.guide({x:10,z:0},'market',2);
     ctx.updateGuide({x:3,z:1});assert.equal(frames,1);
     ctx.updateGuide({x:9,z:1});assert.equal(goalTrail.target,null);
+    // Дорога, выбранная на карте, главнее: чужая подсказка её не перебивает.
+    ctx.wayGuide.active=true;ctx.guide({x:10,z:0},'market',2);assert.equal(goalTrail.target,null);
 });
 test('техника без покупки ведёт к дилеру, самоскид вызывается из купленного JCB',()=>{
     const ctx={};
