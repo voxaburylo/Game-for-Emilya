@@ -26,6 +26,12 @@ const economyRules=Object.freeze({
     piggyCap:2000,       // проценты идут только на первые 2000 ₵ в копилке
 });
 
+// Сколько копилка прибавит за ночь. Не меньше ₵ 1: и маленькие сбережения должны расти
+// (так же считает сервер, supabase/wallet.sql).
+function piggyGrowth(sum){
+    return sum>0?Math.max(1,Math.floor(Math.min(sum,economyRules.piggyCap)*economyRules.piggyRate)):0;
+}
+
 // Мечты: большие цели. price — сколько примерно нужно накопить; done — сбылось ли.
 const economyDreams=[
     {id:'bike',emoji:'🚲',name:'Велосипед или самокат',price:120,how:'Предметы → самокат ₵ 80 или велосипед ₵ 120.',done:s=>s.ride},
@@ -161,7 +167,7 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         state.lastDay=today;
         // С аккаунтом проценты копилки считает сервер (wallet_piggy), по своему времени.
         if(state.piggy>0&&days>0&&!serverPiggy()){
-            let grow=0;for(let i=0;i<days;i++){const g=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);if(!Number.isSafeInteger(state.piggy+g))break;state.piggy+=g;grow+=g;}
+            let grow=0;for(let i=0;i<days;i++){const g=piggyGrowth(state.piggy);if(!Number.isSafeInteger(state.piggy+g))break;state.piggy+=g;grow+=g;}
             if(grow>0){walkNotice('🐷 Копилка выросла · +₵ '+grow,'теперь в копилке ₵ '+state.piggy);emit('piggy-grew',{amount:grow});}
         }
         const before=state.pending;
@@ -454,10 +460,10 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         }
 
         const savingsAt=kids.length;
-        const growth=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);
+        const growth=piggyGrowth(state.piggy);
         // Копилка картинками: сколько внутри, сколько прибавится за ночь, положить и забрать.
         // Слова остаются в title/aria-label для взрослого и голоса.
-        const grows='Каждый новый день копилка прибавляет '+Math.round(economyRules.piggyRate*100)+'%. '+(growth>0?'Завтра будет +'+coin(growth)+'.':'Положи хотя бы ₵ 34, чтобы она росла.');
+        const grows='Каждый новый день копилка прибавляет '+Math.round(economyRules.piggyRate*100)+'%. '+(growth>0?'Завтра будет +'+coin(growth)+'.':'Положи монеты, чтобы она росла.');
         const night=el('span',{className:'eco-night'+(growth>0?'':' off'),title:grows},picture('sleep'),el('b',{textContent:'+'+coin(growth)}));
         night.setAttribute('role','img');night.setAttribute('aria-label',grows);
         const box=el('div',{className:'eco-piggy'},picture('piggy'),el('b',{className:'eco-sum',textContent:coin(state.piggy)}),night);
@@ -573,14 +579,21 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
 
     // Мало монет: кошелёк мигает и подсказывает картинками, где заработать бесплатно.
     const lowLine=globalThis.GameBalance?.lowCoins??40;
+    // Рыбалку советуем, только если есть удочка. Совсем без денег и инструментов — стрелки ведут к чернике
+    // (зимой к доске с письмами): это бесплатный заработок.
+    function lowNotice(){
+        const winter=!!globalThis.WorldWeather?.winter,rod=!!family.tools?.rod&&!winter;
+        walkNotice((winter?'':'🫐 ')+'✉️'+(rod?' 🎣':'')+' Мало монет',winter?'Разнеси письма в городе.':rod?'Собери чернику в лесу, разнеси письма в городе или порыбачь.':'Собери чернику в лесу или разнеси письма в городе.',4500);
+        if(family.coins<12&&!family.tools?.rod)dispatchEvent(new CustomEvent('quest-guide',{detail:{count:winter?'letters':'got:bilberry'}}));
+    }
     let wasLow=family.coins<lowLine;
     // Зашёл в игру уже без денег — подсказать картинками один раз, чуть позже, когда всё загрузится.
-    if(wasLow)setTimeout(()=>{if(family.coins<lowLine)walkNotice('🫐 ✉️ 🎣 Мало монет','Собери чернику в лесу, разнеси письма в городе или порыбачь.',4500);},12000);
+    if(wasLow)setTimeout(()=>{if(family.coins<lowLine)lowNotice();},12000);
     function watchLow(){
         const low=family.coins<lowLine;
         if(low&&!wasLow){
             wallet?.classList.remove('eco-low');void wallet?.offsetWidth;wallet?.classList.add('eco-low');
-            walkNotice('🫐 ✉️ 🎣 Мало монет','Собери чернику в лесу, разнеси письма в городе или порыбачь.',4500);
+            lowNotice();
         }
         wasLow=low;
     }
