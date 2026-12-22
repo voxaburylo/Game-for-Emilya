@@ -72,14 +72,17 @@ html body #landscape-menu .catalog-head button,html body #goals-panel #goals-clo
     display:grid;place-items:center;background:#f1ebdd!important;border:0!important;padding:0!important;
     font:700 27px/1 var(--ui-font)!important;border-radius:50%!important;box-shadow:none!important
 }
-html body #life-hud #life-menu:not(.preferences)>.kid-grid>:is(.graphics-control,.lens-controls,.camera-settings,#home-install,#life-sound,#life-music,#camera-follow-tile,#kid-voice,#account-settings,#sign-out,#cdev-open,#life-save,#change-hero),
-html body #life-hud #life-menu:not(.preferences) #settings-back,
-html body #life-hud #life-menu.preferences>.kid-grid>:is(button,a):not(#life-sound,#life-music,#camera-follow-tile,#kid-voice,#account-settings,#sign-out,#cdev-open,#life-save,#change-hero),
+html body #life-hud #life-menu:not(.preferences)>.kid-grid>:is(.graphics-control,.lens-controls,.camera-settings,#home-install,#life-sound,#life-music,#camera-follow-tile,#kid-voice,#account-settings,#sign-out,#cdev-open,#life-save,#change-hero,#menu-help),
+html body #life-hud #life-menu:not(.preferences,.work) #settings-back,
+html body #life-hud #life-menu:not(.work)>.kid-grid>:is(#menu-professions,#biz-ladder-open,#property-menu),
+html body #life-hud #life-menu.work>.kid-grid>:not(.play-heading,#menu-professions,#biz-ladder-open,#property-menu),
+html body #life-hud #life-menu.preferences>.kid-grid>:is(button,a):not(#life-sound,#life-music,#camera-follow-tile,#kid-voice,#account-settings,#sign-out,#cdev-open,#life-save,#change-hero,#menu-help),
 html body #life-hud #life-menu>.kid-grid>[hidden],html body #life-hud #hero-panel [hidden],html body #landscape-menu .catalog-head [hidden]{display:none!important}
 #life-menu #center{order:-5}#life-menu #world-atlas{order:-4}#life-menu #menu-phone{order:-3}
-#life-menu #edit-look{order:-2}#life-menu #change-hero{order:7}
+#life-menu #change-hero{order:7}
 #life-menu #life-music{--sheet:url(toys/music.webp);--grid:contain;--col:50%;--row:50%}
-#life-menu #life-save{order:5}#life-menu #play-settings{order:6}
+#life-menu #life-save{order:5}
+#life-menu :is(#friends-open,#sign-in){order:-2}#life-menu #open-work{order:-1}#life-menu #play-settings{order:6}
 #life-menu #account-settings{order:14;--sheet:url(toys/mail.webp);--grid:contain;--col:50%;--row:50%}
 #life-menu #sign-out{order:15}
 #life-menu.preferences>.kid-grid .camera-settings{order:9}

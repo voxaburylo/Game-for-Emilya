@@ -2328,6 +2328,7 @@ ${bedLight('terrainPoint.y')}
         case 'inPineForest':return at(place('Сосновый бор'),'map_pin');
         case 'inCity':return at(door('shop'),'map_pin');
         case 'atHome':return at(homestead.spawn(),'house');
+        case 'crafted':return at(woodShop?.spot,'icons/furniture/wooden_stool_01.webp');
         case 'logsGot':return at(nearestTo([...earth.piles.values()]),'logs');
         case 'horseTrust':case 'horseTamed':return at(beasts(true),'paw');
         case 'tamed':return at(beasts(false),'paw');
@@ -2412,6 +2413,14 @@ ${bedLight('terrainPoint.y')}
         clear:(x,z)=>!earth.dirtRoad?.(x,z)&&!earth.foundationAt?.(x,z)&&!earth.bedAt?.(Math.round(x),Math.round(z)),
         own:(x,z)=>globalThis.landFurnitureOk?.(Math.round(x),Math.round(z))??true,
         collision,home:()=>homestead.spawn(),spruce:templates.get('forest_spruce'),earth,acts,guide,camera,react:(...a)=>person.react(...a),hero:()=>resident.position}):null;
+    // Мастерская у пенька: мебель из срубленных деревьев (wood-shop.js).
+    const woodShop=typeof createWoodShop==='function'?createWoodShop(THREE,scene,{earth,ground:terrainSurface,wet:(x,z)=>ground(x,z)<riverLevel+.15,
+        clear:(x,z)=>!earth.dirtRoad?.(x,z)&&!earth.foundationAt?.(x,z)&&!earth.bedAt?.(Math.round(x),Math.round(z))&&!earth.landscapeAt?.(Math.round(x),Math.round(z)),
+        own:(x,z)=>globalThis.landFurnitureOk?.(Math.round(x),Math.round(z))??true,
+        avoid:Object.values(winterFest?.spots||{}).filter(Boolean),collision,home:()=>homestead.spawn(),garden,guide,
+        react:(...a)=>person.react(...a),message:t=>{hint.textContent=t;hint.hidden=!t;},hero:()=>resident.position,
+        blocked:()=>tractor.driving||ride.riding||garden.enabled}):null;
+    globalThis.woodShop=woodShop;
     globalThis.walkSpruce=templates.get('forest_spruce');   // ёлка для фотостудии значков
     globalThis.winterFest=winterFest;
     const cityTree=typeof createCityTree==='function'?createCityTree(THREE,scene,{spot:{x:69.6,z:-2.9},height:floor,camera,
@@ -3429,7 +3438,7 @@ ${bedLight('terrainPoint.y')}
         }
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
         const freeHands=!garden.building&&!garden.enabled&&!tractor.driving&&!autos.active&&!ride.riding&&!acts.acting;
-        winterFest?.update(dt,freeHands);cityTree?.update(dt,freeHands);
+        winterFest?.update(dt,freeHands);woodShop?.update(dt,freeHands&&!garden.action&&!furniture.active);cityTree?.update(dt,freeHands);
         animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         animalFrame++;
         // На технике и над водой герой недоступен, даже если дно под ним глубокое.

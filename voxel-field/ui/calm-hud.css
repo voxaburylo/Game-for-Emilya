@@ -47,8 +47,6 @@ body:has(#area-cancel:not([hidden])):not(:has(#build-bar:not([hidden]))) #hint.k
 body.in-car .tractor-pin{display:none}
 
 /* ---------- Порядок в окнах (22.12.2026) ---------- */
-/* Открыли окно, пока видна плашка находки, — она не ложится поверх. */
-body:has(:is(#life-menu,dialog)[open],:is(#goals-panel,#hero-panel,#landscape-menu,#economy-panel,#skills-panel):not([hidden])) #album-pop{visibility:hidden}
 /* Крестик во всех окнах один: круглый, 46 точек, знак по центру. */
 html body :is(#help-book,#town-directory,#biz-ladder,#venue-service,#land-dialog)>header button:is([aria-label^="Закр"],[aria-label^="Закри"]){
     display:grid!important;place-items:center!important;flex:0 0 46px;width:46px!important;height:46px!important;min-height:46px!important;min-width:46px;
@@ -65,3 +63,35 @@ body:has(:is(#kitchen-card,#town-build:not([hidden]))) :is(#goals-toggle,#hero-t
 body:has(#venue-bar:not([hidden])) .venue-help-pin{display:none!important}
 html body :is(#kitchen-card .kc-x,#pet-panel button[aria-label^="Закр"]){display:grid;place-items:center;padding:0;line-height:1}
 @media(max-width:395px){html body #life-hud #life-menu>.kid-grid>#play-settings[data-art]{font-size:11.5px!important;letter-spacing:-.02em}}
+
+/* ---------- Короткое главное меню (22.12.2026): 6 плиток ---------- */
+[data-art="kid-work"]{--sheet:url(toys/tools.webp);--grid:contain;--col:50%;--row:50%}
+html body #menu-professions[data-art]{--sheet:url(toys/backpack.webp);--grid:contain;--col:50%;--row:50%}
+@media(max-height:460px) and (min-width:610px){html body #life-hud #life-menu:not(.preferences)>.kid-grid{width:min(430px,var(--hud-width));grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Телефон → «Люди» */
+#phone-people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+html body #sale-phone #phone-people button{
+    display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:6px;width:auto;min-height:118px;padding:9px 4px;
+    font:800 15px/1.18 var(--ui-font)!important;color:var(--ui-ink)!important;text-align:center;
+    background:var(--toy-card)!important;border:var(--toy-border)!important;border-radius:17px!important;box-shadow:var(--toy-inset)!important
+}
+#phone-people #town-open::before{--icon-size:64px}
+#phone-people #menu-company img{width:64px!important;height:64px!important}
+/* Окно героя: болезнь — полоской сверху, внешность — зеркальцем на портрете, мешок — под вещами. */
+html body #hero-panel :is(#health-badge,#litter-bag):not([hidden]){
+    position:static!important;inset:auto;transform:none!important;display:flex!important;align-items:center;justify-content:center;gap:8px;
+    width:100%;min-height:52px!important;margin:0 0 8px;border:2px solid #f2c14e!important;border-radius:16px!important;
+    background:#fff4d6!important;color:#5a3d12!important;font:800 15px var(--ui-font)!important;box-shadow:none;animation:none
+}
+html body #hero-panel #health-badge::before{display:none}
+html body #hero-panel #litter-bag::before{--icon-size:36px}
+#hero-panel #litter-bag[data-full=false]{border-color:var(--ui-line-strong)!important;background:#fff!important}
+#hero-panel:has(:is(#hero-care,#pantry-detail):not([hidden])) #litter-bag{display:none!important}
+html body #hero-panel #edit-look{position:absolute;right:6px;top:6px;z-index:2;display:grid!important;place-items:center;width:52px;height:52px;min-height:0;padding:0;border:2px solid #fff;border-radius:50%;background:#fffaf0;box-shadow:0 2px 8px #0003}
+html body #hero-panel #edit-look::before{--icon-size:40px}
+#hero-toggle.kid-news::after{content:"";position:absolute;top:-4px;left:-4px;width:14px;height:14px;border-radius:50%;background:#d9553f;box-shadow:0 0 0 2px #fff}
+@media(max-height:460px){
+    html body #life-hud #life-menu:not(.preferences)>.kid-grid>:is(button,a):is([data-art],#friends-open){min-height:84px!important;padding:4px 3px!important}
+    html body #life-hud #life-menu:not(.preferences)>.kid-grid>#friends-open::before{width:46px;height:46px}
+    #sale-phone .picture-pages button{font-size:12px!important;gap:3px!important;padding-inline:3px!important}
+}

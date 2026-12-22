@@ -43,7 +43,8 @@ globalThis.WalkPanels=(()=>{
         pages(panel,panel.querySelector('header'),[
             ['market','Продажа',[get('sale-info'),get('sale-stock'),get('sale-note')]],
             ['paw','Питомцы',[get('pet-shop')]],
-            ['ambulance','Службы',[get('sos-phone')]]
+            ['ambulance','Службы',[get('sos-phone')]],
+            ['chat','Люди',[get('phone-people')]]
         ]);
         panel.scrollTop=0;
     }
