@@ -96,3 +96,11 @@ test('Стена едет от места, где её взяли: палец у
     assert.equal(n({x:-14.2,z:0},{run,from:-16.3}),2);
     assert.equal(n({x:-14.5,z:0},{run,from:undefined}),2,'без стрелки (2D-карта) — как раньше');
 });
+test('«Прибери меблі» — картинка дивана, а не удочка из-за «риб» внутри слова',()=>{
+    const rows=/const PICS=\[([\s\S]*?)\n    \];/.exec(read('../ui/kid-hints.js'));
+    assert.ok(rows);
+    const pics=eval('['+rows[1]+']'),art=t=>pics.find(([re])=>re.test(t))?.[1];
+    assert.equal(art('Спершу прибери меблі з цієї кімнати.'),'furnishings-sofa');
+    assert.equal(art('Сначала убери мебель из этой комнаты.'),'furnishings-sofa');
+    assert.equal(art('Ой, риба втекла'),'fishing-rod');assert.equal(art('Рибалка'),'fishing-rod');
+});
