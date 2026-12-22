@@ -1721,6 +1721,17 @@ body.furn-drag canvas{cursor:grabbing}
         for(const o of placed){
             const kind=kindOf(o.id);if((kind!=='free'&&kind!=='wallBack')||!o.size||o.size.y<.2||parkingIds.includes(o.id))continue;
             const half=Math.hypot(o.size.x,o.size.z)/2;if(o.x+half<x0||o.x-half>x1||o.z+half<z0||o.z-half>z1)continue;
+            if(o.id==='pet_kennel'){
+                // Leave a traversable doorway for the pet, with solid sides and back.
+                const rot=o.rot||0,c=Math.cos(rot),s=Math.sin(rot);
+                const wall=(x,z,hw,hd)=>out.push({x:o.x+c*x+s*z,z:o.z-s*x+c*z,hw,hd,rot,tag:'furniture'});
+                wall(0,-.49,.55,.025);
+                for(const side of [-1,1]){
+                    wall(side*.55,0,.025,.51);
+                    wall(side*.40,.49,.15,.025);
+                }
+                continue;
+            }
             if(stairIds.includes(o.id)){
                 // Свободная дорожка по ступеням, отдельные боковые препятствия.
                 const rot=o.rot||0;
