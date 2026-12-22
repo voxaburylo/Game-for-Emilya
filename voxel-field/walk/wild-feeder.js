@@ -66,7 +66,7 @@ const feederCapacity=12;
     return g;
 };
 
-function createWildFeeder(THREE,{furniture,wildlife,earth,message,hero}){
+function createWildFeeder(THREE,{furniture,wildlife,earth,message,collision}){
     const storage='riverside.walk.feeders.v1';
     let stock={};
     try{stock=JSON.parse(localStorage.getItem(storage))||{};}catch{}
@@ -85,7 +85,11 @@ function createWildFeeder(THREE,{furniture,wildlife,earth,message,hero}){
             delete stock[old];save();
         }
     }
-    const label=id=>(typeof foodStock!=='undefined'&&foodStock[id]?.name)||id;
+    follow();
+    const label=id=>{
+        const name=(typeof foodStock!=='undefined'&&foodStock[id]?.name)||id;
+        return globalThis.ukTr?.(name)??name;
+    };
     const count=item=>Object.values(stock[keyOf(item)]||{}).reduce((a,b)=>a+b,0);
     const glb={};
     function model(name){
@@ -126,6 +130,8 @@ function createWildFeeder(THREE,{furniture,wildlife,earth,message,hero}){
         }
         return g;
     }
+    // Копії ділять геометрію й матеріали. Запас змінюється, форма їжі — ні.
+    const samples=new Map();
     async function show(item){
         const holder=item.obj?.getObjectByName('feeder-food');if(!holder)return;
         const s=stock[keyOf(item)]||{},list=[];
@@ -136,39 +142,45 @@ function createWildFeeder(THREE,{furniture,wildlife,earth,message,hero}){
             const id=list[i];let p=null;
             if(id==='apple'||id==='pear'){const m=await model(id);if(m)p=m.clone(true);}
             if(holder.userData.shown!==want)return;
-            if(!p)p=piece(id);
+            if(!p){
+                if(!samples.has(id))samples.set(id,piece(id));
+                p=samples.get(id).clone(true);
+            }
             const col=i%6,row=Math.floor(i/6);
             p.position.set(-.55+col*.22+(row?.1:0),row*.03,(row?.09:-.09)+((i*37)%7-3)*.01);p.rotation.y=(i*1.7)%6.28;
             holder.add(p);
         }
     }
     function put(item,id,n){
+        follow();
         const k=keyOf(item),s=stock[k]||(stock[k]={});
         n=Math.min(n,feederCapacity-count(item),earth.quantity(id));
-        if(n<1)return message(count(item)>=feederCapacity?'Кормушка полная.':'Этой еды нет в рюкзаке.');
+        if(n<1)return message(count(item)>=feederCapacity?'Годівниця повна.':'Цієї їжі немає в рюкзаку.');
         if(feederFish.includes(id))earth.family.fishUsed[id]=(earth.family.fishUsed[id]||0)+n;
         else earth.family.harvest[id]-=n;
         earth.touch();
         s[id]=(s[id]||0)+n;save();show(item);
-        message('В кормушке: '+label(id).toLowerCase()+' ×'+n+'. Звери, которые тебе хоть немного доверяют, придут поесть, когда проголодаются.');
+        message('У годівниці: '+label(id).toLowerCase()+' ×'+n+'. Звірі, які вже трохи довіряють тобі, прийдуть поїсти, коли зголодніють.');
     }
     // Для мозга зверей: список кормушек с едой.
     wildlife.setFeeders(()=>items().filter(item=>count(item)>0).map(item=>({
         x:item.x,z:item.z,r:.85,
+        reachable:a=>!collision||collision.clearInteraction(a.x,a.z,item.x,item.z,[item]),
         has:ids=>ids.some(id=>(stock[keyOf(item)]||{})[id]>0),
         take(ids){const s=stock[keyOf(item)]||{};const id=ids.find(x=>s[x]>0);if(!id)return null;
             s[id]--;if(!s[id])delete s[id];save();show(item);return id;},
     })));
     // Меню кормушки: коснись её (object-acts.js показывает эти строки).
     (globalThis.objectActExtras||(globalThis.objectActExtras={})).wild_feeder=item=>{
+        follow();
         const out=[],n=count(item),s=stock[keyOf(item)]||{};
-        out.push({icon:'🌾',food:n?globalThis.goodArt?.(Object.keys(s)[0]):undefined,label:n?'В кормушке: '+Object.entries(s).map(([id,c])=>label(id).toLowerCase()+' '+c).join(', '):'Кормушка пустая',disabled:true,fn(){}});
+        out.push({icon:'🌾',food:n?globalThis.goodArt?.(Object.keys(s)[0]):undefined,label:n?'У годівниці: '+Object.entries(s).map(([id,c])=>label(id).toLowerCase()+' '+c).join(', '):'Годівниця порожня',disabled:true,fn(){}});
         const owned=feederFoods.filter(id=>earth.quantity(id)>0);
         // Овощи и рыба вперемешку, чтобы в коротком меню хватило места и тем и другим.
         const meat=id=>id==='egg'||feederFish.includes(id);
         const mixed=list=>{const a=list.filter(id=>!meat(id)),b=list.filter(meat),r=[];while(a.length||b.length)r.push(...a.splice(0,1),...b.splice(0,1));return r;};
-        for(const id of mixed(owned).slice(0,6))out.push({icon:'➕',food:globalThis.goodArt?.(id),label:'Положить: '+label(id).toLowerCase()+' ×'+earth.quantity(id),disabled:n>=feederCapacity,fn:()=>put(item,id,3)});
-        if(!owned.length)out.push({icon:'🎒',label:'Нет еды для зверей: морковь, яблоки, ягоды, рыба…',disabled:true,fn(){}});
+        for(const id of mixed(owned).slice(0,6))out.push({icon:'➕',food:globalThis.goodArt?.(id),label:'Покласти: '+label(id).toLowerCase()+' ×'+Math.min(3,Math.max(0,feederCapacity-n),earth.quantity(id)),disabled:n>=feederCapacity,fn:()=>put(item,id,3)});
+        if(!owned.length)out.push({icon:'🎒',label:'Немає їжі для звірів: морква, яблука, ягоди, риба…',disabled:true,fn(){}});
         return out;
     };
     let clock=0;
