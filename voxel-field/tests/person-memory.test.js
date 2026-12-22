@@ -53,6 +53,7 @@ test('A finished townsperson drops the editor shapes and looks exactly the same'
             for(const m of [x,y])for(const [k,i] of Object.entries(m.morphTargetDictionary||{}))
                 if(!editorKey(k))m.morphTargetInfluences[i]=pose[k]||0;
             const base=x.geometry.attributes.position;
+            if(y.name==='worn-mh')assert.deepEqual(y.geometry.attributes.cutAt.array,base.array,'the fabric pattern stays on the cloth');
             for(let i=0;i<base.count;i+=3){
                 T.Mesh.prototype.getVertexPosition.call(x,i,p);T.Mesh.prototype.getVertexPosition.call(y,i,q);
                 worst=Math.max(worst,p.distanceTo(q));
