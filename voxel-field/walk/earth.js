@@ -1398,7 +1398,8 @@ function forestEarth(world,{district=false,job=null}={}){
     function rut(x,z,d,soft=0,spinYaw){
         // Limit plastic deformation locally. Even repeated traffic cannot
         // cut a deep trench into firm, dry ground.
-        const limit=.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55));
+        // На гоночной грунтовке колея мельче: машина не должна садиться на брюхо.
+        const limit=(.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55)))*(typeof raceDirtAt==='function'&&raceDirtAt(x,z)?.55:1);
         if(!(d>0)||!rutFree(x,z))return 0;
         if(outside(x,z))return wild.press(x,z,d,limit,rutFree);
         const u=(x-left)*2,v=(z-top)*2,c0=Math.floor(u),r0=Math.floor(v),fu=u-c0,fv=v-r0;

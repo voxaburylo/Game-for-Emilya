@@ -38,6 +38,20 @@ function raceSettle(state,target,dt,stiff=18){
     }
     return state;
 }
+// Полёт с бугра для машин без физики: ride — земля под машиной (raceSettle), state — высота и скорость.
+// Возвращает y, наклон и air — высоту над землёй. Земля уходит вниз быстрее свободного падения — летим.
+function raceFlight(state,ride,dt){
+    const land=ride.y;
+    if(state.y===undefined||Math.abs(state.y-land.x)>2.5||dt<=0){
+        if(state.y===undefined||dt>0)Object.assign(state,{y:land.x,v:land.v,pitch:ride.pitch.x});
+    }else{
+        state.y+=state.v*dt-4.91*dt*dt;state.v-=9.82*dt;
+        if(state.y<=land.x+.004){state.y=land.x;state.v=Math.min(5,land.v);}
+        state.pitch+=(ride.pitch.x-state.pitch)*(1-Math.exp(-(state.y>land.x+.03?3:22)*dt));
+    }
+    state.air=state.y-land.x;
+    return state;
+}
 // Скорость соперников на прямой, м/с. Менять темп гонки — только здесь.
 const raceBotSpeed={pad:8.2,dirt:10.6,asphalt:14.4};
 // Соперники едут по трём траекториям. Фиксированный шаг независим от частоты кадров.
@@ -50,7 +64,7 @@ function raceOpponent(t,i){
     const pad=t.kind==='pad',dirt=t.kind==='dirt',slot=i+1;
     const lane=(slot%2?-1:1)*(t.half||4)*.45;
     const bot={name:['Ліза','Данило','Софія'][i],id:'npc'+i,score:0,combo:0,
-        s:slot<2?-7:-14,v:0,angle:0,steer:0,step:0,u:pad?0:lane,offV:0,twist:0,twistV:0,ease:1,around:null,braking:false};
+        s:slot<2?-7:-14,v:0,angle:0,steer:0,step:0,u:pad?0:lane,offV:0,twist:0,twistV:0,ease:1,around:null,braking:false,mud:0,slip:0,roll:0};
     // На арене медленный соперник едет по меньшей дуге. Одинаковая средняя
     // угловая скорость и разнос на треть круга исключают наезд на соседа.
     // Внешнюю полосу у стартового места оставляем игроку.
@@ -145,8 +159,17 @@ function raceOpponent(t,i){
             bot.u+=bot.offV*dt;
             if(Math.abs(bot.u)>lim){bot.u=Math.sign(bot.u)*lim;if(bot.offV*bot.u>0)bot.offV*=-.2;}
             bot.twistV+=(-bot.twist*22-bot.twistV*7)*dt;bot.twist+=bot.twistV*dt;
-            bot.v+=Math.max(-7*dt,Math.min(4.4*dt,speed-bot.v));
-            bot.s+=dt*bot.v;bot.steer=.48*bend;
+            // Грязь держит соперника по той же формуле, что игрока (raceMud в car-physics.js): влетает быстро,
+            // теряет ход, колёса буксуют.
+            let pull=4.4;
+            if(dirt){
+                const at=racePoint(t,bot.s,bot.u);
+                bot.mud+=((raceMudAt(at.x,at.z)||0)-bot.mud)*.4;
+                pull=4.4*(1-.4*bot.mud*.48)-(typeof raceMud==='function'?raceMud(bot.mud,bot.v,.48):0);
+                bot.slip=bot.mud*(.35+.65*Math.max(0,1-bot.v/14));
+            }
+            bot.v+=Math.max(-7*dt,Math.min(pull*dt,speed-bot.v));
+            bot.s+=dt*bot.v;bot.roll+=dt*bot.v*(1+2.2*bot.slip);bot.steer=.48*bend;
             const slip=t.time&&Math.abs(bend)>.24?.42+.19*Math.sin(time*1.8+i)-i*.055:0;
             bot.angle+=(Math.sign(bend)*slip-bot.angle)*.24;
             if(bot.ms)continue;
@@ -161,7 +184,8 @@ function raceOpponent(t,i){
 }
 // Гонка держится рядом с игроком: далеко убежавший соперник чуть сбавляет, отставший чуть прибавляет.
 // lead — на сколько метров соперник впереди игрока. Не больше −14% и +5% скорости.
-const raceEase=lead=>1-.14*raceSmooth(12,70,lead)+.05*raceSmooth(12,70,-lead);
+// На грунте запас больше (−26%): ребёнок на обычной городской машине тоже догоняет.
+const raceEase=(lead,dirt=false)=>1-(dirt?.26:.14)*raceSmooth(12,70,lead)+(dirt?.18:.05)*raceSmooth(12,70,-lead);
 // Машины соперников: на грунте — Нивы на грязевых шинах, на асфальте — хэтчбеки на сликах.
 const raceBotCars={
     dirt:{model:'niva',hw:.86,hd:1.86,tunes:[{paint:0x255dd2,tyre:2,lift:1,bull:true},{paint:0xc8741a,tyre:2,lift:1,rack:true},{paint:0x36836c,tyre:1,lift:1}]
@@ -169,7 +193,8 @@ const raceBotCars={
     asphalt:{model:'hatchback',hw:1.025,hd:1.915,tunes:[0x255dd2,0xf9ae1b,0x36836c].map((paint,i)=>({paint,num:12+i,wing:true,race:1}))}
 };
 // me — игрок: {x,z,v (вдоль дороги),near (raceNear),metres (путь от старта)}.
-function raceFleet(T,root,ground,shadows,puffs=null){
+function raceFleet(T,root,ground,shadows,puffs=null,tyres=null){
+    // Продавленную землю пересобирает машина игрока (street-cars.js tracks) — одна пересборка на всех.
     const sets={},solid=[];
     let active=null,current=null,dark=false;
     function garage(kind){
@@ -198,7 +223,7 @@ function raceFleet(T,root,ground,shadows,puffs=null){
             if(me){
                 const q=bot.locate(me.x,me.z,me.near);
                 if(q)bot.around.push({...q,v:me.v,at:bot.s});
-                if(!bot.t.time)bot.ease=raceEase(bot.s-me.metres);
+                if(!bot.t.time)bot.ease=raceEase(bot.s-me.metres,bot.t.kind==='dirt');
             }
             for(const o of bots)if(o!==bot){
                 const p=o.pose(),q=bot.locate(p.x,p.z,{s:o.s,offset:o.u});
@@ -226,18 +251,26 @@ function raceFleet(T,root,ground,shadows,puffs=null){
             const front=ground(p.x+x*1.22,p.z+z*1.22),back=ground(p.x-x*1.22,p.z-z*1.22);
             const left=ground(p.x-z*.76,p.z+x*.76),right=ground(p.x+z*.76,p.z-x*.76);
             // Новый заезд начинается с чистой подвески.
-            if(c.bot!==bot||seconds<c.time){c.bot=bot;c.ride={};c.time=seconds;}
+            if(c.bot!==bot||seconds<c.time){c.bot=bot;c.ride={};c.fly={};c.time=seconds;}
             const dt=seconds-c.time;
             const ride=raceSettle(c.ride,{y:(front+back+left+right)*.25+.06,
                 pitch:Math.atan2(back-front,2.44),roll:Math.atan2(right-left,1.52)+p.steer*.065},dt);
             c.time=seconds;
-            c.mesh.position.set(p.x,ride.y.x,p.z);rival.y=ride.y.x;
-            c.mesh.rotation.set(ride.pitch.x,p.yaw,ride.roll.x,'YXZ');
-            for(const w of c.rig.wheels)w.pivot.rotation.set(p.s/w.radius,w.front?p.steer-p.angle:0,0,'YXZ');
-            for(const l of c.rig.lamps||[])l.bulb.visible=dark||l.end<0&&(bot.braking||bot.v<.5);
+            // С бугра на скорости машина летит по баллистике, пока земля не догонит.
+            const fly=raceFlight(c.fly??={},ride,dt);
+            c.mesh.position.set(p.x,fly.y,p.z);rival.y=fly.y;
+            c.mesh.rotation.set(fly.pitch,p.yaw,ride.roll.x,'YXZ');
             const dirt=kind==='dirt';
-            puffs?.wheels(bot.id,{x:p.x,z:p.z,yaw:p.yaw,v:bot.v,hw:spec.hw,hd:spec.hd,dt,kind:dirt?'dust':'smoke',
-                power:dirt?Math.min(1,bot.v/11):bot.v>4?Math.max(0,Math.abs(p.angle)-.16)*2.2:0});
+            for(const w of c.rig.wheels)w.pivot.rotation.set((dirt?bot.roll:p.s)/w.radius,w.front?p.steer-p.angle:0,0,'YXZ');
+            for(const l of c.rig.lamps||[])l.bulb.visible=dark||l.end<0&&(bot.braking||bot.v<.5);
+            // Колея и комья грязи — те же, что от машины игрока (tyre-tracks.js); в полёте следа нет.
+            if(dirt&&tyres&&dt>0)for(const side of [-1,1]){
+                const id='race:'+i+side,wx=p.x+z*side*spec.hw*.8-x*1.1,wz=p.z-x*side*spec.hw*.8-z*1.1;
+                if(fly.air>.06){tyres.lift(id);continue;}
+                tyres.wheel(id,wx,wz,p.yaw,.1,.7,1,side,bot.v,bot.slip);
+            }
+            if(fly.air<.06)puffs?.wheels(bot.id,{x:p.x,z:p.z,yaw:p.yaw,v:bot.v,hw:spec.hw,hd:spec.hd,dt,kind:dirt?bot.mud>.25?'mud':'dust':'smoke',
+                power:dirt?Math.min(1,bot.mud>.25?bot.mud*(.35+bot.v/12):bot.v/11):bot.v>4?Math.max(0,Math.abs(p.angle)-.16)*2.2:0});
         }
     }
     show.solid=solid;

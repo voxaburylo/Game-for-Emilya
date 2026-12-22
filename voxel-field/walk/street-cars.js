@@ -116,6 +116,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
                     return raceTraction(t,wx.wxWet.value,wx.wxSnow.value,v);
                 },
                 smash,
+                rally:(x,z)=>typeof raceMudAt==='function'?raceMudAt(x,z):null,
                 rivals:()=>globalThis.RaceTrack?.rivals||[],
                 home:(x,z,yaw)=>{const id=globalThis.RaceTrack?.active;return typeof raceHome==='function'?raceHome(x,z,yaw,raceTracks[id]?.line?id:null):[];},
                 sink:(x,z)=>typeof bogDepth==='function'?bogDepth(x,z,ground(x,z)):0,

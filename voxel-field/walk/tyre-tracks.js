@@ -219,8 +219,10 @@ function createTyreTracks(THREE,scene,ground,earth){
         const now=earth.rutAt(p.x,p.z),life=Math.min(1,now/Math.max(.003,p.depth)*1.4);
         const depth=Math.max(p.depth*life,now);
         const wet=Math.max(0,(p.soft-.44)/.56),y=ground(p.x,p.z);
-        const road=typeof cityPlan!=='undefined'&&cityPlan.dirtAt?.(p.x,p.z);
-        const lift=road ? .035 : 0;
+        // Лента гоночной грунтовки и жижа на ней лежат выше земли (race-track.js), иначе след под ними не видно.
+        const race=typeof raceMudAt==='function'?raceMudAt(p.x,p.z):null;
+        const road=race!==null||typeof cityPlan!=='undefined'&&cityPlan.dirtAt?.(p.x,p.z);
+        const lift=race!==null?(race>0?.095:.06):road ? .035 : 0;
         // Use the same sand bars as the terrain shader, including bends.
         const soil=road?0:earth.trackDensity?.(p.x,p.z)||0;
         const stone=Math.max(0,Math.min(1,(soil-1550)/500));
@@ -240,7 +242,7 @@ function createTyreTracks(THREE,scene,ground,earth){
             fade.setX(k+i,life*(1-.35*edge*(1-life)));
             pos.setXYZ(k+i,x,(u===0?y:ground(x,z))+lift+.006+p.width*.023+rise,z);
             uv.setXY(k+i,.5+.5*u,p.s/1.55);
-            const a=(road?.69:1)*(.79+.39*lump)*(.81+.36*edge+.22*bank)*(1-.41*wet);
+            const a=(race!==null?.36:road?.69:1)*(.79+.39*lump)*(.81+.36*edge+.22*bank)*(1-.41*wet);
             const rim=sand*(.22+.78*edge*edge);
             const grass=road||soil?0:dry*(1-sand);
             color.setXYZ(k+i,(.31-.06*grass+.47*rim+.04*stone)*a,
