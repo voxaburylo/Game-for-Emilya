@@ -63,7 +63,27 @@ window.studio=(()=>{
         cam.up.set(0,1,0);cam.fov=30;
         const at=(x,y,z,lx,ly,lz,fov=30)=>{cam.fov=fov;cam.position.set(x,y,z);cam.updateProjectionMatrix();cam.lookAt(lx,ly,lz);};
         if(c.farm&&kind==='wheel')kind='rear34';   // у техники колёса большие: видны и с кормы
-        if(kind==='front34')at(4.3*k,1.55*k,5.0*k,0,Hh*.4,0);
+        // Workshop close-ups. These cameras are only used by the offline tool.
+        const mounts=globalThis.CarStyle?.fit[c.model];
+        if(kind==='rim'){
+            const w=wheelPos(c),r=c.rig.wheels[0].radius;
+            at(w.x+4.24*r,w.y+.46*r,w.z+.75*r,w.x,w.y,w.z,30);
+        }else if(kind==='covers'||kind==='mats'){
+            const [x,y,z,floor]=mounts.seat;
+            if(kind==='covers')at(x+.524,y+.59,z+1.12,x,y+.263,z,36);
+            else at(x+.23,floor+.836,z+.811,x,floor,z+.48,39);
+        }else if(kind==='tail'){
+            const [z,y]=mounts.deck;
+            at(1.95,y+.68,-z-2.47,0,y+.07,-z,27);
+        }else if(kind==='hood'){
+            const [z,y]=mounts.bonnet;
+            at(1.22,y+.93,z+1.54,0,y,z,29);
+        }else if(kind==='exhaust'||kind==='nose'){
+            const rear=kind==='exhaust',a=rear?mounts.back:mounts.front,sign=rear?-1:1;
+            at(1.17,a[0]+.52,(a[1]+2.85)*sign,0,a[0]+(rear?.02:.2),sign*a[1],29);
+        }else if(kind==='flank')at(4.45,mounts.belt+.42,.44,0,mounts.belt-.2,0,25);
+        else if(kind==='glass')at(3.4,Hh+.19,2.75,0,Hh*.74,0,27);
+        else if(kind==='front34')at(4.3*k,1.55*k,5.0*k,0,Hh*.4,0);
         else if(kind==='rear34')at(4.2*k,1.6*k,-5.0*k,0,Hh*.4,0);
         else if(kind==='side')at(8.4*k,1.1*k,0,0,Hh*.45,0,28);
         else if(kind==='low')at(3.9*k,.5,4.5*k,0,Hh*.33,0);
@@ -105,7 +125,14 @@ window.studio=(()=>{
         const tm=R.toneMapping;
         R.setRenderTarget(null);R.setScissorTest(true);R.setScissor(0,0,W,H);R.setViewport(0,0,W,H);
         R.shadowMap.needsUpdate=true;
+        // Cutaway for sealed body shells. Isolate the fitted upholstery
+        // in place so the roof, doors and tyres do not obscure the swatch.
+        const hidden=[];
+        if(kind==='mats'||kind==='covers'){
+            for(const o of c.mesh.children)if(o.visible&&o!==c.look.styleCabin){hidden.push(o);o.visible=false;}
+        }
         R.render(scene,cam);
+        for(const o of hidden)o.visible=true;
         ctx.clearRect(0,0,W,H);
         const dpr=R.getPixelRatio();
         ctx.drawImage(R.domElement,0,R.domElement.height-H*dpr,W*dpr,H*dpr,0,0,W,H);

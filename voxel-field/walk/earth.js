@@ -37,7 +37,9 @@ function carTune(c){
     for(const [k,lo,hi] of [['tyre',1,2],['brake',1,2],['lift',-1,1],['spring',-1,1],['drive',0,2]])if(Number.isInteger(c[k])&&c[k]>=lo&&c[k]<=hi&&(k==='drive'||c[k]))out[k]=c[k];
     // Гонки (race-garage.js): слики/дрифт-шины 1–2, облегчение 1–2, номер 1–99, что уже куплено.
     for(const [k,lo,hi] of [['race',1,2],['light',1,2],['num',1,99]])if(Number.isInteger(c[k])&&c[k]>=lo&&c[k]<=hi)out[k]=c[k];
-    if(Array.isArray(c.own))out.own=[...new Set(c.own.filter(s=>typeof s==='string'&&/^[a-z]{2,8}:-?[a-z0-9]{1,8}$/.test(s)))].slice(0,40);
+    const styles={spoke:6,airfoil:4,nose:2,valance:2,hood:1,pipes:2,tint:2,lens:4,mats:3,covers:3,finish:2,second:4,decal:5};
+    for(const [k,max] of Object.entries(styles))if(Number.isInteger(c[k])&&c[k]>0&&c[k]<=max)out[k]=c[k];
+    if(Array.isArray(c.own))out.own=[...new Set(c.own.filter(s=>typeof s==='string'&&/^[a-z]{2,8}:-?[a-z0-9]{1,8}$/.test(s)))].slice(0,256);
     return out;
 }
 const projectKinds=Object.freeze({blueprint:'Комната',terrace:'Терраса',garage:'Гараж',cellar:'Погреб',balcony:'Балкон'});
@@ -121,6 +123,7 @@ const cityMeals={
     bakery:[{name:'Булочка',price:4,gain:8},{name:'Пирожок с яблоком',price:7,gain:15},{name:'Пирог с малиной',price:10,gain:22},
         {name:'Круассан',price:6,gain:12},{name:'Пицца',price:14,gain:30}]
 };
+globalThis.cityMeals=cityMeals;   // меню кафе (venue-kitchen.js)
 const kitchenRecipes={
     omeletCooked:{name:'Омлет с томатом',ingredients:{egg:2,tomato:1},seconds:5,art:'kitchen-eggs',color:0xffca44},
     stewCooked:{name:'Овощное рагу',ingredients:{carrot:1,tomato:1,cabbage:1},seconds:8,art:'kitchen-salad',color:0xd05b24},
@@ -371,10 +374,10 @@ function forestEarth(world,{district=false,job=null}={}){
     function mealOffer(style,index){
         const meal=cityMeals[style]?.[index];
         if(!meal)return null;
-        const recipe=localRecipes[style][index];
+        const recipe=localRecipes[style]?.[index];
         const ready=typeof recipe==='string'&&supply(recipe)>0;
         const ingredients=typeof recipe==='string'?kitchenRecipes[recipe].ingredients:recipe;
-        const used=ready?{[recipe]:1}:Object.entries(ingredients).every(([id,n])=>supply(id)>=n)?ingredients:null;
+        const used=ready?{[recipe]:1}:ingredients&&Object.entries(ingredients).every(([id,n])=>supply(id)>=n)?ingredients:null;
         return {...meal,used,price:used?Math.round(meal.price*.75):meal.price};
     }
     function deliver(id,hero,expected){
@@ -525,7 +528,9 @@ function forestEarth(world,{district=false,job=null}={}){
             catch(err){
                 // Detailed tread is expendable if this browser is out of space.
                 if(!tyres?.length)throw err;
-                next=JSON.stringify(state);localStorage.setItem(storage,next);
+                const restore=globalThis.carGarage?.hideTrial?.();
+                try{next=JSON.stringify(state);}finally{restore?.();}
+                localStorage.setItem(storage,next);
             }
             lastSave=next;
             if(receipt){family.wallet=receipt;wallet.accept(receipt);}

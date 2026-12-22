@@ -765,6 +765,106 @@
    "name": "Открытая на косоуре",
    "file": "icons/furniture/stair_open.webp",
    "lum": 0.708
+  },
+  "Shelf_01": {
+   "name": "Стелаж для книжок",
+   "file": "icons/furniture/Shelf_01.webp",
+   "lum": 0.503
+  },
+  "painted_wooden_cabinet_02": {
+   "name": "Буфет",
+   "file": "icons/furniture/painted_wooden_cabinet_02.webp",
+   "lum": 0.3
+  },
+  "painted_wooden_table": {
+   "name": "Обідній стіл",
+   "file": "icons/furniture/painted_wooden_table.webp",
+   "lum": 0.538
+  },
+  "folding_wooden_stool": {
+   "name": "Складаний табурет",
+   "file": "icons/furniture/folding_wooden_stool.webp",
+   "lum": 0.547
+  },
+  "wicker_basket_02": {
+   "name": "Кошик для рушників",
+   "file": "icons/furniture/wicker_basket_02.webp",
+   "lum": 0.442
+  },
+  "potted_plant_02": {
+   "name": "Квітка для ванної",
+   "file": "icons/furniture/potted_plant_02.webp",
+   "lum": 0.609
+  },
+  "chinese_armchair": {
+   "name": "Крісло з різьбленням",
+   "file": "icons/furniture/chinese_armchair.webp",
+   "lum": 0.495
+  },
+  "chinese_sofa": {
+   "name": "Диван із темного дерева",
+   "file": "icons/furniture/chinese_sofa.webp",
+   "lum": 0.441
+  },
+  "chinese_tea_table": {
+   "name": "Чайний столик",
+   "file": "icons/furniture/chinese_tea_table.webp",
+   "lum": 0.35
+  },
+  "chinese_console_table": {
+   "name": "Вузька консоль",
+   "file": "icons/furniture/chinese_console_table.webp",
+   "lum": 0.706
+  },
+  "WoodenTable_03": {
+   "name": "Письмовий стіл",
+   "file": "icons/furniture/WoodenTable_03.webp",
+   "lum": 0.271
+  },
+  "vintage_cabinet_01": {
+   "name": "Вінтажна шафа",
+   "file": "icons/furniture/vintage_cabinet_01.webp",
+   "lum": 0.068
+  },
+  "side_table_tall_01": {
+   "name": "Високий столик",
+   "file": "icons/furniture/side_table_tall_01.webp",
+   "lum": 0.635
+  },
+  "small_wooden_table_01": {
+   "name": "Садовий столик",
+   "file": "icons/furniture/small_wooden_table_01.webp",
+   "lum": 0.484
+  },
+  "plastic_monobloc_chair_01": {
+   "name": "Садове крісло",
+   "file": "icons/furniture/plastic_monobloc_chair_01.webp",
+   "lum": 0.827
+  },
+  "potted_plant_01": {
+   "name": "Висока рослина",
+   "file": "icons/furniture/potted_plant_01.webp",
+   "lum": 0.635
+  },
+  "planter_box_01": {
+   "name": "Ящик для квітів",
+   "file": "icons/furniture/planter_box_01.webp",
+   "lum": 0.221
+  },
+  "planter_box_03": {
+   "name": "Садова квітниця",
+   "file": "icons/furniture/planter_box_03.webp",
+   "lum": 0.361
+  },
+  "SchoolChair_01": {
+   "name": "Шкільний стілець",
+   "file": "icons/furniture/SchoolChair_01.webp",
+   "lum": 0.46
+  },
+  "SchoolDesk_01": {
+   "name": "Парта",
+   "file": "icons/furniture/SchoolDesk_01.webp",
+   "lum": 0.677
   }
  },
  "floors": {
@@ -1569,6 +1669,38 @@
    "name": "Мухомор не трогать",
    "file": "icons/wild/amanita-no.webp",
    "lum": 0.705
+  }
+ },
+ "sets": {
+  "kids": {
+   "name": "Дитяча",
+   "file": "icons/sets/kids.webp",
+   "lum": 0.459
+  },
+  "kitchen": {
+   "name": "Кухня",
+   "file": "icons/sets/kitchen.webp",
+   "lum": 0.686
+  },
+  "bath": {
+   "name": "Ванна",
+   "file": "icons/sets/bath.webp",
+   "lum": 0.687
+  },
+  "living": {
+   "name": "Вітальня",
+   "file": "icons/sets/living.webp",
+   "lum": 0.43
+  },
+  "study": {
+   "name": "Кабінет",
+   "file": "icons/sets/study.webp",
+   "lum": 0.298
+  },
+  "garden": {
+   "name": "Тераса й сад",
+   "file": "icons/sets/garden.webp",
+   "lum": 0.51
   }
  }
 }

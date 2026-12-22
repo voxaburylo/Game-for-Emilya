@@ -33,7 +33,7 @@ test('У каждой вещи есть вид из общего списка и
 });
 
 test('В «Столы» попадают только столы',()=>{
-    for(const it of furniture.filter(c=>c.type==='Столы'))assert.match(it.name.toLowerCase(),/стол/,it.id+' '+it.name);
+    for(const it of furniture.filter(c=>c.type==='Столы'))assert.match(it.name.toLowerCase(),/стол|стіл/,it.id+' '+it.name);
     const t=id=>catalog.find(c=>c.id===id).type;
     assert.equal(t('ClassicNightstand_01'),'Хранение');   // «прикроватная» раньше считалась кроватью
     assert.equal(t('bath_toilet'),'Сантехника');

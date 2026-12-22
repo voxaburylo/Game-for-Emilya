@@ -1,6 +1,7 @@
 """Render every item on four rigs against local files only.
 
 From repo root run python3 voxel-field/tools/graphics-check/clothes.py OUT [slug-regex].
+Для всіх кольорів і знімків у меню використовуйте OUT --sets [id-regex].
 Each sheet shows resident, mark, lina and ilya in Idle, Walking_A and Sit_Chair_Idle.
 """
 import base64, json, shutil, sys, re
@@ -10,11 +11,13 @@ from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from threading import Thread
 from playwright.sync_api import sync_playwright
 
+sets=sys.argv[2:3]==['--sets']
 root=Path('voxel-field/walk').resolve()
 out=Path(sys.argv[1])
 out.mkdir(exist_ok=True)
 catalog=(root/'people.html').read_text().split('const WARD=')[1].split('const PIECES')[0].strip().rstrip(';')
 scripts=['three.min','gltf-loader','vendor/ktx2-loader.min','person-look','resident-surface','person']
+if sets:scripts.append('outfit-sets')
 html='<body style="margin:0">'+''.join('<script src="'+f+'.js"></script>' for f in scripts)
 class Quiet(SimpleHTTPRequestHandler):
     def log_message(self,*args): pass
@@ -49,9 +52,10 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=str(root))) as 
     }
     const sheet=document.createElement('canvas');sheet.width=960;sheet.height=1440;
     const ctx=sheet.getContext('2d');
-    window.show=async(slugs)=>{
+    window.show=async({mh:slugs,tint},preview)=>{
+        const thumbs={};
         for(const a of actors){
-            await a.dress({mh:slugs});
+            await a.dress({mh:slugs,tint});
             const worn=[];a.scene.traverse(m=>{if(m.name==='worn-mh')worn.push(m)});
             if(worn.length!==slugs.length||!slugs.every(s=>worn.some(m=>m.userData.garment===s)))
                 throw Error('outfit mismatch '+slugs);
@@ -71,12 +75,34 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=str(root))) as 
             r.render(scene,camera);
             if(r.getContext().getError())throw Error('WebGL '+slugs);
             ctx.drawImage(r.domElement,0,row*480);
+            if(preview&&row===0){
+                const c=document.createElement('canvas');c.width=240;c.height=480;
+                ['resident','mark','lina','ilya'].forEach((id,i)=>{
+                    c.getContext('2d').drawImage(r.domElement,-i*240,0);
+                    thumbs[id]=c.toDataURL('image/webp',.88).split(',')[1];
+                });
+            }
         }
-        return sheet.toDataURL('image/jpeg',.94).split(',')[1];
+        return [sheet.toDataURL('image/jpeg',.94).split(',')[1],thumbs];
     };
     }""")
-    items['stock']='stock'
-    items['winter_set']='set'
+    if sets:
+        entries=p.evaluate('''()=>OutfitSets.sets.flatMap(s=>s.colors.map((_,i)=>[
+            s.id+'-'+i,PersonLook.outfitSpec(OutfitSets.outfit(s,i))]))''')
+        (out/'thumbs').mkdir(exist_ok=True)
+        for key,spec in entries:
+            if len(sys.argv)>3 and not re.search(sys.argv[3],key):continue
+            print(key,flush=True)
+            img,thumbs=p.evaluate('s=>show(s,true)',spec)
+            assert not errors,errors
+            (out/(key+'.jpg')).write_bytes(base64.b64decode(img))
+            for actor,data in thumbs.items():
+                (out/'thumbs'/(actor+'-'+key+'.webp')).write_bytes(base64.b64decode(data))
+            results[key]=spec
+        items={}
+    else:
+        items['stock']='stock'
+        items['winter_set']='set'
     for i,(slug,slot) in enumerate(items.items()):
         if len(sys.argv)>2 and not re.search(sys.argv[2],slug):continue
         outfit={'top':'toigo_basic_tucked_t-shirt','bottom':'elvs_jeans_straight_leg','shoes':'shoes01'}
@@ -85,7 +111,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(Quiet,directory=str(root))) as 
         if slot=='set':outfit={k:s for s,k in items.items() if s.startswith('winter_') and k!='set'}
         if slot=='stock':outfit={}
         print(i,slug,flush=True)
-        img=p.evaluate('s=>show(s)',list(outfit.values()))
+        img,_=p.evaluate('s=>show({mh:s},false)',list(outfit.values()))
         assert not errors,errors
         (out/(slug+'.jpg')).write_bytes(base64.b64decode(img))
         results[slug]=outfit

@@ -284,12 +284,12 @@ const VenueKitchen=(()=>{
         for(const r of all)r.dispose?.();
     }
     // Один житель внутри: идёт по точкам, играет клип, держит вещь в руке.
-    function worker(THREE,{inside,shared,model,height,at,yaw,cap,apron=true,onReady}){
+    function worker(THREE,{inside,shared,model,look=null,height,at,yaw,cap,apron=true,onReady,portraitKey}){
         const w={actor:null,path:[],speed:1,anim:'idle',yaw,home:yaw,held:null,ready:false,gone:false,
             x:at.x,z:at.z,wait:0,greeted:0};
         (async()=>{
             try{
-                const actor=await loadForestActor('resident',height,model,null,{savedFace:false});
+                const actor=await loadForestActor('resident',height,model,look,{savedFace:false,portraitKey});
                 if(w.gone){release(actor.body,shared);return;}
                 w.actor=actor;
                 actor.body.traverse(m=>{if(m.isSkinnedMesh){m.frustumCulled=true;
@@ -358,7 +358,7 @@ const VenueKitchen=(()=>{
         const s=document.createElement('style');s.id='kitchen-card-css';
         s.textContent=`
 #kitchen-card{position:fixed;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;
-  background:#fbfaf3;border-radius:22px;padding:12px 12px 14px;box-shadow:0 8px 28px #0006;max-width:min(560px,96vw);box-sizing:border-box}
+  background:#fbfaf3;border-radius:22px;padding:12px 12px 14px;box-shadow:0 8px 28px #0006;width:max-content;max-width:min(560px,96vw);box-sizing:border-box}
 #kitchen-card .kc-top{display:flex;align-items:center;gap:10px;margin-bottom:8px}
 #kitchen-card .kc-top img{width:54px;height:54px;border-radius:14px;background:#efe6d2;object-fit:cover}
 #kitchen-card .kc-top b{flex:1;font:700 18px var(--ui-font,system-ui);color:#24302a}
@@ -406,6 +406,7 @@ const VenueKitchen=(()=>{
         }
         card.addEventListener('pointerdown',e=>e.stopPropagation());
         document.body.append(card);
+        return card;
     }
     const foodPic=id=>'icons/food/'+id+'.webp';
     // Съесть купленное прямо у прилавка (клип «Eat» стоя).
@@ -449,7 +450,7 @@ const VenueKitchen=(()=>{
             fresh.forEach((g,i)=>{g.position.set(tray.x-.21+i*.14,1.02,tray.z);g.rotation.y=i*.7;g.scale.setScalar(g.userData.food==='pizza'?.55:.8);kitchen.add(g);});
         }
         // Пекарь: месит → несёт в печь → ждёт → достаёт → кладёт на прилавок.
-        const baker=worker(THREE,{inside,shared,model:'mark',height:1.78,at:knead,yaw:Math.atan2(0,1),cap:true,onReady:()=>loop()});
+        const baker=worker(THREE,{inside,shared,portraitKey:'baker-'+o.x+'-'+o.z,model:'mark',height:1.78,at:knead,yaw:Math.atan2(0,1),cap:true,onReady:()=>loop()});
         baker.tap=true;baker.watch=true;people.push(baker);
         // Проход за прилавком только между краями прилавка: у печи и стола — прямо к месту.
         const edge=x=>Math.max(-cw/2,Math.min(cw/2,x)),gapX=(cw/2+X-.24)/2,hall=-1.15;
@@ -519,7 +520,7 @@ const VenueKitchen=(()=>{
         function visitor(){
             const models=['resident','lina','ilya'];
             const door={x:0,z:Z+.3},front={x:.35-Math.random()*.7,z:cz+.75};
-            shopper=worker(THREE,{inside,shared,model:models[Math.floor(Math.random()*models.length)],height:1.66+Math.random()*.12,
+            shopper=worker(THREE,{inside,shared,portraitKey:'bakery-visitor-'+o.x+'-'+o.z,model:models[Math.floor(Math.random()*models.length)],height:1.66+Math.random()*.12,
                 at:door,yaw:Math.PI,apron:false,onReady:w=>{
                     w.speed=.9;
                     w.go([{x:front.x,z:1},front],()=>{
@@ -640,10 +641,10 @@ const VenueKitchen=(()=>{
         const group=new THREE.Group();inside.add(group);
         const wait=(s,then)=>{phase={t:s,then};};
         let cupOnCounter=null,cupOnTable=null;
-        const barista=worker(THREE,{inside,shared,model:'lina',height:1.68,at:{x:machineX,z:behind},yaw:Math.PI,cap:false,onReady:()=>brew()});
+        const barista=worker(THREE,{inside,shared,portraitKey:'barista-'+o.x+'-'+o.z,model:'lina',height:1.68,at:{x:machineX,z:behind},yaw:Math.PI,cap:false,onReady:()=>brew()});
         barista.tap=true;barista.watch=true;people.push(barista);
         const endX=cw/2+.45;
-        const waiter=!mobile&&table?worker(THREE,{inside,shared,model:'ilya',height:1.74,at:{x:endX,z:behind},yaw:Math.PI/2,cap:false}):null;
+        const waiter=!mobile&&table?worker(THREE,{inside,shared,portraitKey:'waiter-'+o.x+'-'+o.z,model:'ilya',height:1.74,at:{x:endX,z:behind},yaw:Math.PI/2,cap:false}):null;
         if(waiter){waiter.tap=true;waiter.watch=true;people.push(waiter);}
         // Гость за столиком (у окна справа), иногда уходит и приходит новый.
         let guest=null,guestIn=2;
@@ -651,7 +652,7 @@ const VenueKitchen=(()=>{
             if(!chair)return;
             const models=['resident','mark','lina','ilya'];
             const door={x:0,z:Z+.3},by={x:chair.x-.85,z:chair.z+.55};
-            guest=worker(THREE,{inside,shared,model:models[Math.floor(Math.random()*models.length)],height:1.64+Math.random()*.14,at:door,yaw:Math.PI,apron:false,
+            guest=worker(THREE,{inside,shared,portraitKey:'cafe-guest-'+o.x+'-'+o.z,model:models[Math.floor(Math.random()*models.length)],height:1.64+Math.random()*.14,at:door,yaw:Math.PI,apron:false,
                 onReady:w=>{w.speed=.85;w.go([{x:by.x,z:1.9},by,{x:chair.x,z:chair.z+.05}],()=>{
                     w.yaw=Math.atan2(chair.x-table.x,chair.z-table.z);w.seated=true;w.anim='sit';w.stay=40+Math.random()*30;w.y=seatY;
                 });}});
@@ -769,7 +770,8 @@ const VenueKitchen=(()=>{
     const live={};   // для проверки: последняя живая пекарня и кафе
     crew.bakery=Object.assign((THREE,opts)=>opts.item.w>=6&&opts.item.d>=6&&typeof loadForestActor==='function'?(live.bakery=bakery(THREE,opts)):null,{layout:bakeryLayout});
     crew.cafe=(THREE,opts)=>opts.item.w>=7.6&&typeof loadForestActor==='function'?(live.cafe=cafe(THREE,opts)):null;
-    return {live,food,foodModels,oven,worktable,cup,pizza,bakeryMenu,bakes,helpsLeft,closeCard,
+    return {worker,pickBodies,pinSign,showCard,pop,eatHere,get card(){return card;},   // для соседних заведений (biz-crew.js)
+        live,food,foodModels,oven,worktable,cup,pizza,bakeryMenu,bakes,helpsLeft,closeCard,
         // Для фотостудии значков (tools/icon-studio, группа food).
         icons:['bread','bun','pirozhok','croissant','berry_cake','pizza','coffee']};
 })();
