@@ -2302,7 +2302,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         },undefined,()=>{});
     }
     const smallMeshes={},smallSig={},filters=new Map();
-    const viewProjection=new THREE.Matrix4(),frustum=new THREE.Frustum();
+    const viewProjection=new THREE.Matrix4(),frustum=new THREE.Frustum(),closeFrustum=new THREE.Frustum();
     function buildSmall(kind,list){
         const K=smallKinds[kind];loadModel(kind);
         for(const im of smallMeshes[kind]||[])im.parent?.remove(im),im.dispose();
@@ -2391,7 +2391,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     function updateView(p,sun){
         if(!root.visible)return;
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
-        for(const group of filters.values())for(const select of group)select(showAll?null:frustum);
+        // На телефоне дымка к 63 м уже сплошная: лавочки, люки и вещи в витринах за ней не рисуем.
+        // Дома остаются силуэтами вдали, поэтому у мелочей свой обзор.
+        const close=mobile&&scene.fog?cityFogFrustum(closeFrustum.copy(frustum),camera,scene.fog.far+12):frustum;
+        for(const group of filters.values())for(const select of group)select(showAll?null:close);
         homes.view(p);
         for(const facade of facades){
             const {o,obj,box,room}=facade;
@@ -2401,7 +2404,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 facade.entry.load();facade.entry.load=null;
             }
             if(homes.active?.o.id===o.id){obj.visible=false;continue;}
-            room?.view(frustum);
+            room?.view(close);
             obj.visible=true;
             if(showAll||visit||room&&room===venues.active)continue;
             const cam=camera.position;

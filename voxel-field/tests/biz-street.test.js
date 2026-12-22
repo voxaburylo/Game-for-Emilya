@@ -95,3 +95,15 @@ test('Комнаты: от двери есть дорога к прилавку 
         assert.ok(reach(p.counter),s+' прилавок');assert.ok(reach(p.work.spot),s+' место работы');
     }
 });
+
+test('Лёгкие вещи для телефона: те же имена, а треугольников примерно вдвое меньше',()=>{
+    const read=f=>{
+        const b=fs.readFileSync(path.join(__dirname,'../walk/city',f)),j=JSON.parse(b.subarray(20,20+b.readUInt32LE(12)));
+        const names=j.nodes.map(n=>n.name).filter(Boolean).sort().join();
+        return {names,faces:j.meshes.reduce((s,m)=>s+m.primitives.reduce((t,p)=>t+j.accessors[p.indices].count/3,0),0)};
+    };
+    for(const f of ['inside/biz-goods','ua/aircon','ua/manhole']){
+        const full=read(f+'.glb'),lite=read(f+'-lite.glb');
+        assert.equal(lite.names,full.names,f);assert.ok(lite.faces<full.faces*.6,f+' '+lite.faces);
+    }
+});

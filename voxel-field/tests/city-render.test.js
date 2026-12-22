@@ -70,3 +70,13 @@ test('Объединяются только неподвижные детали 
     assert.equal(scene.children.length,1);
     assert.equal(shelf.geometry.index.count,12);
 });
+
+test('За дымкой мелкие вещи не рисуются, ближние остаются',()=>{
+    const cam=new THREE.PerspectiveCamera(52,.5,.12,175);cam.position.set(3,2,1);cam.rotation.y=.7;cam.updateMatrixWorld();
+    const view=()=>new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+    const at=d=>cam.localToWorld(new THREE.Vector3(0,0,-d));
+    const near=ctx.cityFogFrustum(view(),cam,75);
+    for(const [d,seen] of [[1,true],[74,true],[76,false],[170,false]])assert.equal(near.containsPoint(at(d)),seen,String(d));
+    assert.ok(view().containsPoint(at(170)));
+    assert.ok(ctx.cityFogFrustum(view(),cam,400).containsPoint(at(170)));
+});

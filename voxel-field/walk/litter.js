@@ -311,7 +311,10 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
         const now=Date.now();
         // Мусор возвращается: раз в 5 секунд проверяем, не пора ли.
         if(now-lastCheck>5000){lastCheck=now;for(const s of spots)if(!s.obj&&present(s))show(s);}
-        if(!dumpBuilt&&Math.hypot(p.x-D.x,p.z-D.z)<130)buildDump();
+        // Издалека свалка тонет в дымке: не рисуем её зря.
+        const away=Math.hypot(p.x-D.x,p.z-D.z);
+        if(!dumpBuilt&&away<130)buildDump();
+        dump.visible=away<(scene.fog?.far??100)+30;
         if(!hinted&&!busy){const s=nearest(p.x,p.z,3);if(s){hinted=true;try{localStorage.setItem(hintKey,'1');}catch{}message('Тут кто-то бросил мусор. Коснись его, чтобы поднять в мешок.');}}
         if(pending!==null||picking){
             const state=approach(p,busy);

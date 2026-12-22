@@ -85,6 +85,12 @@ function cityInstanceFilter(THREE,mesh,parentMatrix){
     };
 }
 
+// Bring the far plane of a view frustum closer: past the fog nothing small can be seen.
+function cityFogFrustum(frustum,camera,limit){
+    if(limit<camera.far)frustum.planes[4].constant-=camera.far-limit;
+    return frustum;
+}
+
 // Only a venue's unbroken back wall is an occluder. Side windows, open doors,
 // GLB silhouettes, hidden roofs and the editor must never block the view.
 function cityWallMask(THREE){

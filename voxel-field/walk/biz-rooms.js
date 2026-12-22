@@ -1,7 +1,8 @@
 'use strict';
 // Комнаты улицы заведений: полки с игрушками, вёдра тюльпанов, торты, кресла парикмахера,
 // вольер и аквариум. Вещи — Poly Haven (CC0) и Google Scanned Objects (CC-BY 4.0), одна
-// картинка-атлас city/inside/biz-goods.glb (tools/venue-goods.mjs + tools/biz-goods.json).
+// картинка-атлас city/inside/biz-goods.glb (tools/venue-goods.mjs + tools/biz-goods.json);
+// на телефоне — biz-goods-lite.glb, те же вещи примерно вдвое легче (tools/goods-lite.mjs).
 // Мебель и стены рисует city-interiors.js, здесь — расстановка и то, что собирает игрок.
 const BizRooms=(()=>{
     const tau=Math.PI*2,white=0xf3f3ef,dark=0x2f3437,steel=0xb4babd,oak=0xb98a5c,walnut=0x6b4a30;
@@ -272,7 +273,7 @@ const BizRooms=(()=>{
     }
     // Одно хранилище вещей на комнаты и аллею: атлас грузится один раз.
     let keep=null;
-    function store(THREE,o){if(goods&&keep===o.shared)return goods;keep=o.shared;return goods=createVenueGoods(THREE,{...o,file:'city/inside/biz-goods.glb'});}
+    function store(THREE,o){if(goods&&keep===o.shared)return goods;keep=o.shared;return goods=createVenueGoods(THREE,{...o,file:'city/inside/biz-goods'+(o.mobile?'-lite':'')+'.glb'});}
     return {bucket,store,looks,sign,furnish,cake,box,wrap,thing,creams,sponge,paper,bow,get goods(){return goods;}};
 })();
 globalThis.BizRooms=BizRooms;

@@ -177,7 +177,7 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
         chair:{url:'city/ua/chair.glb',stand:()=>[],solid:{r:.28}},
         chalkboard:{url:'city/ua/chalkboard.glb',stand:()=>[],solid:{r:.3}},
         // Poly Haven water_manhole_cover, utility_box_01/02 (CC0): flat covers in the street, grey boxes by the walls.
-        manhole:{url:'city/ua/manhole.glb',stand:()=>[]},
+        manhole:{url:`city/ua/manhole${mobile?'-lite':''}.glb`,stand:()=>[]},
         utilitybox:{url:'city/ua/utilitybox.glb',stand:()=>[],solid:{hw:.28,hd:.24,rot:true}},
         utilitybox2:{url:'city/ua/utilitybox2.glb',stand:()=>[],solid:{hw:.48,hd:.24,rot:true}},
     };
@@ -188,7 +188,7 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
     function loadAircon(done){
         if(aircon||!gltf)return done();
         if(airconWaiting)return;airconWaiting=true;
-        gltf.load('city/ua/aircon.glb',g=>{
+        gltf.load(`city/ua/aircon${mobile?'-lite':''}.glb`,g=>{
             g.scene.updateMatrixWorld(true);aircon=[];
             g.scene.traverse(o=>{
                 if(!o.isMesh)return;
