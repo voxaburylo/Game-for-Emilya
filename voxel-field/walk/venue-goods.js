@@ -17,12 +17,13 @@ const VENUE_PRINTS=(()=>{
     return map;
 })();
 
-function createVenueGoods(THREE,{tex,shared,mobile,gltf}){
+// file — другой набор вещей с тем же устройством (рынок: market/fair.glb).
+function createVenueGoods(THREE,{tex,shared,mobile,gltf,file='city/inside/goods.glb'}){
     let models=null,paper=null;
     function load(){
         models??=new Promise(resolve=>{
             if(!gltf)return resolve(null);
-            gltf.load('city/inside/goods.glb',({scene})=>{
+            gltf.load(file,({scene})=>{
                 scene.updateMatrixWorld(true);
                 const map=new Map();let material=null;
                 scene.traverse(m=>{
