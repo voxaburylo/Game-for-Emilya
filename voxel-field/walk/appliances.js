@@ -91,6 +91,7 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         if(!quiet&&!withinReach(item))return false;
         const r=payFor(repairPrice);if(r==='fail')return false;
         st.wear[item.key]=0;save();
+        if(!quiet)globalThis.GameAudio?.cue?.('success');
         if(!quiet)services.show('🔧 Починили!',`Мастер заменил шнур и проверил розетку. ${applianceInfo[item.id].name} снова как новая.${r==='free'?' Денег мало, поэтому мастер помог бесплатно.':' Ремонт: ₵ '+repairPrice+'.'}`,[['Отлично!',()=>services.close(),true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);
         return true;
     }
@@ -104,6 +105,7 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         }
         const A=applianceInfo[item.id];
         st.wear[item.key]=Math.min(1,wear(item.key)+A.wear*(.7+Math.random()*.6));save();
+        globalThis.GameAudio?.cue?.('light');
         message('✨ '+A.done+(stateOf(item.key)==='worn'?' Но шнур уже потёрся — лучше починить.':''));
         try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:A.done}}));}catch{}
     }

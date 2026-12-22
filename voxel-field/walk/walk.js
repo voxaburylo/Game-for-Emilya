@@ -2914,6 +2914,7 @@ ${bedLight('terrainPoint.y')}
         }
         return {camera,trees:Math.min(1,trees*.62),wind:Math.hypot(wind.x,wind.z),
             rain:weather?weather.state.w.rain:town.rainVisible,snow:weather?.state.snow,snowing:weather?.snowing,
+            hens:farm.hens,yard:country?.hens,pets:pets?.pets,
             activity:acts.soundKind,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
             room:city.venue?.s||(currentLevel?.home?.size&&!garden.building?'home':null),
             car:autos.sound};

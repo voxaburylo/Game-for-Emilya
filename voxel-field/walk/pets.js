@@ -976,6 +976,7 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
                         p.love=clamp(p.love+8);p.fun=clamp(p.fun+4);
                         p.doing='sit';p.until=now()+4e3;play(p,K.sit,{hold:K.sitAt});message('❤️ '+K.sounds[1]);
                     }
+                    globalThis.GameAudio?.cue?.(bowl?'feed':p.kind==='cat'?'cat':'dog');
                     if(bowl)save();else reward(p);
                 }
             }))closePanel();
