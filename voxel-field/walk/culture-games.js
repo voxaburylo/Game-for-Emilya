@@ -16,7 +16,7 @@ const CultureGames=(()=>{
     const icons={cinema:own('film'),stage:own('theatre'),club:toy('pencil'),play:toy('blocks')};
     const names={cinema:'Мультфильм',stage:'Сцена',club:'Раскраска',play:'Найди пары'};
     // Мультфильм Big Buck Bunny (Blender Foundation, CC BY 3.0) по сериям.
-    const films=[1].map(n=>({src:'culture/film/bunny-'+n+'.mp4',poster:'culture/film/bunny-'+n+'.webp'}));
+    const films=[1,2,3,4,5,6,7,8].map(n=>({src:'culture/film/bunny-'+n+'.mp4',poster:'culture/film/bunny-'+n+'.webp'}));
 
     // ---------- день и программа ----------
     // Представление на сцене по дням недели (0 — воскресенье). tune — мелодии, на которые нет авторских прав.

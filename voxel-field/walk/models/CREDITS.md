@@ -182,7 +182,7 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 
 ## Дом культуры (22.12.2026)
 - `culture/props.glb` — Poly Haven, CC0 (https://polyhaven.com/license), упрощены и сведены в один атлас (`tools/venue-goods.mjs` со списком `tools/culture-props.json`): Ukulele_01, boombox, carved_wooden_elephant, filmstrip_projector_8mm, brass_goblets, marble_bust_01, spray_paint_bottles. `culture/velvet.webp` — velour_velvet, CC0.
-- `culture/film/bunny-*.mp4` — отрывки [Big Buck Bunny](https://peach.blender.org/), © 2008 Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); разрезан и сжат.
+- `culture/film/bunny-*.mp4` — отрывки [Big Buck Bunny](https://peach.blender.org/), © 2008 Blender Foundation, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/); разрезан на 8 серий (640×360, H.264), титры опущены — авторы указаны в sources.html.
 - `culture/icons/*.webp` — [Fluent Emoji 3D](https://github.com/microsoft/fluentui-emoji), © Microsoft, MIT.
 - Сцена, кресла, занавес, колонны, задники и раскраски построены кодом игры (`culture-house.js`, `culture-games.js`); мелодии — народные и классические, «Щедрик» Н. Леонтовича.
 ## Кисти рельефа (режим разработчика)
