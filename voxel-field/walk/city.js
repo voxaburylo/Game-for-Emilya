@@ -2100,6 +2100,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
     }
     const groundWall=weathered(lambert({map:tex('city/plaster.webp'),...relief('plaster'),color:0xe9dfc9}),L);shared.add(groundWall);
+    const glowProbe=new THREE.PlaneGeometry(.01,.01);
     function modelScene(id){
         if(!modelLoads.has(id))modelLoads.set(id,new Promise(ok=>{
             if(!gltf)return ok(null);
@@ -2113,7 +2114,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 if(id==='stone')groundFloor(g.scene,P.models.get(id));
                 // Дом встаёт в город, когда видеокарта уже собрала его программы
                 // (gpu-warm.js): иначе планшет замирает на секунды при входе в город.
-                Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>ok(g.scene));
+                // Вместе с домом готовим и вечерний свет его окон (windowLife.facade, ставится
+                // рядом с домом в makeModel): раньше его программа собиралась в кадре, когда дом
+                // появлялся вечером (стенд 22.12: «window-glow» при возвращении домой ночью).
+                const glow=new THREE.Mesh(glowProbe,windowLife.glow);g.scene.add(glow);
+                Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>{g.scene.remove(glow);ok(g.scene);});
             },undefined,()=>ok(null));
         }));
         return modelLoads.get(id);

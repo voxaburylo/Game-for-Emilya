@@ -515,7 +515,21 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         return Math.hypot(dx,dz)<(c.near?38:30);
     }
     // Share geometry and the boulder texture across all nearby chunks.
-    let scree;
+    let scree,screeProbe=null;
+    function screeModel(){
+        if(!scree){scree={geometry:new THREE.IcosahedronGeometry(1,0),
+            material:new THREE.MeshLambertMaterial({map:templates.get('wild_rock').material.map,color:0xe8e5dc})};
+            globalThis.WorldWeather?.patchSnow?.(scree.material);}
+        return scree;
+    }
+    // Осыпь появлялась только на склонах вдали от дома: её программа собиралась в кадре
+    // первого переноса (стенд 22.12, город и луга). Спрятанная «пачка» из одного камня
+    // лежит в сцене с самого начала, и экран загрузки собирает программу вместе со всем
+    // миром (renderer.compile проходит и спрятанные вещи). Уходит с первой настоящей осыпью.
+    if(templates.get('wild_rock')){
+        screeProbe=new THREE.InstancedMesh(screeModel().geometry,scree.material,1);
+        screeProbe.visible=false;screeProbe.name='scree-probe';scene.add(screeProbe);
+    }
     const up=new THREE.Vector3(0,1,0),slope=new THREE.Vector3();
     function setPlant(mesh,type,p,i){
         const {x,y,z,seed}=p;
@@ -624,9 +638,8 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             }
             const stones=slopeStones(field,c);
             if(stones.length){
-                if(!scree){scree={geometry:new THREE.IcosahedronGeometry(1,0),
-                    material:new THREE.MeshLambertMaterial({map:templates.get('wild_rock').material.map,color:0xe8e5dc})};
-                    globalThis.WorldWeather?.patchSnow?.(scree.material);}
+                screeModel();
+                if(screeProbe){scene.remove(screeProbe);screeProbe=null;}
                 patches.set('scree',stones);
             }
             for(const [type,plants] of patches){
