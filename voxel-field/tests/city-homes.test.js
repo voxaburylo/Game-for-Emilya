@@ -11,11 +11,11 @@ for(const name of ['city-details','city-homes','property','property-sites','worl
 const rules=vm.runInContext('PropertyBook',ctx);
 const homes=rules.keys.filter(k=>rules.catalog[k].model||rules.catalog[k].addressId);
 
-test('Центр имеет разные силуэты на двух уровнях детализации, крыши собраны в один буфер',()=>{
+test('Крыши магазинов и служб обычные для украинского городка: плоские с парапетом или скатные, собраны в один буфер',()=>{
     for(const mobile of [false,true]){
         const kit=ctx.createCityDetails(T,{mobile,sky:null,shared:new Set()});
         const tops=new Set();
-        for(const o of P.layout.items.filter(i=>i.t==='building'&&i.s!=='house')){
+        for(const o of P.layout.items.filter(i=>i.t==='building'&&!['house','fire','school'].includes(i.s))){
             const batch=kit.batch(),group=new T.Group();
             kit.skyline(o,batch);
             const roof=batch.finish(group).geometry;
@@ -23,12 +23,13 @@ test('Центр имеет разные силуэты на двух уровн
             assert.equal(group.children.length,1);
             for(const attr of Object.values(roof.attributes))assert.ok(attr.array.every(Number.isFinite));
             assert.ok(roof.boundingBox.min.y>2.5,o.s);
-            assert.ok(roof.boundingBox.max.y>o.h+1.3,o.s);
-            if(o.s==='office')assert.ok(roof.boundingBox.max.y>19);
+            // Без башен и куполов: не выше четырёх метров над стеной, но парапет или конёк виден.
+            assert.ok(roof.boundingBox.max.y>o.h+.7,o.s);
+            assert.ok(roof.boundingBox.max.y<o.h+4.2,o.s);
             assert.ok(roof.index.count/3<5000,o.s);
             tops.add(Math.round(roof.boundingBox.max.y));
         }
-        assert.ok(tops.size>=6);
+        assert.ok(tops.size>=5);
     }
 });
 test('Все здания имеют назначение на карте. Переоборудование в редакторе сохраняет имя и меняет назначение',()=>{

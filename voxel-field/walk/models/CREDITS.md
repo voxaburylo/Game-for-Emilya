@@ -168,3 +168,8 @@ The mesh, painted features, hairstyle and three clothing textures come from that
 asset. The rig uses the game's joint hierarchy and retargeted motion from
 `elina.glb`. See [the build notes](../../tools/girl36/README.md). This entry
 does not grant a separate licence for the clothing artwork.
+
+## Реалистичный город (22.12.2026)
+Poly Haven, лицензия CC0 (https://polyhaven.com/license):
+- city/ua/seat.glb — modular_street_seating (собрана одна лавочка, упрощена); city/ua/covered-car.glb — covered_car (упрощена, чехол осветлён); city/ua/pot.glb — planter_pot_clay.
+- city/paving-tile.webp — concrete_pavers; city/silicate.webp — whitewashed_brick; city/plaster.webp — painted_plaster_wall; city/concrete.webp — brushed_concrete; city/green-metal.webp — green_metal_rust; roof/box_profile_metal_sheet_grey.webp — box_profile_metal_sheet в сером цвете.

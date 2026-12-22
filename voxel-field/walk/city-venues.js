@@ -113,7 +113,7 @@ function tableOrder(earth,hero,index,valid){
 }
 
 function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
-    ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered}){
+    ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered,brighten={}}){
     const cache=new Map();
     const interiors=createCityInteriors(THREE,{details,tex,merger,shared});
     function load(name){
@@ -141,7 +141,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const base=ground(plan.threshold.x,plan.threshold.z)+.15;
         obj.position.set(o.x,base,o.z);obj.rotation.y=r;obj.userData.cityItem=o.id;
         obj.add(inside,roof,front);inside.visible=false;
-        const plaster=lambert({map:tex('decor/'+wall+'.jpg'),...relief(wall,1.4)});
+        const plaster=lambert({map:tex('decor/'+wall+'.jpg'),...relief(wall,1.4),color:brighten[wall]||0xffffff});
         if(weathered)weathered(plaster,base);
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=lambert({color:style.trim}),accent=lambert({color:ink});
@@ -202,7 +202,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const signW=Math.min(w-1.96,plan.clinic?6.2:4.8),signH=Math.min(signW*.1875,h-2.86);
         const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signH),
             lambert({map:shopfrontSign(b.name.toUpperCase(),ink,picture)}));
-        sign.position.set(0,Math.min(h-.05-signH/2,3.43),Z+.045);front.add(sign);sign.userData.picture=picture;
+        sign.position.set(0,Math.min(h-.05-signH/2,3.43),Z+.125);front.add(sign);
+        merger().box(signW+.05,signH+.05,.115,0,sign.position.y,Z+.062).mesh(mat.iron,front);sign.userData.picture=picture;
         // The same picture on a round sign sticking out of the wall, seen from along the street.
         if(picture&&bladeSign)bladeSign(picture,ink,Math.min(X-.3,signW/2+1.35),sign.position.y,Z+.55,front);
         if(style.beacon){
@@ -480,7 +481,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         }
         door.room={plan,item:o,update,view,base,pick};
         // Storefront lights are attached to the cutaway wall, not the street.
-        return {obj,door,lanterns:[],dispose:()=>staff?.dispose()};
+        return {obj,front,door,dispose:()=>staff?.dispose()};
     }
 
     let rooms=[],active=null,atCounter=false,clinic;
