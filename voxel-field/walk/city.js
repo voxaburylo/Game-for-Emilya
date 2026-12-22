@@ -18,7 +18,7 @@ function cityAddress(o){
         tenement:['homes','🔑','Квартира на бульварі'],flowers:['help','🐾','Ветклініка «Лапка»'],
         townhall:['help','🏛️','Ратуша'],hotel:['business','🏨','Готель'],graffiti:['business','🎨','Майстерня художників'],
         'corner-shop':['trade','🛍️','Крамниця на розі'],twin:['trade','☕','Кав’ярня'],narrow:['trade','🛒','Бакалія'],
-        'asia-row':['trade','🛍️','Торгові ряди'],brick:['business','🧵','Ательє'],tiled:['business','🪚','Майстерня'],
+        arcade:['trade','🛍️','Торгові ряди'],'asia-row':['trade','🛍️','Торгові ряди'],brick:['business','🧵','Ательє'],tiled:['business','🪚','Майстерня'],
         gazebo:['culture','🌿','Альтанка'],pavilion:['culture','🎼','Музичний павільйон'],rotunda:['culture','🏛️','Ротонда'],
         monument:['culture','🗿','Пам’ятник засновникам Києва'],museum:['culture','🏛️','Музей']
     };
@@ -550,7 +550,7 @@ const cityPlan=(()=>{
         house('stone',27,-22.6);
         house('corner-shop',36.3,-22.6);
         house('twin',45.4,-22.6);
-        house('asia-row',31.5,-47.4,Math.PI);
+        house('arcade',31.5,-47.4,Math.PI);
         house('twin',45.8,-47.4,Math.PI);
         house('brick',18.6,-56.6);
         house('flowers',26,-56.6);
@@ -1932,16 +1932,40 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
         return total;
     }
+    // The photo of this house has an almost black shop window for a ground floor. A plastered
+    // one is built in front of it: two wide plastic windows, a steel door and a cornice.
+    function groundFloor(scene,M){
+        const Z=M.d/2+.03,W=9.9,H=4.75,wall=merger(),frames=merger(),glass=merger(),door=merger(),base=merger(),rnd=seeded('stone');
+        wall.box(W,H-2.95,.14,0,(H+2.95)/2,Z);
+        for(const s of [-1,1]){
+            wall.box(.55,2.95,.14,s*(W/2-.275),1.475,Z).box(.6,2.95,.14,s*1.05,1.475,Z).box(W/2-1.9,.85,.14,s*(W/2+.8)/2,.425,Z);
+            const x=s*2.875,w=3.05;
+            glass.add(windowPane(w/2,2.1,rnd),x-w/4,1.9,Z+.01).add(windowPane(w/2,2.1,rnd),x+w/4,1.9,Z+.01);
+            for(const k of [-1,0,1])frames.box(.08,2.1,.12,x+k*(w/2-.04),1.9,Z+.04);
+            for(const y of [.89,2.35,2.91])frames.box(w,.08,.12,x,y,Z+.04);
+            frames.box(w+.2,.05,.26,x,.83,Z+.1);
+            base.box(W/2-.75,.5,.2,s*(W/2+.75)/2,.25,Z+.02,0,1.6);
+            frames.box(.08,2.95,.14,s*.74,1.475,Z+.03);
+        }
+        frames.box(1.4,.08,.14,0,2.45,Z+.03).box(W+.1,.16,.34,0,H,Z+.06);
+        glass.add(windowPane(1.4,.45,rnd),0,2.71,Z+.01);
+        door.box(1.4,2.4,.08,0,1.2,Z);
+        for(const [m,material] of [[wall,groundWall],[frames,mat.pvc],[glass,mat.window],[door,steelDoor],[base,mat.plinth]]){
+            const mesh=m.mesh(material,scene);mesh.userData.sharedGeo=true;mesh.receiveShadow=true;
+        }
+    }
+    const groundWall=weathered(lambert({map:tex('city/plaster.webp'),...relief('plaster'),color:0xe9dfc9}),L);shared.add(groundWall);
     function modelScene(id){
         if(!modelLoads.has(id))modelLoads.set(id,new Promise(ok=>{
             if(!gltf)return ok(null);
-            gltf.load('city/houses/'+id+'.glb',g=>{
+            gltf.load('city/houses/'+(P.models.get(id)?.file||id)+'.glb',g=>{
                 g.scene.traverse(o=>{if(o.isMesh){o.userData.sharedGeo=true;for(const m of [].concat(o.material))shared.add(m);o.castShadow=o.receiveShadow=true;}});
                 // The bought houses get the same dirt and rain streaks as the town's own.
                 const aged=new Set();
                 g.scene.traverse(o=>{if(o.isMesh&&P.models.get(id)?.solid&&P.models.get(id).h>5)for(const m of [].concat(o.material))if(m.map&&!m.transparent&&!m.customProgramCacheKey?.().length)aged.add(m);});
                 for(const m of aged)weathered(m,L);
                 cladSides(g.scene,id);
+                if(id==='stone')groundFloor(g.scene,P.models.get(id));
                 // Дом встаёт в город, когда видеокарта уже собрала его программы
                 // (gpu-warm.js): иначе планшет замирает на секунды при входе в город.
                 Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>ok(g.scene));
