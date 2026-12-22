@@ -1004,10 +1004,7 @@ body.furn-drag canvas{cursor:grabbing}
         if(!ghost.valid){const s=ghost.size;redShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);ghost.obj.add(redShell);}
     }
     function caption(k,label){const b=btn(k),t=b?.querySelector?.('small');if(!t)return;b.setAttribute?.('aria-label',label);b.title=label;t.textContent=label;}
-    // Значки появились прямо под пальцем: это же касание не должно нажать «Копия» или «Продать» (22.12.2026).
-    let shownAt=-1e9;
     function showBar(mode,label){
-        if(bar.hidden||mode==='selected')shownAt=performance.now();
         bar.hidden=false;nameEl.textContent=label;
         const id=(ghost||selected)?.id;
         btn('rotate').hidden=!!stepMaterials[id]||railingIds.includes(id)||kindOf(id)==='wallHang';btn('place').hidden=mode!=='ghost';btn('copy').hidden=mode!=='selected';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
@@ -1386,7 +1383,6 @@ body.furn-drag canvas{cursor:grabbing}
     }
     bar.onclick=e=>{
         const k=e.target.closest('button')?.dataset.f;if(!k)return;
-        if(e.isTrusted&&performance.now()-shownAt<300)return;
         if(k==='rotate'){
             turn();return;
         }
