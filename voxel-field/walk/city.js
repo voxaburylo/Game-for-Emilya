@@ -1567,8 +1567,23 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const sky=g.createLinearGradient(x0,y0,x0+W*.6,y0+H);sky.addColorStop(0,'rgba(200,215,230,.32)');sky.addColorStop(.5,'rgba(200,215,230,.08)');sky.addColorStop(1,'rgba(200,215,230,.02)');
             g.fillStyle=sky;g.fillRect(x0,y0,W,H);
         }
-        windowTex=new THREE.CanvasTexture(c);windowTex.colorSpace=THREE.SRGBColorSpace;windowTex.anisotropy=4;return windowTex;
+        windowTex=new THREE.CanvasTexture(c);windowTex.colorSpace=THREE.SRGBColorSpace;windowTex.anisotropy=4;
+        // Вечером в половине окон горит тёплый свет: та же картинка комнаты поверх сияния лампы.
+        const n=document.createElement('canvas');n.width=c.width;n.height=c.height;const q=n.getContext('2d');
+        q.fillStyle='#000';q.fillRect(0,0,n.width,n.height);
+        for(const k of [1,2,4,7]){
+            const x=(k%4)*W,y=Math.floor(k/4)*H,r=q.createRadialGradient(x+W*.5,y+H*.3,4,x+W*.5,y+H*.3,W*.85);
+            r.addColorStop(0,'#ffdf9e');r.addColorStop(.5,'#e8a657');r.addColorStop(1,'#8a5526');
+            q.fillStyle=r;q.fillRect(x,y,W,H);
+            q.globalAlpha=.38;q.drawImage(c,x,y,W,H,x,y,W,H);q.globalAlpha=1;
+        }
+        const night=new THREE.CanvasTexture(n);night.colorSpace=THREE.SRGBColorSpace;
+        Object.assign(mat.window,{emissiveMap:night,emissiveIntensity:windowLight});mat.window.emissive.setHex(0xffffff);
+        return windowTex;
     }
+    // Свет в окнах: 0 днём, 1 ночью.
+    let windowLight=0;
+    function lightWindows(k){if(Math.abs(k-windowLight)<.01&&k!==0&&k!==1)return;windowLight=k;if(mat.window.emissiveMap)mat.window.emissiveIntensity=k*.95;}
     // One pane facing +z, taking a random picture of the atlas.
     function windowPane(w,h,rnd){
         if(!mat.window.map){mat.window.map=windowAtlas();mat.window.needsUpdate=true;}
@@ -2761,6 +2776,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     let time=0,showAll=false,lastRoom=null;
     function update(dt,p,body){
         homes.update(p,dt);
+        lightWindows(Math.max(0,Math.min(1,(.75-(globalThis.WorldWeather?.uniforms.wxDay.value??1))/.5)));
         if(current?.east)parts?.update(dt,p);   // без кварталов в раскладке и частей нет
         if(visit)runScene(dt,p,body);
         school?.update(dt,p);

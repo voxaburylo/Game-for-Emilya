@@ -1043,9 +1043,20 @@ async function play() {
     const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun,{exclude:(x,z,type)=>type.startsWith('forest_')&&earth.felled.has(x+','+z)});
     const skyLight=createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile});
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
+    // Уличные фонари: из плана города (заново только после его правки) и из парков рядом (city-parts.js).
+    let lampPlan=[],lampRevision=null;
+    function streetLamps(){
+        if(typeof cityPlan!=='undefined'&&cityPlan.layout&&lampRevision!==cityPlan.revision){
+            lampRevision=cityPlan.revision;
+            lampPlan=cityPlan.layout.items.filter(o=>o.t==='lamp').map(o=>{const {head,pole}=cityLampPose(cityPlan,o);return {x:o.x,z:o.z,head,pole};});
+        }
+        const parks=[];
+        for(const part of city?.parts?.live.values()||[])part.root.traverse(o=>{if(o.userData.nightLamps)parks.push(...o.userData.nightLamps);});
+        return parks.length?[...lampPlan,...parks]:lampPlan;
+    }
     // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
     const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,grain,
-        lamps:()=>typeof cityPlan==='undefined'||!cityPlan.layout?[]:cityPlan.layout.items.filter(o=>o.t==='lamp').map(o=>({x:o.x,z:o.z,r:o.r,head:cityLampPose(cityPlan,o).head}))}):null;
+        lamps:streetLamps}):null;
     globalThis.walkWeather=weather;   // для проверки
     const bedPixels=new Uint8Array(width*depth*4);
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
