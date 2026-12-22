@@ -20,14 +20,14 @@ function serviceCrewStep(c,dt,speed=1.7){
     return k>=1;
 }
 
-function createServiceCrew(THREE,scene,{heightAt}){
+function createServiceCrew(THREE,scene,{heightAt,collision,wet=()=>false}){
     const cache={};
     let crew=null;
     const tmp=new THREE.Vector3();
     function load(kind){
         if(cache[kind])return cache[kind];
         const L=serviceCrewLooks[kind];
-        if(typeof loadForestActor!=='function')return cache[kind]=Promise.resolve(null);
+        if(typeof loadForestActor!=='function')return Promise.resolve(null);
         cache[kind]=loadForestActor('resident',L.height,L.model,null,{savedFace:false}).then(actor=>{
             const {body}=actor;
             body.name='service-crew-'+kind;
@@ -50,27 +50,73 @@ function createServiceCrew(THREE,scene,{heightAt}){
             }
             body.visible=false;scene.add(body);
             return actor;
-        }).catch(error=>{console.warn('Не удалось загрузить службу',error);return null;});
+        }).catch(error=>{delete cache[kind];console.warn('Не вдалося завантажити працівника',error);return null;});
         return cache[kind];
     }
-    // Машина приехала: человек выходит у её борта и идёт к цели.
+    const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
+    const radius=.23;
+    // Своя перешкода для припаркованої машини не впливає на рух гравця.
+    function navigation(car,size){
+        const nav=createCollision();
+        nav.add((x,z,X,Z,out)=>{
+            if(collision)for(const shape of collision.gather(x,z,X,Z))out.push(shape);
+            out.push({x:car.position.x,z:car.position.z,rot:car.rotation.y,hw:size.width/2,hd:size.len/2});
+        });
+        return nav;
+    }
+    function approach(c){
+        const {target,nav}=c;
+        c.dest={x:target.x,z:target.z};
+        const angle=Math.atan2(c.z-target.z,c.x-target.x);
+        const reach=c.kind==='fire'?2.2:1.15;
+        // Не зупинятися за перегородкою. Для плити останню точку займає сам прилад.
+        let end=c.dest;
+        for(const shift of [0,1,-1,2,-2,3,-3,4]){
+            const a=angle+shift*Math.PI/4;
+            const x=target.x+Math.cos(a)*reach,z=target.z+Math.sin(a)*reach;
+            if(!wet(x,z)&&nav.free(x,z,radius)&&nav.clearInteraction(x,z,target.x,target.z,[target])){
+                end={x,z};break;
+            }
+        }
+        const way=typeof createRoadWay==='function'&&typeof cityPlan!=='undefined'?
+            createRoadWay({lines:()=>[...cityPlan.roads,...(cityPlan.live?.roads||[])].map(r=>r.samples),wet}):null;
+        c.legs=way?.way(c,end)||[end];
+        c.steps=[];c.recheck=.8;
+    }
+    function next(c){
+        // Шукаємо обхід лише на поточній ділянці, решту шляху обчислимо пізніше.
+        if(!c.steps.length&&c.legs.length){
+            const end=c.legs.shift(),d=gap(c,end);
+            const part=d>24?{x:c.x+(end.x-c.x)*24/d,z:c.z+(end.z-c.z)*24/d}:end;
+            if(part!==end)c.legs.unshift(end);
+            c.steps=c.nav.route(c.x,c.z,part.x,part.z,radius);
+        }
+        c.goal=c.steps.shift();
+        return !!c.goal;
+    }
     async function arrive(kind,car,target){
         const actor=await load(kind);
         if(!actor||!car.parent)return null;
-        if(crew&&crew.actor!==actor)crew.actor.body.visible=false;
-        const size=car.userData.size||{len:5,width:2};
-        // Левый борт: в сторону цели.
-        const yaw=car.rotation.y,side=Math.sign(Math.sin(yaw)*(target.z-car.position.z)-Math.cos(yaw)*(target.x-car.position.x))||1;
-        const nx=Math.cos(yaw)*side,nz=-Math.sin(yaw)*side;
-        const door={x:car.position.x+nx*(size.width/2+.45)+Math.sin(yaw)*.6,z:car.position.z+nz*(size.width/2+.45)+Math.cos(yaw)*.6};
-        const dx=target.x-door.x,dz=target.z-door.z,d=Math.hypot(dx,dz)||1,stop=kind==='fire'?2.2:1.15;
-        crew={kind,actor,car,door,x:door.x,z:door.z,yaw:0,goal:{x:target.x-dx/d*stop,z:target.z-dz/d*stop},
-            target,state:'go',t:0,ready:false};
-        actor.body.position.set(door.x,heightAt({x:door.x,z:door.z,y:null}),door.z);
+        const size=car.userData.size||{len:5,width:2},nav=navigation(car,size);
+        const u=Math.cos(car.rotation.y),v=Math.sin(car.rotation.y);
+        const side=Math.sign(u*(target.x-car.position.x)-v*(target.z-car.position.z))||1;
+        let door;
+        for(const offset of [.6,-.6,1.4,-1.4])for(const sign of [side,-side]){
+            const dist=(size.width/2+.45)*sign;
+            const x=car.position.x+u*dist+v*offset,z=car.position.z-v*dist+u*offset;
+            if(!door&&!wet(x,z)&&nav.free(x,z,radius))door={x,z};
+        }
+        if(!door)return null;
+        crew={kind,actor,car,nav,door,...door,yaw:0,target,state:'go',t:0,ready:false,trail:[door]};
+        approach(crew);next(crew);
+        actor.body.position.set(door.x,heightAt(door),door.z);
         actor.body.visible=true;
         return crew;
     }
-    function leave(){if(crew&&crew.state!=='back'){crew.state='back';crew.goal=crew.door;}}
+    function leave(){
+        if(!crew||crew.state==='back')return;
+        crew.state='back';crew.ready=false;crew.t=0;crew.goal=crew.trail.pop()||crew.door;
+    }
     function update(dt,hero){
         const c=crew;
         if(!c)return;
@@ -78,11 +124,27 @@ function createServiceCrew(THREE,scene,{heightAt}){
         c.t+=dt;
         let walking=false;
         if(c.state==='go'){
-            // Не идти дольше 14 с: если путь закрыт, всё равно помочь.
-            if(serviceCrewStep(c,dt)||c.t>14){c.state='help';c.t=0;c.ready=true;if(L.act!=='idle')actor.gesture(L.act);actor.react?.('smile');}
-            else walking=true;
+            if((c.recheck-=dt)<=0&&gap(c.dest,c.target)>.7&&c.t<60){
+                c.trail.push({x:c.x,z:c.z});approach(c);next(c);
+            }
+            if(c.goal&&serviceCrewStep(c,dt)){
+                c.trail.push(c.goal);
+                if(!next(c)){
+                    if(gap(c,c.target)>(c.kind==='fire'?2.65:1.7)){
+                        c.blocked=true;leave();
+                    }else{
+                        c.state='help';c.t=0;c.ready=true;
+                        if(L.act!=='idle')actor.gesture(L.act);
+                        actor.react?.('smile');
+                    }
+                }
+            }
+            walking=c.state==='go';
         }else if(c.state==='back'){
-            if(serviceCrewStep(c,dt)||c.t>12){body.visible=false;crew=null;return;}
+            if(serviceCrewStep(c,dt)){
+                if(!c.trail.length){body.visible=false;crew=null;return;}
+                c.goal=c.trail.pop();
+            }
             walking=true;
         }
         const look=c.state==='help'?c.target:null;
@@ -90,10 +152,7 @@ function createServiceCrew(THREE,scene,{heightAt}){
         // Модель смотрит в -z: поворот на π.
         const turn=yaw+Math.PI-body.rotation.y;
         body.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*8));
-        // Рядом с героем — на его высоте (дом, крыльцо), дальше — по земле.
-        let y=heightAt({x:c.x,z:c.z,y:null});
-        if(hero&&Math.hypot(hero.x-c.x,hero.z-c.z)<3.5&&Math.abs(hero.y-y)<3)y=hero.y;
-        body.position.set(c.x,y,c.z);
+        body.position.set(c.x,heightAt(c),c.z);
         if(walking)actor.play('walk',24*1.7/1.4,dt);
         else actor.play(c.kind==='police'&&c.state==='help'&&c.t>3?'phone':'idle',24,dt);
         globalThis.updateActionPhone?.(actor,!walking&&c.kind==='police'&&c.state==='help'&&c.t>3,dt);
