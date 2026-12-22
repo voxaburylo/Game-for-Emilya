@@ -115,3 +115,83 @@
 #flat-exit[hidden]{display:none!important}
 #property-dialog h2:focus{outline:none}
 html body #property-dialog #property-title:is(:focus,:focus-visible){outline:none!important;box-shadow:none!important}
+/* Окна бизнеса картинками (22.12.2026): фото зданий, лица команды, звёзды и один подсвеченный шаг. */
+#property-dialog .prop-photo>img:first-child,#property-dialog .prop-wide>img{object-fit:cover;filter:none;border-radius:14px}
+#property-dialog .prop-tile.prop-photo{position:relative;padding:6px 6px 10px}
+#property-dialog .prop-tile.prop-photo>img{width:100%;height:clamp(74px,13dvh,112px)}
+#property-dialog .prop-day{font-weight:850;font-size:14px;color:#8a5a00}
+#property-dialog .prop-crew{position:absolute;top:10px;right:10px;display:flex}
+#property-dialog .prop-crew img{width:30px;height:30px;border-radius:50%;border:2px solid #fff;margin-left:-9px;filter:none}
+#property-dialog .prop-shelf{display:flex;align-items:center;gap:8px;font-weight:850;margin:2px 2px -4px}
+#property-dialog .prop-shelf img{width:32px;height:32px}
+#property-dialog .prop-wide{position:relative;padding:0;overflow:hidden}
+#property-dialog .prop-wide>img{width:100%;height:clamp(96px,18dvh,150px);border-radius:18px}
+#property-dialog .prop-wide>div{position:absolute;left:8px;bottom:8px;background:#fffbf0e8;border-radius:13px;padding:4px 11px}
+#property-dialog .prop-wide>.prop-go{position:absolute;right:8px;bottom:8px}
+#property-dialog .prop-main{display:flex;align-items:center;justify-content:center;gap:8px}
+#property-dialog .prop-main img{width:30px;height:30px}
+#property-dialog .prop-sun{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-weight:850;font-size:14px;color:#8a5a00}
+#property-dialog .prop-sun progress{flex:1;min-width:0;height:12px;accent-color:#f2b417}
+#property-dialog .prop-team{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+#property-dialog .prop-seat{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:80px;padding:4px}
+#property-dialog .prop-seat img{width:50px;height:50px}
+#property-dialog .prop-plus{font-size:40px;line-height:1;color:#23805e}
+#property-dialog .prop-shut{background:#eee7d6;box-shadow:none;opacity:.75}
+#property-dialog .prop-raise{position:absolute;top:5px;right:9px;color:#23805e;font-size:22px}
+#property-dialog .prop-busy{background:#e2f1df}
+#property-dialog .prop-goal{display:flex;flex-direction:column;gap:6px;padding:8px 10px;border-radius:19px;background:#fff3cf}
+#property-dialog .prop-goal-top{display:flex;align-items:center;justify-content:space-between}
+#property-dialog .prop-stars{display:flex;gap:4px}
+#property-dialog .prop-stars img{width:34px;height:34px}
+#property-dialog .prop-off{filter:grayscale(1) opacity(.35)!important}
+#property-dialog .prop-chips{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:7px}
+#property-dialog .prop-chip{display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px 2px;color:#24302a!important}
+#property-dialog .prop-chip:disabled{background:#fffaf0}
+#property-dialog .prop-chip.prop-done:disabled{background:#d9efd3;color:#1c5d3e!important}
+#property-dialog .prop-chip img{width:38px;height:38px}
+#property-dialog .prop-chip small{margin:0;font-variant-numeric:tabular-nums}
+#property-dialog .prop-deeds{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:9px}
+#property-dialog .prop-deed{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 4px}
+#property-dialog .prop-deed img{width:56px;height:56px}
+#property-dialog .prop-deed small{margin:0;font-size:13px;line-height:1.1;text-align:center}
+#property-dialog .prop-deed b{margin-top:auto;font-size:15px;color:#206345;white-space:nowrap}
+#property-dialog .prop-deed:disabled img{filter:grayscale(.7) opacity(.6)}
+#property-dialog .prop-deed:disabled b{color:inherit}
+#property-dialog .prop-next{animation:prop-glow 1.1s ease-in-out infinite alternate}
+#property-dialog button.prop-next{outline:3px solid #f2b417;outline-offset:0}
+@keyframes prop-glow{from{box-shadow:0 0 0 3px #f2b41766}to{box-shadow:0 0 0 8px #f2b41733}}
+@media(prefers-reduced-motion:reduce){#property-dialog .prop-next{animation:none}}
+#property-dialog .prop-story{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:8px;padding:10px;border-radius:17px;background:#f5efdf}
+#property-dialog .prop-story strong{font-size:20px}
+#property-dialog .prop-people button{padding:7px 4px 9px;gap:4px}
+#property-dialog .prop-people button>img{width:78px;height:78px}
+#property-dialog .prop-people button>b{font-size:26px;line-height:1;color:#23805e}
+#property-dialog .prop-skill{display:flex;align-items:center;gap:5px}
+#property-dialog .prop-skill img{width:26px;height:26px}
+#property-dialog .prop-skill small{margin:0;white-space:nowrap}
+#property-dialog .prop-person>img{width:92px;height:92px}
+#property-dialog .prop-wish{justify-content:center}
+#property-dialog .prop-wish>img{width:112px;height:112px}
+#property-dialog .prop-track{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+#property-dialog .prop-track>div{display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 3px;border-radius:16px;background:#f5efdf;text-align:center}
+#property-dialog .prop-track img{width:64px;height:58px}
+#property-dialog .prop-track small{font-size:13px;line-height:1.12}
+#property-dialog .prop-track b{margin-top:auto}
+#property-dialog .prop-track .prop-got{background:#d9efd3}
+#property-dialog .prop-track .prop-now{background:#fff3cf;box-shadow:inset 0 0 0 3px #f2b417}
+#property-dialog .prop-track .prop-later img{filter:grayscale(1) opacity(.45)}
+#property-dialog .prop-back-money{display:flex;align-items:center;gap:10px}
+#property-dialog .prop-back-money>div{flex:1}
+#property-dialog .prop-back-money img{width:38px;height:38px}
+@media(max-height:480px) and (min-width:620px){
+    #property-dialog .prop-tile.prop-photo{display:flex}
+    #property-dialog .prop-tile.prop-photo>img{width:100%;height:84px}
+    #property-dialog .prop-wide>img{height:96px}
+}
+#property-dialog .prop-slim>img{height:clamp(66px,11dvh,110px)}
+#property-dialog progress{appearance:none;-webkit-appearance:none;border:0;border-radius:6px;overflow:hidden;background:#e6dcc2}
+#property-dialog progress::-webkit-progress-bar{background:#e6dcc2}
+#property-dialog progress::-webkit-progress-value{background:#2f8f68;border-radius:6px}
+#property-dialog progress::-moz-progress-bar{background:#2f8f68}
+#property-dialog .prop-sun progress::-webkit-progress-value{background:#f2b417}
+#property-dialog .prop-sun progress::-moz-progress-bar{background:#f2b417}
