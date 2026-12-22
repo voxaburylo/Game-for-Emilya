@@ -276,7 +276,10 @@ body.signed-in .resident-choice .nick-field{display:none}`;
     function addSignOut(){
         const menu=document.querySelector('#life-menu .life-card');if(!menu||document.getElementById('sign-out'))return;
         const b=Object.assign(document.createElement('button'),{id:'sign-out',type:'button',textContent:`Выйти (${nick})`});
-        access?.attach(menu,nick);
+        access?.attach(menu,nick,{id:user.id,renamed(n){
+            nick=n;globalThis.ukKeep?.(n);ResidentChoice.setNick?.(n);b.textContent=`Выйти (${n})`;
+            try{localStorage.setItem('riverside.nick',n);}catch{}
+        }});
         b.onclick=()=>signOut();menu.append(b);
     }
 

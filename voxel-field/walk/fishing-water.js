@@ -11,9 +11,21 @@ const FishingWeather={
     cloudy:  {sky:'resting_place',       yaw:.16, sun:[.6005,.2766], sunPower:1.3, wind:.55, rain:0, fog:0,   tint:[.035,.062,.05], light:.9,   exposure:.9},
     rain:    {sky:'dresden_moat',        yaw:.27, sun:[.40,.10],     sunPower:0,   wind:.80, rain:1, fog:.25, tint:[.03,.05,.042], light:.62,  exposure:.82},
     morning: {sky:'golf_course_sunrise', yaw:-.06,sun:[.5844,.4661], sunPower:2.4, wind:.06, rain:0, fog:.55, tint:[.05,.06,.055], light:.8,   exposure:.92},
-    evening: {sky:'qwantani_dusk_2',     yaw:.20, sun:[.6039,.4119], sunPower:.9,  wind:.20, rain:0, fog:.2,  tint:[.035,.04,.05], light:.55,  exposure:.95}
+    evening: {sky:'qwantani_dusk_2',     yaw:.20, sun:[.6039,.4119], sunPower:.9,  wind:.20, rain:0, fog:.2,  tint:[.035,.04,.05], light:.55,  exposure:.95},
+    // Те же закат и вода, но темнее (глубокая ночь) и с дождём.
+    night:   {sky:'qwantani_dusk_2',     yaw:.20, sun:[.6039,.4119], sunPower:.35, wind:.15, rain:0, fog:.2,  tint:[.018,.022,.034], light:.34, exposure:.14, dim:[.17,.2,.32]},
+    wetnight:{sky:'qwantani_dusk_2',     yaw:.20, sun:[.6039,.4119], sunPower:0,   wind:.70, rain:1, fog:.3,  tint:[.02,.024,.034], light:.36, exposure:.13, dim:[.16,.18,.27]}
 };
-FishingWeather.pick=function(date=new Date()){
+FishingWeather.pick=function(date=new Date(),game=globalThis.walkWeather){
+    // На реке то же время и та же погода, что и в самой игре (weather.js).
+    if(game?.state){
+        const h=game.minute/60,wet=game.raining;
+        if(h>=20.5||h<5)return wet?'wetnight':'night';
+        if(wet)return 'rain';
+        if(h>=18.5)return 'evening';
+        if(h<8.5)return 'morning';
+        return game.state.w.cloud>.5||game.snowing?'cloudy':'sunny';
+    }
     // Погода меняется по дням и по времени суток (одинаково для всех игроков в этот день).
     const h=date.getHours(),day=Math.floor(date.getTime()/864e5);
     if(h>=5&&h<9)return 'morning';
@@ -28,14 +40,14 @@ FishingWeather.sunDir=function(w){
 
 // Общий код шейдеров: выборка панорамы по направлению.
 const fishingSkyGLSL=`
-    uniform sampler2D skyMap; uniform float skyYaw; uniform float skyExposure;
+    uniform sampler2D skyMap; uniform float skyYaw; uniform float skyExposure; uniform vec3 skyTint;
     vec3 skyLinear(vec3 c){return pow(c,vec3(2.2));}
     vec3 skyAt(vec3 d){
         d=normalize(d);
         float u=atan(d.x,-d.z)*.15915494+.5+skyYaw;
         float vi=acos(clamp(d.y,-1.,1.))*.31830989;
         float v=1.-min(vi,.5600)/.5625;
-        return skyLinear(texture2D(skyMap,vec2(u,v)).rgb)*skyExposure;
+        return skyLinear(texture2D(skyMap,vec2(u,v)).rgb)*skyExposure*skyTint;
     }
 `;
 
@@ -64,18 +76,19 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
     const normals=loader.load('models/water-normals.jpg');
     normals.wrapS=normals.wrapT=THREE.RepeatWrapping;
     const sunDir=FishingWeather.sunDir(W);
-    const shared={skyMap:{value:skyMap},skyYaw:{value:W.yaw},skyExposure:{value:W.exposure}};
+    const shared={skyMap:{value:skyMap},skyYaw:{value:W.yaw},skyExposure:{value:W.exposure},
+        skyTint:{value:new THREE.Vector3(...(W.dim?[.6,.8,1.45]:[1,1,1]))}};
 
     // --- Небо: большой шар с панорамой (без тональной компрессии: она уже запечена) ---
     const skyMat=new THREE.ShaderMaterial({
-        uniforms:{...shared,fogAmount:{value:W.fog},fogColor:{value:new THREE.Color()}},
+        uniforms:{...shared,fogAmount:{value:W.fog},fogColor:{value:new THREE.Color()},dim:{value:new THREE.Vector3(...(W.dim||[1,1,1]))}},
         vertexShader:`varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}`,
-        fragmentShader:fishingSkyGLSL+`varying vec3 vDir;uniform float fogAmount;uniform vec3 fogColor;
+        fragmentShader:fishingSkyGLSL+`varying vec3 vDir;uniform float fogAmount;uniform vec3 fogColor,dim;
             void main(){
                 vec3 d=normalize(vDir);
                 float u=atan(d.x,-d.z)*.15915494+.5+skyYaw;
                 float vi=acos(clamp(d.y,-1.,1.))*.31830989;
-                vec3 c=texture2D(skyMap,vec2(u,1.-min(vi,.56)/.5625)).rgb;
+                vec3 c=texture2D(skyMap,vec2(u,1.-min(vi,.56)/.5625)).rgb*dim;   // ночью то же небо, но тёмно-синее
                 // Туман у горизонта (утро, дождь).
                 float haze=fogAmount*exp(-max(d.y,0.)*9.);
                 c=mix(c,fogColor,haze*.75);
@@ -94,6 +107,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
         const px=g.getImageData(0,0,64,18).data;
         const avg=(r0,r1)=>{let s=[0,0,0],n=0;for(let y=r0;y<r1;y++)for(let x=0;x<64;x++){const i=(y*64+x)*4;s[0]+=px[i];s[1]+=px[i+1];s[2]+=px[i+2];n++;}return s.map(v=>v/n/255);};
         horizonColor.setRGB(...avg(14,16));zenithColor.setRGB(...avg(0,3));
+        if(W.dim)for(const c of [horizonColor,zenithColor]){c.r*=W.dim[0];c.g*=W.dim[1];c.b*=W.dim[2];}
         skyMat.uniforms.fogColor.value.copy(horizonColor);
         api.onSky?.(horizonColor,zenithColor);
     }

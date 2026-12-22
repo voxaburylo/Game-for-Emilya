@@ -126,7 +126,7 @@ function createProgress({rpc=null,store,session=Math.random().toString(36).slice
         }
         return data;
     }
-    const limit=(job,ms)=>ms&&wait?Promise.race([job,wait(ms).then(()=>{throw new Error('долго');})]):job;
+    const limit=(job,ms)=>ms&&wait?Promise.race([job,wait(ms).then(()=>{throw new Error('timeout');})]):job;
     // Вход аккаунта. true — записи поменялись, игру нужно начать с ними (перезагрузить страницу).
     async function open(uid,{born=0,ms=0}={}){
         let got=null;

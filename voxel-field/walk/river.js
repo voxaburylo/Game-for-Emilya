@@ -253,7 +253,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     }
     function tap(x,z,now){
         if(globalThis.WorldWeather?.winter){
-            show('❄️ Річка замерзла. Рибалка повернеться навесні.');
+            show('❄️ Река замёрзла. Рыбалка вернётся весной.');
             clearTimeout(iceNotice);iceNotice=setTimeout(()=>show(''),2600);
             return;
         }

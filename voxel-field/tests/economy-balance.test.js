@@ -78,7 +78,15 @@ test('Бизнес и аренда окупаются меньше чем за 2
 test('Подработки платят по prices.js',()=>{
     const {ctx}=setup();
     for(const f of ['odd-jobs','litter'])vm.runInContext(fs.readFileSync(path.join(WALK,f+'.js'),'utf8'),ctx,{filename:f+'.js'});
-    assert.equal(vm.runInContext('oddJobPay',ctx),40);
+    assert.equal(vm.runInContext('oddJobPay',ctx),30);
     assert.equal(vm.runInContext('litterJobPay',ctx),30);
     assert.equal(vm.runInContext('gardenContract.pay',ctx),48);
+});
+
+test('Профессии: на первом уровне ни одна работа не платит в разы больше других',()=>{
+    const {ctx}=setup();
+    const p=vm.runInContext('GameBalance.professions',ctx);
+    assert.ok(p.doctor.room<=12&&p.cook.dish<=20,'врач и повар не обгоняют остальных');
+    // Врач с выездом и премией мастера — не больше, чем водитель за дальний рейс с премией.
+    assert.ok(p.doctor.room+p.doctor.call+p.doctor.call7+p.doctor.master<=p.driver.trip+2*p.driver.step+p.driver.master);
 });

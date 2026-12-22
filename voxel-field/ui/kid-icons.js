@@ -24,7 +24,7 @@
     const CHIPS=['fire-act','appl-act','city-act','land-act','home-pick-chip','home-net-chip'];
     // Главный экран — не место для кнопок (просьба 14.12.2026): друзья, самочувствие и мешок
     // с мусором живут плитками в меню ☰. Если там есть новость — на ☰ красная точка.
-    const TRAY={'friends-open':['kid-friends','Друзья'],'health-badge':[null,null],'litter-bag':[null,null]};
+    const TRAY={'friends-open':['kid-friends','Друзья'],'health-badge':[null,null],'litter-bag':['kid-bin',null]};
     function fixTray(){
         const card=document.querySelector('#life-menu>.life-card');if(!card)return;
         for(const [id,[art,word]] of Object.entries(TRAY)){

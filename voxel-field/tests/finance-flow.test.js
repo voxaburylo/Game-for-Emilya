@@ -22,7 +22,7 @@ function setup(coins=300,old={}){
         const earth=ctx.forestEarth(world),wages=ctx.collectQuarryPay(earth),eco=ctx.createEconomy(earth,{wages}),panel=body.children.at(-1);
         function click(label){
             eco.show();
-            function find(e){return e?.textContent?.startsWith(label)?e:e?.children?.map(find).find(Boolean);}
+            function find(e){return (e?.textContent?.startsWith(label)||e?.title?.startsWith?.(label))?e:e?.children?.map(find).find(Boolean);}
             const b=find(panel);assert.ok(b&&!b.disabled,label);b.onclick();
         }
         return {earth,f:earth.family,eco,click,g:book.create(earth,()=>time),career:()=>careers.create(earth,()=>time)};
@@ -70,7 +70,7 @@ test('Две открытые карточки одной смены не выд
     t.f.professions={version:1,revision:42,doctor:{done:0,job:{stage:'finish',kind:0}}};
     const a=t.career(),b=t.career(),late=b.view('doctor');
     assert.ok(!a.view('doctor').run('finish').error);
-    assert.ok(late.run('finish').error);assert.equal(t.f.coins,312);
+    assert.ok(late.run('finish').error);assert.equal(t.f.coins,308);
     assert.equal(b.view('doctor').stage,'orders');assert.equal(t.open().f.professions.doctor.done,1);
 });
 test('Опыт не обнуляется после ста тысяч заказов',()=>{

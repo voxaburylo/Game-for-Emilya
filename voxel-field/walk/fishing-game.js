@@ -155,7 +155,7 @@ const FishingGame=(()=>{
         fishRod:svg('<path d="M5 44L41 6" stroke="#6b4a2b" stroke-width="3.2" stroke-linecap="round"/><circle cx="12" cy="37" r="3.2" fill="#3b3f44"/><path d="M41 6v13" stroke="#5d6b72" stroke-width="1.2"/><path d="M14 30c6-9 19-11 27-4-7 8-20 9-27 4z" fill="#3f8a5f"/><path d="M14 30c6-9 19-11 27-4" fill="none" stroke="#2b6544" stroke-width="1.2"/><path d="M15 30l-7-6 1 12z" fill="#2f7a52"/><path d="M24 25l4-5 4 4" fill="#2f7a52"/><circle cx="35" cy="26" r="1.7" fill="#fff"/><circle cx="35.4" cy="26" r=".8" fill="#123"/>')
     };
     icons.goal=svg('<circle cx="24" cy="24" r="17" fill="#fff" stroke="#d8432c" stroke-width="5"/><circle cx="24" cy="24" r="9" fill="none" stroke="#d8432c" stroke-width="5"/><circle cx="24" cy="24" r="3" fill="#d8432c"/>');
-    const weatherIcon={sunny:'sun',cloudy:'cloud',rain:'rain',morning:'morning',evening:'evening'};
+    const weatherIcon={sunny:'sun',cloudy:'cloud',rain:'rain',morning:'morning',evening:'evening',night:'evening',wetnight:'rain'};
 
     // ---------- звуки (синтез, без файлов) ----------
     function sounds(){
@@ -543,11 +543,12 @@ const FishingGame=(()=>{
         canvas.addEventListener('pointerdown',e=>{
             S.wake();
             if(G.state==='ready'){const p=waterPoint(e);if(p&&p.z<stand.z-1.2)castTo(p);return;}
-            if(G.state==='waiting'||G.state==='retrieve'||G.state==='bite'){
+            if(G.state==='waiting'||G.state==='bite'){
                 // Касание воды во время ожидания — подсечка (на телефоне удобно жать куда угодно).
                 strike();return;
             }
-            if(G.state==='fight'){pressing=true;}
+            // Блесну и рыбу тянут, пока палец на экране (то же, что держать кнопку).
+            if(G.state==='fight'||G.state==='retrieve'){pressing=true;}
         });
         function release(){pressing=false;}
         addEventListener('pointerup',release);
@@ -609,7 +610,8 @@ const FishingGame=(()=>{
             G.state='fight';G.fish=f;f.state='hooked';G.bite=null;
             f.stamina=1;f.burst=0;f.runDir=new THREE.Vector3(Math.random()-.5,0,-1).normalize();
             const s=FishSpecies[f.id];
-            f.pull=f.kg*s.power;// кгс на рывке
+            // кгс на рывке. Очень большую рыбу слабой удочкой тянуть трудно, но можно: предел — чуть сильнее лески.
+            f.pull=Math.min(f.kg*s.power,gear.rod.power*1.1);
             if(s.monster){f.pull=gear.rod.power*.6;f.boss=true;showBoss(f);G.shake=.8;S.splash(1);}
             G.lineOut=Math.max(G.lineOut,f.pos.distanceTo(tipW));G.tension=f.pull*.6;
             setAction('reel');ui.meter.hidden=false;
@@ -644,7 +646,8 @@ const FishingGame=(()=>{
             S.splash(.4);
             globalThis.Skills?.addXp?.('fishing',4+Math.round(f.kg*3));
         }
-        function finishCatch(keep){
+        // Забрать или отпустить рыбу с карточки: рюкзак, ведро, монеты, цели.
+        function settleCatch(keep){
             const f=showcase.fish;showcase=null;ui.card.hidden=true;
             const sp=FishSpecies[f.id];
             if(sp.monster){
@@ -665,6 +668,10 @@ const FishingGame=(()=>{
             }
             if(f.model)scene.remove(f.model);fishes.splice(fishes.indexOf(f),1);
             checkGoals();
+        }
+        function finishCatch(keep){
+            if(!showcase)return;
+            settleCatch(keep);
             // Вместо пойманной подплывает новая.
             const id=FishSpecies.roll(FishingTackle.current().baitId,weatherId);spawnFish(id,FishSpecies.weight(id));
             reelIn();
@@ -791,11 +798,23 @@ const FishingGame=(()=>{
             return previews[key]=c.toDataURL();
         }
         let shopTab='rod';
-        function openShop(tab=shopTab){
+        // Полоски товара с картинкой: что именно он делает лучше.
+        const statIcons={
+            fish:svg('<path d="M6 24c7-11 22-12 30-1l7-6v14l-7-6c-8 11-23 10-30-1z" fill="#3f8a5f"/><circle cx="15" cy="22" r="2" fill="#fff"/>'),
+            far:svg('<path d="M6 34C14 10 30 10 38 26" fill="none" stroke="#2f6f9e" stroke-width="4.5" stroke-linecap="round" stroke-dasharray="7 6"/><path d="M30 25l9 5 3-10z" fill="#2f6f9e"/>'),
+            fast:svg('<path d="M38 16a16 16 0 10 2 12" fill="none" stroke="#2f7a52" stroke-width="5" stroke-linecap="round"/><path d="M29 17h12V5z" fill="#2f7a52"/>'),
+            smooth:svg('<path d="M24 5l15 6v11c0 10-6 17-15 21C15 39 9 32 9 22V11z" fill="#e8a92e"/><path d="M17 24l5 5 10-11" fill="none" stroke="#fff" stroke-width="4.5" stroke-linecap="round"/>'),
+            bite:svg('<path d="M24 6v8" stroke="#22362b" stroke-width="3"/><path d="M24 13c7 0 10 7 10 13H14c0-6 3-13 10-13z" fill="#ff4b3a"/><path d="M14 26h20c0 7-4 12-10 12s-10-5-10-12z" fill="#dfe6e2"/>'),
+            wave:svg('<path d="M4 20q7-8 13 0t13 0 14 0M4 33q7-8 13 0t13 0 14 0" fill="none" stroke="#2f86c4" stroke-width="4.5" stroke-linecap="round"/>')
+        };
+        // Самая большая рыба, которую удочка держит уверенно.
+        const rodFish={bamboo:['perch',.55],carbon:['bream',.7],spin:['pike',.85],carp:['catfish',1],monster:['sturgeon',1.1]};
+        function openShop(tab=shopTab,hint){
             release();
             shopTab=tab;const st=FishingTackle.state;
             const list=tab==='rod'?FishingTackle.rods:tab==='reel'?FishingTackle.reels:tab==='float'?FishingTackle.floats:FishingTackle.baits;
-            const bars=(v,max)=>`<span class="fg-bar"><i style="width:${Math.min(100,v/max*100)}%"></i></span>`;
+            const bars=(icon,v,max)=>`<span class="fg-stat">${statIcons[icon]}<span class="fg-bar"><i style="width:${Math.min(100,v/max*100)}%"></i></span></span>`;
+            const wearing=tab==='bait'?FishingTackle.current().baitId:st[tab];
             const coins=earth?.family?.coins;
             ui.shop.innerHTML=`<header><div class="fg-tabs">
                     <button data-tab="rod" aria-label="Удочки" aria-pressed="${tab==='rod'}"><img src="${preview('rod','carbon')}" alt=""></button>
@@ -806,22 +825,28 @@ const FishingGame=(()=>{
                     <button class="fg-btn fg-shop-close" aria-label="Закрыть">${icons.close}</button></header>
                 <div class="fg-grid">${Object.entries(list).map(([id,it])=>{
                     const own=tab==='bait'?(st.baits[id]||0):FishingTackle.owned(tab,id);
-                    const on=st[tab]===id;
-                    const stat=tab==='rod'?`${bars(it.power,18)}${bars(it.cast,34)}`:tab==='reel'?`${bars(it.speed,.8)}${bars(it.drag,1)}`:tab==='float'?`${bars(it.sense,1.5)}${bars(it.calm,1.8)}`:'';
-                    const lock=tab==='bait'&&((it.needs==='lure'&&!FishingTackle.rods[st.rod].lure)||(it.needs==='monster'&&!FishingTackle.rods[st.rod].monster));
-                    return `<button class="fg-item${on?' on':''}${lock?' lock':''}" data-id="${id}">
-                        <img src="${preview(tab,id)}" alt="">
+                    const on=wearing===id;
+                    const stat=tab==='rod'?`${bars('fish',it.power,18)}${bars('far',it.cast,34)}`:tab==='reel'?`${bars('fast',it.speed,.8)}${bars('smooth',it.drag,1)}`:tab==='float'?`${bars('bite',it.sense,1.5)}${bars('wave',it.calm,1.8)}`:'';
+                    const lock=tab==='bait'&&!FishingTackle.rodFor(id);
+                    const poor=(tab==='bait'||!own)&&coins!=null&&it.price>coins,mine=tab!=='bait'&&own&&!on;
+                    const need=tab==='bait'&&it.needs?Object.keys(FishingTackle.rods).find(r=>FishingTackle.rods[r][it.needs]):null;
+                    const big=tab==='rod'&&rodFish[id];
+                    return `<button class="fg-item${on?' on':''}${lock?' lock':''}${poor?' poor':''}${mine?' mine':''}${hint?.includes(id)?' need':''}" data-id="${id}">
+                        <img src="${preview(tab,id)}" alt="">${big?`<img class="fg-rod-fish" style="--s:${big[1]}" src="${fishPic(big[0])}" alt="">`:''}${need?`<img class="fg-need-rod" src="${preview('rod',need)}" alt="">`:''}
                         <span class="fg-item-name">${it.name}</span>${stat?`<span class="fg-stats">${stat}</span>`:''}
-                        <span class="fg-price">${tab==='bait'?(own?`<b class="fg-count">×${own}</b>`:''):''}${(tab==='bait'||!own)?(it.price?`${icons.coin}${it.price}`:''):(on?icons.keep:'')}</span>
+                        <span class="fg-price">${tab==='bait'?(own?`<b class="fg-count">×${own}</b>`:''):''}${(tab==='bait'||!own)?(it.price?`${icons.coin}${it.price}`:''):(on||mine?icons.keep:'')}</span>
                     </button>`;}).join('')}</div>`;
             ui.shop.hidden=false;
             ui.shop.querySelector('.fg-shop-close').onclick=()=>{ui.shop.hidden=true;};
             ui.shop.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>openShop(b.dataset.tab));
             ui.shop.querySelectorAll('.fg-item').forEach(b=>b.onclick=()=>{
                 const id=b.dataset.id;
+                // Наживка для другой удочки: показываем, какая удочка к ней нужна.
+                if(b.classList.contains('lock')){openShop('rod',Object.keys(FishingTackle.rods).filter(r=>FishingTackle.fits(id,r)));
+                    ui.shop.querySelector('.need')?.scrollIntoView({block:'nearest'});return;}
                 if(tab!=='bait'&&FishingTackle.owned(tab,id)){FishingTackle.choose(tab,id);}
                 else if(tab==='bait'&&(st.baits[id]||0)>0&&!b.classList.contains('on')){FishingTackle.choose('bait',id);}
-                else{const r=FishingTackle.buy(tab,id,earth);if(r!==true){b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),500);return;}S.click(1800,.08);}
+                else{const r=FishingTackle.buy(tab,id,earth);if(r!==true){const all=[b,ui.shop.querySelector('.fg-coins')];all.forEach(e=>{e.classList.remove('shake');void e.offsetWidth;e.classList.add('shake');});setTimeout(()=>all.forEach(e=>e.classList.remove('shake')),900);return;}S.click(1800,.08);}
                 if(G.state==='ready')buildGear();else updateBaitButton();styleFloat();ensureMonster();
                 openShop(tab);
             });
@@ -1274,6 +1299,8 @@ const FishingGame=(()=>{
 
         function close(){
             if(session!==current)return;
+            // Вышли, не нажав кнопку на карточке улова (✕, Escape, сбой графики): рыба всё равно наша.
+            if(showcase)settleCatch(true);
             cancelAnimationFrame(raf);
             canvas.removeEventListener('webglcontextlost',close);
             removeEventListener('pointerup',release);
