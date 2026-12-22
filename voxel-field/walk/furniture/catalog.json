@@ -105,7 +105,7 @@
 {"id":"hall_shoe_cabinet","cat":"Прихожая","name":"Обувница","n":104,"type":"Обувь","rooms":["Прихожая"],"order":660},
 {"id":"painted_wooden_bench","cat":"Прихожая","name":"Скамья крашеная","n":105,"type":"Обувь","rooms":["Прихожая"],"order":670},
 {"id":"hall_doormat","cat":"Прихожая","name":"Коврик у двери","n":106,"type":"Декор","rooms":["Прихожая"],"order":680},
-{"id":"Rockingchair_01","cat":"Гостиная","name":"Кресло-качалка","n":107,"type":"Диваны и кресла","rooms":["Гостиная"],"order":690},
+{"id":"Rockingchair_01","cat":"Гостиная","name":"Кресло-качалка","n":107,"type":"Стулья","rooms":["Гостиная"],"order":690},
 {"id":"painted_wooden_chair_01","cat":"Кухня","name":"Стул белый","n":108,"type":"Стулья","rooms":["Кухня"],"order":700},
 {"id":"painted_wooden_chair_02","cat":"Кухня","name":"Стул голубой","n":109,"type":"Стулья","rooms":["Кухня"],"order":710},
 {"id":"painted_wooden_stool","cat":"Кухня","name":"Табурет крашеный","n":110,"type":"Стулья","rooms":["Кухня"],"order":720},

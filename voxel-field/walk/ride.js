@@ -62,6 +62,51 @@ function vehicleBoarding(THREE,person,park){
     return {begin,blend,cancel(){state=null;},get state(){return state;}};
 }
 
+// Камера и курс на велосипеде и самокате. Джойстик вверх — прямо от камеры, вбок — поворот,
+// и камера сама заходит за спину, поэтому дорога впереди всегда видна. Вниз — один
+// разворот: курс запоминаем, иначе камера и руль гонялись бы друг за другом по кругу.
+function rideView(){
+    let base=null,wait=0,fast=0,last=null;
+    const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
+    const push=(right,forward)=>Math.min(1,Math.hypot(right,forward));
+    function heading(yaw,right,forward){
+        const angle=Math.abs(Math.atan2(right,forward));
+        if(push(right,forward)<.04||angle<2)base=null;
+        else if(base===null&&angle>2.3)base=yaw;
+        return base??yaw;
+    }
+    // course — куда смотрит руль, в той же системе, что и угол камеры.
+    function update(yaw,...rest){
+        // Камеру между кадрами повернул свайп: он поворачивает и курс, как при ходьбе.
+        const swipe=last===null?0:wrap(yaw-last);
+        if(Math.abs(swipe)>1e-6){if(base!==null)base+=swipe;wait=1.2;}
+        return last=follow(yaw,...rest);
+    }
+    function follow(yaw,right,forward,course,speed,dt,touching,auto=true){
+        fast+=(clamp((speed-1)/4.5,0,1)-fast)*(-Math.expm1(-dt*1.6));
+        if(touching)wait=1.2;
+        if(wait>0){wait=Math.max(0,wait-dt);return yaw;}
+        if(!auto)return yaw;
+        const moving=clamp(speed/1.4,0,1),pressure=push(right,forward);
+        if(base!==null||pressure<.04){
+            // Разворот и накат: плавно встаём за спину.
+            // В развороте доводим и у препятствия, чтобы было видно, во что упёрся.
+            if(base===null&&speed<.3)return yaw;
+            const turn=wrap(course-yaw)*(-Math.expm1(-dt*2.6));
+            return yaw+clamp(turn,-2.1*dt,2.1*dt)*(base===null?moving:1);
+        }
+        // Маленький наклон пальца не уводит с прямой.
+        const angle=Math.atan2(right,forward),beyond=Math.max(0,Math.abs(angle)-.2);
+        return yaw-Math.sign(angle)*Math.min(1.25,.95*beyond)*pressure*moving*dt;
+    }
+    return {heading,update,
+        reset(){base=last=null;wait=fast=0;},
+        relax(dt){base=last=null;fast*=Math.exp(-dt*4);},
+        // На скорости смотрим чуть дальше вперёд, но не ниже горизонта.
+        lower:pitch=>Math.max(0,Math.min(.14,pitch-.24))*fast,
+        get fast(){return fast;}};
+}
+
 function rideAssets(THREE){
     const loader=new THREE.GLTFLoader(),assets=new Map();
     return function load(id){
@@ -73,9 +118,35 @@ function rideAssets(THREE){
     };
 }
 
-function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop,guest,canStand}){
+function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop,guest,canStand,floor,water,walkTo}){
     const key='riverside.walk.ride.v1';
     const state={owned:{},riding:null,parked:{}};
+    const view=rideView();
+    // Глубже этого колёса не едут и транспорт не оставляем.
+    const FORD=.3,wet=(x,z)=>!!water&&water(x,z)>FORD;
+    let dry=null,shoreTimer=0,shake=0,going=null;
+    // Ближайший берег: сначала место, где ехали посуху, потом кольцами вокруг.
+    function ashore(x,z){
+        if(!wet(x,z))return {x,z};
+        if(dry&&Math.hypot(dry.x-x,dry.z-z)<30&&!wet(dry.x,dry.z))return dry;
+        for(let r=1;r<=40;r++)for(let i=0;i<24;i++){
+            const a=i*Math.PI/12,px=x+Math.sin(a)*r,pz=z+Math.cos(a)*r;
+            if(water(px,pz)<0)return {x:px,z:pz};
+        }
+        return {x,z};
+    }
+    // Стоящий транспорт опирается на оба колеса и по склону, и на ровном.
+    function settle(m,id,x,z,yaw,y){
+        const kind=rideKinds[id],spot=ashore(x,z);
+        m.rotation.order='YXZ';m.rotation.set(0,yaw,id==='bike'?.09:.05);
+        m.position.set(spot.x,y,spot.z);
+        if(!floor)return;
+        const at=d=>floor(spot.x-Math.sin(yaw)*d,spot.z-Math.cos(yaw)*d);
+        const front=at(kind.front),rear=at(kind.rear);
+        const slope=(front-rear)/(kind.front-kind.rear);
+        if(Math.abs(slope)<1.2){m.rotation.x=Math.atan(slope);m.position.y=rear-slope*kind.rear;}
+        else m.position.y=floor(spot.x,spot.z);
+    }
     const boarding=vehicleBoarding(THREE,person,()=>{
         // Если к кабине подъехали на велосипеде, убираем его до начала подъёма.
         if(state.riding)dismount();
@@ -90,7 +161,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         const m=models[id],world=resident.parent;
         if(guest||!m||!world)return false;
         world.attach(m);
-        m.rotation.set(0,resident.rotation.y,0);m.visible=true;m.userData.parked=true;
+        settle(m,id,m.position.x,m.position.z,resident.rotation.y,m.position.y);m.visible=true;m.userData.parked=true;
         state.parked[id]={x:m.position.x,y:m.position.y,z:m.position.z,yaw:resident.rotation.y};save();
         return true;
     }
@@ -104,23 +175,39 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(restored||guest||!resident.parent)return;restored=true;
         for(const [id,at] of Object.entries(state.parked)){
             const m=model(id);resident.parent.attach(m);
-            m.position.set(at.x,at.y,at.z);m.rotation.set(0,at.yaw,0);m.scale.setScalar(1);m.visible=true;m.userData.parked=true;
+            settle(m,id,at.x,at.z,at.yaw,at.y);m.scale.setScalar(1);m.visible=true;m.userData.parked=true;
+            at.x=m.position.x;at.y=m.position.y;at.z=m.position.z;
         }
     }
     function parkedNear(){
-        if(state.riding||boarding.state)return null;
-        const p=resident.position;let best=null,bd=2.6;
+        if(state.riding||boarding.state||going||globalThis.walkTractor?.driving||globalThis.walkAutos?.active)return null;
+        const p=resident.position;let best=null,bd=7;
         for(const [id,at] of Object.entries(state.parked)){
             const d=Math.hypot(p.x-at.x,p.z-at.z);
             if(d<bd&&models[id]?.userData.parked){bd=d;best=id;}
         }
         return best;
     }
+    const parkedAway=id=>Math.hypot(resident.position.x-state.parked[id].x,resident.position.z-state.parked[id].z);
+    // Издалека житель сначала подходит сам, вплотную садится.
     function remount(id){
-        const at=state.parked[id];if(!at||state.riding)return;
-        // Житель встаёт к раме и садится; транспорт возвращается под него.
-        resident.position.x=at.x;resident.position.z=at.z;resident.rotation.y=at.yaw;
+        if(!state.parked[id]||state.riding)return;
+        if(walkTo&&parkedAway(id)>.7){going={id,active:walkTo(state.parked[id].x,state.parked[id].z)};return;}
+        board(id);
+    }
+    function board(id){
+        const at=state.parked[id];going=null;if(!at||state.riding)return;
+        // Рядом с велосипедом могли поставить забор: тогда берём его к себе.
+        if(!canStand||canStand(at.x,at.z)){resident.position.x=at.x;resident.position.z=at.z;resident.rotation.y=at.yaw;}
         mount(id);
+    }
+    function walkUp(){
+        if(!going)return;
+        const {id,active}=going;
+        if(!state.parked[id]||state.riding){going=null;return;}
+        const d=parkedAway(id);
+        if(d<.7)board(id);
+        else if(!active())going=null;
     }
     const models={};
     let pitch=0,lean=0,lastYaw=resident.rotation.y,uiTimer=0;
@@ -392,11 +479,12 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
     }
     function mount(id){
         if(!state.owned[id])return;
-        const side=freeSide(id==='bike'?-1:1);
-        if(!side){message('Нужно свободное место сбоку.');return;}
+        if(!guest&&wet(resident.position.x,resident.position.z)){message('Здесь глубокая вода.');return;}
+        // Тесно с обеих сторон — садимся всё равно: ребёнок не прочтёт, почему нельзя.
+        const preferred=id==='bike'?-1:1,side=freeSide(preferred)||preferred;
         if(state.riding)dismount();
         else stop();
-        cancelTransfer();unpark(id);resetRidePose();stance=side;boarding.begin(id,false,side);
+        cancelTransfer();unpark(id);resetRidePose();going=null;dry=null;view.reset();stance=side;boarding.begin(id,false,side);
         lean=pitch=0;
         lastYaw=resident.rotation.y;
         lastX=resident.position.x;lastZ=resident.position.z;
@@ -408,9 +496,8 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(!state.riding)return;
         const m=models[state.riding];
         if(stepOff&&m?.userData.parts){
-            const side=freeSide(stance);
-            if(!side){message('Для схода нужно свободное место сбоку.');return;}
-            boarding.begin(state.riding,true,side);
+            // На крутом склоне или у стены сходим на месте, а не остаёмся в седле.
+            boarding.begin(state.riding,true,freeSide(stance)||stance);
         }
         else{
             if(boarding.state?.kind!=='cab')boarding.cancel();
@@ -463,6 +550,16 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         addEventListener('keydown',e=>{
             if(!state.riding||e.code!=='Space'||e.target.closest?.('input,textarea,[contenteditable],button:not(#ride-brake)'))return;
             e.preventDefault();space=true;brake.classList.add('held');
+        });
+        // E — сесть и слезть, как у трактора и машины.
+        addEventListener('keydown',e=>{
+            if(e.code!=='KeyE'||e.repeat||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||
+                e.target.closest?.('input,textarea,select,[contenteditable]')||
+                document.querySelector('dialog[open],#life-menu[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#landscape-menu:not([hidden])'))return;
+            if(state.riding)dismount('',true);
+            else if(parkId&&!parkPin.hidden&&parkedAway(parkId)<2.6)remount(parkId);
+            else return;
+            e.preventDefault();
         });
         addEventListener('keyup',e=>{
             if(e.code!=='Space')return;
@@ -538,7 +635,19 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         // Пока GLB не готов, поза остаётся стоячей. Не разгоняем скрытую
         // раму на спуске или от уже нажатого джойстика.
         get braking(){return !!state.riding&&(space||brakePointer!==null||!models[state.riding]?.userData.parts);},
-        kinds:rideKinds,boarding,
+        kinds:rideKinds,boarding,view,
+        get shake(){return shake;},
+        // Впереди глубоко? Из воды на берег выехать можно всегда.
+        shore(x,z,nx,nz){
+            if(!wet(nx,nz)||water(nx,nz)<water(x,z))return false;
+            if(shoreTimer<=0)message('Впереди глубокая вода.');
+            shoreTimer=4;
+            return true;
+        },
+        bump(speed){
+            if(speed<2.2||shoreTimer>3.5)return;
+            shake=Math.min(1,speed/6);
+        },
         // скорость шага и бега, когда едем (residentMotion в walk.js)
         gait(){
             const k=rideKinds[state.riding];if(!k)return null;
@@ -557,7 +666,9 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         update(dt,{busy,pace=0,support,pedaling,falling,remoteSteer,remotePhase}){
             if(!guest&&(uiTimer-=dt)<=0){uiTimer=.5;refresh();}
             if(!guest){
-                restoreParked();
+                shoreTimer=Math.max(0,shoreTimer-dt);shake*=Math.exp(-dt*7);
+                if(!state.riding)view.relax(dt);
+                restoreParked();walkUp();
                 const id=parkedNear(),m=id&&models[id];
                 if(parkPin){
                     parkPin.hidden=!id;
@@ -585,6 +696,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             }
             if(busy){dismount(busy===true?'':busy);return;}
             const kind=rideKinds[state.riding],m=models[state.riding],p=resident.position;
+            if(water&&!falling&&water(p.x,p.z)<0)dry={x:p.x,z:p.z};
             if(!m.userData.parts){lastX=p.x;lastZ=p.z;return;}
             if(!guest&&(roadTimer-=dt)<=0){roadTimer=.25;roadName=surfaceAt(p.x,p.z);}
             road+=((rideSurface[roadName]??.6)-road)*Math.min(1,dt*3);

@@ -86,20 +86,24 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
         }
         return new Set(keep.map(p=>p.i));
     }
+    // Кнопки экрана главнее значков мира: значок не должен лечь под палец на джойстик,
+    // прыжок или задания. Места кнопок меняются редко, перечитываем раз в полсекунды.
+    const HUD='#pad,#joystick,#jump,#goals-toggle,#hero-toggle,#design,#life-menu summary,#life-menu>summary,#family-bar,#landscape-toggle,#top-chips>*';
+    let hud=[],hudAt=-1;
+    function hudBoxes(now=performance.now()){
+        if(hudAt>=0&&now-hudAt<500)return hud;
+        hudAt=now;hud=[];
+        for(const el of document.querySelectorAll(HUD)){
+            const r=el.getBoundingClientRect();
+            if(r.width&&r.height&&getComputedStyle(el).visibility!=='hidden')hud.push(r);
+        }
+        return hud;
+    }
+    // Круг радиуса r задевает прямоугольник кнопки. Чистая функция для тестов.
+    const covers=(boxes,x,y,r=24)=>boxes.some(b=>x>b.left-r&&x<b.right+r&&y>b.top-r&&y<b.bottom+r);
     // Номера значков, которые не задевают прямоугольники кнопок. Чистая функция для тестов.
     function clearOf(items,boxes,r=24){
-        return items.map((_,i)=>i).filter(i=>!boxes.some(b=>
-            items[i].x+r>b.left&&items[i].x-r<b.right&&items[i].y+r>b.top&&items[i].y-r<b.bottom));
-    }
-    const HUD='#family-bar,#life-menu>summary,#landscape-toggle,#goals-toggle,#hero-toggle,#top-chips>*,#joystick,#jump';
-    let boxes=[],boxesAt=0;
-    function hudBoxes(){
-        const now=performance.now();
-        if(now-boxesAt>400){   // кнопки почти не двигаются — незачем мерить их каждый кадр
-            boxesAt=now;
-            boxes=[...document.querySelectorAll(HUD)].map(el=>el.getBoundingClientRect()).filter(b=>b.width&&b.height);
-        }
-        return boxes;
+        return items.map((_,i)=>i).filter(i=>!covers(boxes,items[i].x,items[i].y,r));
     }
     let v=null;
     function update(camera,hero,size){
@@ -118,23 +122,23 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
         // Не больше трёх значков рядом: и наши, и значки трактора, и плоды над грядками.
         const all=[...document.querySelectorAll('.world-pin,.tractor-pin:not(.loader-exit),.harvest-pin')];
         if(!all.length)return;
-        const items=[],els=[];
+        const items=[],els=[],boxes=hudBoxes();
         for(const el of all){
             if(el.hidden||el.closest('[hidden]'))continue;
             const r=el.getBoundingClientRect();
             if(!r.width||!r.height)continue;
             if(el.classList.contains('world-pin')&&el._pinOff)continue;   // вещь за краем экрана: значок спрятан
+            if(!el.classList.contains('main')&&covers(boxes,r.left+r.width/2,r.top+r.height/2)){el.classList.add('pin-crowd');continue;}
             items.push({x:r.left+r.width/2,y:r.top+r.height/2,main:el.classList.contains('main')});els.push(el);
         }
         let h={x:W/2,y:H/2};
         if(hero&&v){v.set(hero.x,hero.y+1,hero.z).project(camera);h={x:(1+v.x)*W/2,y:(1-v.y)*H/2};}
-        // Значок вещи не ложится на кнопки экрана (черника закрывала «Завдання»): такой прячем, пока камера не отвернётся.
-        const free=clearOf(items,hudBoxes());
-        const keep=choose(free.map(i=>items[i]),h);
-        els.forEach((el,i)=>el.classList.toggle('pin-crowd',!keep.has(free.indexOf(i))));
+        // Значок вещи не ложится на кнопки экрана (черника закрывала «Завдання»): такие уже отсеяны выше через covers.
+        const keep=choose(items,h);
+        els.forEach((el,i)=>el.classList.toggle('pin-crowd',!keep.has(i)));
     }
         // Значок «Помочь жителю»: img — картинка дела (../ui/toys/<имя>.webp), at — над головой.
     const help=(el,{img,label,at})=>set(el,{img,label,at,help:true});
-    return {set,help,clear,update,choose,clearOf,signPicture,icons:ICONS,MAX};
+    return {set,help,clear,update,choose,covers,clearOf,signPicture,icons:ICONS,MAX};
 })();
 globalThis.WorldPins=WorldPins;

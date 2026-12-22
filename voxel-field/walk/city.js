@@ -18,7 +18,7 @@ function cityAddress(o){
         tenement:['homes','🔑','Квартира на бульварі'],flowers:['help','🐾','Ветклініка «Лапка»'],
         townhall:['help','🏛️','Ратуша'],hotel:['business','🏨','Готель'],graffiti:['business','🎨','Майстерня художників'],
         'corner-shop':['trade','🛍️','Крамниця на розі'],twin:['trade','☕','Кав’ярня'],narrow:['trade','🛒','Бакалія'],
-        'asia-row':['trade','🛍️','Торгові ряди'],brick:['business','🧵','Ательє'],tiled:['business','🪚','Майстерня'],
+        arcade:['trade','🛍️','Торгові ряди'],'asia-row':['trade','🛍️','Торгові ряди'],brick:['business','🧵','Ательє'],tiled:['business','🪚','Майстерня'],
         gazebo:['culture','🌿','Альтанка'],pavilion:['culture','🎼','Музичний павільйон'],rotunda:['culture','🏛️','Ротонда'],
         monument:['culture','🗿','Пам’ятник засновникам Києва'],museum:['culture','🏛️','Музей']
     };
@@ -246,17 +246,18 @@ const cityPlan=(()=>{
     }
     const onBridge=(b,x,z)=>{const ox=x-b.a[0],oz=z-b.a[1];return [ox*b.dir.x+oz*b.dir.z,-ox*b.dir.z+oz*b.dir.x];};
     // Height of a bridge deck under (x,z), or null when not on one.
-    function deck(x,z){
+    // pad: запас по бокам (карниз и перила), нужен камере.
+    function deck(x,z,pad=0){
         if(!inBound(x,z))return null;
         for(const b of bridges){
             if(b.stone){
                 // The viaduct's deck runs a little past the road's bridge at both ends.
                 const [t,s]=viaLocal(x,z);
-                if(Math.abs(t)<=viaduct.end-.2&&Math.abs(s)<=b.half)return b.y;
+                if(Math.abs(t)<=viaduct.end-.2&&Math.abs(s)<=b.half+pad)return b.y;
                 continue;
             }
             const [t,s]=onBridge(b,x,z);
-            if(t>=-.5&&t<=b.dir.len+.5&&Math.abs(s)<=b.half)return b.y;
+            if(t>=-.5&&t<=b.dir.len+.5&&Math.abs(s)<=b.half+pad)return b.y;
         }
         return null;
     }
@@ -424,6 +425,22 @@ const cityPlan=(()=>{
         }
         return {...l,items,details:1};
     }
+    // Street lamps along the residential streets, a covered car in the yards, the second bus stop
+    // clear of the shop's door. Added once (l.real); later edits are kept.
+    function realStreet(l){
+        if(l.real||!l.details||!l.sin)return l;
+        const items=l.items.map(o=>o.id==='dt-m'&&o.t==='busstop'&&o.x===123.4&&o.z===39.8?{...o,x:122.6,z:44.95,r:-1.81}:
+            // This lamp stood in the roadway at the corner.
+            o.id==='south-43'&&o.x===61&&o.z===66?{...o,x:58.6,z:67.7}:
+            o.id==='dt-n'&&o.t==='locker'&&o.r===1.04?{...o,r:o.r+Math.PI}:o);
+        const taken=items.filter(o=>o.x!=null&&!['area','road','building','model'].includes(o.t));
+        let n=0;
+        for(const [t,x,z,r] of [
+            ['lamp',108.66,7.13,0],['lamp',129.08,11.98,0],['lamp',144.62,15.78,0],['lamp',126.57,22.87,0],['lamp',121.97,42.43,0],
+            ['lamp',103.81,26.47,0],['lamp',132.11,33.09,0],['lamp',97.17,49.39,0],['lamp',111.83,52.58,0],['lamp',124.8,68.96,0],['lamp',133.26,56.4,0],
+            ['coveredcar',162.9,29.1,-.545]])if(!taken.some(o=>Math.hypot(o.x-x,o.z-z)<1))items.push({id:'rl-'+(n++).toString(36),t,x,z,r});
+        return {...l,items,real:1};
+    }
     // What makes the centre look like a Ukrainian town: the post office with its parcel lockers,
     // a bus stop, a coffee kiosk, green waste containers, the flag and a few more road signs.
     function ukraineStreet(l){
@@ -458,7 +475,7 @@ const cityPlan=(()=>{
         return l;
     }
     const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign',
-        'locker','busstop','kiosk','container','flagpole','chair','chalkboard','manhole','utilitybox','utilitybox2'];
+        'locker','busstop','kiosk','container','flagpole','chair','chalkboard','manhole','utilitybox','utilitybox2','coveredcar'];
     // Road signs (drawn like the real European ones on a grey post).
     const signKinds={stop:'Стоп',giveway:'Уступи дорогу',main:'Главная дорога',noentry:'Въезд запрещён',speed20:'Ограничение 20',speed40:'Ограничение 40',
         crossing:'Пешеходный переход',children:'Осторожно, дети',parking:'Парковка',bus:'Остановка автобуса',oneway:'Одностороннее движение',noparking:'Стоянка запрещена'};
@@ -493,7 +510,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0};
+        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0};
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -534,7 +551,7 @@ const cityPlan=(()=>{
         house('stone',27,-22.6);
         house('corner-shop',36.3,-22.6);
         house('twin',45.4,-22.6);
-        house('asia-row',31.5,-47.4,Math.PI);
+        house('arcade',31.5,-47.4,Math.PI);
         house('twin',45.8,-47.4,Math.PI);
         house('brick',18.6,-56.6);
         house('flowers',26,-56.6);
@@ -583,7 +600,7 @@ const cityPlan=(()=>{
         const reserved=(x,z,w=0,d=w)=>x+w>=99&&x-w<=165&&z+d>=3&&z-d<=70;
         for(const o of town.items){
             if(o.id.startsWith('urban-'))return town;
-            if(/^(sin-|park-|dt-)/.test(o.id))continue;
+            if(/^(sin-|park-|dt-|rl-)/.test(o.id))continue;
             if(o.t==='road'){
                 if(smoothLine(o.pts).some(p=>reserved(p.x,p.z,roadKinds[o.k].half)))return town;
             }else if(['building','area','model'].includes(o.t)){
@@ -652,7 +669,7 @@ const cityPlan=(()=>{
         const reserved=(x,z,w=0,d=w)=>x+w>=141&&x-w<=181&&z+d>=42&&z-d<=74;
         if(town.items.some(o=>{
             if(o.id.startsWith('park-'))return true;
-            if(o.id.startsWith('sin-')||o.id.startsWith('dt-'))return false;
+            if(/^(sin-|dt-|rl-)/.test(o.id))return false;
             if(o.t==='road')return smoothLine(o.pts).some(q=>reserved(q.x,q.z,roadKinds[o.k].half));
             if(!['model','area','building'].includes(o.t))return reserved(o.x,o.z,1);
             const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
@@ -696,7 +713,7 @@ const cityPlan=(()=>{
         const inside=(x,z,a=0,b=a)=>x+a>=98&&x-a<=170&&z+b>=1&&z-b<=74;
         if(town.items.some(o=>{
             if(o.id.startsWith('sin-'))return true;
-            if(o.id.startsWith('dt-'))return false;
+            if(/^(dt-|rl-)/.test(o.id))return false;
             if(o.t==='road')return smoothLine(o.pts).some(p=>inside(p.x,p.z,roadKinds[o.k].half));
             if(!['building','area','model'].includes(o.t))return inside(o.x,o.z);
             const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
@@ -756,7 +773,7 @@ const cityPlan=(()=>{
             x+w>=61.6&&x-w<=66.4&&z+d>13&&z-d<25;
         if(town.items.some(o=>{
             if(o.id.startsWith('south-'))return true;
-            if(o.id.startsWith('dt-'))return false;
+            if(/^(dt-|rl-)/.test(o.id))return false;
             if(o.t==='road'){
                 const h=roadKinds[o.k].half;
                 return smoothLine(o.pts).some(p=>reserved(p.x,p.z,h,h));
@@ -829,7 +846,7 @@ const cityPlan=(()=>{
             (x+rx>=50.3&&x-rx<=52.7&&z+rz>=-13.5&&z-rz< -9);
         if(l.items.some(o=>{
             if(o.id.startsWith('north-'))return true;
-            if(o.id.startsWith('dt-'))return false;
+            if(/^(dt-|rl-)/.test(o.id))return false;
             if(o.t==='road'){
                 const r=roadKinds[o.k].half;
                 return smoothLine(o.pts).some(p=>reserved(p.x,p.z,r,r));
@@ -843,7 +860,7 @@ const cityPlan=(()=>{
         return ukraineStreet(oldTown(l));
     }
     function setLayout(l){
-        layout=streetDetails(extendTown(sanitize(l)));revision++;
+        layout=realStreet(streetDetails(extendTown(sanitize(l))));revision++;
         live.roads=[];live.areas=[];live.houses=[];buildings.length=0;
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         const grow=(x,z,m)=>{x0=Math.min(x0,x-m);x1=Math.max(x1,x+m);z0=Math.min(z0,z-m);z1=Math.max(z1,z+m);};
@@ -960,6 +977,7 @@ const cityPlan=(()=>{
         return q;
     }
     // Bridge rails: keep the resident on the deck (houses and the rest are in collision.js).
+    // The old position gets 10 cm of slack: exactly on the line, rounding let the next step through.
     function collide(x,z,oldX,oldZ){
         if(!inBound(x,z))return null;
         let moved=false;
@@ -967,23 +985,24 @@ const cityPlan=(()=>{
             if(b.stone){
                 // The viaduct's railing runs its whole length, a little past the road's bridge.
                 const [t0,s0]=viaLocal(oldX,oldZ),[t1,s1]=viaLocal(x,z);
-                if(Math.abs(t1)<viaduct.end-.5&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
+                if(Math.abs(t1)<viaduct.end-.5&&Math.abs(s0)<=b.rail+.1&&Math.abs(s1)>b.rail){
                     const s=Math.sign(s1)*b.rail;
                     x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
                 }
                 continue;
             }
             const [t0,s0]=onBridge(b,oldX,oldZ),[t1,s1]=onBridge(b,x,z);
-            if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
+            if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail+.1&&Math.abs(s1)>b.rail){
                 const s=Math.sign(s1)*b.rail;
                 x=b.a[0]+b.dir.x*t1-b.dir.z*s;z=b.a[1]+b.dir.z*t1+b.dir.x*s;moved=true;
             }
         }
         // The viaduct's brick walls: nobody walks in under the deck from the side (the deck
-        // above would lift them onto the road).
+        // above would lift them onto the road). The river's drift can nudge a swimmer a little
+        // past w between steps, so anyone still outside the wall itself (V.half) is held.
         {
             const V=viaduct,[t0,o0]=viaLocal(oldX,oldZ),[t1,o1]=viaLocal(x,z),w=V.half+.3;
-            if(Math.abs(t1)<V.side+.4&&Math.abs(o0)>=w&&Math.abs(o1)<w){
+            if(Math.abs(t1)<V.side+.4&&Math.abs(o0)>=V.half&&Math.abs(o1)<w){
                 const s=Math.sign(o0)*w;x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
             }
         }
@@ -1164,9 +1183,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const mat={
         asphalt:overSnow(noTiling(lambert({map:tex('city/asphalt2.webp'),...relief('asphalt2',1.1),color:0xf4f4f4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))),
         paint:overSnow(wornPaint(lambert({color:0xe4e4dc,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}))),
-        pavers:overSnow(lambert({map:tex('city/pavers.jpg'),...relief('pavers',1.3),color:0xd8d4cc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
+        // Poly Haven concrete_pavers: the grey interlocking slabs of every Ukrainian pavement.
+        pavers:overSnow(lambert({map:tex('city/paving-tile.webp'),...relief('paving-tile',1.1),color:new THREE.Color(1.32,1.29,1.22),polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
         cobble:overSnow(lambert({map:tex('city/cobble.jpg'),...relief('cobble',1.5),color:0xd0c8bc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
-        curb:lambert({color:0xb9b6ae}),
+        curb:lambert({map:tex('city/concrete.webp'),...relief('concrete',.8),color:0xf2eee6}),
+        concrete:lambert({map:tex('city/concrete.webp'),...relief('concrete',1),color:0xf4f0e8}),
         stone:lambert({map:tex('decor/castle_brick_02_white.jpg'),...relief('castle_brick_02_white'),color:0xcfc6b8,side:THREE.DoubleSide}),
         iron:lambert({color:0x2e3a36}),
         wood:lambert({map:tex('furniture/tex/oak_veneer_01_Diffuse.jpg'),color:0xb08560}),
@@ -1177,7 +1198,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // White plastic windows and sills, as on most Ukrainian houses; a grey stone plinth.
         pvc:lambert({color:0xf1f1ec}),
         window:new THREE.MeshPhongMaterial({color:0xffffff,specular:0x7d8a94,shininess:120,envMap:sky,reflectivity:.22,side:THREE.DoubleSide}),
-        plinth:lambert({map:tex('decor/castle_brick_02_white.jpg'),...relief('castle_brick_02_white',1.2),color:0x8c8780}),
+        plinth:lambert({map:tex('city/concrete.webp'),...relief('concrete',1.2),color:0xc9c4ba}),
     };
     const dirtMat=lambert({map:tex('models/ground-dirt.webp'),color:0xf2e6d0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     // Distance to the verge and to the centreline travel with the road mesh.
@@ -1365,15 +1386,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         return groundFan(p,dx/l,dz/l,half,lift,material,uScale,parent,0,Math.PI);
     }
     // Paint on asphalt, but not where another road crosses or joins it.
-    function markings(points,half,parent,others,withCentre=true){
+    function markings(points,half,parent,others,edges=true){
         const marks=merger();let run=0;
-        const crossing=(x,z)=>others.some(o=>o.gap(x,z)<o.half+.6);
+        const zebras=P.layout.items.filter(o=>o.t==='crossing');
+        const crossing=(x,z)=>others.some(o=>o.gap(x,z)<o.half+.6)||zebras.some(o=>Math.hypot(o.x-x,o.z-z)<2.6);
         for(let i=1;i<points.length;i++){
             const a=points[i-1],b=points[i],l=Math.hypot(b.x-a.x,b.z-a.z),ang=Math.atan2(b.x-a.x,b.z-a.z);
             const mx=(a.x+b.x)/2,mz=(a.z+b.z)/2,nx=Math.cos(ang),nz=-Math.sin(ang);
             run+=l;if(crossing(mx,mz))continue;
-            if(withCentre&&Math.floor(run/3)%2===0)marks.box(.14,.02,l+.02,mx,ground(mx,mz)+.075,mz,ang);
-            for(const s of [-1,1]){const ex=mx+nx*s*(half-.3),ez=mz+nz*s*(half-.3);if(!crossing(ex,ez))marks.box(.12,.02,l+.02,ex,ground(ex,ez)+.075,ez,ang);}
+            if(Math.floor(run/3)%2===0)marks.box(.14,.02,l+.02,mx,ground(mx,mz)+.075,mz,ang);
+            if(edges)for(const s of [-1,1]){const ex=mx+nx*s*(half-.3),ez=mz+nz*s*(half-.3);if(!crossing(ex,ez))marks.box(.12,.02,l+.02,ex,ground(ex,ez)+.075,ez,ang);}
         }
         return marks.mesh(mat.paint,parent);
     }
@@ -1396,17 +1418,18 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const kind=picture===true?'hospital':picture||'',hex='#'+color.toString(16).padStart(6,'0');
         const c=document.createElement('canvas');c.width=512;c.height=96;const g=c.getContext('2d');
         g.fillStyle=hex;g.fillRect(0,0,512,96);
-        g.strokeStyle='#f9dba3';g.lineWidth=3;g.strokeRect(6,6,500,84);
-        for(const x of [18,494])for(const y of [18,78]){g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fillStyle='#ffecbe';g.fill();}
+        // A lit acrylic box: brighter in the middle, a thin aluminium edge.
+        const lit=g.createLinearGradient(0,0,0,96);lit.addColorStop(0,'#ffffff14');lit.addColorStop(.45,'#ffffff30');lit.addColorStop(1,'#00000030');
+        g.fillStyle=lit;g.fillRect(0,0,512,96);g.strokeStyle='#c9cdd0';g.lineWidth=4;g.strokeRect(2,2,508,92);
         let left=32,width=448;
         if(kind&&globalThis.WalkSigns?.picture){
-            g.fillStyle='#fff7e5';g.beginPath();g.roundRect?g.roundRect(14,10,76,76,12):g.rect(14,10,76,76);g.fill();
+            g.fillStyle='#ffffff';g.beginPath();g.roundRect?g.roundRect(14,10,76,76,8):g.rect(14,10,76,76);g.fill();
             WalkSigns.picture(g,kind,20,16,64,hex);
             left=100;width=388;
         }
-        g.fillStyle='#fff7e5';g.font='700 55px Georgia,serif';g.textAlign='center';g.textBaseline='middle';
-        const size=Math.max(18,Math.min(55,Math.floor(55*width/Math.max(1,g.measureText(text).width))));
-        g.font='700 '+size+'px Georgia,serif';
+        g.fillStyle='#ffffff';g.font='800 52px Arial,sans-serif';g.textAlign='center';g.textBaseline='middle';
+        const size=Math.max(18,Math.min(52,Math.floor(52*width/Math.max(1,g.measureText(text).width))));
+        g.font='800 '+size+'px Arial,sans-serif';
         g.fillText(text,left+width/2,51,width);
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
     }
@@ -1418,7 +1441,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const hex='#'+color.toString(16).padStart(6,'0');
         const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
         g.fillStyle=hex;g.beginPath();g.arc(128,128,127,0,Math.PI*2);g.fill();
-        g.fillStyle='#fff7e5';g.beginPath();g.arc(128,128,106,0,Math.PI*2);g.fill();
+        g.fillStyle='#ffffff';g.beginPath();g.arc(128,128,112,0,Math.PI*2);g.fill();
         WalkSigns.picture(g,kind,58,58,140,hex);
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
         const m=lambert({map:t});shared.add(m);bladeFaces.set(key,m);return m;
@@ -1502,7 +1525,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
     const doors=[];
     const doorGlass=new THREE.MeshPhongMaterial({color:0x5d7a86,specular:0xb8d0da,shininess:90,transparent:true,opacity:.55});
-    const handleMat=lambert({color:0x9a9a9a});shared.add(doorGlass).add(handleMat);
+    const handleMat=lambert({color:0x9a9a9a}),steelDoor=lambert({color:0x5a3c30});shared.add(doorGlass).add(handleMat).add(steelDoor);
     // Where a house stands: on the lowest corner, so it never floats above a slope.
     function baseOf(o,w,d){
         let y=ground(o.x,o.z);
@@ -1511,14 +1534,17 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
     // Roof cover of the small private houses: profiled metal sheet or grey wavy sheets,
     // Poly Haven photos (the same ones as the players' roofs, walk/roof/).
-    const roofCovers=new Map();
+    const roofCovers=new Map(),roofPictures=new Map();
     function roofCover(name,size,tint=0xffffff){
-        if(!roofCovers.has(name)){
-            const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/size,1/size);t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
+        const key=name+tint;
+        if(!roofCovers.has(key)){
+            const load=(file,srgb)=>{
+                const id=name+file;if(roofPictures.has(id))return roofPictures.get(id);
+                const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/size,1/size);t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;roofPictures.set(id,t);return t;};
             const m=lambert({map:load('diff',true),...(mobile?{}:{normalMap:load('nor_gl')}),color:tint,side:THREE.DoubleSide});
-            shared.add(m);roofCovers.set(name,m);
+            shared.add(m);roofCovers.set(key,m);
         }
-        return roofCovers.get(name);
+        return roofCovers.get(key);
     }
     // One mesh of flat faces with UVs in metres: u along the first edge, v up the slope.
     function sheet(faces){
@@ -1553,27 +1579,56 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             extra.can(0x6b6f71,x,top+.35,z,.03,.7,.03);
             extra.can(0xe4e3dd,x+Math.sin(a)*.08,top+.78,z+Math.cos(a)*.08,.36,.04,.36,a,1.1);}
     }
+    // Real roofs for the shops and offices: a mesh of profiled metal, and what stands on a flat roof.
+    details.roof={kit:roofKit,cover(faces,color,parent){
+        const m=new THREE.Mesh(sheet(faces),roofCover('corrugated_iron',1.12,color));
+        m.castShadow=m.receiveShadow=true;parent.add(m);return m;}};
+    // A clump of the game's own flowers in every window box (walk.js plant templates).
+    function flowerRow(parent,spots){
+        const t=plantModels?.get?.('wild_flowers');if(!t||!spots.length)return;
+        if(!t.geometry.boundingBox)t.geometry.computeBoundingBox();
+        const box=t.geometry.boundingBox,im=new THREE.InstancedMesh(t.geometry,t.material,spots.length);
+        spots.forEach(([x,y,z,sc],i)=>im.setMatrixAt(i,at(x,y-box.min.y*sc,z,i*2.4,sc)));
+        im.computeBoundingSphere();im.userData.sharedGeo=true;im.receiveShadow=true;shared.add(t.material);parent.add(im);
+    }
+    // Plaster photos that come out as dark brown in the sun get their real light colour back.
+    const brighten={beige_wall_001:[1.55,1.5,1.4],yellow_plaster:[1.6,1.5,1.25],white_plaster_02:[1.5,1.5,1.45],castle_brick_02_white:[1.35,1.33,1.3],
+        painted_brick:[1.3,1.12,1.05]};
+    for(const k in brighten)brighten[k]=new THREE.Color(...brighten[k]);
     function makeBuilding(o){
         const room=cityVenuePlan(o,P);
-        if(room)return venues.make(o,room);
+        if(room){
+            const made=venues.make(o,room),spots=[];
+            for(const {x,w} of room.boxes)for(let k=0,n=Math.max(3,Math.round(w/.2));k<n;k++)spots.push([x+w*((k+.5)/n-.5)*.94,.5,o.d/2+.18+.05*Math.sin(k*4),.95+.2*Math.sin(k*7)]);
+            flowerRow(made.front||made.obj,spots);
+            return made;
+        }
         const st=P.styles[o.s]||P.styles.house,b={...st,s:o.s,id:o.id,name:o.name||st.label,h:o.h,wall:o.wall||st.wall};
         const w=o.w,d=o.d,base=baseOf(o,w,d)+.05,big=!!st.big;
         const g=new THREE.Group();g.position.set(o.x,base,o.z);g.rotation.y=o.r;
         // In the group, the front is +z, width along x.
         const tm=merger();
-        const wallMat=weathered(lambert({map:tex('decor/'+b.wall+'.jpg'),...relief(b.wall,1.4)}),base);
+        // The five-storey blocks: white silicate brick, or painted panels with dark seams.
+        const block=o.id?.startsWith('sin-flat'),panels=block&&Number(o.id.slice(-1))%2===1;
+        if(block)b.wallSize=panels?3:2.2;
+        const wallMat=weathered(lambert(block?{map:tex(panels?'city/plaster.webp':'city/silicate.webp'),...relief(panels?'plaster':'silicate',1),
+            color:panels?new THREE.Color(1.12,1.04,.86):new THREE.Color(1.02,1,.94)}:
+            {map:tex('decor/'+b.wall+'.jpg'),...relief(b.wall,1.4),color:brighten[b.wall]||0xffffff}),base);
         const walls=new THREE.Mesh(boxGeo(w,b.h,d,b.wallSize),wallMat);walls.position.y=b.h/2;walls.castShadow=walls.receiveShadow=true;g.add(walls);
         // A parapet round the flat roof, in the wall's own stone, standing on the cornice.
         const pm=merger(),pw=.25,ph=.7,py=b.h+.225+ph/2;
+        const low=o.s==='house'&&Math.round(b.h/3.4)<=1&&w>4.8;
+        if(!low){
         for(const s of [-1,1]){pm.box(w+.4,ph,pw,0,py,s*(d/2+.2-pw/2),0,b.wallSize);pm.box(pw,ph,d+.4-2*pw,s*(w/2+.2-pw/2),py,0,0,b.wallSize);}
         tm.box(w+.5,.08,pw+.1,0,py+ph/2+.04,d/2+.2-pw/2);tm.box(w+.5,.08,pw+.1,0,py+ph/2+.04,-(d/2+.2-pw/2));
         tm.box(pw+.1,.08,d+.4,w/2+.2-pw/2,py+ph/2+.04,0);tm.box(pw+.1,.08,d+.4,-(w/2+.2-pw/2),py+ph/2+.04,0);
+        }
         {const pmesh=pm.mesh(wallMat,g);if(pmesh){pmesh.matrixAutoUpdate=true;pmesh.castShadow=true;}}
-        const trim=lambert({color:b.trim}),gm=merger(),rm=merger(),wm={box:(w2,h2,d2,x,y,z,ry=0)=>extra.box(0xf1f1ec,x,y,z,w2,h2,d2,ry)};
-        tm.box(w+.4,.35,d+.4,0,b.h+.05,0);
+        const trim=lambert({color:block?0xb9b5ab:low?0xd8d4ca:b.trim}),gm=merger(),rm=merger(),wm={box:(w2,h2,d2,x,y,z,ry=0)=>extra.box(0xf1f1ec,x,y,z,w2,h2,d2,ry)};
+        if(!low)tm.box(w+.4,.35,d+.4,0,b.h+.05,0);
         rm.box(w-.2,.2,d-.2,0,b.h+.3,0,0,3);
         const floors=Math.max(1,Math.round(b.h/3.4)),fh=b.h/floors,fz=d/2;
-        const residential=o.s==='house',cottage=residential&&floors===1&&w>4.8;
+        const residential=o.s==='house',cottage=low;
         const extra=details.batch();
         const paneRnd=seeded(o.id||o.s);
         const glassBox=(ww,hh,x,y,z,ry=0)=>{gm.add(windowPane(ww,hh,paneRnd),x,y,z,ry);};
@@ -1612,12 +1667,24 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(const s of [-1,1])pl.box(po*2,plH,d+2*po,s*w/2,plH/2,0,0,1.6);
         if(!b.garage){const seg=w/2+po-(doorW/2+.14);for(const s of [-1,1])pl.box(seg,plH,po*2,s*(w/2+po-seg/2),plH/2,fz,0,1.6);}
         // A thin cornice between the floors, in the trim's colour.
-        if(big||residential)for(let f=1;f<floors;f++)tm.box(w+.14,.13,d+.14,0,f*fh-.12,0);
+        if((big||residential)&&!block)for(let f=1;f<floors;f++)tm.box(w+.14,.13,d+.14,0,f*fh-.12,0);
         for(let f=1;f<floors;f++){
             const y=f*fh+fh*.5,n=Math.max(2,Math.floor(w/2.4));
             for(let k=0;k<n;k++){const x=-w/2+(k+.5)*w/n;glassBox(1.1,1.4,x,y,fz+.02);frame(1.1,1.4,x,y,fz+.05);}
         }
-        if(o.id?.startsWith('sin-flat')){
+        if(block){
+            if(panels){
+                // Seams between the wall panels, smeared with dark sealant.
+                for(let f=1;f<floors;f++)extra.box(0x6d6a64,0,f*fh-.1,0,w+.02,.045,d+.02);
+                for(const s of [-1,1]){
+                    for(const x of [-w/6,w/6])extra.box(0x6d6a64,x,b.h/2,s*(d/2),.04,b.h,.02);
+                    extra.box(0x6d6a64,s*w/2,b.h/2,0,.02,b.h,.04);
+                }
+            }
+            // The entrance: concrete porch step, intercom, a lamp under the canopy.
+            extra.box(0x9a978f,0,.05,fz+.7,2.5,.14,1.35);
+            extra.box(0x2d3134,doorW/2+.3,1.45,fz+.05,.16,.3,.06);extra.box(0x7fb0c4,doorW/2+.3,1.52,fz+.085,.1,.08,.01);
+            extra.can(0xf3efe2,0,2.58,fz+.55,.13,.07,.13);
             // Balcony slabs and railings share the existing facade batches.
             const rnd=seeded(o.id);
             for(let f=1;f<floors;f++){
@@ -1650,18 +1717,21 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             }
             if(f>0||big||!b.awning){const n2=Math.max(2,Math.floor(w/3));for(let k=0;k<n2;k++){const x=-w/2+(k+.5)*w/n2;glassBox(1.1,1.3,x,y,-fz-.02);frame(1.1,1.3,x,y,-fz-.05);}}
         }
-        const slate=o.wall==='brick_wall_001'?0x5d6466:0x7a2a20;
+        const slate=o.wall==='brick_wall_001'?0x5d6466:0x6a3a32;
         if(cottage){
-            const top=b.h+.86,peak=top+1.38,W=w/2+.42,D=fz+.42;
+            const top=b.h+.02,peak=top+1.75,W=w/2+.42,D=fz+.42;
+            g.userData.roof={peak,eave:.42};   // скатная крыша тоже заслоняет жителя (facades)
             const faces=[];
             for(const side of [-1,1]){
                 faces.push(side>0?[[-W,top,D],[W,top,D],[W-1.5,peak,0],[-W+1.5,peak,0]]:[[W,top,-D],[-W,top,-D],[-W+1.5,peak,0],[W-1.5,peak,0]]);
                 faces.push(side>0?[[W,top,D],[W,top,-D],[W-1.5,peak,0]]:[[-W,top,-D],[-W,top,D],[-W+1.5,peak,0]]);
-                extra.box(0x423b35,0,top,side*D,W*2,.14,.12);
+                extra.box(0xe4e1d8,0,top-.03,side*(D-.03),W*2,.16,.05);extra.box(0xe4e1d8,side*(W-.03),top-.03,0,.05,.16,D*2);
+                extra.box(0x6d6a66,0,top+.03,side*(D+.05),W*2+.1,.1,.11);
+                if(side>0)extra.box(0xcfccc3,0,top-.09,0,W*2-.1,.05,D*2-.1);
                 extra.box(0x3c3936,0,peak+.04,0,2*(W-1.5)+.2,.1,.22);
             }
             // Brown profiled sheet on brick houses, grey wavy sheets (like old slate) on the others.
-            const cover=o.wall==='brick_wall_001'?roofCover('corrugated_iron',1.12,0xa4a7a3):roofCover('box_profile_metal_sheet',2);
+            const cover=o.wall==='brick_wall_001'?roofCover('corrugated_iron',1.12,0xa4a7a3):roofCover('box_profile_metal_sheet',2,0x9c9690);
             const roofMesh=new THREE.Mesh(sheet(faces),cover);roofMesh.castShadow=roofMesh.receiveShadow=true;g.add(roofMesh);
             extra.box(0x904c36,w*.25,peak-.04,-.6,.55,1.55,.57);
             extra.box(0x514543,w*.25,peak+.76,-.6,.7,.15,.72);
@@ -1670,10 +1740,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 const x=s*w*.31;
                 glassBox(1,1.35,x,1.57,fz+.025);frame(1,1.35,x,1.57,fz+.05);
                 extra.box(0x855539,x,.81,fz+.17,1.15,.2,.3);
-                for(let j=-2;j<=2;j++){
-                    extra.bud(0x45703d,x+j*.21,.97,fz+.2,.17,.16,.16);
-                    extra.bud(j%2?0xffb84a:0xda4b48,x+j*.21,1.09,fz+.26,.075,.08,.075);
-                }
+                flowerRow(g,[-.44,-.26,-.09,.09,.26,.44].map((u,i)=>[x+u,.89,fz+.18,.72+.1*(i%3)]));
             }
         }
         for(const side of [-1,1]){
@@ -1688,9 +1755,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 for(let k=-2;k<=2;k++)extra.box(0x394344,x+.115,y+k*.058,fz+.41,.33,.014,.012);
             }
         }
-        const shaped=b.tower||o.s==='school'||o.id?.startsWith('sin-flat');
-        if(shaped)details.skyline(o,extra);
-        else if(!cottage)roofKit(extra,w,d,b.h+.4,o.id||o.s,false,null);
+        const shaped=b.tower||o.s==='school'||block;
+        if(!cottage)roofKit(extra,w,d,b.h+.4,o.id||o.s,block,b.tower?{x:w/2-1.7,z:-d/2+1.7,r:2}:null);
         if(b.tower){
             // The tall drying tower for the hoses, at the back corner.
             const tw=2.8,th=b.h+4.2,tx=w/2-tw/2-.3,tz=-d/2+tw/2+.3;
@@ -1712,12 +1778,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         hall.position.set(0,doorH/2+.1,fz+.015);g.add(hall);
         const hinge=new THREE.Group();hinge.position.set(-doorW/2,doorH/2+.1,fz+.04);g.add(hinge);
         const edge=.09;
-        const pane=new THREE.Mesh(new THREE.BoxGeometry(doorW-2*edge,doorH-2*edge,.03),doorGlass);pane.position.x=doorW/2;hinge.add(pane);
+        const pane=new THREE.Mesh(new THREE.BoxGeometry(doorW-2*edge,doorH-2*edge,.03),residential?steelDoor:doorGlass);pane.position.x=doorW/2;hinge.add(pane);
         const rails=merger();
         for(const [w2,h2,x2,y2] of [[doorW,edge,doorW/2,doorH/2-edge/2],[doorW,edge,doorW/2,-doorH/2+edge/2],[edge,doorH,edge/2,0],[edge,doorH,doorW-edge/2,0]]){
             rails.box(w2,h2,.06,x2,y2,0);
         }
-        rails.mesh(trim,hinge);
+        rails.mesh(residential?steelDoor:trim,hinge);
         const handle=new THREE.Mesh(new THREE.BoxGeometry(.05,.5,.1),handleMat);handle.position.set(doorW-.2,0,.05);hinge.add(handle);
         const ox=Math.sin(o.r),oz=Math.cos(o.r);
         const door={b,hinge,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
@@ -1734,11 +1800,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             aw.geometry.attributes.uv.array.forEach((v,i,a)=>{if(i%2===0)a[i]=v*(w-.8)/2;});
             aw.position.set(0,2.7,fz+.8);aw.rotation.x=.28;g.add(aw);
         }
-        // Wall lanterns beside the door (drawn together for all houses).
-        const off=big?1.5:1.15;
-        const lanterns=[-1,1].map(sd=>{const [dx,dz]=P.rot(sd*off,fz,o.r);return [o.x+dx,base+2.1,o.z+dz,o.r];});
         g.userData.cityItem=o.id;
-        return {obj:g,door,lanterns};
+        return {obj:g,door};
     }
 
     // ---------- fountain ----------
@@ -1811,14 +1874,23 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const m=new THREE.MeshLambertMaterial({map:t,transparent:true,alphaTest:.5});shared.add(m);
         signFaces.set(k,m);return m;
     }
-    const signPost=lambert({color:0x8d9396}),signBack=lambert({color:0x9aa0a3});shared.add(signPost).add(signBack);
+    // The back of a sign: bare galvanised metal of the same shape.
+    const signBacks=new Map();
+    function signBackFace(k){
+        if(signBacks.has(k))return signBacks.get(k);
+        const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+        g.drawImage(signFace(k).map.image,0,0);g.globalCompositeOperation='source-in';g.fillStyle='#9da2a4';g.fillRect(0,0,256,256);
+        const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
+        const m=new THREE.MeshLambertMaterial({map:t,transparent:true,alphaTest:.5});shared.add(m);signBacks.set(k,m);return m;
+    }
+    const signPost=lambert({color:0x8d9396});shared.add(signPost);
     const signPostGeo=new THREE.CylinderGeometry(.04,.04,2.6,10);
     function makeSign(o){
         const g=new THREE.Group();g.position.set(o.x,surface(o.x,o.z)-.03,o.z);g.rotation.y=o.r;
         const post=new THREE.Mesh(signPostGeo,signPost);post.position.y=1.3;post.userData.sharedGeo=true;post.castShadow=true;g.add(post);
         const face=new THREE.Mesh(new THREE.PlaneGeometry(.72,.72),signFace(o.k));face.position.set(0,2.32,.055);g.add(face);
         // The back: a grey plate of the same shape (the face texture, darkened).
-        const back=new THREE.Mesh(new THREE.PlaneGeometry(.72,.72),new THREE.MeshLambertMaterial({map:signFace(o.k).map,color:0x3a3d3f,transparent:true,alphaTest:.5}));
+        const back=new THREE.Mesh(new THREE.PlaneGeometry(.72,.72),signBackFace(o.k));
         back.position.set(0,2.32,.045);back.rotation.y=Math.PI;g.add(back);
         g.userData.cityItem=o.id;
         return {obj:g};
@@ -1830,11 +1902,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // big bare faces with a stretched or blank picture. Those faces get a real wall instead
     // (Poly Haven brick or plaster, in metres), the front and all the small parts stay as they were.
     // Big bare side faces; on twin/tiled only those whose picture is stretched thinner than `px` pixels a metre (checked by eye, 19.12).
-    const cladding={red:['brick_wall_001',1e9],brick:['brick_wall_001',1e9],twin:['brick_wall_001',16],tiled:['brick_wall_001',16]};
+    // gablesOnly: this model's front faces are wound backwards, so only the side walls are taken.
+    const cladding={red:['brick_wall_001',1e9],brick:['brick_wall_001',1e9],twin:['brick_wall_001',16],tiled:['brick_wall_001',16],flowers:['white_plaster_02',1e9,true]};
     const claddingMats=new Map();
     function cladSides(scene,id){
-        const [name,px]=cladding[id]||[];if(!name)return 0;
-        if(!claddingMats.has(name)){const m=lambert({map:tex('decor/'+name+'.jpg'),...relief(name,1.2),side:THREE.DoubleSide});shared.add(m);claddingMats.set(name,m);}
+        const [name,px,gablesOnly]=cladding[id]||[];if(!name)return 0;
+        if(!claddingMats.has(name)){const m=weathered(lambert({map:tex('decor/'+name+'.jpg'),...relief(name,1.2),color:brighten[name]||0xffffff,side:THREE.DoubleSide}),L);shared.add(m);claddingMats.set(name,m);}
         const material=claddingMats.get(name),meshes=[],a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),n=new THREE.Vector3(),e=new THREE.Vector3();
         scene.updateMatrixWorld(true);scene.traverse(o=>{if(o.isMesh&&!o.isSkinnedMesh&&!o.geometry.groups.length&&o.material.map)meshes.push(o);});
         let total=0;
@@ -1848,7 +1921,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 let density=0;
                 if(texels){const i0=at(i),i1=at(i+1),i2=at(i+2);
                     density=Math.sqrt(Math.abs((tc.getX(i1)-tc.getX(i0))*(tc.getY(i2)-tc.getY(i0))-(tc.getX(i2)-tc.getX(i0))*(tc.getY(i1)-tc.getY(i0)))/2*texels/area);}
-                if(area>2.2&&Math.abs(n.y)<.15&&n.z<.5&&density<px){
+                if(area>2.2&&Math.abs(n.y)<.15&&n.z<.5&&(!gablesOnly||Math.abs(n.x)>.7)&&density<px){
                     for(const v of [a,b,c]){out.push(v.x,v.y,v.z);uv.push((Math.abs(n.x)>Math.abs(n.z)?v.z:v.x)/2.2,v.y/2.2);}
                     total+=area;
                 }else keep.push(at(i),at(i+1),at(i+2));
@@ -1863,18 +1936,62 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
         return total;
     }
+    // The photo of this house has an almost black shop window for a ground floor. A plastered
+    // one is built in front of it: two wide plastic windows, a steel door and a cornice.
+    function groundFloor(scene,M){
+        const Z=M.d/2+.03,W=9.9,H=4.75,wall=merger(),frames=merger(),glass=merger(),door=merger(),base=merger(),rnd=seeded('stone');
+        wall.box(W,H-2.95,.14,0,(H+2.95)/2,Z);
+        for(const s of [-1,1]){
+            wall.box(.55,2.95,.14,s*(W/2-.275),1.475,Z).box(.6,2.95,.14,s*1.05,1.475,Z).box(W/2-1.9,.85,.14,s*(W/2+.8)/2,.425,Z);
+            const x=s*2.875,w=3.05;
+            glass.add(windowPane(w/2,2.1,rnd),x-w/4,1.9,Z+.01).add(windowPane(w/2,2.1,rnd),x+w/4,1.9,Z+.01);
+            for(const k of [-1,0,1])frames.box(.08,2.1,.12,x+k*(w/2-.04),1.9,Z+.04);
+            for(const y of [.89,2.35,2.91])frames.box(w,.08,.12,x,y,Z+.04);
+            frames.box(w+.2,.05,.26,x,.83,Z+.1);
+            base.box(W/2-.75,.5,.2,s*(W/2+.75)/2,.25,Z+.02,0,1.6);
+            frames.box(.08,2.95,.14,s*.74,1.475,Z+.03);
+        }
+        frames.box(1.4,.08,.14,0,2.45,Z+.03).box(W+.1,.16,.34,0,H,Z+.06);
+        glass.add(windowPane(1.4,.45,rnd),0,2.71,Z+.01);
+        door.box(1.4,2.4,.08,0,1.2,Z);
+        for(const [m,material] of [[wall,groundWall],[frames,mat.pvc],[glass,mat.window],[door,steelDoor],[base,mat.plinth]]){
+            const mesh=m.mesh(material,scene);mesh.userData.sharedGeo=true;mesh.receiveShadow=true;
+        }
+    }
+    const groundWall=weathered(lambert({map:tex('city/plaster.webp'),...relief('plaster'),color:0xe9dfc9}),L);shared.add(groundWall);
     function modelScene(id){
         if(!modelLoads.has(id))modelLoads.set(id,new Promise(ok=>{
             if(!gltf)return ok(null);
-            gltf.load('city/houses/'+id+'.glb',g=>{
+            gltf.load('city/houses/'+(P.models.get(id)?.file||id)+'.glb',g=>{
                 g.scene.traverse(o=>{if(o.isMesh){o.userData.sharedGeo=true;for(const m of [].concat(o.material))shared.add(m);o.castShadow=o.receiveShadow=true;}});
+                // The bought houses get the same dirt and rain streaks as the town's own.
+                const aged=new Set();
+                g.scene.traverse(o=>{if(o.isMesh&&P.models.get(id)?.solid&&P.models.get(id).h>5)for(const m of [].concat(o.material))if(m.map&&!m.transparent&&!m.customProgramCacheKey?.().length)aged.add(m);});
+                for(const m of aged)weathered(m,L);
                 cladSides(g.scene,id);
+                if(id==='stone')groundFloor(g.scene,P.models.get(id));
                 // Дом встаёт в город, когда видеокарта уже собрала его программы
                 // (gpu-warm.js): иначе планшет замирает на секунды при входе в город.
                 Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>ok(g.scene));
             },undefined,()=>ok(null));
         }));
         return modelLoads.get(id);
+    }
+    // Clay flower pots (Poly Haven planter_pot_clay, CC0) with a clump of flowers.
+    let potModel=null;
+    function clayPots(parent,spots){
+        if(!spots.length||!gltf)return;
+        potModel||=new Promise(ok=>gltf.load('city/ua/pot.glb',g=>{
+            g.scene.updateMatrixWorld(true);let part=null;
+            g.scene.traverse(m=>{if(m.isMesh){shared.add(m.material);part={geometry:m.geometry.clone().applyMatrix4(m.matrixWorld),material:m.material};}});ok(part);
+        },undefined,()=>ok(null)));
+        potModel.then(part=>{
+            if(!part||!parent.parent)return;
+            const im=new THREE.InstancedMesh(part.geometry,part.material,spots.length);
+            spots.forEach(([x,y,z],i)=>im.setMatrixAt(i,at(x,y,z,i*2,2.3)));
+            im.computeBoundingSphere();im.userData.sharedGeo=true;im.castShadow=!mobile;im.receiveShadow=true;parent.add(im);
+            flowerRow(parent,spots.flatMap(([x,y,z])=>[0,1,2,3].map(k=>[x+.1*Math.sin(k*1.6),y+.42,z+.1*Math.cos(k*1.6),1.1+.1*k])));
+        });
     }
     function makeModel(o){
         const M=P.models.get(o.m),g=new THREE.Group();
@@ -1885,17 +2002,15 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const house=s.clone();g.add(house);
             // Freestanding planters at the ends of wide, paved frontages.
             if(M.solid&&M.w>=6&&M.h>5){
-                const b=details.batch();
+                const b=details.batch(),pots=[];
                 for(const side of [-1,1]){
                     const x=side*(M.w/2-.67),z=M.d/2+.35;
                     const [dx,dz]=P.rot(x,z,o.r),u=o.x+dx,v=o.z+dz;
                     if(!P.liveAt(u,v,0)?.area||P.liveAt(u,v,.32)?.road)continue;
                     const y=surface(u,v)-g.position.y;
-                    b.can(0x80553f,x,y+.22,z,.29,.44,.29);
-                    b.can(0xc48959,x,y+.43,z,.33,.09,.33);
-                    b.bud(0x486738,x,y+.69,z,.39,.44,.39);
-                    b.bud(0x658a41,x,y+1.05,z,.27,.36,.27);
+                    pots.push([x,y,z]);
                 }
+                clayPots(house,pots);
                 const address=cityAddress(o);
                 if(address.vet||address.home){
                     // Round, enamelled projecting signs above the entrance.
@@ -1950,7 +2065,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
 
     // ---------- roads and squares of the layout ----------
-    const roadLook={asphalt:[mat.asphalt,7],lane:[mat.asphalt,7],dirt:[dirtMat,3],path:[mat.pavers,2.4],trail:[dirtMat,3]};
+    const roadLook={asphalt:[mat.asphalt,7],lane:[mat.asphalt,7],dirt:[dirtMat,3],path:[mat.pavers,1.5],trail:[dirtMat,3]};
     function makeRoad(o,others,index){
         const K=P.roadKinds[o.k],[material,uv]=roadLook[o.k],s=P.smoothLine(o.pts),g=new THREE.Group();
         const lift=K.lift+(index%6)*.003;
@@ -1958,9 +2073,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             ribbon(s,K.half,lift,material,uv,uv,-K.half,K.half,g,true);
             roundEnd(s[0],s[1],K.half,lift,material,uv,g);
             roundEnd(s[s.length-1],s[s.length-2],K.half,lift,material,uv,g);
-            if(o.k==='asphalt'||o.k==='lane')markings(s,K.half,g,others,o.k==='asphalt');
+            // In town only the wide street is painted, and only down the middle.
+            if(o.k==='asphalt')markings(s,K.half,g,others,false);
             // A raised pavement gets a kerb on both sides.
-            if(o.k==='path')for(const side of [-1,1])ribbon(s,K.half,lift-.02,mat.curb,1,1,side*K.half-.06*side,side*K.half,g);
+            if(o.k==='path')for(const side of [-1,1])ribbon(s,K.half,lift-.02,mat.curb,1,1,side*K.half-.09*side,side*K.half,g);
         }
         g.userData.cityItem=o.id;
         return {obj:g};
@@ -2015,7 +2131,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         mesh.rotation.y=o.r;
     }
     function makeArea(o){
-        const K=P.areaKinds[o.k],material=o.k==='cobble'?mat.cobble:o.k==='asphalt'?mat.asphalt:mat.pavers,size=o.k==='cobble'?4:o.k==='asphalt'?7:2.4;
+        const K=P.areaKinds[o.k],material=o.k==='cobble'?mat.cobble:o.k==='asphalt'?mat.asphalt:mat.pavers,size=o.k==='cobble'?4:o.k==='asphalt'?7:1.5;
         const nx=Math.max(1,Math.ceil(o.w/2)),nz=Math.max(1,Math.ceil(o.d/2)),pos=[],uv=[],idx=[];
         const at=(i,j)=>{const [dx,dz]=P.rot(-o.w/2+o.w*i/nx,-o.d/2+o.d*j/nz,o.r);return [o.x+dx,o.z+dz];};
         for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++){const [x,z]=at(i,j);pos.push(x,ground(x,z)+K.lift,z);uv.push(x/size,z/size);}
@@ -2028,22 +2144,22 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Kerb: a little side all around, from the paving down into the ground.
         if(K.lift>.06){
             const ring=[];for(let i=0;i<nx;i++)ring.push(at(i,0));for(let j=0;j<nz;j++)ring.push(at(nx,j));for(let i=nx;i>0;i--)ring.push(at(i,nz));for(let j=nz;j>0;j--)ring.push(at(0,j));
-            const cp=[],ci=[];
-            ring.forEach(([x,z],k)=>{const y=ground(x,z);cp.push(x,y+K.lift+.025,z,x,y-.08,z);const a=k*2,b=((k+1)%ring.length)*2;ci.push(a,a+1,b,b,a+1,b+1);});
-            const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(cp,3));cg.setIndex(ci);cg.computeVertexNormals();
+            const cp=[],cu=[],ci=[];
+            ring.forEach(([x,z],k)=>{const y=ground(x,z);cp.push(x,y+K.lift+.02,z,x,y-.08,z);cu.push((x+z),.2,(x+z),0);const a=k*2,b=((k+1)%ring.length)*2;ci.push(a,a+1,b,b,a+1,b+1);});
+            const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(cp,3));cg.setAttribute('uv',new THREE.Float32BufferAttribute(cu,2));cg.setIndex(ci);cg.computeVertexNormals();
             const curbMat=mat.curb.clone();curbMat.side=THREE.DoubleSide;g.add(new THREE.Mesh(cg,curbMat));
             // A stone border along the edge, a little above the paving: the kerb's top.
-            const bp=[],bi=[],inset=.24;
+            const bp=[],bu=[],bi=[],inset=.15;
             const loc=[];for(let i=0;i<nx;i++)loc.push([-o.w/2+o.w*i/nx,-o.d/2]);for(let j=0;j<nz;j++)loc.push([o.w/2,-o.d/2+o.d*j/nz]);
             for(let i=nx;i>0;i--)loc.push([-o.w/2+o.w*i/nx,o.d/2]);for(let j=nz;j>0;j--)loc.push([-o.w/2,-o.d/2+o.d*j/nz]);
             const cl=(v,m)=>Math.max(-m,Math.min(m,v));
             loc.forEach(([lx,lz],k)=>{
                 const [ax,az]=P.rot(lx,lz,o.r),[bx,bz]=P.rot(cl(lx,o.w/2-inset),cl(lz,o.d/2-inset),o.r);
                 const x1=o.x+ax,z1=o.z+az,x2=o.x+bx,z2=o.z+bz;
-                bp.push(x1,ground(x1,z1)+K.lift+.025,z1,x2,ground(x2,z2)+K.lift+.025,z2);
+                bp.push(x1,ground(x1,z1)+K.lift+.02,z1,x2,ground(x2,z2)+K.lift+.02,z2);bu.push(x1,z1,x2,z2);
                 const a=k*2,b=((k+1)%loc.length)*2;bi.push(a,b,a+1,a+1,b,b+1);
             });
-            const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.Float32BufferAttribute(bp,3));bg.setIndex(bi);bg.computeVertexNormals();
+            const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.Float32BufferAttribute(bp,3));bg.setAttribute('uv',new THREE.Float32BufferAttribute(bu,2));bg.setIndex(bi);bg.computeVertexNormals();
             if(bg.attributes.normal.getY(0)<0){bi.reverse();bg.setIndex(bi);bg.computeVertexNormals();}
             const edge=new THREE.Mesh(bg,mat.curb);edge.receiveShadow=true;g.add(edge);
 
@@ -2074,12 +2190,13 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         lamp:{url:'city/street-lamp.glb',stand:()=>{
             const m=merger();m.add(new THREE.CylinderGeometry(.06,.09,4.4,mobile?6:8),0,2.2,0);m.box(.09,.09,1.0,0,4.3,.45);m.box(.34,.16,.55,0,4.25,.95);
             return [geoParts(m,mat.iron)];},solid:{r:.14},y:'ground'},
-        lantern:{url:'city/wall-lantern.glb',stand:()=>[],y:'given'},
-        bench:{url:'city/bench.gltf',stand:()=>{const m=merger();m.box(1.6,.08,.45,0,.45,0);m.box(1.6,.4,.06,0,.7,-.2);return [geoParts(m,mat.wood)];},solid:{hw:.8,hd:.3}},
+        // The same lamps beside a street: concrete poles (city-real.js), turned to the road.
+        pole:{stand:()=>real.pole(),y:'ground'},
+        bench:{url:'city/ua/seat.glb',scale:.92,stand:()=>{const m=merger();m.box(1.6,.08,.45,0,.45,0);m.box(1.6,.4,.06,0,.7,-.2);return [geoParts(m,mat.wood)];},solid:{hw:.88,hd:.32}},
         bin:{url:'city/bin.glb',stand:()=>{const m=merger();m.add(new THREE.CylinderGeometry(.27,.24,.85,14,1),0,.43,0);m.add(new THREE.TorusGeometry(.27,.03,6,16),0,.86,0,0,Math.PI/2);return [geoParts(m,mat.bin)];},solid:{r:.3}},
         planter:{url:'city/planter.glb',scale:1.5,stand:()=>[
             geoParts(merger().box(.97,.425,.39,0,.212,0),mat.wood)
-        ],extra:()=>[detailPart(details.planter)],solid:{hw:.75,hd:.32,rot:true}},
+        ],extra:()=>plantParts('wild_flowers',[[-.33,.38,.04,.95],[-.12,.38,-.06,1.1],[.12,.38,.06,1],[.33,.38,-.03,.9]]),solid:{hw:.75,hd:.32,rot:true}},
         table:{url:'city/cafe-table.glb',stand:()=>{
             const m=merger().add(new THREE.CylinderGeometry(.4,.4,.05,16),-.08,.7,.07);
             m.box(.12,.69,.12,-.08,.345,.07);
@@ -2089,10 +2206,19 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             }
             return [geoParts(m,mat.wood)];
         },extra:()=>[detailPart(details.terrace)],solid:{hw:.46,hd:.84,rot:true}},
-        crossing:{stand:()=>{const m=merger();for(let k=-3;k<=3;k++)m.box(.5,.02,6.1,k*.9,.03,0);return [geoParts(m,mat.paint)];},y:'ground+'},
+        crossing:{stand:()=>{const m=merger();for(let k=-3;k<=3;k++)m.box(3.4,.02,.44,0,.03,k*.88);return [geoParts(m,mat.paint)];},y:'ground+'},
     };
+    // The game's own plants as parts of a street thing: [x,y,z,scale] in its local metres.
+    function plantParts(kind,spots){
+        const t=plantModels?.get?.(kind);if(!t)return [];
+        shared.add(t.material);
+        if(!t.geometry.boundingBox)t.geometry.computeBoundingBox();
+        return spots.map(([x,y,z,s],i)=>({geometry:t.geometry,material:t.material,matrix:at(x,y-t.geometry.boundingBox.min.y*s,z,i*2.1,s)}));
+    }
+    const profiled=lambert({map:tex('roof/box_profile_metal_sheet_grey.webp'),vertexColors:true});shared.add(profiled);
+    const real=createCityReal(THREE,{P,root,shared,mobile,ground,lambert,concrete:mat.concrete,profiled});
     // Ukrainian street furniture and wall details (city-ukraine.js).
-    const ukraine=typeof createCityUkraine==='function'?createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P}):null;
+    const ukraine=typeof createCityUkraine==='function'?createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}):null;
     if(ukraine)Object.assign(smallKinds,ukraine.streetKinds);
     const modelCache=new Map();
     function loadModel(kind){
@@ -2124,9 +2250,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         filters.set(kind,select);
         const sc=K.scale||1;
         const mats=list.map(o=>{
-            if(kind==='lantern')return at(o[0],o[1],o[2],o[3]);
             const y=K.y==='ground'?ground(o.x,o.z):K.y==='ground+'?surface(o.x,o.z)+.01:surface(o.x,o.z);
-            return at(o.x,y,o.z,o.r,o.id==='urban-zebra'?.62:sc);
+            return at(o.x,y,o.z,kind==='pole'?cityLampPose(P,o).r:o.r,o.id==='urban-zebra'?.62:sc);
         });
         for(const part of K.parts){
             const im=new THREE.InstancedMesh(part.geometry,part.material,list.length);
@@ -2193,7 +2318,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
 
     // ---------- apply a layout: build what is new or changed, drop what is gone ----------
-    const built=new Map();   // id → {sig,obj,door,lanterns}
+    const built=new Map();   // id → {sig,obj,door}
     let current=null,obstacles=[],boards=[],facades=[];
     const extraCars=[];   // машины вне городских стоянок (площадка внедорожников, street-cars.js)
     // Keep the sightline to the resident clear when the camera passes through
@@ -2256,12 +2381,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         });
     }
     const venues=createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
-        ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered});
+        ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered,brighten});
     function apply(layout){
         current=layout;
         const items=layout.items,seen=new Set();
         const roads=items.filter(o=>o.t==='road'),areasSig=JSON.stringify(items.filter(o=>o.t==='area'));
-        const roadsSig=JSON.stringify(roads);
+        const roadsSig=JSON.stringify([roads,items.filter(o=>o.t==='crossing')]);
         const lines=P.live.roads.map(r=>({id:r.item.id,half:r.half,gap:(x,z)=>P.lineGap(r.samples,x,z)}));
         const baseLine={id:'base',half:S.half,gap:(x,z)=>P.lineGap(baseRoad,x,z)};
         let ri=0;
@@ -2294,24 +2419,23 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         facades=items.filter(item=>item.t==='building'||item.t==='model'&&P.dims(item).solid).map(item=>{
             const o=item.t==='model'?{...P.dims(item),...item}:item;
             const entry=built.get(o.id),{obj,door}=entry;
-            const box=new THREE.Box3(new THREE.Vector3(-o.w/2,0,-o.d/2),new THREE.Vector3(o.w/2,o.h+.21,o.d/2));
+            const roof=obj.userData.roof,out=roof?.eave||0;
+            const box=new THREE.Box3(new THREE.Vector3(-o.w/2-out,0,-o.d/2-out),new THREE.Vector3(o.w/2+out,roof?.peak??o.h+.21,o.d/2+out));
             return {o,obj,room:door?.room,box,entry};
         });
-        const lanterns=[];for(const o of items)if(o.t==='building')lanterns.push(...built.get(o.id).lanterns);
-        const groups={lamp:[],bench:[],bin:[],planter:[],table:[],crossing:[]};
+        const groups={lamp:[],pole:[],bench:[],bin:[],planter:[],table:[],crossing:[]};
         if(ukraine)for(const k of Object.keys(ukraine.streetKinds))groups[k]=[];
-        for(const o of items)if(groups[o.t])groups[o.t].push(o);
+        for(const o of items)if(groups[o.t])groups[o.t==='lamp'&&cityLampPose(P,o).pole?'pole':o.t].push(o);
         for(const kind of Object.keys(groups)){
             const sig=JSON.stringify(groups[kind])+areasSig+roadsSig;
             if(smallSig[kind]!==sig){smallSig[kind]=sig;buildSmall(kind,groups[kind]);}
         }
-        const lsig=JSON.stringify(lanterns);
-        if(smallSig.lantern!==lsig){smallSig.lantern=lsig;buildSmall('lantern',lanterns);}
         boards=items.filter(o=>o.t==='board');
         ukraine?.apply(items);
+        real.apply(layout);
         buildPlants(layout.plants||[]);
         // Solid things for collision.js.
-        obstacles=[...extraCars];
+        obstacles=[...extraCars,...real.obstacles()];
         for(const o of items){
             if(o.t==="area")obstacles.push(...built.get(o.id).cars);
             const K=smallKinds[o.t];
@@ -2602,7 +2726,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         const hits=ray.intersectObjects([...root.children,...lanes.children],true);
         for(const h of hits){
             let o=h.object;
-            if(o.isInstancedMesh&&o.userData.ids&&o.userData.cityKind!=='lantern')return o.userData.ids[h.instanceId];
+            if(o.isInstancedMesh&&o.userData.ids)return o.userData.ids[h.instanceId];
             while(o&&!o.userData.cityItem)o=o.parent;
             if(o&&o.userData.cityItem){const item=current.items.find(i=>i.id===o.userData.cityItem);if(item&&item.t!=='road'&&item.t!=='area')return item.id;}
         }
@@ -2610,6 +2734,11 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     }
     return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,homes,
         floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
+        // Where the evening lamp of the building you are inside hangs (sky-light.js).
+        get venueLight(){
+            const a=venues.active;
+            return a?a.light??={x:a.item.x,z:a.item.z,deck:venues.floorAt(a.item.x,a.item.z)??0,high:3,power:1.2,size:Math.hypot(a.item.w,a.item.d)/2+1}:null;
+        },
         get venue(){return homes.active?{s:'apartment'}:venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
         get cars(){return obstacles.filter(o=>o.mesh&&o.model);},

@@ -344,7 +344,9 @@
         if($('#build-bar')?.classList.contains('yard-tools'))return;
         if(tab==='furn'){e.stopImmediatePropagation();e.preventDefault();openFurn();}
     },true);
-    $('#design')?.addEventListener('click',()=>{if(globalThis.buildDocked)setDocked(false);requestAnimationFrame(()=>globalThis.syncBuildBar?.());},true);
+    // 22.12.2026: режим выключаем после самого нажатия. Раньше полоска пряталась первой, кнопка считала,
+    // что стройка уже закрыта, и вместо выхода открывала «Все разделы» — житель не мог пойти.
+    $('#design')?.addEventListener('click',()=>requestAnimationFrame(()=>{if(globalThis.buildDocked)setDocked(false);globalThis.syncBuildBar?.();}),true);
     // другие окна (ферма, трактор, рыбалка…) выключают свёрнутый режим
     document.addEventListener('ui-mode',e=>{if(!['build','furniture','decor','catalog'].includes(e.detail)&&globalThis.buildDocked)setDocked(false);});
     menu.addEventListener('click',e=>{const t=e.target.closest('[data-shelf-tab]');if(t&&!['building','furniture'].includes(t.dataset.shelfTab))setDocked(false);},true);

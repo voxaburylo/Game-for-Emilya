@@ -36,6 +36,8 @@ const cityModels=[{"id":"tenement","name":"Доходный дом","pack":"f","
     {"id":"asia-mid","name":"Азиатский кирпичный дом","pack":"a","w":15.48,"d":12.24,"h":15.13,"solid":true},
     {"id":"asia-low","name":"Азиатская лавка","pack":"a","w":8.42,"d":12.82,"h":7.94,"solid":true},
     {"id":"asia-row","name":"Азиатский дом с балконом","pack":"a","w":18.94,"d":9.22,"h":11.16,"solid":true},
+    // The same model file as "tenement", under its own id: the flat on the boulevard is found by model.
+    {"id":"arcade","file":"tenement","name":"Доходный дом","pack":"f","w":13.47,"d":8.43,"h":9.75,"solid":true},
     {"id":"graffiti","name":"Дом с граффити","pack":"g","w":13.2,"d":6.82,"h":11.03,"solid":true},
     {"id":"street","name":"Кусок улицы (макет)","pack":"s","w":12.2,"d":15.34,"h":6.04,"solid":false},
     {"id":"monument","name":"Памятник основателям Киева","pack":"k","w":3.94,"d":3.98,"h":1.09,"solid":true}];

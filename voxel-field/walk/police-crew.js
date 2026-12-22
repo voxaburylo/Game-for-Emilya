@@ -6,8 +6,8 @@
 
 function policeCrewPlan(plan){
     const desk=plan.props.find(a=>a.model==='counter');
-    const chair=plan.props.find(a=>a.model==='SchoolChair_01');
-    const table=chair&&plan.props.find(a=>a.model==='WoodenTable_01'&&Math.abs(a.z-chair.z)<.01&&Math.sign(a.x)===Math.sign(chair.x));
+    const chair=plan.props.find(a=>a.model==='office_chair');
+    const table=chair&&plan.props.find(a=>a.model==='metal_office_desk'&&Math.abs(a.z-chair.z)<.01&&Math.sign(a.x)===Math.sign(chair.x));
     const duty=desk&&{x:desk.x+.35,z:desk.z-.72,yaw:Math.PI};
     // Лицом к столу: стул стоит ближе к середине комнаты.
     const clerk=chair&&table&&{x:chair.x,z:chair.z,yaw:Math.atan2(chair.x-table.x,0)};

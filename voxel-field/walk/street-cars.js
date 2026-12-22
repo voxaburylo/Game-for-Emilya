@@ -81,6 +81,21 @@ function carRig(T,c){
     return {wheels,door,beam,lamps};
 }
 globalThis.carPoint=carPoint;
+const wrapAngle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+// Клавиша S/↓ на компьютере, как во всех гоночных играх и как у нашего трактора:
+// на ходу — тормоз; нажал на стоящей машине или подержал после остановки — задний ход.
+function createBackKey(){
+    let held=0,rolled=false,on=false;
+    const reset=()=>{held=0;rolled=on=false;};
+    return {reset,get active(){return on;},update(down,v,dt){
+        if(!down)reset();
+        else if(!on){
+            if(v>.4){rolled=true;held=0;}else held+=dt;
+            on=v<-.4||held>(rolled?.35:.05);
+        }
+        return on;
+    }};
+}
 function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
     const terrain=ground;
@@ -148,17 +163,15 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     pad.id='car-drive';
     pad.querySelector('.horn')?.remove();
     // T5: педали те же, что у трактора (tractor.js drivePad): стрелка «назад», тормоз, газ — картинками.
-    // У машины «назад» — клавиша R, тормоз — S/↓/пробел.
-    const reverse=pad.querySelector('.reverse'),brake=pad.querySelector('.brake');
-    reverse.setAttribute('aria-label','Задній хід (R)');reverse.title='Задній хід (R)';reverse.querySelector('kbd').textContent='R';
-    brake.setAttribute('aria-label','Гальмо (S або ↓)');brake.title='Гальмо (S або ↓)';brake.querySelector('kbd').textContent='S ↓';
+    // Клавиши тоже как у трактора: S/↓ — тормоз, а когда машина встала — назад; пробел — тормоз. R по-прежнему «назад».
     document.body.append(pad);
     const pedals={},rim=pad.querySelector('.rim');
     // Разрешаем держать газ на красный. Сама тяга включится только после старта.
     const locked=()=>!car||!!exit||garage()?.open||blocked(true);
     const clearPad=bindDrivePad(pad,pedals,locked);
-    let reversing=false,stopping=false;
-    function release(){clearPad();reversing=false;}
+    let reversing=false,stopping=false,braked=false,leaving=false;
+    const backKey=createBackKey();
+    function release(){clearPad();reversing=braked=false;backKey.reset();}
     function interrupt(){
         release();
         if(!car)return;
@@ -167,10 +180,11 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     window.addEventListener('blur',interrupt);
     window.addEventListener('resize',release);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)interrupt();});
-    window.addEventListener('keyup',e=>{if(e.code==='KeyR')reversing=false;});
+    window.addEventListener('keyup',e=>{if(e.code==='KeyR')reversing=false;if(e.code==='Space')braked=false;});
     window.addEventListener('keydown',e=>{
         if(!car||e.repeat||e.defaultPrevented||e.altKey||e.ctrlKey||e.metaKey||locked())return;
         if(e.code==='KeyR')reversing=true;
+        if(e.code==='Space'){braked=true;e.preventDefault();}
     });
     window.addEventListener('pagehide',save);
     window.addEventListener('keydown',e=>{
@@ -199,7 +213,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     };
     function drive(c){
         if(car||blocked())return;
-        release();reset();car=c;exit=null;phase=0;until=0;
+        release();reset();car=c;exit=null;leaving=false;chase=null;phase=0;until=0;
         c.rig??=carRig(T,c);
         garage()?.dress(c);
         Object.assign(c,{driven:true,v:0,slip:0,steer:0,brake:false,throttle:0});
@@ -208,8 +222,9 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     }
     leave.onclick=()=>{
         if(!car||phase<1||exit||globalThis.RaceTrack?.active)return;
-        if(Math.abs(car.v)>.3)return note('Сначала остановитесь');
-        garage()?.close();
+        // На ходу дверь не ругается словами: машина сама тормозит, и житель выходит.
+        if(Math.abs(car.v)>.3){leaving=stopping=true;return;}
+        leaving=false;garage()?.close();
         for(const side of [1,-1])for(const z of [0,-.7,.7]){
             const q=carPoint(car,side*(car.hw+.36),z);
             if(terrain(q.x,q.z)>riverLevel&&collision.free(q.x,q.z,.28)){
@@ -380,9 +395,12 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         if(frozen)release();
         const go=phase===1&&!frozen&&!globalThis.RaceTrack?.hold;
         const turn=go?pedals.steer||Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')):0;
-        const forward=pedals.gas||key('KeyW','ArrowUp'),back=pedals.reverse||reversing;
+        const forward=pedals.gas||key('KeyW','ArrowUp'),slow=key('KeyS','ArrowDown');
+        const back=pedals.reverse||reversing||backKey.update(go&&slow,c.v,dt);
+        if(forward||back||pedals.brake)leaving=false;   // передумал выходить — едем дальше
+        if(leaving&&go&&Math.abs(c.v)<=.3)leave.click();
         if(go&&(forward||back||Math.abs(c.v)<.15))stopping=false;
-        const braking=!go||stopping||pedals.brake||key('KeyS','ArrowDown')||(forward&&back);
+        const braking=!go||stopping||pedals.brake||braked||slow&&!backKey.active||(forward&&back);
         const gas=braking?0:Number(forward)-Number(back);
         const height=(x,z)=>{const a=carPoint(c,x,z);return ground(a.x,a.z);};
         const grade=(height(0,1.3)-height(0,-1.3))/2.6;
@@ -437,7 +455,8 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             if(c.hit){
                 shake=Math.max(shake,Math.min(1,(c.hit-1)/6));bang=c.hit;bangId++;
                 try{navigator.vibrate?.(c.hit>4?70:30);}catch{}
-                if(c.hitTag){bumpTree?.(c.hitTag[0],c.hitTag[1],Math.min(.7,c.hit*.1));c.hitTag=null;}
+                if(Array.isArray(c.hitTag))bumpTree?.(c.hitTag[0],c.hitTag[1],Math.min(.7,c.hit*.1));
+                c.hitTag=null;   // у отбойника метка — слово, качать нечего
                 c.hit=0;
             }
         }else{
@@ -464,12 +483,12 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         r.beam.visible=lights;
         c.lightsOn=lights;c.blink=-Math.sign(turn);   // для других игроков (net-cars.js)
         for(const {side,end,bulb} of r.lamps){
-            const blink=turn===-side&&time%.8<.4;
+            const blink=turn*-side>.35&&time%.8<.4;
             bulb.visible=blink||lights||end<0&&c.brake;
             bulb.material.color.setHex(blink?0xff9900:end>0?0xfff6d2:c.brake?0xff1710:0x801008);
         }
         pad.hidden=dash.hidden=false;
-        rim.style.transform='rotate('+(c.steer*180)+'deg)';
+        rim.style.transform='rotate('+(c.steer/(c.steerMax||.52)*95)+'deg)';
         const label=time<until?info:(c.v<-.15?'R  ':'')+Math.round(Math.abs(c.v)*3.6)+' км/ч';
         if(speed.textContent!==label)speed.textContent=label;
         if(exit&&phase===1){
@@ -481,6 +500,26 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             exit=null;inside=false;
         }
     }
+    let chase=null;
+    function noseOf(c){
+        const q=c.mesh.quaternion,s=carSpec(c).flip?-1:1;   // куда смотрит нос модели (+z, у suv −z)
+        return {x:2*(q.x*q.z+q.w*q.y)*s,y:2*(q.y*q.z-q.w*q.x)*s,z:(1-2*(q.x*q.x+q.y*q.y))*s};
+    }
+    // Доля расстояния до камеры, свободная от больших домов (1 — всё свободно).
+    // Столбы, заборы, отбойник и деревья не считаем: из-за них камера бы прыгала.
+    function roomBehind(point,back){
+        const end=point(0,-back),at=car.mesh.position,x0=Math.min(at.x,end.x)-1,x1=Math.max(at.x,end.x)+1,z0=Math.min(at.z,end.z)-1,z1=Math.max(at.z,end.z)+1;
+        const big=(collision.gather?.(x0,z0,x1,z1)||[]).filter(s=>s.r===undefined&&!s.mesh&&!s.breakable&&Math.min(s.hw,s.hd)>1.2);
+        if(!big.length)return 1;
+        for(let d=2.4;d<=back;d+=.4){
+            const q=point(0,-d);
+            for(const s of big){
+                const r=s.rot||0,dx=q.x-s.x,dz=q.z-s.z,k=Math.cos(r),n=Math.sin(r);
+                if(Math.abs(dx*k-dz*n)<s.hw+.4&&Math.abs(dx*n+dz*k)<s.hd+.4)return Math.max(.42,(d-.4)/back);
+            }
+        }
+        return 1;
+    }
     function follow(){
         if(panel)panel.group.visible=false;
         if(!car)return;
@@ -491,20 +530,36 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             camera.lookAt(show.aim.x,show.aim.y,show.aim.z);
             return;
         }
+        // Камера едет за машиной мягко: в повороте чуть отстаёт, кочки не трясут картинку,
+        // на подъёме и спуске наклоняется вместе с дорогой — машина не прячется за педалями.
+        const cab=inside&&phase===1,at=car.mesh.position,yaw=car.rot+(carSpec(car).flip?Math.PI:0);
+        const step=chase?Math.max(0,Math.min(.15,time-chase.time)):0;
+        const nose=noseOf(car),slope=Math.max(-.6,Math.min(.6,nose.y/Math.max(.3,Math.hypot(nose.x,nose.z))));
+        if(!chase||chase.car!==car||Math.hypot(at.x-chase.x,at.z-chase.z)>4)chase={car,yaw,y:at.y,slope,rev:0,pull:1,look:0};
+        const ease=k=>1-Math.exp(-k*step),turn=wrapAngle(yaw-chase.yaw);
+        chase.time=time;chase.x=at.x;chase.z=at.z;
+        chase.yaw=yaw-Math.max(-.6,Math.min(.6,turn*(1-ease(6))));
+        chase.y+=(at.y-chase.y)*ease(14);chase.slope+=(slope-chase.slope)*ease(4);
+        chase.rev+=((car.v<-.8?1:0)-chase.rev)*ease(2.5);
         // В узком окне оставляем место по бокам автомобиля. На скорости
-        // смотрим дальше по дороге, при манёврах сохраняем вид на бампер.
-        const cab=inside&&phase===1;
-        const portrait=Math.max(0,Math.min(1,(1-camera.aspect)*2)),speed=Math.min(1,Math.abs(car.v)/14);
-        const eye=carPoint(car,cab?.36:0,cab?.1:-6.8-portrait*1.5-speed*.7);
-        const aim=carPoint(car,0,cab?10:1.4+speed*2.3);
+        // смотрим дальше по дороге, назад — выше и шире, чтобы видеть, куда сдаём.
+        const portrait=Math.max(0,Math.min(1,(1-camera.aspect)*2)),speed=Math.min(1,Math.abs(car.v)/14)*(1-chase.rev);
+        const facing=cab?yaw:chase.yaw,point=(x,z)=>({x:at.x+x*Math.cos(facing)+z*Math.sin(facing),z:at.z-x*Math.sin(facing)+z*Math.cos(facing)});
+        const back=6.8+portrait*1.5+speed*.7+chase.rev*1.6;
+        // Большой дом между камерой и машиной: подъезжаем ближе и смотрим сверху.
+        if(!cab&&(chase.look-=step)<=0){chase.look=.12;chase.room=roomBehind(point,back);}
+        chase.pull+=((cab?1:chase.room??1)-chase.pull)*ease(chase.room<chase.pull?9:2.5);
+        const far=back*chase.pull,ahead=cab?10:1.4+speed*2.3-chase.rev*2.2;
+        const eye=point(cab?.36:0,cab?.1:-far),aim=point(cab?.36:0,ahead);
         car.mesh.visible=!cab;
-        camera.position.set(eye.x,Math.max(ground(eye.x,eye.z)+.5,car.mesh.position.y+(cab?carSpec(car).eye:3.9+portrait*.65+speed*.65)),eye.z);
+        const high=3.9+portrait*.65+speed*.65+chase.rev*1.3+(1-chase.pull)*2.2;
+        camera.position.set(eye.x,cab?at.y+carSpec(car).eye:Math.max(ground(eye.x,eye.z)+.9,chase.y+high-chase.slope*far*.8),eye.z);
         if(shake>.01){
             const k=shake*(cab?.06:.18);
             camera.position.x+=(Math.random()-.5)*k;camera.position.y+=(Math.random()-.5)*k;camera.position.z+=(Math.random()-.5)*k;
-            shake*=.86;
+            shake*=Math.exp(-9*step);
         }
-        camera.lookAt(aim.x,ground(aim.x,aim.z)+.65,aim.z);
+        camera.lookAt(aim.x,cab?camera.position.y-.75+chase.slope*10:chase.y+.65+chase.slope*ahead*.8,aim.z);
         if(cab){
             panel??=driverPanel(T,city.root.parent);
             panel.group.visible=true;
@@ -524,6 +579,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             Object.assign(car,{x,z,rot,v:0,slip:0,steer:0,throttle:0});
             car.mesh?.position.set(x,ground(x,z)+.02,z);
             if(physics)physics.attach(car,car.rig.wheels);
+            chase=null;leaving=false;
             return true;
         },
         // Ящик машины для обломков забора и игрушек (debris.js, toys.js), как tractor.box.

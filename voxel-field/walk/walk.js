@@ -44,8 +44,8 @@ function geometry(buffer) {
 
 // Input is a direction plus stick pressure; velocity is in metres per second.
 function residentMotion(){
-    let vx=0,vz=0,travel=0;
-    function stop(){vx=vz=travel=0;}
+    let vx=0,vz=0,travel=0,released=0;
+    function stop(){vx=vz=travel=released=0;}
     function update(dx,dz,remaining,depth,dt,slopeAt){
         const length=Math.hypot(dx,dz),pressure=Math.min(1,length);
         const swim=clamp((depth-.68)/.57,0,1),waterDrag=1+.72*Math.min(.8,Math.max(0,depth));
@@ -104,12 +104,20 @@ function residentMotion(){
             const rolling=.34*ride.drag+.042*previous*previous;
             const coast=gravity-rolling;
             let change;
+            released=pressure<.04?released+dt:0;
             if(reversing)change=-6.5;
-            else if(pressure<.04)change=previous>.08?coast:-rolling;
+            else if(pressure<.04){
+                // Отпустил джойстик: полсекунды накат, дальше ездок сам мягко
+                // притормаживает, в том числе под горку. Иначе уносит вниз.
+                const hold=clamp((released-.5)/.9,0,1);
+                change=(previous>.08?coast:-rolling)*(1-hold)-(2.4+rolling)*hold;
+            }
             else{
                 const effort=ride.acceleration+Math.min(0,gravity)*.78;
                 const demand=(wanted-previous)/Math.max(dt,.001);
                 change=Math.max(coast,Math.min(effort,demand));
+                // Самая лёгкая передача: в крутую горку едем медленно, но не стоим.
+                if(previous<1.5*pressure)change=Math.max(change,1.8);
             }
             const speed=clamp(previous+change*dt,0,Math.max(previous-3*dt,ride.run*1.32));
             vx=Math.sin(yaw)*speed;vz=Math.cos(yaw)*speed;
@@ -1031,7 +1039,7 @@ async function play() {
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
     // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
     const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,grain,
-        lamps:()=>typeof cityPlan==='undefined'||!cityPlan.layout?[]:cityPlan.layout.items.filter(o=>o.t==='lamp')}):null;
+        lamps:()=>typeof cityPlan==='undefined'||!cityPlan.layout?[]:cityPlan.layout.items.filter(o=>o.t==='lamp').map(o=>({x:o.x,z:o.z,r:o.r,head:cityLampPose(cityPlan,o).head}))}):null;
     globalThis.walkWeather=weather;   // для проверки
     const bedPixels=new Uint8Array(width*depth*4);
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
@@ -1434,6 +1442,7 @@ ${paint.bedShader}
                 n.colorSpace=THREE.NoColorSpace;n.needsUpdate=true;
                 mat.normalMap=n;mat.normalScale.setScalar(.69);mat.needsUpdate=true;
             });
+            globalThis.WorldWeather?.patchSnow?.(mat);   // зимой — шапка снега
         }
         templates.set(type,mesh);
         mesh.material.alphaToCoverage=isTree&&smoothLeaves;
@@ -1789,7 +1798,11 @@ ${bedLight('terrainPoint.y')}
     hookFish.visible=false;scene.add(hookFish);
     let yaw=0,pitch=.58,zoomScale=1,fishZoom=1,look=null,target=null;
     let viewBlend=0,fishHeading=0,fishReach=0,followDistance=11.5,focusHeight=null;
-    const cameraPrefs=bindCameraSettings(),followCamera=chaseCamera(cameraPrefs),clearBank=quarryCamera(ground);
+    const cameraPrefs=bindCameraSettings(),followCamera=chaseCamera(cameraPrefs),clearBank=quarryCamera((x,z)=>{
+        // Житель внизу у воды, а камера за мостом: мост закрывает его так же, как гора.
+        const over=cityPlan.deck(x,z,.55);
+        return over!=null&&resident.position.y<over-1?over+1.1:ground(x,z);
+    });
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
@@ -1866,7 +1879,7 @@ ${bedLight('terrainPoint.y')}
     const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
     const furniture=createFurniture(THREE,scene,{camera,earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
-        message:t=>{hint.textContent=t;hint.hidden=!t;}});
+        message:t=>{hint.textContent=t;hint.hidden=!t;},reveal:p=>showItem(p)});
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
     furniture.setFocus(()=>({x:resident.position.x,z:resident.position.z}));
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
@@ -1879,6 +1892,8 @@ ${bedLight('terrainPoint.y')}
         canStand:(x,z)=>(frozen||ground(x,z)>riverLevel)&&collision.free(x,z,.22)&&
             collision.clearInteraction(resident.position.x,resident.position.z,x,z)&&
             Math.abs(floor(x,z)-resident.position.y)<.34,
+        floor,water:(x,z)=>riverLevel-floor(x,z),
+        walkTo:(x,z)=>{fishing.interrupt();const spot=target=new THREE.Vector3(x,floor(x,z),z);return ()=>target===spot;},
         stop:motionState.stop,message:t=>{hint.textContent=t;hint.hidden=!t;},closeCatalog:()=>garden.closeCatalog()});
     globalThis.walkRide=ride;
     const flowers=templates.has('wild_flowers')?createFlowerPicking(THREE,{mesh:templates.get('wild_flowers'),entries:groups.get('wild_flowers'),earth,acts,
@@ -2011,23 +2026,30 @@ ${bedLight('terrainPoint.y')}
     window.addEventListener('keyup',e=>{if(e.code==='Space')spaceHeld=false;});
     window.addEventListener('blur',()=>{spaceHeld=false;});
     // Сколько пикселей снизу закрыто панелями стройки — на столько поднимаем картинку (наполовину).
-    let viewShift=0,keptCover=0;
+    let viewShift=0,keptCover=0,menuOpenFor=0;
     function bottomCover(){
         let top=innerHeight;
-        for(const id of ['bm','build-bar','furn-bar','decor-bar']){
-            const el=document.getElementById(id);if(!el||el.hidden||el.classList.contains('bm-leaving')||el.matches('.at-item,.at-below'))continue;   // значки у самой вещи — не нижняя панель
+        // Значки мебели (#furn-bar) не считаем: они у самой вещи, и из-за них кадр прыгал под пальцем.
+        for(const id of ['bm','build-bar','decor-bar']){
+            const el=document.getElementById(id);if(!el||el.hidden||el.classList.contains('bm-leaving'))continue;
             const r=el.getBoundingClientRect();if(r.height&&r.width>innerWidth*.3&&r.top>innerHeight*.35)top=Math.min(top,r.top);
         }
         return Math.max(0,innerHeight-top);
     }
     function updateBuildCamera(dt){
         camPanel.hidden=!freeCam;
-        // Дом стоит посередине свободной части экрана. Раньше сдвиг под раскрытое меню держался всю стройку,
-        // и на телефоне дом уезжал под верхний край и кнопки камеры, а нижняя половина пустовала (22.12.2026).
-        // Пока палец тянет рамку или вещь, картинка не двигается.
+        // камера сдвинулась под пальцем в прошлом кадре — вещь остаётся под ним
+        if(look?.edge){look.edge=false;const {ray:r,hit}=pointerRay({clientX:look.x,clientY:look.y});furniture.dragTo(r,hit?.point);}
+        followHeldItem(dt);
         // Measuring the panels makes the browser lay out the page: only in building mode.
-        if(freeCam&&!look)keptCover=bottomCover();
-        else if(!freeCam)keptCover=0;
+        // 22.12.2026: раньше сдвиг держался не всегда — после покупки меню мелькало на два кадра,
+        // и дом прыгал вверх из-под пальца. Теперь кадр сдвинут, только пока меню правда открыто.
+        // Пока палец тянет рамку или вещь, картинка не двигается.
+        if(freeCam&&!look){
+            const bm=document.getElementById('bm'),open=bm&&!bm.hidden&&!bm.classList.contains('bm-leaving');
+            menuOpenFor=open?menuOpenFor+dt:0;
+            if(!open||menuOpenFor>.15)keptCover=bottomCover();
+        }else if(!freeCam)keptCover=menuOpenFor=0;
         const want=freeCam?Math.min(keptCover*.5,innerHeight*.22):0;
         viewShift+=(want-viewShift)*(-Math.expm1(-dt*7));if(Math.abs(want-viewShift)<.5)viewShift=want;
         const w=hostSize.w,h=Math.max(1,hostSize.h);
@@ -2536,12 +2558,15 @@ ${bedLight('terrainPoint.y')}
             look={x:e.clientX,y:e.clientY,moved:99,cam:e.button===2?'orbit':'pan'};focusGoal=null;return;
         }
         // Мебель тянут пальцем: нажал на предмет (новый или выбранный) и ведёшь (17.12.2026).
-        if(typeof furnitureOpen==='function'&&furnitureOpen()&&!camPan&&(e.pointerType!=='mouse'||e.button===0)&&furniture.grab(pointerRay(e).ray)){
-            look={x:e.clientX,y:e.clientY,moved:0,furn:true};return;
+        // 22.12.2026: в стройке без выбранного инструмента — любую свою вещь сразу, без отдельного касания.
+        if(typeof furnitureOpen==='function'&&(furnitureOpen()||garden.building&&!garden.enabled&&!decor.active&&!cityDev.active)&&!camPan&&(e.pointerType!=='mouse'||e.button===0)){
+            const {ray:r,hit}=pointerRay(e);
+            if(furniture.grab(r,hit?.point)){look={x:e.clientX,y:e.clientY,moved:0,furn:true};return;}
         }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
-        look={x:e.clientX,y:e.clientY,moved:0,cameraOnly:!!(input.forward||input.right)};
+        // Правая и средняя кнопки мыши только крутят камеру, меню у вещей не открывают.
+        look={x:e.clientX,y:e.clientY,moved:0,cameraOnly:!!(input.forward||input.right)||e.pointerType==='mouse'&&e.button>0};
         if(garden.enabled&&!camPan){
             let point=fieldPoint(e);
             const grip=wallGrip(e,point);if(grip){point=grip.point;if(point.grip)look.gripY=grip.y;}
@@ -2549,6 +2574,25 @@ ${bedLight('terrainPoint.y')}
             look.plot=point;look.selection=garden.selection;
             movePlotBadge(e);
         }
+    }
+    // Новая вещь оказалась под кнопками или за краем экрана — камера сама подвигается к ней.
+    function showItem(p){
+        if(!freeCam)return;
+        camera.updateMatrixWorld();const itemSpot=new THREE.Vector3(p.x,p.y+(p.size?.y||0)/2,p.z).project(camera);
+        const x=(itemSpot.x+1)/2*innerWidth,y=(1-itemSpot.y)/2*innerHeight,r=camPanel.getBoundingClientRect();
+        const under=!camPanel.hidden&&x>r.left-50&&x<r.right+50&&y>r.top-30&&y<r.bottom+50;
+        if(itemSpot.z<1&&!under&&x>60&&x<innerWidth-60&&y>150&&y<innerHeight-130)return;
+        focusGoal=new THREE.Vector3(p.x,camFocus.y,p.z);
+    }
+    // Тянем вещь к краю экрана — камера едет туда же (на телефоне комната не влезает целиком).
+    function followHeldItem(dt){
+        if(!look?.furn||look.moved<7||!freeCam)return;
+        const push=(v,a,b)=>v<a?a-v:v>b?b-v:0;
+        const dx=push(look.x,44,innerWidth-44),dy=push(look.y,96,innerHeight-90);
+        if(!dx&&!dy)return;
+        const v=Math.min(dt,.05)*6;
+        focusGoal=null;panBy(clamp(dx,-44,44)*v,clamp(dy,-44,44)*v);
+        look.edge=true;
     }
     function turnView(dx,dy,twist=0){
         if(fishing.cast)return;
@@ -2880,9 +2924,9 @@ ${bedLight('terrainPoint.y')}
     const skirt=typeof createSkirtSpring==='function'?createSkirtSpring(person):null;
     // Прыжок: значок рядом с джойстиком или пробел. Сам прыжок — в кадре, где ясно,
     // стоит ли житель на ногах (не плывёт, не едет, не занят делом).
-    let jumpWanted=false;
+    let jumpWanted=0;   // сколько секунд ещё помним нажатие: чуть рано, до приземления, тоже считается
     const jumpButton=document.querySelector('#jump');
-    const wantJump=()=>{jumpWanted=true;};
+    const wantJump=()=>{jumpWanted=.3;};
     if(jumpButton)jumpButton.onpointerdown=e=>{e.preventDefault();e.stopPropagation();wantJump();};
     // Значок виден там же, где джойстик: стили прячут #pad в окнах, стройке и т. п.
     let jumpLook=0;
@@ -2930,7 +2974,7 @@ ${bedLight('terrainPoint.y')}
         const f=garden.building||city.busy||freeCam||social.open?0:(tractor.driving?0:input.forward)+Number(gasKey)-Number(brakeKey);
         const h=garden.building||city.busy||freeCam||social.open?0:(tractor.driving?0:input.right)+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const touching=sceneTouched();
-        const steering=followCamera.heading(yaw);
+        const steering=ride.riding&&!editing?ride.view.heading(yaw,h,f):followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
         if(f||h){if(!acts.paused&&!ride.riding&&!tractor.driving&&!ride.boarding.state)acts.clearQueue();clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
@@ -2983,11 +3027,17 @@ ${bedLight('terrainPoint.y')}
                 p.z=clamp(z+uz*length/steps,-field.limit,field.limit);
                 // Все препятствия сразу: стены, мебель, деревья, ферма, город.
                 const next=collision.move(x,z,p.x,p.z);p.x=next.x;p.z=next.z;
+                // Джойстик упёр в косяк, а дверь рядом: чуть вбок и в проход.
+                if(feet&&remaining===null&&!coasting&&Math.hypot(p.x-x,p.z-z)<length/steps*.3){
+                    const aside=collision.slip(x,z,ux,uz,length/steps);if(aside){p.x=aside.x;p.z=aside.z;}
+                }
                 if(Array.isArray(next.hit))bumped=next.hit;
-                // перила моста (у них своя логика в city.js)
-                if(!city.busy&&!field.home(p.x,p.z)){const rail=city.collide(p.x,p.z,x,z);if(rail){p.x=rail.x;p.z=rail.z;}}
+                // перила моста (у них своя логика в city.js); мост в город стоит и на нашей долине
+                if(!city.busy){const rail=city.collide(p.x,p.z,x,z);if(rail){p.x=rail.x;p.z=rail.z;}}
                 // лавки и рестораны на участках (land.js)
                 {const shop=estate.blockMove(x,z,p.x,p.z);p.x=shop.x;p.z=shop.z;}
+                // На колёсах в глубину не заезжаем: останавливаемся у кромки.
+                if(ride.riding&&ride.shore(x,z,p.x,p.z)){p.x=x;p.z=z;motionState.stop();break;}
                 // Впереди высокий край (пол дома без ступенек): не «телепорт» наверх, а забраться.
                 if(coasting&&!body.canCoast(x,z,p.x,p.z,riverLevel)){
                     p.x=x;p.z=z;motionState.stop();break;
@@ -3000,7 +3050,7 @@ ${bedLight('terrainPoint.y')}
             }
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
             // Discard wheel momentum against a wall, so turning away works immediately.
-            if((ride.riding||remaining===null)&&displacement<length*.15)motionState.stop();
+            if((ride.riding||remaining===null)&&displacement<length*.15){if(ride.riding)ride.bump(speed);motionState.stop();}
             else if(manualRide&&displacement<length*.96)motionState.slide(p.x-oldX,p.z-oldZ);
             stuck=target&&displacement<length*.10?stuck+dt:0;
             // Упёрся: один раз ищем путь заново (вдруг поставили мебель), потом сдаёмся.
@@ -3056,16 +3106,20 @@ ${bedLight('terrainPoint.y')}
             }
             followCamera.pause();
         }else if(roomTurn(dt,touching))followCamera.pause();
+        else if(ride.riding&&!editing){
+            followCamera.pause();
+            yaw=ride.view.update(yaw,h,f,resident.rotation.y+Math.PI,strideSpeed,dt,touching,cameraPrefs.follow);
+        }
         else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
         if(!driving&&!ride.riding&&dt>0)stepSoil(p.x,p.z,(p.x-oldX)/dt,(p.z-oldZ)/dt,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
-        if(jumpWanted){
-            jumpWanted=false;
+        if(jumpWanted>0){
+            jumpWanted-=dt;
             const busy=swimming>0||depthHere>.45||tractor.driving||ride.riding||ride.boarding.state||autos.active||
                 acts.acting||acts.resting||acts.busy||garden.action||fishing.cast||editing||social.open||city.busy||
                 litter.picking||berries.picking||mushrooms.picking;
-            if(!busy)body.jump(p,person.height<1.4?2.8:3.1);
+            if(busy||body.jump(p,person.height<1.4?2.8:3.1))jumpWanted=0;
         }
         if(swimming>0){
             const stroke=clamp((pace-.05)/.9,0,1);
@@ -3332,9 +3386,9 @@ ${bedLight('terrainPoint.y')}
         // С места оператора кадрируем стрелу и точку реза. В широком
         // окне приближаем камеру. Свайп, наклон и масштаб остаются доступны.
         const rearView=tractor.driving&&tractor.machine==='jcb'&&!cast&&!freeCam?armView:0;
-        const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12+(closeView?closeView.pitch*closeView.k:0);
+        const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12-ride.view.lower(pitch)+(closeView?closeView.pitch*closeView.k:0);
         // At the threshold leave room for both tables on a portrait screen.
-        let walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        let walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1+.16*ride.view.fast);
         if(city.homes.active&&!freeCam)walkDistance=clamp(5.5/camera.aspect,5.9,8.8)*zoomScale;
         if(cafe)walkDistance*=clamp(.59/camera.aspect,1,1.35);
         if(closeView){
@@ -3381,6 +3435,7 @@ ${bedLight('terrainPoint.y')}
         camera.position.set(cx,Math.max(focusHeight+1.35+followDistance*Math.sin(tilt),floor(cx,cz)+.65),cz);
         // Удар трактора о препятствие: камера коротко вздрагивает.
         if(tractor.driving&&tractor.shake>.05){const k=tractor.shake*.12;camera.position.x+=Math.sin(elapsed*53)*k;camera.position.y+=Math.sin(elapsed*61)*k;}
+        if(ride.shake>.02){const k=ride.shake*.09;camera.position.x+=Math.sin(elapsed*53)*k;camera.position.y+=Math.sin(elapsed*61)*k;}
         const ahead=fishReach*viewBlend;
         // Гора или карьер между камерой и жителем: камера поднимается по дуге так,
         // чтобы был виден весь житель (до пояса и ниже), а не только макушка.
@@ -3443,7 +3498,7 @@ ${bedLight('terrainPoint.y')}
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish?0:Math.min(9,measured),
             !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
-        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';

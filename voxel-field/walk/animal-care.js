@@ -112,6 +112,16 @@ function createAnimalCare({wildlife,earth,message,point,person,acts,collision}){
 #animal-panel .skills{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;align-items:center;margin:8px 0 2px;font-size:13px}
 #animal-panel .skills i{height:7px;border-radius:7px;background:#e4e7dc;overflow:hidden}#animal-panel .skills b{display:block;height:100%;background:#3d7a52}
 #animal-panel .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+/* Плитки «картинка + короткая подпись»: дети выбирают по картинке. */
+#animal-panel .pics{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+html body #animal-panel .pics button{display:grid;justify-items:center;align-content:center;gap:2px;min-height:74px;padding:5px 2px;border-radius:15px;font-size:12px;line-height:1.1;white-space:normal}
+#animal-panel .pics button::before{display:none!important}
+#animal-panel .pics button[data-care=release]{border-style:dashed;opacity:.8}
+#animal-panel .pics :is(img,b){width:40px;height:40px;object-fit:contain;font-size:31px;line-height:40px;text-align:center}
+#animal-panel .pics [data-art]{--icon-size:40px;width:40px;height:40px;display:block}
+#animal-panel .likes{display:flex;align-items:center;gap:4px;margin:6px 0 0}
+#animal-panel .likes :is(img,[data-art]){--icon-size:30px;width:30px;height:30px;display:block;object-fit:contain}
+#animal-panel .trustline{display:flex;align-items:center;gap:6px}#animal-panel .trustline .trust{flex:1}#animal-panel .trustline img{width:26px;height:26px}
 #animal-panel button{min-height:36px;padding:4px 11px;border-radius:999px;border:1px solid #cfd6c6;background:#eef1e8;color:#24302a;font:600 13px system-ui;white-space:nowrap}
 #animal-panel button.ok{background:#3d7a52;color:#fff;border-color:#3d7a52}
 #animal-panel button:disabled{opacity:.45}
@@ -138,6 +148,9 @@ function createAnimalCare({wildlife,earth,message,point,person,acts,collision}){
     });
     const have=id=>earth.quantity(id);
     const label=id=>(typeof foodStock!=='undefined'&&foodStock[id]?.name)||id;
+    // Картинки: сама еда (как в рюкзаке) и «игрушки» меню.
+    const food=id=>`<i data-art="${globalThis.goodArt?.(id)||'kitchen-meal'}" title="${label(id)}"></i>`;
+    const toy=name=>`<img src="../ui/toys/${name}.webp" alt="">`;
     function spend(id){
         if(have(id)<1)return false;
         if(typeof fishStock!=='undefined'&&Object.hasOwn(fishStock,id))earth.family.fishUsed[id]++;
@@ -155,9 +168,9 @@ function createAnimalCare({wildlife,earth,message,point,person,acts,collision}){
         let html=`<h2><span>${wildlife.title(a)}${a.name?' <small>('+(a.kind.tameName||a.kind.name).toLowerCase()+')</small>':''}</span><button type="button" data-care="close" aria-label="Закрыть">×</button></h2>
 <p><small>🌲 Лесной зверь${a.tamed?', приручённый':''}</small></p>
 <p><b>${wildlife.feeling(a)}</b>${wildlife.doing(a)?' · сейчас '+wildlife.doing(a):''}${needs.length?' · '+needs.join(', '):''}</p>
-<div class="trust" title="Доверие"><i style="width:${Math.round(a.trust/max*100)}%"></i></div>
-<small>Доверие ${Math.round(a.trust)} из ${max}.${a.tamed?'':' Любит: '+foods.slice(0,3).map(label).join(', ').toLowerCase()+'.'}</small>`;
-        if(!a.tamed&&a.trust>=25)html+=`<p><small>🌾 Поставь кормушку (Предметы → Лесные звери) и положи туда еду — ${a.kind.she?'она':'он'} будет приходить поесть.</small></p>`;
+<div class="trustline"><img src="../ui/toys/heart.webp" alt=""><div class="trust" title="Доверие"><i style="width:${Math.round(a.trust/max*100)}%"></i></div><small>${Math.round(a.trust)}/${max}</small></div>`;
+        if(!a.tamed)html+=`<div class="likes"><small>Любит:</small>${foods.slice(0,5).map(food).join('')}</div>`;
+        if(!a.tamed&&a.trust>=25)html+=`<div class="likes"><img src="icons/furniture/wild_feeder.webp" alt=""><small>Поставь кормушку (Предметы → Мебель → Питомцы) и положи туда еду — ${a.kind.she?'она':'он'} будет приходить поесть.</small></div>`;
         const memory=wildlife.memories(a);
         if(memory.length)html+=`<p><small>🧠 ${memory.join(', ')}.</small></p>`;
         if(a.tamed){
@@ -168,16 +181,16 @@ function createAnimalCare({wildlife,earth,message,point,person,acts,collision}){
         if(naming){
             html+=`<div class="row"><input data-care="name" maxlength="24" placeholder="Имя" value="${a.name}"><button type="button" class="ok" data-care="save-name">Готово</button></div>`;
         }else{
-            html+='<div class="row">';
-            for(const id of owned.slice(0,3))html+=`<button type="button" data-care="feed" data-food="${id}" ${close?'':'disabled'}>Угостить: ${label(id).toLowerCase()} · ${have(id)}</button>`;
-            if(!owned.length)html+=`<button type="button" disabled>Нет подходящей еды</button>`;
-            html+=`<button type="button" data-care="pet" ${close?'':'disabled'}>Погладить</button>`;
-            if(!a.tamed&&a.kind.tame&&a.trust>=100)html+=`<button type="button" class="ok" data-care="tame" ${close?'':'disabled'}>Приручить</button>`;
+            html+='<div class="pics">';
+            for(const id of owned.slice(0,3))html+=`<button type="button" data-care="feed" data-food="${id}" aria-label="${'Угостить: '+label(id).toLowerCase()}" ${close?'':'disabled'}>${food(id)}×${have(id)}</button>`;
+            if(!owned.length)html+=`<button type="button" disabled aria-label="Нет подходящей еды">${toy('bag')}×0</button>`;
+            html+=`<button type="button" data-care="pet" ${close?'':'disabled'}>${toy('paw')}Погладить</button>`;
+            if(!a.tamed&&a.kind.tame&&a.trust>=100)html+=`<button type="button" class="ok" data-care="tame" ${close?'':'disabled'}>${toy('heart')}Приручить</button>`;
             if(a.tamed){
-                html+=`<button type="button" class="ok" data-care="cmd" data-cmd="come">Ко мне</button>`;
-                html+=a.stay?`<button type="button" data-care="follow">Идём со мной</button>`:`<button type="button" data-care="cmd" data-cmd="stay">Жди здесь</button>`;
-                if(wildlife.trickName(a))html+=`<button type="button" data-care="cmd" data-cmd="trick">${wildlife.trickName(a)}</button>`;
-                html+=`<button type="button" data-care="naming">${a.name?'Сменить имя':'Дать имя'}</button><button type="button" data-care="release">Отпустить</button>`;
+                html+=`<button type="button" class="ok" data-care="cmd" data-cmd="come">${toy('wave')}Ко мне</button>`;
+                html+=a.stay?`<button type="button" data-care="follow">${toy('camera-follow')}Идём со мной</button>`:`<button type="button" data-care="cmd" data-cmd="stay"><b>✋</b>Жди здесь</button>`;
+                if(wildlife.trickName(a))html+=`<button type="button" data-care="cmd" data-cmd="trick">${toy('ball_game')}${wildlife.trickName(a)}</button>`;
+                html+=`<button type="button" data-care="naming">${toy('pencil')}${a.name?'Сменить имя':'Дать имя'}</button><button type="button" data-care="release"><b>🌲</b>Отпустить</button>`;
             }
             html+='</div>';
         }
@@ -208,7 +221,13 @@ function createAnimalCare({wildlife,earth,message,point,person,acts,collision}){
         if(act==='tame')message(wildlife.tame(a,hero));
         if(act==='cmd')message(wildlife.command(a,b.dataset.cmd,hero));
         if(act==='follow')message(wildlife.stay(a,false));
-        if(act==='release')message(wildlife.release(a));
+        if(act==='release'){
+            // Приручали долго — случайное касание не должно отпустить зверя.
+            const go=()=>{message(wildlife.release(a));if(chosen===a)render();};
+            if(globalThis.confirmItem)confirmItem({label:'Отпустить в лес?',image:'../ui/toys/paw.webp',action:'Отпустить',danger:true,detail:wildlife.title(a),run:go});
+            else go();
+            return;
+        }
         if(act==='naming')naming=true;
         if(act==='save-name'){wildlife.rename(a,panel.querySelector('input')?.value);naming=false;}
         render();
