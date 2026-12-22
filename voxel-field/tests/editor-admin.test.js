@@ -88,6 +88,10 @@ test('Гумка видаляє лише обрану ділянку, скасу
     assert.deepEqual(structuredClone(f.plan.layout.plants),before);
     f.brush('trail');
     f.editor.down({},{x,z});f.editor.up({},{x:x+6,z},false);
+    // Під самою стежкою рослин немає, решта лишається. Скасування повертає всі.
+    const left=structuredClone(f.plan.layout.plants).map(String),gone=before.filter(p=>!left.includes(String(p)));
+    assert.ok(gone.length<5&&gone.every(([,a,b])=>f.plan.paved(a,b)));
+    f.top('undo');
     assert.deepEqual(structuredClone(f.plan.layout.plants),before);
 });
 
@@ -170,4 +174,36 @@ test('Вікно акаунта захищене від перекладу до 
     vm.runInContext(read('walk/account-access'),ctx);
     ctx.createAccountAccess({},()=>{},{managed:false}).recover('Лиса123',()=>{});
     assert.equal(shown.id,'account-access');
+});
+
+test('Після збереження й виходу гравець бачить нове місто, а не попереднє',async()=>{
+    const f=fixture();
+    await settle();await f.editor.enter();
+    f.editor.place('lamp',55,52);
+    const items=structuredClone(f.plan.layout.items);
+    f.top('save');await settle();
+    f.editor.close();
+    assert.deepEqual(structuredClone(f.plan.layout.items),items);
+    assert.deepEqual(JSON.parse(f.store.get('riverside.city.v1')).layout.items,items);
+    await f.editor.enter();
+    assert.equal(f.dialogs.length,0);
+    assert.deepEqual(structuredClone(f.plan.layout.items),items);
+});
+
+test('Дерево не стирчить крізь новий будинок, решта рослин лишається, скасування все повертає',async()=>{
+    const f=fixture({offline:true});
+    await f.editor.enter();
+    const plants=()=>structuredClone(f.plan.layout.plants);
+    const before=plants();
+    let spot;
+    for(let x=60;x<300&&!spot;x+=4)for(let z=-60;z<120&&!spot;z+=4)
+        if([[0,0],[9,9],[-9,-9],[9,-9],[-9,9]].every(([a,b])=>!f.plan.paved(x+a,z+b))&&
+            !before.some(p=>Math.hypot(p[1]-x,p[2]-z)<16))spot=[x,z];
+    f.plan.layout.plants.push(['oak',...spot]);
+    f.editor.place('building:shop',...spot);
+    const house=f.plan.layout.items.at(-1);
+    assert.ok(f.plan.paved(house.x,house.z));
+    assert.deepEqual(plants(),before);
+    f.top('undo');
+    assert.deepEqual(plants(),[...before,['oak',...spot]]);
 });

@@ -225,7 +225,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         bandstand:'Велика альтанка',gazebo:'Альтанка',rotunda:'Ротонда',gate:'Ворота з огорожею',
         gate2:'Ворота',footbridge:'Місток','asia-tall':'Високий азійський будинок','asia-shop':'Азійський будинок із крамницями',
         'asia-mid':'Азійський цегляний будинок','asia-low':'Азійська крамниця','asia-row':'Азійський будинок із балконом',
-        graffiti:'Будинок із графіті',street:'Макет вулиці',monument:'Пам’ятник засновникам Києва'};
+        graffiti:'Будинок із графіті',street:'Макет вулиці',monument:'Пам’ятник засновникам Києва',arcade:'Прибутковий будинок'};
     const defaultSign=k=>S[k]?.name?buildings[k]:'';
     const signText=o=>o.name===S[o.s||o.use]?.name?defaultSign(o.s||o.use):o.name||'';
     const catalog={
@@ -245,7 +245,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const brushSizes=[['Малий',1.2],['Середній',2.8],['Великий',5.5]],brushDensity=[['Рідко',.35],['Звичайно',.7],['Густо',1.15]];
     let brushSize=1,brushDense=1;
     let tab='Вулиця';
-    const names=Object.fromEntries(Object.values(catalog).flat().map(([key,,label])=>[key,label]));
+    const names={coveredcar:'Машина під чохлом',...Object.fromEntries(Object.values(catalog).flat().map(([key,,label])=>[key,label]))};
     function paintCatalog(){
         tabsBox.innerHTML=Object.keys(catalog).map(t=>`<button type="button" data-tab="${t}" aria-pressed="${t===tab}">${t}</button>`).join('');
         listBox.innerHTML=catalog[tab].map(([k,e,n])=>`<button type="button" data-k="${k}" aria-pressed="${tool===k}">${thumbs.get(k)?`<img src="${thumbs.get(k)}" alt="">`:`<span>${e}</span>`}${n}</button>`).join('');
@@ -304,7 +304,11 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const undo=[],redo=[];
     const layout=()=>P.layout;
     const find=id=>layout().items.find(o=>o.id===id);
-    function snapshot(){undo.push(JSON.stringify(layout()));if(undo.length>80)undo.shift();redo.length=0;}
+    // Рослини, що вже росли на бруківці (так задумано в місті). Після правки зникають лише ті,
+    // які щойно накрила нова дорога чи будинок. Скасування повертає їх зі знімка.
+    let covered=null;
+    const onPaving=()=>layout().plants.filter(p=>P.paved(p[1],p[2]));
+    function snapshot(){covered=new Set(onPaving().map(String));undo.push(JSON.stringify(layout()));if(undo.length>80)undo.shift();redo.length=0;}
     let applyTimer=0,pending=false;
     function keepDraft(){
         try{localStorage.setItem(DRAFT,JSON.stringify({base,layout:layout()}));}catch{}
@@ -314,6 +318,10 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         if(fast){pending=true;if(!applyTimer)applyTimer=setTimeout(()=>{applyTimer=0;if(pending){pending=false;city.setLayout(layout());paintSelection();}},60);return;}
         clearTimeout(applyTimer);applyTimer=0;pending=false;
         city.setLayout(layout());
+        if(covered){
+            const hidden=new Set(onPaving().filter(p=>!covered.has(String(p))));covered=null;
+            if(hidden.size){layout().plants=layout().plants.filter(p=>!hidden.has(p));keepDraft();city.setLayout(layout());}
+        }
         paintSelection();
     }
     function paintTop(){
@@ -693,7 +701,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
     ui.querySelector('#cdev-top').onclick=e=>{
         const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;
         if(a==='undo'||a==='redo'){
-            const from=a==='undo'?undo:redo,to=a==='undo'?redo:undo;if(!from.length)return;
+            const from=a==='undo'?undo:redo,to=a==='undo'?redo:undo;if(!from.length)return;covered=null;
             to.push(JSON.stringify(layout()));P.setLayout(JSON.parse(from.pop()));
             if(selected&&!find(selected))selected=null;commit();return;
         }
@@ -721,7 +729,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
                 }
                 const sent=JSON.stringify(layout()),data=JSON.parse(sent);
                 const at=await cityServer.save(code,data);
-                useShared({at,data},false);
+                useShared({updated_at:at,data},false);
                 if(!active||session!==editing)return;
                 base=at;
                 if(sent!==JSON.stringify(layout())){keepDraft();return;}
@@ -746,7 +754,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
             d.onclick=e=>{
                 const m=e.target.closest('[data-m]')?.dataset.m;if(!m)return;d.close();if(m==='close')return;
                 if(m==='password'){changePassword();return;}
-                snapshot();selected=null;
+                snapshot();covered=null;selected=null;
                 if(m==='server'){base=shared?.at??null;P.setLayout(shared?.layout||P.defaultLayout());}
                 if(m==='default')P.setLayout(P.defaultLayout());
                 if(m==='empty'){P.setLayout({v:1,items:[]});hint('Місто порожнє. Залишилися дорога від дому й міст. Можна будувати!');}
