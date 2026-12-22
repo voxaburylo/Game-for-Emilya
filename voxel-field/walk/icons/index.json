@@ -965,6 +965,21 @@
    "name": "Парта",
    "file": "icons/furniture/SchoolDesk_01.webp",
    "lum": 0.677
+  },
+  "bouquet_tulips": {
+   "name": "Букет тюльпанов",
+   "file": "icons/furniture/bouquet_tulips.webp",
+   "lum": 0.645
+  },
+  "bouquet_spring": {
+   "name": "Весенний букет",
+   "file": "icons/furniture/bouquet_spring.webp",
+   "lum": 0.687
+  },
+  "bouquet_field": {
+   "name": "Букет нарциссов",
+   "file": "icons/furniture/bouquet_field.webp",
+   "lum": 0.773
   }
  },
  "floors": {

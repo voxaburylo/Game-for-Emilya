@@ -1272,6 +1272,8 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
             let dmg=Math.min(20,Math.max(0,(c.impact-(c.farm?2:3))*(c.farm?4.5:3.5)));c.impact=0;
             // Защита: кенгурятник/лебёдка берут удар спереди, силовой бампер — сзади, пороги — сбоку и снизу.
             if(!c.farm){const front=(c.v||0)>=0;dmg*=front&&(r.bull||r.winch)?.45:!front&&r.rear?.45:r.sliders?.8:1;}
+            // В гонке машина мнётся, но мотор не слабеет (ниже 35 тяга падает): иначе после трёх ударов об отбойник не догнать никого.
+            if(globalThis.RaceTrack?.active)dmg=Math.min(dmg,Math.max(0,r.hp-40));
             if(dmg>0){r.hp=Math.max(0,r.hp-dmg);dress(c);earth.save();}
         }
         if(working>0){

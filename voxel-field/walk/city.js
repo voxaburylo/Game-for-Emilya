@@ -1624,14 +1624,33 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const sky=g.createLinearGradient(x0,y0,x0+W*.6,y0+H);sky.addColorStop(0,'rgba(200,215,230,.32)');sky.addColorStop(.5,'rgba(200,215,230,.08)');sky.addColorStop(1,'rgba(200,215,230,.02)');
             g.fillStyle=sky;g.fillRect(x0,y0,W,H);
         }
-        windowTex=new THREE.CanvasTexture(c);windowTex.colorSpace=THREE.SRGBColorSpace;windowTex.anisotropy=4;return windowTex;
+        windowTex=new THREE.CanvasTexture(c);windowTex.colorSpace=THREE.SRGBColorSpace;windowTex.anisotropy=4;
+        // Вечерняя картинка: та же комната поверх сияния лампы. Где свет горит, решает window-life.js.
+        const n=document.createElement('canvas');n.width=c.width;n.height=c.height;const q=n.getContext('2d');
+        q.fillStyle='#000';q.fillRect(0,0,n.width,n.height);
+        for(let k=0;k<8;k++){
+            const x=(k%4)*W,y=Math.floor(k/4)*H,r=q.createRadialGradient(x+W*.5,y+H*.3,4,x+W*.5,y+H*.3,W*.85);
+            r.addColorStop(0,'#ffdf9e');r.addColorStop(.5,'#e8a657');r.addColorStop(1,'#8a5526');
+            q.fillStyle=r;q.fillRect(x,y,W,H);
+            q.globalAlpha=.38;q.drawImage(c,x,y,W,H,x,y,W,H);q.globalAlpha=1;
+        }
+        const night=new THREE.CanvasTexture(n);night.colorSpace=THREE.SRGBColorSpace;
+        Object.assign(mat.window,{emissiveMap:night,emissiveIntensity:windowLight});mat.window.emissive.setHex(0xffffff);
+        return windowTex;
     }
+    // Кто в какой комнате и где горит свет (window-life.js).
+    const windowLife=WindowLife.create(THREE,{items:()=>P.layout.items,tenant:key=>!!earth?.family?.properties?.[key]?.letOut,
+        clock:()=>TownBrain.now(),sample:(id,t)=>TownBrain.sample(id,t)});
+    windowLife.apply(mat.window);shared.add(windowLife.glow);
+    // Свет в окнах: 0 днём, 1 ночью.
+    let windowLight=0;
+    function lightWindows(k){if(Math.abs(k-windowLight)<.01&&k!==0&&k!==1)return;windowLight=k;if(mat.window.emissiveMap)mat.window.emissiveIntensity=k>0?.4+.55*k:0;}
     // One pane facing +z, taking a random picture of the atlas.
-    function windowPane(w,h,rnd){
+    function windowPane(w,h,rnd,where=null){
         if(!mat.window.map){mat.window.map=windowAtlas();mat.window.needsUpdate=true;}
         const geo=new THREE.PlaneGeometry(w,h),uv=geo.attributes.uv,k=Math.floor(rnd()*8),u0=(k%4)/4,v0=k<4?.5:0;
         for(let i=0;i<uv.count;i++)uv.setXY(i,u0+.004+uv.getX(i)*(.25-.008),v0+.004+uv.getY(i)*(.5-.008));
-        return geo;
+        return windowLife.mark(geo,w,h,where);
     }
     let hallTex=null;
     function hallTexture(){
@@ -1750,7 +1769,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const residential=o.s==='house',cottage=low;
         const extra=details.batch();
         const paneRnd=seeded(o.id||o.s);
-        const glassBox=(ww,hh,x,y,z,ry=0)=>{gm.add(windowPane(ww,hh,paneRnd),x,y,z,ry);};
+        // У каждого стекла своя комната: этаж, стена дома, место вдоль стены.
+        const paneAt=(hh,x,y,z,ry,floor=Math.max(0,Math.min(floors-1,Math.floor(y/fh))))=>({o,f:floor,x,z,low:Math.max(.5,y-hh/2-floor*fh),
+            face:ry?'side':z<0?'back':'front'});
+        const glassBox=(ww,hh,x,y,z,ry=0)=>{gm.add(windowPane(ww,hh,paneRnd,paneAt(hh,x,y,z,ry)),x,y,z,ry);};
         const frame=(ww,hh,x,y,z,ry=0)=>{
             const s=Math.sin(ry),c=Math.cos(ry),off=(dx,dz)=>[x+dx*c+dz*s,z-dx*s+dz*c];
             const t=.08;let p;
@@ -1816,10 +1838,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                         extra.box(panel,x,y+.5,fz+.8,2,.86,.06);
                         for(const side of [-1,1])extra.box(panel,x+side*.98,y+.5,fz+.4,.06,.86,.8);
                         extra.box(0xd9d9d4,x,y+fh-.16,fz+.42,2.08,.1,.9);
-                        gm.add(windowPane(1.96,fh-1.2,paneRnd),x,y+.93+(fh-1.2)/2,fz+.795);
+                        glassBox(1.96,fh-1.2,x,y+.93+(fh-1.2)/2,fz+.795);
                         for(let k=0;k<=4;k++)wm.box(.06,fh-1.2,.07,x-.96+k*.48,y+.93+(fh-1.2)/2,fz+.81);
                         for(const yy of [y+.93,y+fh-.27])wm.box(2,.07,.08,x,yy,fz+.81);
-                        for(const side of [-1,1]){gm.add(windowPane(.74,fh-1.2,paneRnd),x+side*.98,y+.93+(fh-1.2)/2,fz+.42,Math.PI/2);wm.box(.07,.07,.8,x+side*.98,y+fh-.27,fz+.42);}
+                        for(const side of [-1,1]){glassBox(.74,fh-1.2,x+side*.98,y+.93+(fh-1.2)/2,fz+.42,Math.PI/2);wm.box(.07,.07,.8,x+side*.98,y+fh-.27,fz+.42);}
                         continue;
                     }
                     tm.box(2,.08,.09,x,y+.92,fz+.79);
@@ -2021,8 +2043,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // big bare faces with a stretched or blank picture. Those faces get a real wall instead
     // (Poly Haven brick or plaster, in metres), the front and all the small parts stay as they were.
     // Big bare side faces; on twin/tiled only those whose picture is stretched thinner than `px` pixels a metre (checked by eye, 19.12).
-    // gablesOnly: this model's front faces are wound backwards, so only the side walls are taken.
-    const cladding={red:['brick_wall_001',1e9],brick:['brick_wall_001',1e9],twin:['brick_wall_001',16],tiled:['brick_wall_001',16],flowers:['white_plaster_02',1e9,true]};
+    // gablesOnly: these models' front faces are wound backwards, so only the side walls are taken.
+    const cladding={red:['brick_wall_001',1e9,true],brick:['brick_wall_001',1e9],twin:['brick_wall_001',16],tiled:['brick_wall_001',16],flowers:['white_plaster_02',1e9,true]};
     const claddingMats=new Map();
     function cladSides(scene,id){
         const [name,px,gablesOnly]=cladding[id]||[];if(!name)return 0;
@@ -2119,6 +2141,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const load=()=>modelScene(o.m).then(s=>{
             if(!s||!g.parent)return;
             const house=s.clone();g.add(house);
+            const lit=windowLife.facade(o);if(lit)g.add(lit);
             // Freestanding planters at the ends of wide, paved frontages.
             if(M.solid&&M.w>=6&&M.h>5){
                 const b=details.batch(),pots=[];
@@ -2831,6 +2854,8 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     let time=0,showAll=false,lastRoom=null;
     function update(dt,p,body){
         homes.update(p,dt);
+        lightWindows(Math.max(0,Math.min(1,(.75-(globalThis.WorldWeather?.uniforms.wxDay.value??1))/.5)));
+        windowLife.update(p,windowLight);
         if(current?.east)parts?.update(dt,p);   // без кварталов в раскладке и частей нет
         if(visit)runScene(dt,p,body);
         school?.update(dt,p);
@@ -2880,7 +2905,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
             const a=venues.active;
             return a?a.light??={x:a.item.x,z:a.item.z,deck:venues.floorAt(a.item.x,a.item.z)??0,high:3,power:1.2,size:Math.hypot(a.item.w,a.item.d)/2+1}:null;
         },
-        get venue(){return homes.active?{s:'apartment'}:venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
+        windowLife,get venue(){return homes.active?{s:'apartment'}:venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
         get cars(){return obstacles.filter(o=>o.mesh&&o.model);},
         addCar(slot){extraCars.push(slot);obstacles.push(slot);},

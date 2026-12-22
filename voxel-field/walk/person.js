@@ -96,21 +96,25 @@ const Person=(()=>{
             if(skirt){
                 // Заокруглюємо тканину над коліном, зберігаючи складки.
                 const lower=smooth(thigh.y-y,0,.52*length);
-                P[i+2]+=face*lower*Math.max(0,knee.z+(.34-.09*pad)*length-z)*.85;
+                const centre=1-smooth(Math.abs(x),0,knee.x);
+                const arc=knee.z+length*(.286-.026*pad-.035*centre);
+                P[i+2]+=face*lower*Math.max(0,arc-z)*.85;
                 P[i]+=x*.08*lower;
             }else P[i+2]+=face*pad*Math.max(0,knee.z+.375*length-z);
             // Soft vertical folds hanging from the waist, not a split seam.
-            P[i+2]+=.003*fall*Math.sin(72*x+4*y)*Math.sign(z-thigh.z);
+            P[i+2]+=.003*fall*Math.sin(72*x+4*y)*(2*smooth(z-thigh.z,-.035,.035)-1);
         }
     }
 
     // Переднє полотнище спирається на обидва стегна. Заднє вільно
     // звисає. Згин вмикається лише під час підйому обох колін.
     function lapFold(mesh,bones,thigh,knee,minY){
+        const updateHands=mesh.onBeforeRender;
         const length=thigh.y-knee.y;
         const left=new THREE.Vector3(),right=new THREE.Vector3(),temp=new THREE.Vector3();
         const lap=new THREE.Vector4(),cut=new THREE.Vector4(thigh.y,length,minY,knee.z);
         mesh.onBeforeRender=()=>{
+            updateHands.call(mesh);
             const point=(v,b)=>v.setFromMatrixPosition(b.matrixWorld).applyMatrix4(mesh.bindMatrixInverse);
             point(left,bones.shinl);point(right,bones.shinr);
             const bend=Math.min(left.z-point(temp,bones.thighl).z,right.z-point(temp,bones.thighr).z);
@@ -124,21 +128,35 @@ const Person=(()=>{
             if(!sh.vertexShader.includes('attribute vec3 cutAt;'))sh.vertexShader='attribute vec3 cutAt;\n'+sh.vertexShader;
             sh.vertexShader='uniform vec4 skirtCut,lap;\n'+sh.vertexShader.replace('#include <skinning_vertex>',`
                 #include <skinning_vertex>
+                // Let the centre follow the rising knee instead of hanging
+                // below both side panels when the legs separate.
+                if(lap.w<1. && cutAt.y<skirtCut.x){
+                    float L=skirtCut.y;
+                    float middle=1.-smoothstep(.0,.36,abs(cutAt.x)/L);
+                    float lower=smoothstep(.4,.8,(skirtCut.x-cutAt.y)/L);
+                    float lift=clamp(lap.y+cutAt.y-(skirtCut.x-L)-transformed.y,0.,.15*L);
+                    transformed.y+=middle*lower*lift*(1.-lap.w);
+                }
                 if(lap.w>0. && cutAt.y<skirtCut.x){
                     float L=skirtCut.y;
                     float down=(skirtCut.x-cutAt.y)/L;
-                    float front=smoothstep(-.14,.14,(cutAt.z-skirtCut.w)/L);
+                    float front=smoothstep(-.31,.10,(cutAt.z-skirtCut.w)/L);
                     float over=smoothstep(.23,.6,down)*front*lap.w;
                     float panel=(skirtCut.x-skirtCut.z)/L;
-                    float edge=down/max(.5,panel);
-                    float turn=smoothstep(.71,1.,edge);
+                    float edge=clamp(down/max(.5,panel),0.,1.);
+                    float turn=smoothstep(.72,1.,edge);
                     float side=smoothstep(.35,.64,abs(cutAt.x)/L);
                     float folds=.005*sin(cutAt.x*73.);
-                    vec2 cover=lap.yz+L*vec2(.32-.08*edge-.30*turn-.18*side,
-                        -.68+.91*edge-.023*turn-.125*side);
+                    vec2 cover=lap.yz+L*vec2(.32-.06*edge-.35*turn-.09*side,
+                        -.68+.99*edge-.015*turn-.089*side);
                     cover.x+=folds;
                     cover.y+=.12*(cutAt.z-skirtCut.w)+folds;
+                    // Keep both sides of the same panel on a shared lap axis.
+                    transformed.x=mix(transformed.x,lap.x+cutAt.x,over);
                     transformed.yz=mix(transformed.yz,cover,over);
+                    // The back panel rests on the seat between the thighs.
+                    float seat=lap.y-.15*L+.35*folds;
+                    transformed.y+=max(0.,seat-transformed.y)*lap.w*(1.-front)*smoothstep(.3,.7,down);
                 }
             `);
         };
@@ -146,7 +164,7 @@ const Person=(()=>{
 
     // Складений капюшон спирається на плечі. Згладжуємо його
     // перед поділом вершин уздовж швів UV.
-    function fitHood(G,P,si,sw,sk,joints){
+    function fitHood(G,P,si,sw,sk,joints,winter){
         const sh=joints.uSh,neck=joints.uNeck;
         const chest=sk.bones.findIndex(b=>b.name==='chest');
         const sum=new Float32Array(P.length),degree=new Uint16Array(G.J.n);
@@ -167,7 +185,9 @@ const Person=(()=>{
             const x=Math.abs(P[i]),y=P[i+1];
             const shoulder=smooth(y,sh.y-.15,sh.y+.07)*smooth(x,.055,.20);
             const hood=smooth(y,sh.y+.02,neck.y);
-            P[i]*=1-.062*shoulder-.16*hood;
+            // Taper the padded shoulder cap, fading out towards the elbow.
+            const cap=winter?shoulder*(1-smooth(x,.22,.36)):0;
+            P[i]*=1-.062*shoulder-.16*hood-.069*cap;
             P[i+1]+=.006*shoulder-.014*hood;
             if(P[i+2]>.03){
                 const fold=smooth(y,sh.y-.085,sh.y+.055)*(1-smooth(x,.046,.135));
@@ -278,7 +298,7 @@ const Person=(()=>{
 
     // The walk clip swings the hand close to the hip. Compress the
     // side panels locally, without moving the hand or changing the gait.
-    function handContact(mesh,bones){
+    function handContact(mesh,bones,hipY,skirt){
         const material=mesh.material,compile=material.onBeforeCompile,key=material.customProgramCacheKey();
         const points=['handl','middle2l','handr','middle2r'].map(name=>({
             bone:bones[name],position:new THREE.Vector3()
@@ -287,22 +307,24 @@ const Person=(()=>{
         mesh.onBeforeRender=()=>{
             for(const p of points)p.position.setFromMatrixPosition(p.bone.matrixWorld).applyMatrix4(mesh.bindMatrixInverse);
         };
-        material.customProgramCacheKey=()=>key+'-hand';
+        material.customProgramCacheKey=()=>key+(skirt?'-hand-skirt':'-hand');
         material.onBeforeCompile=sh=>{
             compile(sh);
+            sh.uniforms.hipY??={value:hipY};
+            if(!sh.vertexShader.includes('attribute vec3 cutAt;'))sh.vertexShader='attribute vec3 cutAt;\n'+sh.vertexShader;
             sh.uniforms.palms={value:points.map(p=>p.position)};
             sh.vertexShader='uniform vec3 palms[4];uniform float hipY;\n'+sh.vertexShader.replace('#include <skinning_vertex>',`
                 #include <skinning_vertex>
-                if(cutPosition.y<hipY+.19 && cutPosition.y>hipY-.33 && abs(cutPosition.x)<.265){
-                    float side=sign(cutPosition.x);
+                if(cutAt.y<hipY+.19 && cutAt.y>hipY-.33 && abs(cutAt.x)<${skirt?".45":".265"}){
+                    float side=sign(cutAt.x);
                     vec3 wrist=side>0.?palms[0]:palms[2];
                     vec3 fingers=side>0.?palms[1]:palms[3];
                     vec3 line=fingers-wrist;
                     float t=clamp(dot(transformed-wrist,line)/max(.0001,dot(line,line)),0.,1.);
                     vec3 gap=transformed-(wrist+line*t);
                     float touch=1.-smoothstep(.035,.119,length(gap.yz));
-                    float pressure=clamp(side*gap.x+mix(.032,.024,t),0.,.043);
-                    transformed.x-=side*pressure*touch*smoothstep(.065,.138,abs(cutPosition.x));
+                    float pressure=clamp(side*gap.x+mix(.032,.024,t),0.,${skirt?".105":".043"});
+                    transformed.x-=side*pressure*touch*smoothstep(.065,.138,abs(cutAt.x));
                 }
             `);
         };
@@ -472,7 +494,9 @@ const Person=(()=>{
                 // Рівний V-подібний край підкладки над застібкою.
                 vec3 rim=cutPosition-neckSeam;
                 float opening=max(0.,rim.y+.115);
-                if(rim.z>.018 && abs(rim.x)<min(.089,opening*(.49+2.9*opening)))discard;
+                float border=abs(rim.x)-min(.089,opening*(.49+2.9*opening));
+                float lining=smoothstep(.012,.032,rim.z)*smoothstep(.0,.025,opening);
+                diffuseColor.rgb*=1.-.35*lining*(1.-smoothstep(-.006,.004+fwidth(border),border));
                 float course=cutPosition.y*11.+.16*sin(cutPosition.x*12.);
                 float seam=abs(fract(course)-.5);
                 float piping=1.-smoothstep(.012,.05+fwidth(course),seam);
@@ -825,9 +849,15 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         }
         let look={hair:-1,hat:-1,glasses:-1,ears:-1,outfit:-1,bottom:-1,bag:-1};
         let originalHair=meshes.find(m=>{const uv=m.geometry.attributes.uv;return uv.getX(0)<.5&&uv.getY(0)>=.5;});
+        let wardrobeRequest=0;
         async function setWardrobe(part){
-            Object.assign(look,part);wardrobeSetup();
+            const request=++wardrobeRequest;
+            Object.assign(look,part);
+            // Legacy avatars may refer to a cell outside the hair atlas.
+            if(!Number.isInteger(look.hair)||look.hair<0||look.hair>=ResidentWardrobe.ranges.hair)look.hair=-1;
+            wardrobeSetup();
             const images=await ResidentWardrobe.assets({...look,brows:-1,eyes:-1,nose:-1,lips:-1},id);
+            if(request!==wardrobeRequest)return;
             wear.apply(look,images);outfit.apply(look,images);
             if(originalHair)originalHair.visible=!(look.hair>=0||look.hat>=0||ResidentClothing.hood(look.outfit));
             worn=worn.filter(m=>m.parent);
@@ -1235,7 +1265,7 @@ bool covers(vec3 p,vec4 g){
                         }
                     }
                 }
-                if(hooded)fitHood(G,P,SI,SW,sk,joints);
+                if(hooded)fitHood(G,P,SI,SW,sk,joints,slug==='winter_parka');
                 if(/crude_t-shirt|female_casualsuit0[12]|female_sportsuit01|male_casualsuit0[46]/.test(source))
                     finishSleeves(G,P,SI,SW,sk,joints);
                 if(slug==='shoes01'&&slugs.some(s=>!skirted(s)&&!/short/.test(s)&&/jeans|trouser|pants|female_casualsuit01|^male_casualsuit|worksuit/.test(s)))
@@ -1251,19 +1281,29 @@ bool covers(vec3 p,vec4 g){
                 g.morphAttributes.position=mt.map((a,t)=>{const b=new THREE.BufferAttribute(a,3);b.name=names[t>>1]+(t%2?'+':'-');return b;});g.morphTargetsRelative=true;
                 const mat=finishFabric(slug,G.own(),tint,hip.y,joints.uNeck);
                 const mesh=new THREE.SkinnedMesh(g,mat);mesh.name='worn-mh';mesh.userData.garment=slug;mesh.frustumCulled=false;mesh.castShadow=true;
-                if(hooded||slug==='winter_trousers'||uniform||/^(garage|doctor|sport|sleep)_pants$/.test(slug)||(G.tex&&/casualsuit|farm_suit|party_suit/.test(slug)))
-                    handContact(mesh,bones);
+                if(hem||hooded||slug==='winter_trousers'||uniform||/^(garage|doctor|sport|sleep)_pants$/.test(slug)||(G.tex&&/casualsuit|farm_suit|party_suit/.test(slug)))
+                    handContact(mesh,bones,hip.y,hem);
                 mesh.bind(sk,skin.bindMatrix);dressGroup.add(mesh);mesh.updateMorphTargets();worn.push(mesh);
-                let minY=Infinity;for(let i=0;i<n;i++)minY=Math.min(minY,P[i*3+1]);
+                let minY=Infinity,maxY=-Infinity;
+                for(let i=1;i<P.length;i+=3){
+                    minY=Math.min(minY,P[i]);
+                    maxY=Math.max(maxY,P[i]);
+                }
                 if(slug.includes('skirt')&&!slug.includes('dress')&&minY>knee.y-.42*(hip.y-knee.y))
                     lapFold(mesh,bones,hip,knee,minY);
                 if(head||minY>joints.uNeck.y-.02)continue; // очки и шляпы кожу не прячут
                 // The MakeHuman deletion mask assumes a straight leg. End it
                 // *inside* the hem so a bent knee never has a jagged cutout.
                 const hemLine=hem?Math.min(hip.y-.04,minY+.072):-Infinity;
+                // Keep the hip covered when a palm presses the side seam inward.
+                // Stay below the waistband and clear of hands in the bind pose.
+                const tucked=slug==='toigo_tiered_mini_skirt'&&slugs.includes('toigo_basic_tucked_t-shirt');
+                const waistLine=tucked?hip.y+.11:slug.includes('skirt')&&!slug.includes('dress')
+                    ?Math.min(hip.y+.075,maxY-.045):-Infinity;
                 for(const [m,a] of bodyBase){
                     const h=hide.get(m),p=m.geometry.attributes.position;
-                    for(let i=0;i<a.length;i++)if(p.getY(i)>hemLine&&hideSet.has(a[i])){
+                    for(let i=0;i<a.length;i++)if(p.getY(i)>hemLine&&(
+                        hideSet.has(a[i])||(p.getY(i)<waistLine&&Math.abs(p.getX(i))<.235))){
                         if(uniform&&Math.abs(p.getX(i))>joints.uWr.x-.01)continue;
                         h[i]=1;
                     }

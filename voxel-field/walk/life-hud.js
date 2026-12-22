@@ -237,7 +237,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             // Одно «Полить» и одно «Собрать» с одной картинкой, без пары-двойника (T4 №7).
             const thirsty=plot?plot.filter(dry):[];
             const waterAll=thirsty.length>1||thirsty.length===1&&thirsty[0]!==bed;
-            const ripe=plot?.find(b=>b!==bed&&b.crop&&b.covered&&earth.growth(b)>=1);
+            const ripe=plot?.find(b=>b!==bed&&b.crop&&!b.dead&&b.covered&&earth.growth(b)>=1);
             if(bed.crop&&!bed.dead){
                 const seconds=Math.max(0,Math.ceil((1-earth.growth(bed))*cropSeconds(bed.crop)));
                 if(seconds===0&&bed.covered){

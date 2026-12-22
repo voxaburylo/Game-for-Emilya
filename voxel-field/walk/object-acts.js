@@ -32,7 +32,7 @@ const objectActGroups={
     toys:['toy_box'],
 };
 // Запасные клипы, пока нет своих анимаций (их делает задача «Анимации»).
-const objectActFallback={sit:'sit',tv:'sit',read:'sit',eat:'sit',computer:'sit',nap:'idle',sleep:'idle',
+const objectActFallback={sit:'sit',tv:'sit',read:'idle',eat:'sit',computer:'sit',nap:'idle',sleep:'idle',
     cook:'idle',wash:'idle',shower:'idle',water:'idle',pick:'harvest',shake:'idle',plant:'plant',warm:'idle',mirror:'idle',play:'harvest',fridge:'idle'};
 
 // Seat the pelvis first. The legs swing onto the mattress independently of
@@ -1630,7 +1630,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     function schedule(label,run,item){
         if(dispatching||(!occupied()&&!pending.length))return run();
-        if(pending.length>=10){message('В очереди уже 10 дел');return;}
+        if(pending.length>=10){message('В очереди уже 10 дел');return false;}
         pending.push({label,run,item,owner:hero?.()});
         drawQueue();
         if(!paused&&act?.kind==='sit'&&!act.seconds&&act.t>=1.5)finish();
@@ -1721,7 +1721,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         if(act.stage!=null){kitchenStep(act);if(act.propObj)prepBoard(act);}
         status.hidden=false;status.className=act.recipe?'cooking':'';
-        status.querySelector('span').textContent=act.order?'Накрываем на стол':act.recipe?.name||act.label||labels[act.kind]||'';
+        status.querySelector('span').textContent=act.order?'Накрываем на стол':act.recipe?.name||act.label||act.careLabel||labels[act.kind]||'';
         status.querySelector('button').textContent=act.recipe?'Скасувати':act.spot.pose==='stand'?'Хватит':'Встать';
         status.querySelector('i').hidden=!act.seconds;
         emit(act.kind,act.item,'start',act.seconds);
@@ -2103,7 +2103,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(collision&&![0,1,2,3].some(i=>collision.free(p.x+1.1*Math.sin(here.yaw+i*Math.PI/2),p.z+1.1*Math.cos(here.yaw+i*Math.PI/2),.3))){message('Здесь тесно, чтобы прилечь');return;}
         perform('nap',{spot:{...here,pose:'lie'},approach:here,seconds:12});
     }
-    function perform(kind,o){if(kind==="water")cancelWater();schedule(o.label||labels[kind]||kind,()=>go(kind,o.item||null,o),o.item);}
+    function perform(kind,o){if(kind==="water")cancelWater();return schedule(o.label||labels[kind]||kind,()=>go(kind,o.item||null,o),o.item);}
     // Only local actors can join. Never move another network player's avatar.
     function dine(actor,body,dt){
         if(!act?.dinnerId||act.leaving||!act.table||!actor||!body)return false;

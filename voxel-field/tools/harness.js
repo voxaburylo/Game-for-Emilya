@@ -4,6 +4,7 @@ const fs=require('fs'),path=require('path'),vm=require('vm');
 const WALK=path.join(__dirname,'..','walk');
 function load({roads=true}={}){
     const ctx={console,Math,JSON};vm.createContext(ctx);
+    ctx.raceMud=require(path.join(WALK,'car-physics.js')).raceMud;   // общая формула грязи
     const run=f=>vm.runInContext(fs.readFileSync(path.join(WALK,f),'utf8'),ctx,{filename:f});
     vm.runInContext('const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));',ctx);
     if(roads&&fs.existsSync(path.join(WALK,'city-roads.js')))run('city-roads.js');

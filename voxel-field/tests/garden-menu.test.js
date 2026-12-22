@@ -113,3 +113,8 @@ test('Если над огородом есть 3D-корзина, плоско�
     m.update(0,{x:0,z:0},bed=>({x:100+bed.x*34,y:150}));
     assert.equal(m.find('harvest-pins').children.length,0);
 });
+
+test('На сусідній засохлій грядці немає пропозиції збирати урожай',()=>{
+    const m=menu(),empty=m.put(0,0,0),dead=m.put(0,1,120);dead.dead=true;
+    m.open(empty);assert.equal(m.button('Собрать участок'),undefined);
+});

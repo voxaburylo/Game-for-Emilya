@@ -577,7 +577,9 @@ function createFunPark(kit){
         const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d');
         if(g){const q=g.createRadialGradient(64,64,0,64,64,64);for(const [k,a] of [[0,1],[.12,.62],[.35,.26],[.65,.07],[1,0]])q.addColorStop(k,`rgba(255,255,255,${a})`);g.fillStyle=q;g.fillRect(0,0,128,128);}
         const t=new THREE.CanvasTexture(c),look={map:t,color:0xffc27a,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,fog:false};
-        const spots=[...lamps.map(([x,z])=>[x,z,4.2]),[at.carousel.x,at.carousel.z,10.5],[0,-hd,5],[0,at.wheel.z,8],[at.cart.x,at.cart.z,3.6],...[-10,-3.7,2.2].map(z=>[0,z,5])];
+        // Фонари освещают землю и людей сами (night-lamps.js), здесь — только пятна от аттракционов.
+        G.userData.nightLamps=lamps.map(([x,z])=>{const w=world(x,z);return {...w,head:{...w,y:3.3},ownHalo:true};});
+        const spots=[[at.carousel.x,at.carousel.z,10.5],[0,-hd,5],[0,at.wheel.z,8],[at.cart.x,at.cart.z,3.6],...[-10,-3.7,2.2].map(z=>[0,z,5])];
         const flatGeo=new THREE.PlaneGeometry(2,2);flatGeo.rotateX(-Math.PI/2);
         const pools=new THREE.InstancedMesh(flatGeo,new THREE.MeshBasicMaterial(look),spots.length);
         spots.forEach(([x,z,r],i)=>{dummy.position.set(x,high(x,z)+.09,z);dummy.rotation.set(0,0,0);dummy.scale.set(r,1,r);dummy.updateMatrix();pools.setMatrixAt(i,dummy.matrix);});

@@ -1048,6 +1048,10 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
                 }});
             return;
         }
+        adopt(k);
+    };
+    // Взять питомца: из телефона или прямо в зоомагазине города (biz-crew.js).
+    function adopt(k){
         if(pets.length>=petRules.max){tell('Пока можно держать не больше '+petRules.max+' питомцев.');return;}
         const K=petKinds[k];if(earth.family.coins<K.price){tell('Не хватает ₵ '+(K.price-earth.family.coins)+'.');return;}
         document.getElementById('sale-phone')?.close?.();
@@ -1060,7 +1064,7 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
             p.mode='follow';dirty=true;save();renderShop();
             message('🎉 У тебя '+K.baby+' '+name+'! Он идёт за тобой. Нажми на него, чтобы покормить, поиграть или отправить домой.');
         });
-    };
+    }
 
     // ---------- касание ----------
     const spot=new THREE.Vector3();
@@ -1082,6 +1086,7 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
         bringHome(id){const p=pets.find(q=>q.id===id);if(!p)return false;const s=homeSpot(p);cancel(p);p.lost=false;p.mode='home';p.x=s.x;p.z=s.z;p.path=null;p.goal=null;p.doing='look';p.until=0;dirty=true;return true;},
         // Зоомагазин (biz-crew.js): лакомство питомцу и пакеты корма домой.
         treat(id){const p=pets.find(q=>q.id===id);if(!p||p.lost)return false;p.food=clamp(p.food+45);p.love=clamp(p.love+5);p.heart=now()+3e3;dirty=true;return true;},
+        adopt,max:petRules.max,prices:{cat:petKinds.cat.price,dog:petKinds.dog.price},
         addFood(n){food+=n;dirty=true;save();},
         get food(){return food;},
     };
