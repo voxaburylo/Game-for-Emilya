@@ -52,6 +52,10 @@ function residentMotion(){
         const ride=globalThis.walkRide?.gait?.();
         const walk=ride?ride.walk:1.65,run=ride?ride.run:4.85;
         const effort=remaining===null?clamp((pressure-.55)/.45,0,1):clamp((remaining-1)/4,0,1);
+        // Коньки и ролики в парке (season-park.js): скольжение вместо шага.
+        if(globalThis.IceSkates?.on&&!ride&&remaining===null){
+            const s=globalThis.IceSkates.glide(vx,vz,dx,dz,dt);vx=s.vx;vz=s.vz;return s;
+        }
         const ux=dx/(length||1),uz=dz/(length||1);
         function targetSpeed(time){
             const dry=walk+(run-walk)*effort*clamp((time-.28)/.85,0,1);
@@ -1003,7 +1007,7 @@ async function play() {
     // Пол под ногами: пол дома, настил мостков для рыбалки (fishing-piers.js) или земля.
     let city;
     const levels=cottageLevels(earth);
-    const deckAt=(x,z)=>earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??-Infinity;
+    const deckAt=(x,z)=>earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??globalThis.IceSkates?.deckAt(x,z)??-Infinity;
     const frozen=!!globalThis.WorldWeather?.winter;
     // Keep the riverbed for shoreline geometry and earthworks. All motion uses the ice surface.
     const terrainSurface=frozen?(x,z)=>Math.max(ground(x,z),riverLevel):ground;
@@ -1887,6 +1891,8 @@ ${bedLight('terrainPoint.y')}
     const acts=createObjectActs(THREE,{scene,garden,apartmentItems:()=>city?.homes.active?.items,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
+    // Житель сам подходит к месту по значку над ним (season-park.js).
+    globalThis.walkHeroTo=p=>{fishing.interrupt();target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);};
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
     // Велосипед и самокат (ride.js): купить в «Инструментах».
     const ride=createRide(THREE,{resident,person,earth,field,
@@ -3061,7 +3067,7 @@ ${bedLight('terrainPoint.y')}
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
             // Discard wheel momentum against a wall, so turning away works immediately.
             if((ride.riding||remaining===null)&&displacement<length*.15){if(ride.riding)ride.bump(speed);motionState.stop();}
-            else if(manualRide&&displacement<length*.96)motionState.slide(p.x-oldX,p.z-oldZ);
+            else if((manualRide||globalThis.IceSkates?.on)&&displacement<length*.96)motionState.slide(p.x-oldX,p.z-oldZ);
             stuck=target&&displacement<length*.10?stuck+dt:0;
             // Упёрся: один раз ищем путь заново (вдруг поставили мебель), потом сдаёмся.
             if(stuck>.9&&target&&!route.retried){route.retried=true;route.points=collision.route(p.x,p.z,target.x,target.z);stuck=0;}
@@ -3164,7 +3170,7 @@ ${bedLight('terrainPoint.y')}
         const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
         resident.rotation.x=work?work.pitch*stance:0;
         resident.rotation.z=work?work.roll*stance:0;
-        let onFoot=false;
+        let onFoot=false,skating=false;
         const pushing=!!ride.riding&&!ride.braking&&!body.falling&&
             (manualRide?movement.driving:!!target)&&measured>.015;
         person.life?.ride?.(ride.riding,resident.rotation.y,pace,pushing,ride.braking);
@@ -3193,6 +3199,7 @@ ${bedLight('terrainPoint.y')}
         else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
         else if(body.climbing)poseLedgeStep(person,dt,body.climbPhase);
+        else if(globalThis.IceSkates?.on){skating=true;globalThis.IceSkates.pose(person,dt,measured,body.falling);}
         else if(!resting){
             onFoot=true;
             const transfer=ride.boarding.state;
@@ -3506,7 +3513,7 @@ ${bedLight('terrainPoint.y')}
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         globalThis.Hygiene?.update(dt,elapsed,p);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish?0:Math.min(9,measured),
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish||skating?0:Math.min(9,measured),
             !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
         birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.

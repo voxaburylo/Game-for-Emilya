@@ -119,7 +119,10 @@ const cityMeals={
     cafe:[{name:'Омлет с томатом',price:12,gain:25},{name:'Тыквенный суп',price:16,gain:35},{name:'Овощное рагу',price:20,gain:45},
         {name:'Уха из окуня',price:22,gain:48},{name:'Жареные лисички',price:15,gain:31}],
     bakery:[{name:'Булочка',price:4,gain:8},{name:'Пирожок с яблоком',price:7,gain:15},{name:'Пирог с малиной',price:10,gain:22},
-        {name:'Круассан',price:6,gain:12},{name:'Пицца',price:14,gain:30}]
+        {name:'Круассан',price:6,gain:12},{name:'Пицца',price:14,gain:30}],
+    // Тележка в парке по сезонам (season-park.js). Глинтвейн детский: горячий ягодный морс.
+    park:[{name:'Ягодный глинтвейн',price:5,gain:9},{name:'Какао',price:5,gain:9},{name:'Пряник',price:4,gain:8},{name:'Яблочный сок',price:4,gain:7},
+        {name:'Булочка',price:4,gain:8},{name:'Мороженое',price:5,gain:9},{name:'Лимонад',price:4,gain:7},{name:'Чай с лимоном',price:4,gain:7}]
 };
 const kitchenRecipes={
     omeletCooked:{name:'Омлет с томатом',ingredients:{egg:2,tomato:1},seconds:5,art:'kitchen-eggs',color:0xffca44},
@@ -330,7 +333,8 @@ function forestEarth(world,{district=false,job=null}={}){
     family.depot={};
     const localRecipes={
         cafe:['omeletCooked','pumpkinCooked','stewCooked','fishSoupCooked','mushroomCooked'],
-        bakery:[{wheat:1},{wheat:1,apple:1},{wheat:1,raspberry:1},{wheat:1},{wheat:1,tomato:1}]
+        bakery:[{wheat:1},{wheat:1,apple:1},{wheat:1,raspberry:1},{wheat:1},{wheat:1,tomato:1}],
+        park:[{raspberry:1,apple:1},{bilberry:1},{wheat:1},{apple:2},{wheat:1},{strawberry:1},{apple:1},{raspberry:1}]
     };
     const goods=['log',...Object.keys(foodStock)];
     function supply(id,now=Date.now()){

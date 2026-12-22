@@ -555,9 +555,14 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                 o.tag.position.set(o.x,y+2.15,o.z);
                 continue;
             }
+            if(o.skating&&!globalThis.IceSkates?.inside(o.x,o.z)){o.skating=false;SeasonPark.barefoot(o.actor);}
             // Вблизи согласуем шаг с реальным перемещением на экране.
             // Вдали не тратим время кадра на решение суставов обеих ног.
-            if(onFloor&&o.gait&&near){
+            if(onFloor&&globalThis.IceSkates?.inside(o.x,o.z)){
+                // На катке в парке друзья тоже едут на коньках (season-park.js).
+                if(o.stepping){o.gait?.reset();o.stepping=false;}
+                o.skating=true;globalThis.IceSkates.other(o.actor,dt,dt>0?Math.hypot(o.x-x,o.z-z)/dt:0);
+            }else if(onFloor&&o.gait&&near){
                 o.gait.update(dt,dt>0?Math.hypot(o.x-x,o.z-z)/dt:0);
                 o.stepping=true;
             }else{
