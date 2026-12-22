@@ -11,12 +11,16 @@ function mock(){
     const me=Math.random().toString(36).slice(2),open=new Map();
     const say=m=>navigator.sendBeacon('/__bus',JSON.stringify({...m,me}));
     const query=()=>{const p=new Proxy(function(){},{get:(_,k)=>k==='then'?(ok=>ok({data:null,error:null})):k==='catch'||k==='finally'?undefined:()=>p,apply:()=>p});return p;};
+    // Общий дом (world_state) хранит страница-брокер: иначе две игры без конца просят друг у друга дом.
+    const table=name=>name!=='world_state'?query():{
+        select:()=>({eq:(_,id)=>({maybeSingle:async()=>({data:await fetch('/__db?id='+id).then(r=>r.json()),error:null})})}),
+        upsert:async row=>{await fetch('/__db?id='+row.id,{method:'POST',body:JSON.stringify({data:row.data})});return {error:null};}};
     let started;const start=()=>started??=new Promise(ok=>{const es=new EventSource('/__bus?me='+me);es.onopen=()=>ok();es.onmessage=e=>{const m=JSON.parse(e.data);open.get(m.name)?.take(m);};});
     globalThis.netLog={sent:0,looks:0,got:0,frames:0,names:()=>[...open.keys()]};
     const count=()=>{netLog.frames++;requestAnimationFrame(count);};count();
     globalThis.supabase={createClient:()=>({
         auth:{getSession:async()=>({data:{session:null}}),onAuthStateChange(){return {data:{subscription:{unsubscribe(){}}}};},signOut:async()=>({}),updateUser:async()=>({})},
-        from:query,rpc:query,functions:{invoke:async()=>({error:{}})},
+        from:table,rpc:query,functions:{invoke:async()=>({error:{}})},
         channel(name,{config}={config:{}}){
             const hs=[];let state={};
             const fire=(k,ev,a)=>hs.forEach(h=>h.k===k&&h.ev===ev&&h.f(a));
@@ -33,7 +37,7 @@ function mock(){
         removeChannel:ch=>ch.unsubscribe(),async removeAllChannels(){for(const c of [...open.values()])c.unsubscribe();}
     })};
 }
-const streams=new Map(),rooms=new Map();let messages=0;
+const houses=new Map(),streams=new Map(),rooms=new Map();let messages=0;
 const push=(who,m)=>streams.get(who)?.write('data: '+JSON.stringify(m)+'\n\n');
 const sync=name=>{const r=rooms.get(name),state={};for(const m of r.values())if(m)state[m.key]=[m.meta];for(const who of r.keys())push(who,{t:'state',name,state});};
 function bus(m){
@@ -45,6 +49,11 @@ function bus(m){
     else if(m.t==='msg'&&r.has(m.me)){messages+=r.size;for(const who of r.keys())if(who!==m.me)push(who,m);}
 }
 const web=http.createServer((q,r)=>{
+    if(q.url.startsWith('/__db')){
+        const id=new URL(q.url,'http://x').searchParams.get('id');
+        if(q.method!=='POST')return r.end(houses.get(id)||'null');
+        let b='';q.on('data',d=>b+=d).on('end',()=>{houses.set(id,b);r.end();});return;
+    }
     if(q.url.startsWith('/__bus')){
         if(q.method==='POST'){let b='';q.on('data',d=>b+=d).on('end',()=>{r.end();try{bus(JSON.parse(b));}catch(e){console.log('bus',e.message);}});return;}
         const who=new URL(q.url,'http://x').searchParams.get('me');r.writeHead(200,{'content-type':'text/event-stream'});r.write(':\n\n');streams.set(who,r);
@@ -67,7 +76,7 @@ async function player(nick){
     await c.addInitScript(()=>{
         localStorage.setItem('riverside.account.guest','1');   // «играть без аккаунта»
         // Без видеокарты кадр длится секунды: рисуем только для снимка (draw=true).
-        globalThis.draw=false;const raf=requestAnimationFrame.bind(window);globalThis.requestAnimationFrame=f=>globalThis.draw?raf(f):setTimeout(()=>raf(f),100);const G=WebGL2RenderingContext.prototype;
+        addEventListener('webglcontextlost',()=>{console.error('live: WebGL потерян, игра на паузе');},true);globalThis.draw=false;const raf=requestAnimationFrame.bind(window);globalThis.requestAnimationFrame=f=>globalThis.draw?raf(f):setTimeout(()=>raf(f),100);const G=WebGL2RenderingContext.prototype;
         for(const k of ['clear','blitFramebuffer','generateMipmap','drawElements','drawArrays','drawElementsInstanced','drawArraysInstanced','drawRangeElements']){const f=G[k];G[k]=function(...a){if(globalThis.draw)f.apply(this,a);};}
     });
     const p=await c.newPage();p.on('pageerror',e=>errors.push(nick+': '+e.message.slice(0,200)));
@@ -87,7 +96,7 @@ if(process.argv[1]===fileURLToPath(import.meta.url)){
     const shot=async n=>{if(!shots)return;const g=list[0];await g.evaluate(()=>{draw=true;});await wait(6000);await list[0].screenshot({path:shots+'/'+n+'.png',timeout:90000}).catch(e=>console.log('снимок не вышел'));await g.evaluate(()=>{draw=false;});await wait(3000);};
     list.forEach((p,i)=>p.at=i*1.2);
     // Ждём не секунды, а события: компьютер стенда бывает занят.
-    const until=async(title,ok)=>{const t=Date.now();let v;while(Date.now()-t<120000){v=await Promise.all(list.map(see));if(ok(v))break;await wait(500);}
+    const until=async(title,ok)=>{const t=Date.now();let v;while(Date.now()-t<240000){v=await Promise.all(list.map(see));if(ok(v))break;await wait(500);}
         console.log((ok(v)?'✓ ':'✗ НЕ ДОЖДАЛИСЬ: ')+title+' ('+((Date.now()-t)/1000).toFixed(0)+' с)');if(!ok(v))process.exitCode=1;for(const [i,p] of list.entries())console.log('   ',p.nick,JSON.stringify(v[i]));};
     const go=async(x,z)=>{for(const p of list)await put(p,x+p.at,z);};
     const near=(v,i,j)=>v[i].вижу.some(q=>q.startsWith(list[j].nick+' ')&&Math.hypot(...q.slice(list[j].nick.length+1).split(',').map((c,k)=>c-v[j].я[k]))<3);

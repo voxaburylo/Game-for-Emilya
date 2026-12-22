@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test test/server.test.mjs",
+    "test": "node --test --test-concurrency=1 test/server.test.mjs test/client.test.mjs",
     "load": "node test/load.mjs"
   },
   "dependencies": {

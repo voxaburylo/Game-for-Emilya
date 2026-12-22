@@ -229,6 +229,9 @@ test('Свой сервер: копию назначает он, позиции 
     assert.equal(got[1].z,2);assert.ok(got[1].ride);assert.ok(!('look' in got[1])&&!('ride' in got[2])&&got[2].x===5);
     s.onclose();await run(8000);
     assert.equal(live.name,'live:city:4','соседи по копии остаются вместе');assert.ok(live.ready);assert.equal(sockets.length,1);
+    for(let i=0;i<95&&sockets.length<2;i++)await run(1000);assert.equal(sockets.length,2,'на сервер не вернулся');assert.ok(live.ready,'пока ждём сервер, люди видны');
+    sockets[1].onmessage({data:JSON.stringify({e:'seat',copy:2,who:[]})});await run(5000);
+    assert.equal(live.period(1),120);assert.equal(client.list.length,0,'лишний канал Supabase');
 });
 
 test('Переподключение вразнобой: паузы из account.js доходят до supabase-js и разбросаны',()=>{

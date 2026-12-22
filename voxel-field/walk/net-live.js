@@ -71,7 +71,7 @@ function supabaseRooms({client,id,hood,later}){
         return new Promise(done=>{
             const answer=ok=>{if(known){known=null;if(!ok)room.close();done(ok?room:null);}};
             known=()=>answer(true);
-            later(()=>answer(room.ready),4000);
+            later(()=>later(()=>answer(room.ready),1500),3000);
             ch.subscribe(status=>{
                 if(room.closed)return;
                 if(status==='SUBSCRIBED'){room.ready=true;if(meta){ch.track(meta);on.back(room);}}
@@ -102,7 +102,8 @@ function serverRooms({url,client,id,hood,later,friends=()=>[],Socket=globalThis.
             room.close=()=>{if(room.closed)return;room.closed=true;room.ready=false;try{ws?.close(1000);}catch{}};
             // Токен — в заголовке Sec-WebSocket-Protocol (так же делает сам Supabase), не в адресе.
             try{ws=new Socket(url.replace(/\/+$/,'')+'/live?'+q,token?['riverside','jwt.'+token]:['riverside']);}catch{return answer(false);}
-            later(()=>answer(room.ready),5000);
+            // Два шага: после «зависшего» кадра сначала дойдёт ответ сервера, потом мы решим, что он молчит.
+            later(()=>later(()=>answer(room.ready),2000),4000);
             ws.onmessage=({data})=>{
                 if(room.closed)return;
                 let m;try{m=JSON.parse(data);}catch{return;}
@@ -139,6 +140,7 @@ function createNetLive({client,id,hood,where,friends=null,on,server=NET_SERVER,S
     const own=server?serverRooms({url:server,client,id,hood,later,friends:()=>friends?.uids()||[],Socket}):null;
     let cur=null,zone=null,turn=0,seeking=false,asleep=false,stopped=false;
     let candidate=null,since=0,lostAt=0,switched=-1e9,satAt=0,serverOff=-1e9,regrouped=-1e9,alone=0;
+    let backAfter=60000+random()*30000;
     let retry=0,squeeze=1,strikes=0,eased=0;       // после обрыва связи шлём реже: см. lost()
     let look=true,lookAt=0;                // пора показать внешность (зашёл новичок)
     const lastCopy={},grace=new Set(),heard=new Map();   // heard: pid -> {room,at,moved,x,z,yaw,weight}
@@ -206,7 +208,7 @@ function createNetLive({client,id,hood,where,friends=null,on,server=NET_SERVER,S
         try{
             if(wait)await new Promise(ok=>later(ok,wait));
             if(stale())return false;
-            if(own&&now()-serverOff>300000){
+            if(own&&now()-serverOff>60000){
                 const room=await own.seat(to,lastCopy[to],handlers);
                 if(room){if(stale()){room.close();return false;}moveTo(room);return true;}
                 if(stale())return false;
@@ -280,6 +282,8 @@ function createNetLive({client,id,hood,where,friends=null,on,server=NET_SERVER,S
             candidate=null;
             if(cur&&!cur.ready&&!seeking&&t>lostAt){const old=cur;cur=null;old.close();}   // канал сам не вернулся
             if((!cur||cur.zone!==zone)&&!seeking&&t>retry){retry=t+4000+random()*4000;seek(zone);}
+            // Ушли на запасной Supabase — раз в минуту-полторы пробуем вернуться, иначе люди разделятся.
+            if(own&&cur&&!cur.server&&!seeking&&t-serverOff>backAfter&&!on.busy?.()){backAfter=60000+random()*30000;seek(zone);return;}
             // Один в дальней копии: раз в минуту ищем, не освободилось ли место рядом с людьми.
             if(cur&&cur.members.size>1)alone=0;
             else if(cur&&!seeking&&cur.copy>1&&!cur.server&&!on.busy?.()){alone||=t;if(t-alone>45000+15000*random()){alone=t;seek(zone);}}
