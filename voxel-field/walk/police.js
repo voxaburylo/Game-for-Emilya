@@ -49,6 +49,7 @@ function createPolice(services,{city,earth,message,react}){
         return {x,z,place:{bench:'у лавочки',fountain:'у фонтана',planter:'у клумбы',table:'у столиков кафе'}[o.t]};
     }
     function start(){
+        if(quest)return;
         const h=hidingPlace();
         quest={name:lostKids[Math.floor(Math.random()*lostKids.length)],stage:'find',x:h.x,z:h.z,place:h.place,at:Date.now()};save();
         message('🎈 Ищи красный шарик: '+quest.name+' ждёт '+h.place+' в городе.');
@@ -88,7 +89,7 @@ function createPolice(services,{city,earth,message,react}){
             if(quest?.stage==='find'){
                 services.show('👮 Полиция приехала','Полицейский говорит: «'+quest.name+' ждёт '+quest.place+'. Видишь красный шарик? Иди туда, а мы подождём в участке».',[['Спасибо!',()=>{services.close();done();},true]]);return;
             }
-            services.show('👮 Полиция приехала','Всё спокойно! Полицейский рад, что ты заботишься о порядке, и рассказал правило: '+policeTips[tip++%policeTips.length],[['Спасибо! 👋',()=>{services.close();done();},true]]);
+            services.show('👮 Полиция приехала','Всё спокойно! Полицейский рад, что ты заботишься о порядке, и рассказал правило: '+policeTips[tip++%policeTips.length],[['Дякую!',()=>{services.close();done();},true,'wave']]);
         });
     }
     services.onCall('police',call);
@@ -110,9 +111,10 @@ function createPolice(services,{city,earth,message,react}){
         balloon.position.y=2.6+.08*Math.sin(now*2);ring.material.opacity=.55+.3*Math.sin(now*4);
         const d=Math.hypot(p.x-tx,p.z-tz);
         if(retryOutside&&d>=1.8)retryOutside=false;
+        if(services.panel)return;
         if(quest.stage==='find'&&d<2){
             quest.stage='bring';save();react?.('smile');
-            services.show('🧒 Нашёлся!',quest.name+' сидел '+quest.place+' и ждал. «Я потерял маму…» Не бойся — пойдём в полицию, мама там!',[['Взять за руку 🤝',()=>{services.close();message('Отведи '+quest.name+' в полицию — она у въезда в город, у моста.');},true]]);
+            services.show('🧒 Нашёлся!',quest.name+' сидел '+quest.place+' и ждал. «Я потерял маму…» Не бойся — пойдём в полицию, мама там!',[['Взяти за руку',()=>{services.close();message('Отведи '+quest.name+' в полицию — она у въезда в город, у моста.');},true,'🤝']]);
         }else if(quest.stage==='bring'&&d<1.8&&!retryOutside){
             const previous=earth.family.policePaidAt;
             earth.family.policePaidAt=quest.at??0;

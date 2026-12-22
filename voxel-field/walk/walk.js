@@ -6,7 +6,8 @@ const stick = pad.querySelector('i');
 const hint = document.querySelector('#hint');
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
-// Milestones reflect the startup work already reached, not elapsed time.
+// Milestones reflect the startup work already reached, not elapsed time. The last
+// step (building the picture) is the longest one, so it gets half of the path.
 function loadingStep(percent,label){
     if(statusBox.querySelector('button'))return;
     statusBox.style.setProperty('--loaded',percent+'%');
@@ -15,12 +16,14 @@ function loadingStep(percent,label){
 function finishLoading(){
     // A nonessential script may have failed while the game still drew its first frame.
     document.getElementById('retry-load')?.remove();
+    statusBox.style.setProperty('--run','.35s');
     statusBox.style.setProperty('--loaded','100%');
     if(!statusBox.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches){
         statusBox.hidden=true;
         return;
     }
-    const fade=statusBox.animate([{opacity:1},{opacity:0}],{duration:260,easing:'ease-out'});
+    // Щенок успевает добежать до домика, и картинка тает.
+    const fade=statusBox.animate([{opacity:1},{opacity:1,offset:.5},{opacity:0}],{duration:700,easing:'ease-out'});
     fade.onfinish=()=>{if(!statusBox.querySelector('button'))statusBox.hidden=true;};
 }
 
@@ -502,7 +505,7 @@ async function mapWalk(world,earth,poses) {
         const look=PersonLook.mine();
         heroMotion.src=look?.base==='elina'&&look.costume==='rumi'?'models/elina-rumi-map.webp?v=2':'models/elina-map.webp';
     }
-    loadingStep(68,'Завантажуємо карту…');
+    loadingStep(38,'Завантажуємо карту…');
     const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode(),elina&&heroMotion.decode()]);
     const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
     const cycles={idle:0,walk:1,run:2,browse:3};
@@ -871,7 +874,7 @@ async function play() {
     const chosen=await ResidentChoice.choose();
     // Кем играем — для мини-игр (рыбалка берёт ту же модель и внешность).
     globalThis.walkHero={model:chosen,look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;}};
-    loadingStep(23,'Загружаем участок…');window.walkDiagnostics?.mark?.(0);
+    loadingStep(14,'Загружаем участок…');window.walkDiagnostics?.mark?.(0);
     const world = await (await getAsset('valley.json')).json();
     shapeMeadow(world);
     // Пологие берега реки (river.js) — до площадок, чтобы они считались по новым берегам.
@@ -1042,16 +1045,27 @@ async function play() {
     terrain.setIndex(triangles); terrain.computeVertexNormals();
     const mask=riverSandMask(world,valley),sandMask=new THREE.DataTexture(mask.bytes,mask.cols,mask.rows);
     sandMask.minFilter=sandMask.magFilter=THREE.LinearFilter;sandMask.needsUpdate=true;
-    loadingStep(40,'Готуємо берег і стежки…');
+    loadingStep(23,'Готуємо берег і стежки…');
     const [grain,sandAtlas]=await Promise.all([texture('soil-detail-snow.webp'),texture('models/river-sand.webp')]);
     grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
     const land = new THREE.Mesh(terrain,new THREE.MeshLambertMaterial({map:await texture('ground.jpg')}));
     const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun,{exclude:(x,z,type)=>type.startsWith('forest_')&&earth.felled.has(x+','+z)});
     const skyLight=createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile});
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
+    // Уличные фонари: из плана города (заново только после его правки) и из парков рядом (city-parts.js).
+    let lampPlan=[],lampRevision=null;
+    function streetLamps(){
+        if(typeof cityPlan!=='undefined'&&cityPlan.layout&&lampRevision!==cityPlan.revision){
+            lampRevision=cityPlan.revision;
+            lampPlan=cityPlan.layout.items.filter(o=>o.t==='lamp').map(o=>{const {head,pole}=cityLampPose(cityPlan,o);return {x:o.x,z:o.z,head,pole};});
+        }
+        const parks=[];
+        for(const part of city?.parts?.live.values()||[])part.root.traverse(o=>{if(o.userData.nightLamps)parks.push(...o.userData.nightLamps);});
+        return parks.length?[...lampPlan,...parks]:lampPlan;
+    }
     // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
     const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,grain,
-        lamps:()=>typeof cityPlan==='undefined'||!cityPlan.layout?[]:cityPlan.layout.items.filter(o=>o.t==='lamp').map(o=>({x:o.x,z:o.z,r:o.r,head:cityLampPose(cityPlan,o).head}))}):null;
+        lamps:streetLamps}):null;
     globalThis.walkWeather=weather;   // для проверки
     const bedPixels=new Uint8Array(width*depth*4);
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
@@ -1284,12 +1298,12 @@ ${paint.bedShader}
             onSurge:({x,z})=>waves.disturb(x,z,elapsed,.17),
             onBite:({x,z,dir})=>{
                 // Импульс по ходу броска, даже если нос прошёл чуть дальше героя.
-                crocKnock.x=Math.cos(dir)*4;crocKnock.z=Math.sin(dir)*4;crocKnock.t=.35;
+                crocKnock.x=Math.cos(dir)*2.4;crocKnock.z=Math.sin(dir)*2.4;crocKnock.t=.28;
                 waves.disturb(x,z,elapsed,.3);
                 flash();
                 globalThis.Wellbeing?.sick('bite',true);
                 person.react?.('open');globalThis.AnimLayers?.emote('sad');
-                try{navigator.vibrate?.(180);}catch{}
+                try{navigator.vibrate?.(45);}catch{}
             }});
     })():null;
     globalThis.walkCrocodile=crocodile;
@@ -1324,10 +1338,12 @@ ${paint.bedShader}
             #include <beginnormal_vertex>
             riverXZ=(modelMatrix*vec4(position,1.)).xz;
             surfaceWind=length(airAt(riverXZ));
-            float elevation=riverWave(riverXZ);
+            // На сухій кромці сітки frontier хвиля має згаснути за 12 см.
+            float rawElevation=riverWave(riverXZ);
+            float elevation=rawElevation*(1.-smoothstep(0.,.12,-riverBed));
             waterColumn=riverBed+elevation;
-            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-elevation)/.13;
-            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-elevation)/.13;
+            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-rawElevation)/.13;
+            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-rawElevation)/.13;
             objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
         `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
         shader.uniforms.sunView=sunView;
@@ -1379,7 +1395,7 @@ ${paint.bedShader}
             float closeWater=1.-smoothstep(9.,28.,length(vViewPosition));
             float lens=min(abs(ripple.z+.37*ripple.x),abs(ripple.y-.43*ripple.x+.06));
             float caustic=(1.-smoothstep(.004,.052,lens))*smoothstep(.05,.29,abs(ripple.z)+abs(ripple.y));
-            float waveDepth=waterColumn+.068*ripple.x+.032*ripple.z;
+            float waveDepth=waterColumn+(.068*ripple.x+.032*ripple.z)*smoothstep(0.,.14,waterColumn);
             float lace=1.-smoothstep(.006,.036,abs(waveDepth-.073));
             float foam=lace*smoothstep(.08,.32,abs(ripple.y)+.12*gust)*closeWater;
             outgoingLight+=vec3(.012,.106,.092)*shallow*sunlit;
@@ -1397,7 +1413,7 @@ ${paint.bedShader}
             onBeforeCompile:WorldWeather.patchIce,customProgramCacheKey:()=>'river-ice'});
     }
     light.applyTerrain(water.material);
-    loadingStep(55,'Завантажуємо ліс…');
+    loadingStep(31,'Завантажуємо ліс…');
     await Promise.all([...groups.keys()].map(async type=>{
         const isTree=type.startsWith('forest_');
         const modelUrl=type+'.mesh'+(isTree?'?v=branches31':type==='wild_rock'?'?v=surface12':'');
@@ -1774,7 +1790,7 @@ ${bedLight('terrainPoint.y')}
 
     const wildlife=createWildlife(world,floor),animals=wildlife.animals;
     if(lost)return;
-    loadingStep(73,'Загружаем персонажа…');window.walkDiagnostics?.mark?.(1);
+    loadingStep(42,'Загружаем персонажа…');window.walkDiagnostics?.mark?.(1);
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
     globalThis.ModelView?.attach(renderer,person);
@@ -1908,7 +1924,17 @@ ${bedLight('terrainPoint.y')}
     const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
     const furniture=createFurniture(THREE,scene,{camera,earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
-        message:t=>{hint.textContent=t;hint.hidden=!t;},reveal:p=>showItem(p)});
+        message:t=>{hint.textContent=t;hint.hidden=!t;},reveal:p=>showItem(p),
+        // Ближайшее свободное место на том же полу и не за стеной. Сидящего и спящего поднимает object-acts.js.
+        stepAside(){
+            if(acts.acting||tractor.driving||ride.riding||city.busy)return;
+            const p=resident.position;
+            for(let r=.3;r<=4;r+=.3)for(let i=0,n=Math.ceil(r*12);i<n;i++){
+                const x=p.x+Math.sin(i/n*Math.PI*2)*r,z=p.z+Math.cos(i/n*Math.PI*2)*r;
+                if(Math.abs(floor(x,z)-p.y)>.4||!collision.free(x,z)||!collision.noWall(p.x,p.z,x,z))continue;
+                stopInput();target=null;motionState.stop();p.set(x,floor(x,z),z);return;
+            }
+        }});
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
     furniture.setFocus(()=>({x:resident.position.x,z:resident.position.z}));
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
@@ -1962,7 +1988,7 @@ ${bedLight('terrainPoint.y')}
         e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();
     },true);
     document.addEventListener('keydown',e=>{
-        if(e.key==='Escape'&&panelOpen()){e.preventDefault();e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();}
+        if(e.key==='Escape'&&panelOpen()&&!document.querySelector('dialog[open]')){e.preventDefault();e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();}
     },true);
     // Wall view, as in a house builder: walls up, cutaway (the walls between the camera
     // and a room are lowered) or all walls down.
@@ -2422,7 +2448,8 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
     const lockers=createLockers({plan:cityPlan,jobs:oddJobs,height:ground,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
-    const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    const services=createServices(THREE,scene,{city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
             busy:()=>garden.enabled||garden.building||tractor.driving||ride.riding||acts.acting||fishing.cast||social.open,
@@ -2463,6 +2490,13 @@ ${bedLight('terrainPoint.y')}
     globalThis.woodShop=woodShop;
     globalThis.walkSpruce=templates.get('forest_spruce');   // ёлка для фотостудии значков
     globalThis.winterFest=winterFest;
+    // Вечером в окнах домов игроков горит свет там, где кто-то есть (home-windows.js).
+    let heroAsleep=false;
+    addEventListener('walk:act',e=>{if(['sleep','nap'].includes(e.detail?.act))heroAsleep=e.detail.phase==='start';});
+    const homeWindows=typeof HomeWindows==='undefined'?null:HomeWindows.create(THREE,{scene,earth,furniture,life:city.windowLife,clock:()=>TownBrain.now(),
+        people:()=>[{x:resident.position.x,y:resident.position.y,z:resident.position.z,asleep:heroAsleep},
+            ...(globalThis.riversidePeople?.()||[]),
+            ...(family?.kids()||[]).filter(k=>Number.isFinite(k.x)&&!k.inside&&!k.away).map(k=>({x:k.x,z:k.z,asleep:k.asleep,small:true}))]});
     const cityTree=typeof createCityTree==='function'?createCityTree(THREE,scene,{spot:{x:69.6,z:-2.9},height:floor,camera,
         spruce:templates.get('forest_spruce'),collision,hero:()=>resident.position,react:(...a)=>person.react(...a)}):null;
     const camp=pine&&weather?createForestCamp(THREE,{scene,ground,texture,oak:templates.get('forest_oak'),
@@ -2548,6 +2582,7 @@ ${bedLight('terrainPoint.y')}
     const moved=(p,x,z)=>Math.abs(p.x-x)>1e-4||Math.abs(p.z-z)>1e-4;
     wildlife.setObstacles({
         traffic:tractor.animalHazard,
+        felled:earth.felled,
         // Где люди живут: 2 — город (улицы, площади, дома), 1 — двор (занятый участок или
         // рядом с фундаментом), 0 — дикая природа. Дикие звери туда не ходят (wildlife.js).
         settled(x,z){
@@ -2568,7 +2603,7 @@ ${bedLight('terrainPoint.y')}
                 const px=k<0?x:x+Math.cos(k*Math.PI/4)*r,pz=k<0?z:z+Math.sin(k*Math.PI/4)*r;
                 if(earth.foundationAt(px,pz))return true;
             }
-            return !collision.free(x,z,r*.8);
+            return !collision.free(x,z,r);
         },
         cross(x0,z0,x1,z1){
             return moved(earth.wallMove(x0,z0,x1,z1),x1,z1)||moved(farm.blockMove(x0,z0,x1,z1),x1,z1)||moved(estate.blockMove(x0,z0,x1,z1),x1,z1);
@@ -2580,17 +2615,10 @@ ${bedLight('terrainPoint.y')}
             return {x:a.x+Math.sin(a.yaw)*h*.15,y:(a.y??floor(a.x,a.z))+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
         }});
     // Кормушка для лесных зверей (wild-feeder.js) и рюкзак: звери, которые доверяют, приходят за угощением.
-    const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
+    const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,collision,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
     wildlife.setPantry(id=>earth.quantity(id));
     // Косули приходят к грядкам без забора (wildlife.js): только с подросшим урожаем.
-    wildlife.setGarden({
-        beds(){
-            const out=[];
-            for(const b of earth.beds.values())if(b.crop&&!b.dead&&b.covered&&earth.growth(b)>=.4&&!farm.fenced(b.x,b.z))out.push({x:b.x,z:b.z,crop:b.crop});
-            return out;
-        },
-        eat:b=>earth.graze(b.x,b.z)
-    });
+    wildlife.setGarden(farmGarden(earth,farm));
     const canvas=renderer.domElement;
     function fieldPoint(e){
         const r=canvas.getBoundingClientRect();
@@ -2731,6 +2759,9 @@ ${bedLight('terrainPoint.y')}
         // Правая и средняя кнопки мыши только крутят камеру, меню у вещей не открывают.
         look={x:e.clientX,y:e.clientY,moved:0,cameraOnly:!!(input.forward||input.right)||e.pointerType==='mouse'&&e.button>0};
         if(garden.enabled&&!camPan){
+            // «Снести комнату» просит убрать мебель: касание самой вещи выбирает её (продать, переставить).
+            const thing=garden.wrecking&&furniture.pick(pointerRay(e).ray);
+            if(thing){look.thing=thing;return;}
             let point=fieldPoint(e);
             const grip=wallGrip(e,point);if(grip){point=grip.point;if(point.grip)look.gripY=grip.y;}
             if(!point||garden.begin(point)===false){look=null;movePlotBadge(e);return;}
@@ -2785,6 +2816,7 @@ ${bedLight('terrainPoint.y')}
             return;
         }
         if(look.dev){look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;cityDev.move(e,fieldPoint(e));return;}
+        if(look.thing)return;
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         if(look.plot){
             if(!garden.selection||garden.selection!==look.selection)return;
@@ -2805,6 +2837,7 @@ ${bedLight('terrainPoint.y')}
     function lookUp(e){
         if(!look)return;
         if(look.cam){look=null;return;}
+        if(look.thing){const {thing,x,y}=look;look=null;if(Math.hypot(e.clientX-x,e.clientY-y)<9){garden.cancel();furniture.select(thing);}return;}
         if(look.flat){look.flat.release();look=null;return;}
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
         if(look.furn){
@@ -3008,7 +3041,7 @@ ${bedLight('terrainPoint.y')}
     // грузятся чуть позже, чтобы не задерживать старт игры.
     const creatureModels=createCreatureModels(THREE,scene,{mobile,camera,prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     setTimeout(()=>['sparrow','pigeon','crow','butterfly'].forEach(k=>creatureModels.load(k)),2500);
-    const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,models:creatureModels,
+    const birds=createBirds(THREE,scene,{ground,riverLevel,waterHeight:waves.height,earth,mobile,treeMeshes,models:creatureModels,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
     globalThis.walkBirds=birds;   // для проверки
     // Альбом находок (album.js): зверь или птица рядом с жителем — картинка стала цветной.
@@ -3055,7 +3088,7 @@ ${bedLight('terrainPoint.y')}
         blocked:(inputOnly=false)=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||(!inputOnly&&!!globalThis.RaceTrack?.hold),
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     // Автодром на «Дальних лугах»: трассы, ворота, светофор, заезд на время и призрак (race-track.js).
-    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{ground,texture,collision,autos,earth,riverLevel,
+    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{tyres:tractor.tyres,ground,texture,collision,autos,earth,riverLevel,
         onFoot(){if(ride.riding&&!ride.boarding.state)ride.dismount('',true);else if(tractor.driving)tractor.onExit?.(tractor.exit());}}):null;
     globalThis.RaceTrack=raceTrack;
     globalThis.walkAutos=autos;   // для проверки
@@ -3662,6 +3695,7 @@ ${bedLight('terrainPoint.y')}
         updateWallView(dt);
         doorContact.begin(onFoot&&!editing&&!body.falling&&!ride.riding,dt);
         furniture.update(dt,resident.position,currentLevel,levels.transition,doorContact);
+        homeWindows?.update(dt);
         doorContact.finish();
         roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.
@@ -3767,16 +3801,25 @@ ${bedLight('terrainPoint.y')}
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
     if(lost)return;
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
-    loadingStep(90,'Готовим картинку…');window.walkDiagnostics?.mark?.(2);
+    loadingStep(52,'Готовим картинку…');window.walkDiagnostics?.mark?.(2);
     camera.updateMatrixWorld();await hd.warm(graphics.mode);window.walkDiagnostics?.mark?.(3);await gpuWarm.now();window.walkDiagnostics?.mark?.(4);
     // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
     // картинки здесь, а не в первом кадре игры (было замирание 6–9 с).
-    await gpuWarm.drawInSteps(p=>loadingStep(90+Math.round(p*9),'Готовим картинку…'));
+    await gpuWarm.drawInSteps(p=>loadingStep(62+Math.round(p*36),'Готовим картинку…'));
     if(lost)return;
     const lastDraw=performance.now();gpuWarm.draw();gpuWarm.report(performance.now()-lastDraw);
     window.walkDiagnostics?.mark?.(5);
     let farOff=false;try{farOff=localStorage.getItem('far-memory')==='off';}catch{}
-    const farMemory=globalThis.farMemory=farOff||typeof createFarMemory!=='function'?null:createFarMemory(THREE,renderer,scene,camera);
+    let travelVeil=null;
+    const farMemory=globalThis.farMemory=farOff||typeof createFarMemory!=='function'?null:createFarMemory(THREE,renderer,scene,camera,{veil:on=>{
+        // Дымка после мгновенного переноса: под кнопками, касаний не ловит.
+        if(!on&&!travelVeil)return;
+        if(!travelVeil){
+            travelVeil=document.createElement('div');travelVeil.id='travel-veil';travelVeil.setAttribute('aria-hidden','true');
+            canvas.after(travelVeil);
+        }
+        travelVeil.classList.toggle('on',on);
+    }});
     globalThis.prepareForScreen=async o=>{await farMemory?.restore(o);return prepareObject(renderer,scene,camera,o);};
     if(lost)return;
     gpuWarm.start();

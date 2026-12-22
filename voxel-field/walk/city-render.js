@@ -16,12 +16,15 @@ function cityGeometry(THREE,parts){
     }
     const pos=new Float32Array(vertices*3),normals=new Float32Array(vertices*3),uv=new Float32Array(vertices*2);
     const order=vertices<65536?new Uint16Array(indices):new Uint32Array(indices);
+    // Окна помнят номер своей комнаты (window-life.js).
+    const life=parts[0].attributes.aLife?new Float32Array(vertices*3):null;
     let base=0,cursor=0;
     for(const part of parts){
         const a=part.attributes,count=a.position.count;
         pos.set(a.position.array,base*3);
         normals.set(a.normal.array,base*3);
         if(a.uv)uv.set(a.uv.array,base*2);
+        if(life&&a.aLife)life.set(a.aLife.array,base*3);
         const src=part.index?.array;
         if(src)for(let i=0;i<src.length;i++)order[cursor++]=base+src[i];
         else for(let i=0;i<count;i++)order[cursor++]=base+i;
@@ -31,6 +34,7 @@ function cityGeometry(THREE,parts){
     g.setAttribute('position',new THREE.BufferAttribute(pos,3));
     g.setAttribute('normal',new THREE.BufferAttribute(normals,3));
     g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+    if(life)g.setAttribute('aLife',new THREE.BufferAttribute(life,3));
     g.setIndex(new THREE.BufferAttribute(order,1));
     g.computeBoundingSphere();
     return g;

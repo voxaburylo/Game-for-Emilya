@@ -1,0 +1,1 @@
+window.__hide=()=>{const g=__g;g.scene.traverse(o=>{if(o.name==='goal-trail'||o.name==='goal-pin'||(o.isGroup&&o.renderOrder===5&&o.parent===g.scene))if(!o.__h){o.__h=1;Object.defineProperty(o,'visible',{get:()=>false,set(){}});}});};

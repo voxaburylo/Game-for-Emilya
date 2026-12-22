@@ -12,13 +12,20 @@ async function make(ground,shapes=[],model='hatchback',extra={}){
         .map(([x,z,front])=>({pivot:{position:{x,y:.31,z}},hub:.31,radius:.31,front}));
     const car={model,x:0,z:0,rot:model==='suv'?Math.PI:0,hw:.85,hd:2.05,v:0,steer:0,slip:0};
     P.attach(car,wheels);
-    const run=(sec,gas,turn=0,each)=>{for(let t=0;t<sec;t+=1/30){P.step(1/30,gas,turn);each?.(car,P.pose());}};
+    // Після 30 додавань 1/30 виходить трохи менше ніж 1, тому лічимо кадри.
+    const run=(sec,gas,turn=0,each)=>{
+        const frames=Math.round(sec*30);
+        for(let i=0;i<frames;i++){P.step(1/30,gas,turn);each?.(car,P.pose());}
+    };
     run(.5,0);
     return {P,car,run};
 }
 test('разгон плавный: за 1 с меньше 18 км/ч, за 5 с больше 40 км/ч',async()=>{
     const m=await make(()=>0);
-    m.run(1,1);assert.ok(m.car.v>1&&m.car.v<5,'1 с: '+m.car.v.toFixed(2));
+    let frames=0;
+    m.run(1,1,0,()=>frames++);
+    assert.equal(frames,30,'Рівно одна секунда при 30 Гц');
+    assert.ok(m.car.v>1&&m.car.v<5,'1 с: '+m.car.v.toFixed(2));
     m.run(4,1);assert.ok(m.car.v>11,'5 с: '+m.car.v.toFixed(2));
 });
 test('на очень крутой горе (45°) хэтчбек сильно буксует и еле ползёт, внедорожник едет',async()=>{
@@ -53,6 +60,13 @@ test('лёгкий занос: на скорости зад уводит, но �
 test('в жидкой грязи машина вязнет',async()=>{
     const m=await make(()=>0,[],'hatchback',{soft:()=>1});
     m.run(6,1);assert.ok(m.car.v<4.5,'v '+m.car.v.toFixed(2));
+});
+test('машина на стоянке у склона не сползает сама, пока её не толкнут',async()=>{
+    // Площадка у «Сельхозтехники» на пригорке: тяжёлая машина за 10 с уезжала на 11 м, хотя к нему не подъезжали.
+    const other={x:8,z:0,rot:Math.PI/2,hw:1,hd:2.43,model:'muscle',mesh:{position:{x:8,y:0,z:0},rotation:{y:Math.PI/2}}};
+    const m=await make(x=>-x*.14,[other]);
+    m.run(10,0);
+    assert.ok(Math.hypot(other.x-8,other.z)<.02,'сползла на '+Math.hypot(other.x-8,other.z).toFixed(2)+' м');
 });
 test('стоящую машину можно толкнуть, удар заметен',async()=>{
     const other={x:0,z:14,rot:0,hw:.85,hd:2.05,model:'hatchback',mesh:{position:{x:0,y:0,z:14},rotation:{y:0}}};

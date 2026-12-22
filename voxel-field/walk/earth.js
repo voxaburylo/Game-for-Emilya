@@ -24,6 +24,14 @@ const pathMaterials=['dirtPath', 'boardPath', 'path', 'gravelPath', 'brickPath']
 const borderMaterials=['logEdge', 'boardEdge', 'wovenEdge', 'edge', 'cutEdge'];
 const wallTools=Object.freeze({stoneWall:'stone',brickWall:'brick',whiteWall:'white-brick',agedWall:'aged-brick',removeWall:null});
 const wallHeight=2.6,wallWidth=.16;
+// Легковые, появившиеся 22.12.2026. Прежняя версия игры (забытая вкладка, кеш, откат сайта) их ключей
+// не знает и при записи участка выбрасывает. Поэтому у них есть второй экземпляр в своей записи:
+// чужую запись riverside.walk.* старая версия не трогает и сама возит на сервер (progress.js).
+const newCarKey=/^offroad-[3-6]$/,newCarStore='riverside.walk.cars.v1';
+const newCars=cars=>Object.fromEntries(Object.entries(cars||{}).filter(([id])=>newCarKey.test(id)));
+function readNewCars(){
+    try{const d=JSON.parse(localStorage.getItem(newCarStore));return d&&typeof d==='object'&&!Array.isArray(d)?newCars(d):{};}catch{return {};}
+}
 // Гараж (garage.js): поломка и тюнинг купленной машины сохраняются вместе с её стоянкой.
 function carTune(c){
     const out={},color=v=>Number.isInteger(v)&&v>=0&&v<=0xffffff;
@@ -50,7 +58,6 @@ function priceRound(n){return n<0?-Math.floor(-n+1e-9):Math.ceil(n-1e-9);}
 // Навыки (skills.js). Без skills.js всё работает как раньше.
 // «Стройка»: скидка до 20% на то, что покупаешь; возврат за снос не меняется.
 function buildPrice(cost){return cost>0?priceRound(cost*(globalThis.Skills?.bonus('build')??1)):cost;}
-function buildXp(cost){if(cost>0)globalThis.Skills?.addXp('build',Math.max(1,Math.round(cost/3)));}
 // «Огород и ферма»: грядки растут до 30% быстрее.
 function cropSeconds(id){return Math.max(1,Math.round(gardenCrops[id].seconds*(globalThis.Skills?.bonus('garden')??1)));}
 // Цена продажи сейчас: живой рынок и товар дня (economy.js) плюс навык «Торговля».
@@ -554,7 +561,7 @@ function forestEarth(world,{district=false,job=null}={}){
             const tyres=tyreHistory?.pack();
             // Деталь на примерке в гараже (garage.js) не сохраняется: на время записи машина как до примерки.
             const back=globalThis.carGarage?.hideTrial?.();
-            let next;try{next=JSON.stringify(tyres?.length?{...state,tyres}:state);}finally{back?.();}
+            let next,spare;try{next=JSON.stringify(tyres?.length?{...state,tyres}:state);if(!job)spare=JSON.stringify(newCars(family.cars));}finally{back?.();}
             try{localStorage.setItem(storage,next);}
             catch(err){
                 // Detailed tread is expendable if this browser is out of space.
@@ -564,6 +571,8 @@ function forestEarth(world,{district=false,job=null}={}){
                 localStorage.setItem(storage,next);
             }
             lastSave=next;
+            // Не поместилась — не страшно: сам участок уже записан, попробуем при следующей записи.
+            if(spare&&spare!=='{}')try{if(localStorage.getItem(newCarStore)!==spare)localStorage.setItem(newCarStore,spare);}catch{}
             if(receipt){family.wallet=receipt;wallet.accept(receipt);}
             job?.publish();return true;
         }catch{return false;}
@@ -572,6 +581,13 @@ function forestEarth(world,{district=false,job=null}={}){
     // An entry may touch several stores at once (a room is foundation, floor and walls);
     // a hook part runs code of its own, such as sliding furniture with a moved wall.
     const undoStack=[],redoStack=[];
+    // Опыт «Стройки» даём один раз: построил → отменил → построил снова раньше качало навык бесплатно (22.12.2026).
+    let undoneCost=0;
+    function buildXp(cost){
+        const fresh=cost-undoneCost;
+        undoneCost=Math.max(0,undoneCost-Math.max(0,cost));
+        if(cost>0&&fresh>0)globalThis.Skills?.addXp('build',Math.max(1,Math.round(fresh/3)));
+    }
     function rememberParts(parts,cost,tool,checks={}){
         undoStack.push({parts,cost,tool,...checks});
         if(undoStack.length>40)undoStack.shift();
@@ -610,6 +626,8 @@ function forestEarth(world,{district=false,job=null}={}){
             // a door or window would lose its wall (a moved wall takes them along instead)
             if(target===walls&&!moves&&edits.some(change=>!change[destination]&&globalThis.wallOpenings?.has(change[0])))
                 return {reason:'Сначала убери дверь или окно с этой стены.'};
+            if(target===walls&&!moves&&buildingChecks.hungOn?.(edits.filter(c=>!c[destination]).map(c=>c[0])))
+                return {reason:'Сначала убери вещь с этой стены.'};
             // Furniture has its own history. A later purchase must not lose
             // its support or become embedded in a rebuilt wall on undo/redo.
             if(!moves&&target===landscape&&buildingChecks.onCells){
@@ -658,6 +676,7 @@ function forestEarth(world,{district=false,job=null}={}){
             return {reason:'Не удалось сохранить изменение.'};
         }
         from.pop();to.push(action);
+        if(cost>0&&tool!=='furniture'&&!tool?.startsWith('decor'))undoneCost=Math.max(0,undoneCost+(redo?-cost:cost));
         if(parts.some(p=>p.target===grades))terrainRevision++;
         revision++;
         return {tool,count:parts.reduce((n,p)=>n+(p.edits?.length||0),0),refund};
@@ -710,6 +729,8 @@ function forestEarth(world,{district=false,job=null}={}){
         return keep&&family.coins>=cost?'Последние ₵ '+keep+' — на инструменты. Не хватает ₵ '+short+'.':'Не хватает ₵ '+short+'.';
     }
     function payBuild(amount){return buildShort(amount)>0?false:pay(amount);}
+    // Сколько монет можно потратить на стройку: без последних 30 ₵ на инструменты.
+    function buildPurse(){return Math.max(0,family.coins-buildKeep());}
     function pay(amount){
         if(!Number.isSafeInteger(amount)||family.coins<amount||!Number.isSafeInteger(family.coins-amount))return false;
         family.coins-=amount;
@@ -1403,7 +1424,8 @@ function forestEarth(world,{district=false,job=null}={}){
     function rut(x,z,d,soft=0,spinYaw){
         // Limit plastic deformation locally. Even repeated traffic cannot
         // cut a deep trench into firm, dry ground.
-        const limit=.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55));
+        // На гоночной грунтовке колея мельче: машина не должна садиться на брюхо.
+        const limit=(.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55)))*(typeof raceDirtAt==='function'&&raceDirtAt(x,z)?.55:1);
         if(!(d>0)||!rutFree(x,z))return 0;
         if(outside(x,z))return wild.press(x,z,d,limit,rutFree);
         const u=(x-left)*2,v=(z-top)*2,c0=Math.floor(u),r0=Math.floor(v),fu=u-c0,fv=v-r0;
@@ -1775,8 +1797,10 @@ function forestEarth(world,{district=false,job=null}={}){
                 edits.push([key,old,material?{x,z,axis,material,deck,paid:true,ceiling:old?.ceiling??base.ceiling,gate:old?.gate}:null]);
             }
         }
+        // Картина, часы или штора на снесённой стене продаются вместе с ней, а не висят в воздухе.
+        const hung=buildingChecks.hungOn?.(edits.filter(([,,wall])=>!wall).map(([key])=>key));
         // New sections cost their full price; a demolished one gives back half.
-        const cost=buildPrice(priceRound(edits.reduce((sum,[,old,wall])=>sum+(wall?wallValue(wall):-refundWall(old)),0)));
+        const cost=buildPrice(priceRound(edits.reduce((sum,[,old,wall])=>sum+(wall?wallValue(wall):-refundWall(old)),0)))-(hung?.back||0);
         if(!preview&&edits.length){
             if(buildShort(cost))return {reason:buildReason(cost),cost};
             for(const [key,,wall] of edits){if(wall)walls.set(key,wall);else walls.delete(key);}
@@ -1786,7 +1810,8 @@ function forestEarth(world,{district=false,job=null}={}){
                 family.coins+=cost;
                 return {reason:'Не удалось сохранить стены.'};
             }
-            rememberBuild(walls,edits,cost,tool);revision++;buildXp(cost);
+            hung?.hook(true);
+            rememberParts(hung?[{target:walls,edits},{hook:hung.hook}]:[{target:walls,edits}],cost,tool);revision++;buildXp(cost);
         }
         const plan={deck,count:edits.length,cost};
         if(preview==='review')plan.changes=edits;
@@ -1846,8 +1871,9 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         if(edits.size&&kind==='cellar'&&(joining!==null||highest-lowest>.15))
             return 'Для погреба нужен отдельный сухой участок с местом под откосы.';
-        if(edits.size&&kind==='balcony'&&(joining===null||joining-highest<1.4))
-            return 'Пристрой балкон к высокой площадке над склоном. Нужен просвет 1,4 м.';
+        // Балкон висит над склоном: у дома земля может быть близко (фундамент не выше 1,2 м), дальше уходит вниз.
+        if(edits.size&&kind==='balcony'&&(joining===null||joining-lowest<1))
+            return 'Пристрой балкон к полу дома там, где земля уходит вниз на 1 м.';
         const deck=joining??(highest+plinth);
         if(highest>deck-.12)return 'Грунт выше края фундамента. Сначала выровняй участок кистью.';
         // no towers: where the ground can't be levelled (trees, stones, paths nearby) a steep
@@ -1998,7 +2024,7 @@ function forestEarth(world,{district=false,job=null}={}){
                 if(Math.abs(f.deck-first.deck)>.01)return {...plan,deck:first.deck,reason:'Фундамент здесь на разной высоте.'};
             }
         }
-        const land=new Map(),level=part==='foundation'?planLevel(x0,x1,z0,z1,style.kind==='cellar'):{edits:[],heightAt:undefined};
+        const land=new Map(),level=part==='foundation'&&style.kind!=='balcony'?planLevel(x0,x1,z0,z1,style.kind==='cellar'):{edits:[],heightAt:undefined};
         const reason=planFoundation(cells,land,foundationFinishes[style.foundation],true,level.heightAt,style.kind);
         if(reason)return {...plan,reason};
         let cost=land.size*landscapePrices[style.foundation];
@@ -2109,6 +2135,20 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         return [...seen.values()];
     }
+    // Есть ли у дома хоть один склон, над которым встанет балкон 2 × 2: иначе картинка в меню закрыта.
+    function balconyFits(){
+        for(const c of landscape.values()){
+            if(c.type!=='foundation'||c.balcony)continue;
+            for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+                if(foundationAt(c.x+dx,c.z+dz)||c.deck-surveyHeight(world,c.x+dx*2.5,c.z+dz*2.5)<.8)continue;
+                for(const side of [0,-1]){
+                    const x=c.x+(dx>0?1:dx<0?-2:side),z=c.z+(dz>0?1:dz<0?-2:side);
+                    if(!planRoom({x,z},{x:x+1,z:z+1},{...roomStyle,kind:'balcony'},'foundation').reason)return true;
+                }
+            }
+        }
+        return false;
+    }
     function planRemoveRoom(x,z){
         const cells=roomCells(Math.round(x),Math.round(z));
         if(!cells)return {count:0,cost:0,reason:'Коснись пола комнаты, которую хочешь снести.'};
@@ -2125,8 +2165,11 @@ function forestEarth(world,{district=false,job=null}={}){
             wallEdits.push([k,w,null]);cost-=refundWall(w);
         }
         if(globalThis.furnitureOnCells?.(cells))return {count:0,cost:0,reason:'Сначала убери мебель из этой комнаты.'};
-        cost=priceRound(cost);
-        return {count:landEdits.length+wallEdits.length,cost,cells:cells.length,parts:[{target:walls,edits:wallEdits},{target:landscape,edits:landEdits}]};
+        const hung=buildingChecks.hungOn?.(wallEdits.map(([key])=>key));
+        cost=priceRound(cost)-(hung?.back||0);
+        const parts=[{target:walls,edits:wallEdits},{target:landscape,edits:landEdits}];
+        if(hung)parts.push({hook:hung.hook});
+        return {count:landEdits.length+wallEdits.length,cost,cells:cells.length,parts};
     }
     function removeRoom(x,z){
         const plan=planRemoveRoom(x,z);
@@ -2226,6 +2269,7 @@ function forestEarth(world,{district=false,job=null}={}){
         const xz=(a,c)=>axis==='x'?{x:a,z:c}:{x:c,z:a};
         const cellAt=(a,c)=>{const p=xz(a,c);return foundationAt(p.x,p.z);};
         const c0=dir>0?line:target,c1=dir>0?target-1:line-1,behind=dir>0?line-1:line;
+        const runKeys=new Set();for(let a=from;a<=to;a++)runKeys.add(runKey(a,line));
         const wallMap=new Map(),land=new Map();
         const setWall=(key,value)=>{if(wallMap.has(key))wallMap.get(key)[2]=value;else wallMap.set(key,[key,walls.get(key)??null,value]);};
         let cost=0;
@@ -2234,6 +2278,9 @@ function forestEarth(world,{district=false,job=null}={}){
             if(!onDeck(walls.get(key),run.deck))return {...plan,reason:'Стена изменилась. Коснись её ещё раз.'};
             setWall(key,null);
         }
+        // Сквозь другую стену не протащить: оставалась пристройка без боковых стен (22.12.2026).
+        for(let a=from;a<=to;a++)for(let l=line+dir;l!==target;l+=dir)
+            if(onDeck(walls.get(runKey(a,l)),run.deck))return {...plan,reason:'Внутри мешает другая стена.'};
         for(let a=from;a<=to;a++){
             const w=walls.get(runKey(a,line)),key=runKey(a,target),p=xz(a,target);
             if(walls.has(key)&&!onDeck(walls.get(key),run.deck))return {...plan,reason:'Здесь стена другого этажа.'};
@@ -2297,8 +2344,14 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         const wallEdits=[...wallMap.values()].filter(([,old,value])=>old!==value);
         const landEdits=[...land.values()];
-        plan.cost=buildPrice(priceRound(cost));plan.count=wallEdits.length+landEdits.length;
+        // Мебель у стены и на её пути едет внутрь комнаты. Не помещается — стену так не сдвинуть.
+        const shift=buildingChecks.planShift?.(run,n,wallEdits,landEdits);
+        if(shift===null)return {...plan,reason:'Сначала убери мебель из этой комнаты.'};
+        plan.shift=shift;
+        const hung=buildingChecks.hungOn?.(wallEdits.filter(([key,,value])=>!value&&!runKeys.has(key)).map(([key])=>key));
+        plan.cost=buildPrice(priceRound(cost))-(hung?.back||0);plan.count=wallEdits.length+landEdits.length;
         plan.parts=[{target:landscape,edits:landEdits},{target:walls,edits:wallEdits}];
+        if(hung)plan.parts.push({hook:hung.hook});
         if(level?.edits.length)plan.parts.unshift({target:grades,edits:level.edits});
         plan.deck=run.deck;
         return plan;
@@ -2307,7 +2360,7 @@ function forestEarth(world,{district=false,job=null}={}){
         const plan=planMove(run,n);
         if(plan.reason||!plan.n)return plan;
         // doors, windows and furniture by the wall travel with it
-        plan.parts.push({hook:forward=>globalThis.shiftFurniture?.(forward?run:{...run,line:run.line+n},forward?n:-n)});
+        if(plan.shift)plan.parts.push({hook:plan.shift});
         return {...plan,...commit(plan.parts,plan.cost,'moveWall')};
     }
     try{
@@ -2323,8 +2376,8 @@ function forestEarth(world,{district=false,job=null}={}){
             projects.set(p.x0+','+p.z0,p);
         }
         family.cars={};
-        for(const [id,c] of Object.entries(data?.family?.cars||{})){
-            if(/^(urban-(west|east)-[0-3]|offroad-[0-2])$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
+        for(const [id,c] of Object.entries({...(job?{}:readNewCars()),...data?.family?.cars})){
+            if(/^(urban-(west|east)-[0-3]|offroad-[0-6])$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
                 Math.max(Math.abs(c.x),Math.abs(c.z))<10000)family.cars[id]={x:c.x,z:c.z,rot:c.rot,...carTune(c)};
         }
         // Тюнинг трактора, JCB и самосвала (garage.js): цвет и обвес.
@@ -2718,7 +2771,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildPurse,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;return save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,balconyFits,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -2911,14 +2964,19 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         cancel();byCorners=!byCorners;updateCornerButton();
         message(byCorners?'Коснись двух противоположных углов участка.':'Протяни от первой клетки до последней.');
     };
-    for(const option of menu.querySelectorAll('button[data-tool]')){
+    const toolLabels=new Map();
+    function labelTools(root=menu){for(const option of root.querySelectorAll('button[data-tool]')){
         const tool=option.dataset.tool,price=landscapePrices[tool]??wallPrices[wallTools[tool]];
         if(price){
             const cost=document.createElement('small');
             cost.textContent='₵ '+price+(Object.hasOwn(wallTools,tool)?' за метр':Object.hasOwn(foundationFinishes,tool)||Object.hasOwn(floorMaterials,tool)?' за м²':'');
             option.append(cost);
         }
-    }
+        if(root!==menu)toolLabels.set(tool,option.querySelector('span').textContent);
+    }}
+    labelTools();
+    // decor.js добавляет свои полы позже: без имени у них пропадала полоска «Отменить» и цена (22.12.2026).
+    globalThis.labelBuildTools=labelTools;
     const pages=Array.from(menu.querySelectorAll('[data-page]'));
     const catalogBack=document.querySelector('#catalog-back'),catalogTitle=document.querySelector('#catalog-title');
     const shopNote=document.querySelector('#tool-shop-note');
@@ -2929,9 +2987,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const buildPageSet=new Set(['rooms','foundations','walls','floors','laminate','marble','sitework']);
     // Pages added later (wallpaper, extra floors) join the build catalog with data-build.
     const buildPages={has:k=>buildPageSet.has(k)||menu.querySelector(`[data-page="${k}"]`)?.dataset.build==='1'};
-    const toolLabels=new Map(Array.from(menu.querySelectorAll('[data-tool]'),button=>
-        [button.dataset.tool,button.querySelector('span').textContent]));
+    for(const button of menu.querySelectorAll('[data-tool]'))toolLabels.set(button.dataset.tool,button.querySelector('span').textContent);
     toolLabels.set('wallImpact','Повреждение стены');
+    toolLabels.set('decorWall','Обои');toolLabels.set('decorFloor','Покрасить пол');toolLabels.set('roof','Крыша');
     toolLabels.set('furniture','Мебель');toolLabels.set('level-land','Выровнять землю');toolLabels.set('moveWall','Сдвиг стены');toolLabels.set('removeWall','Снести стену');
     const yardTools=new Map(Array.from(menu.querySelectorAll('[data-parent="garden"] [data-tool]'),button=>
         [button.dataset.tool,button.closest('[data-page]').dataset.page]));
@@ -3216,14 +3274,14 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             overlay.frame?.(at.a,at.b);
             overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+.35),!!plan.reason);
             overlay.previewWall(plan.reason||openDeck(mode)||mode==='roomFoundation'?null:roomOutline(plan));
-            plotBadge.show(badge,{w:plan.width,d:plan.depth,cost:plan.cost,coins:earth.family.coins,
+            plotBadge.show(badge,{w:plan.width,d:plan.depth,cost:plan.cost,coins:earth.buildPurse(),
                 more:!!plan.reason&&(plan.width<2||plan.depth<2),bad:!!plan.reason,reason:plan.reason,foundation:/фундамент/.test(plan.reason||'')&&!/уже есть|другого этажа/.test(plan.reason)});
             return;
         }
         const plan=tools.includes(mode)?earth.decorate(cells(),mode,true):null;
         if(Object.hasOwn(foundationFinishes,mode))overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+1),!!plan.reason);
         const cost=plan?.cost||null;
-        plotBadge.show(badge,{w:Math.abs(b.x-a.x)+1,d:Math.abs(b.z-a.z)+1,bad:!!plan?.reason,reason:plan?.reason,cost,coins:earth.family.coins});
+        plotBadge.show(badge,{w:Math.abs(b.x-a.x)+1,d:Math.abs(b.z-a.z)+1,bad:!!plan?.reason,reason:plan?.reason,cost,coins:earth.buildPurse()});
     }
     // Ghost walls: the outline of a planned room, or a run of wall at its new place.
     function roomOutline(plan){
@@ -3244,7 +3302,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         roomMove.n=n;roomMove.plan=earth.planMove(run,n);
         const plan=roomMove.plan,box=runBox(run,run.line+n);
         overlay.previewWall(n?{...box,invalid:!!plan.reason}:{...box});
-        plotBadge.show(badge,n?{shift:n,bad:!!plan.reason,reason:plan.reason,cost:plan.cost,coins:earth.family.coins}:{shift:0});
+        plotBadge.show(badge,n?{shift:n,bad:!!plan.reason,reason:plan.reason,cost:plan.cost,coins:earth.buildPurse()}:{shift:0});
     }
     // Arrows in the middle of every straight wall while the «Комната» tool is on.
     function updateHandles(){
@@ -3264,14 +3322,28 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         handles=list;overlay.showHandles?.(list);
     }
     function updateWallLine(p){
-        const a=wallLine.anchor,alongX=a.axis==='x',end=Math.round(alongX?p.x:p.z);
-        if(end===wallLine.end)return;
-        wallLine.end=end;
-        const plan=earth.editWalls(a,end,mode,true,slice),b=wallBounds(a);
+        // Стена идёт туда, куда ведут пальцем. Раньше направление бралось только из первой
+        // точки, и от боковой стены вставала одна секция поперёк (22.12.2026).
+        const s=wallLine.start,dx=Math.abs(p.x-s.x),dz=Math.abs(p.z-s.z),old=wallLine.anchor;
+        const axis=dx>dz?'x':'z',grabbed=mode==='removeWall'&&earth.walls.has(wallKey(old.x,old.z,old.axis));
+        if(axis!==old.axis&&!grabbed&&Math.max(dx,dz)>.6&&Math.max(dx,dz)>1.2*Math.min(dx,dz)){
+            wallLine.anchor=axis==='x'?{x:Math.round(s.x),z:Math.round(s.z+.5),axis,deck:old.deck}:{x:Math.round(s.x+.5),z:Math.round(s.z),axis,deck:old.deck};
+            wallLine.reach=null;
+        }
+        const a=wallLine.anchor,alongX=a.axis==='x',reach=Math.round(alongX?p.x:p.z),first=alongX?a.x:a.z;
+        if(reach===wallLine.reach)return;
+        wallLine.reach=wallLine.end=reach;
+        // Провели чуть дальше дома: ставим до края фундамента, а не отказываем.
+        for(let e=reach;mode!=='removeWall';e-=Math.sign(e-first)){
+            const reason=earth.editWalls(a,e,mode,true,slice).reason;
+            if(!/фундамент/.test(reason||'')){wallLine.end=e;break;}
+            if(e===first)break;
+        }
+        const end=wallLine.end,plan=earth.editWalls(a,end,mode,true,slice),b=wallBounds(a);
         const start=alongX?a.x:a.z,length=Math.abs(end-start)+1;
         if(alongX){b.x=(start+end)/2;b.width=length;}else{b.z=(start+end)/2;b.depth=length;}
         overlay.previewWall({...b,deck:plan.deck??ground(b.x,b.z),invalid:!!plan.reason,remove:mode==='removeWall'});
-        plotBadge.show(badge,{len:length,cost:plan.cost,coins:earth.family.coins,bad:!!plan.reason,reason:plan.reason,foundation:!!plan.reason&&/фундамент/.test(plan.reason)});
+        plotBadge.show(badge,{len:length,cost:plan.cost,coins:earth.buildPurse(),bad:!!plan.reason,reason:plan.reason,foundation:!!plan.reason&&/фундамент/.test(plan.reason)});
     }
     function begin(p){
         if(mode==='walk'||!p)return false;
@@ -3320,7 +3392,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         if(Object.hasOwn(wallTools,mode)){
             cancel();walkTo(null);interruptFishing();
-            wallLine={anchor:{...nearestWallEdge(p),deck:p.y},end:null};
+            wallLine={anchor:{...nearestWallEdge(p),deck:p.y},start:{x:p.x,z:p.z},end:null};
             updateWallLine(p);badge.hidden=false;hint.hidden=true;return true;
         }
         if(mode==='level-land'){
@@ -3418,7 +3490,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         for(const size of [5,4,3])for(const [dx,dz] of [[0,0],[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,-1],[1,-1],[-1,1]]){
             const half=size>>1,x=at.x-half+dx,z=at.z-half+dz,a={x,z},b={x:x+size-1,z:z+size-1};
             const plan=earth.planRoom(a,b,undefined,'foundation');
-            if(!plan.reason&&plan.cost<=earth.family.coins)return {a,b,plan};
+            if(!plan.reason&&!earth.buildShort(plan.cost))return {a,b,plan};
         }
         return null;
     }
@@ -3527,12 +3599,17 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             return;
         }
         // The price is shown before buying. Without enough money the button stays grey.
-        const short=plan.cost-earth.family.coins;
+        const short=plan.cost>0?earth.buildShort(plan.cost):0;
         const removing=['removeWall','clear','unedge','removeRoom','clearFlowers'].includes(mode);
         const caption=drawing()?'Сохранить':plan.replaced?'Заменить':roomMove?'Подвинуть':mode==='clearFlowers'?'Убрать цветы':removing?'Снести':Object.hasOwn(floorMaterials,mode)?'Уложить':Object.hasOwn(wallTools,mode)||Object.hasOwn(foundationFinishes,mode)||drawing()||mode==='room'||mode==='roomFoundation'?'Построить':'Применить';
         pendingBuild=buildQuoteKey(plan);
         quote.textContent=(changed?'Участок изменился. ':'')+extent+' · '+priceText(plan.cost)+
             (plan.replaced?' · замена на '+plan.replaced+' кл.':'')+(short>0?' · не хватает ₵ '+short:'');
+        // Снос: монетка с «+» (вернут) или без (платно) — понятно без чтения.
+        if(removing&&plan.cost&&quote.prepend){
+            const coin=document.createElement('span');coin.innerHTML=plotBadge.view({cost:plan.cost,coins:earth.buildPurse()}).html;
+            coin.setAttribute('aria-hidden','true');quote.prepend(coin,' ');
+        }
         applyBuild.disabled=short>0;
         applyBuild.querySelector('span').textContent=caption;
         review.classList.toggle('remove-review',removing||!!plan.replaced);
@@ -3550,7 +3627,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             runGarden(live);return;
         }
         const live=currentBuildPlan();
-        if(live.reason||!live.count||buildQuoteKey(live)!==pendingBuild||live.cost>earth.family.coins){
+        if(live.reason||!live.count||buildQuoteKey(live)!==pendingBuild||earth.buildShort(live.cost)>0){
             if(selection&&!drawing()&&mode!=='room'&&mode!=='roomFoundation')reviewDecoration(live,true);
             else{cancel();message(live.reason||'Участок изменился. Выбери место заново.');}
             return;
@@ -3656,19 +3733,33 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         else if(change.error)message('Не удалось сохранить изменения.');
         else if(Object.hasOwn(floorMaterials,mode))message(change.count?'Покрытие уложено. Клеток: '+change.count+'.':'На участке уже уложено это покрытие.');
         else if(Object.hasOwn(foundationFinishes,mode))message(change.count?'Готово блоков: '+change.count+'.':'Здесь уже есть фундамент с такой кладкой.');
-        else if(change.count)message('Клеток: '+change.count+' · Потрачено ₵ '+change.cost);
+        else if(change.count)message('Клеток: '+change.count+(change.cost<0?' · вернули ₵ '+(-change.cost):' · Потрачено ₵ '+change.cost));
         else if(change.cost)message('Для участка нужно ₵ '+change.cost+'.');
         else message(borderMaterials.includes(mode)||mode==='unedge'?'Выдели клумбу с цветами.':'На выбранных клетках ничего не изменилось.');
         return;
     }
     function choose(x,z,tool,avoid=null){
         if(globalThis.WorldWeather?.winter&&tool!=='harvest')return false;
-        const digging=tool==='dig',p=position(),harvesting=tool==='harvest';
+        const digging=tool==='dig',harvesting=tool==='harvest';
         const bed=earth.bedAt(x,z);
         if(globalThis.landOwns&&!globalThis.landOwns(x,z))return false;
         if(digging&&(!earth.family.tools.spade||bed||earth.landscapeAt(x,z)||!earth.workable(x,z)))return false;
         if(!digging&&!harvesting&&(!bed||bed.crop||!gardenCrops[tool]))return false;
         if(harvesting&&(!bed?.covered||earth.growth(bed)<1))return false;
+        const surface=ground(x,z),best=careSpot(x,z,digging,avoid);
+        if(best){
+            const {pitch,roll,yaw,stand,floor,angle}=best;
+            const pile={x:x+Math.cos(angle)*.46,z:z-Math.sin(angle)*.46};
+            job={x,z,bed,tool,planted:bed?.planted,retry:!!avoid,kind:digging?'dig':harvesting?'harvest':'plant',crop:harvesting?bed.crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:harvesting?2.85:2.7,
+                started:false,volume:0,pitch,roll,floor,surface,maxDepth:0};
+            job.target=walkTo(stand);job.closest=Infinity;job.stalled=0;
+            hint.hidden=true;return true;
+        }
+        return false;
+    }
+    // Спільний підхід до грядки для посіву, збирання та догляду.
+    function careSpot(x,z,digging=false,avoid=null){
+        const p=position();
         const reachPoint=digging?poses.digImpact.toe:poses.plantRelease.origin;
         const ly=reachPoint[1],approach=Math.atan2(x-p.x,z-p.z);
         const surface=ground(x,z);
@@ -3702,16 +3793,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         // Обычно подходит первая точка. Проверяем, что свободны и ноги, и путь инструмента.
         spots.sort((a,b)=>a.score-b.score);
-        const best=spots.find(({stand})=>!collision||collision.clearReach(stand.x,stand.z,x,z));
-        if(best){
-            const {pitch,roll,yaw,stand,floor,angle}=best;
-            const pile={x:x+Math.cos(angle)*.46,z:z-Math.sin(angle)*.46};
-            job={x,z,bed,tool,planted:bed?.planted,retry:!!avoid,kind:digging?'dig':harvesting?'harvest':'plant',crop:harvesting?bed.crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:harvesting?2.85:2.7,
-                started:false,volume:0,pitch,roll,floor,surface,maxDepth:0};
-            job.target=walkTo(stand);job.closest=Infinity;job.stalled=0;
-            hint.hidden=true;return true;
-        }
-        return false;
+        return spots.find(({stand})=>!collision||collision.clearReach(stand.x,stand.z,x,z));
     }
     function update(dt,level=null){
         if(slice!==level){slice=level;handleRevision=-1;}
@@ -3932,11 +4014,11 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         const plan=gardenAreaPlan(earth,tool,cells);
         if(!plan.items.length||plan.cost>earth.family.coins)return false;
         const acts=globalThis.objectActs;
-        if(acts?.schedule)acts.schedule(queuedGardenLabel(tool)+' · '+plan.items.length,()=>{
+        if(acts?.schedule)return acts.schedule(queuedGardenLabel(tool)+' · '+plan.items.length,()=>{
             const fresh=gardenAreaPlan(earth,tool,plan.items);
             if(fresh.items.length&&fresh.cost<=earth.family.coins)startBatch(fresh,tool);
-        });
-        else startBatch(plan,tool);
+        })!==false;
+        startBatch(plan,tool);
         return true;
     }
     // Клетка, с которой начали выделение огорода (меню грядки). Камера стройки
@@ -3944,7 +4026,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     let areaFocus=null;
     const gardenTools=new Set(['dig','water','harvest','fillBeds']);
     function selectArea(tool,at){
-        if(globalThis.WorldWeather?.winter&&tool!=='fillBeds'){message('❄️ Земля замерзла. Грядки відпочивають до весни.');return;}
+        if(globalThis.WorldWeather?.winter&&tool!=='fillBeds'&&tool!=='harvest'){message('❄️ Земля замерзла. Грядки відпочивають до весни.');return;}
         if(tool==='dig'&&!earth.family.tools.spade)return;
         const required=tool==='dig'?2:gardenCrops[tool]?3:1;
         if(earth.level()<required){message('Доступно с уровня '+required+'.');return;}
@@ -3953,7 +4035,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         areaFocus=at?{x:Math.round(at.x),z:Math.round(at.z)}:null;
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,craft,get crafting(){return !!job?.craft;},runCells,gardenView,useTool,cancelPreview,skipBlocked,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,abort,get handles(){return handles;},get selection(){return awaitingBuild?null:wallLine||roomMove||roomRemoval||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get working(){return !!(job||queue.length||flying);},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,craft,get crafting(){return !!job?.craft;},careSpot,runCells,gardenView,useTool,cancelPreview,skipBlocked,resumeWalk:()=>selectMode('walk'),get wrecking(){return mode==='removeRoom'&&!awaitingBuild;},get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,abort,get handles(){return handles;},get selection(){return awaitingBuild?null:wallLine||roomMove||roomRemoval||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get working(){return !!(job||queue.length||flying);},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

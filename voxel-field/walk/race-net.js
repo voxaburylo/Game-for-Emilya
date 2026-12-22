@@ -100,11 +100,13 @@ function createRaceNet({client,room,id,name,car,feedCar,rivalCar=null,now=()=>Da
         channel.on('broadcast',{event:'start'},({payload:p})=>channel===own&&begin(p));
         channel.on('broadcast',{event:'r'},({payload:p})=>channel===own&&remote(p));
         channel.on('broadcast',{event:'fin'},({payload:p})=>{
+            const was=progress.get(p?.id);
+            // «Пропал со связи» — не навсегда: доехал, значит, финиш настоящий.
             if(channel!==own||state!=='racing'||p?.heat!==heat||p.id===id||!racers.includes(p.id)||
-                progress.get(p.id)?.fin||!Number.isFinite(p.ms)||p.ms<=0)return;
+                was?.fin&&!was.gone||!Number.isFinite(p.ms)||p.ms<=0)return;
             if(!track.laps&&(!Number.isInteger(p.score)||p.score<0||p.score>1e7))return;
-            const r=progress.get(p.id)||{id:p.id};
-            Object.assign(r,{fin:true,ms:Number.isFinite(p.ms)?p.ms:Infinity,score:track.laps?undefined:p.score});
+            const r=was||{id:p.id};
+            Object.assign(r,{fin:true,gone:false,ms:Number.isFinite(p.ms)?p.ms:Infinity,score:track.laps?undefined:p.score});
             progress.set(p.id,r);checkEnd();
         });
         channel.subscribe(status=>{
@@ -152,6 +154,7 @@ function createRaceNet({client,room,id,name,car,feedCar,rivalCar=null,now=()=>Da
         if(p?.heat!==heat||typeof p?.id!=='string'||p.id===id||!racers.includes(p.id))return;
         if(Array.isArray(p.car))feedCar?.(p.id,p.car,p.tune,Number.isFinite(p.t)?p.t:undefined);
         const r=progress.get(p.id);
+        if(r?.gone)Object.assign(r,{fin:false,gone:false,ms:undefined});   // связь вернулась
         if(r&&Array.isArray(p.p)&&p.p.length===3&&p.p.every(Number.isInteger)&&!r.fin){
             if(!track.laps&&Number.isInteger(p.s)&&p.s>=0&&p.s<=1e7)r.score=p.s;
             r.lap=Math.max(0,Math.min(99,p.p[0]));r.gate=Math.max(0,Math.min(999,p.p[1]));r.frac=Math.max(0,Math.min(1,p.p[2]/1000));r.seen=now();
@@ -183,7 +186,7 @@ function createRaceNet({client,room,id,name,car,feedCar,rivalCar=null,now=()=>Da
             // Гонщик пропал (вкладку закрыли) — без него.
             for(const pid of racers){
                 const r=progress.get(pid);
-                if(pid!==id&&r&&!r.fin&&t-(r.seen||startAt)>6000)Object.assign(r,{fin:true,ms:Infinity,gone:true});
+                if(pid!==id&&r&&!r.fin&&t-(r.seen||startAt)>15000)Object.assign(r,{fin:true,ms:Infinity,gone:true});
             }
             checkEnd();
             if(state!=='racing')return;
@@ -201,6 +204,8 @@ function createRaceNet({client,room,id,name,car,feedCar,rivalCar=null,now=()=>Da
         // Уехал со старта, гонки нет — отключаемся от канала.
         if(state==='lobby'&&track?.start){
             const s=car?.();
+            // Пересаживается в прокатную: пару секунд машины ещё нет.
+            if(!s&&t-entered<5000)return;
             if(!s||Math.hypot(s.x-track.start.x,s.z-track.start.z)>raceLeave)close();
         }
     }
