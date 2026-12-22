@@ -47,17 +47,24 @@ const emptyInstances=(function(){
         dispose(){all.delete(this);return super.dispose();}
     }
     Tracked.__tracked=true;THREE.InstancedMesh=Tracked;
-    const hidden=[];
+    const hidden=[];let frames=0;
     return {
         all,
         watch(scene){
             const before=scene.onBeforeRender,after=scene.onAfterRender;
             scene.onBeforeRender=function(...a){
                 before.apply(this,a);
+                // Снятые со сцены забываем (иначе память копится); вернувшиеся просто рисуются как раньше.
+                // Смотрим до самого верха: у кудрей ушедшего продавца родитель — его же
+                // голова, и весь человек оставался в памяти после каждого визита в магазин.
+                const check=++frames%60===0;
                 for(const m of all){
-                    // Снятые со сцены забываем (иначе память копится); вернувшиеся просто рисуются как раньше.
-                    if(!m.parent){if(++m.userData.__orphan>600)all.delete(m);continue;}
-                    m.userData.__orphan=0;
+                    if(check){
+                        let top=m;while(top.parent)top=top.parent;
+                        if(top===scene)m.userData.__orphan=0;
+                        else if(++m.userData.__orphan>=10){all.delete(m);continue;}
+                    }
+                    if(!m.parent)continue;
                     if(m.count===0&&m.visible){m.visible=false;hidden.push(m);}
                 }
             };

@@ -96,3 +96,22 @@ test('A work vest shares the shapes of the clothes under it',async()=>{
         remove();
     }finally{c.document.createElement=make;}
 });
+
+test('Curls of a person who left do not keep that person in memory',()=>{
+    const box=vm.createContext({THREE:{...T},console,performance,setTimeout});
+    vm.runInContext('var self=this,globalThis=this;'+read('gpu-warm.js')+'\nthis.pack=emptyInstances;',box);
+    const {pack}=box,Mesh=box.THREE.InstancedMesh,scene=new T.Scene();
+    const curls=()=>{const body=new T.Group(),head=new T.Group(),m=new Mesh(new T.BoxGeometry(),new T.MeshBasicMaterial(),30);
+        body.add(head);head.add(m);return {body,m};};
+    const gone=curls(),here=curls();
+    pack.watch(scene);scene.add(gone.body,here.body);
+    const frames=n=>{while(n--){scene.onBeforeRender();scene.onAfterRender();}};
+    frames(700);assert.ok(pack.all.has(gone.m)&&pack.all.has(here.m));
+    gone.body.removeFromParent();
+    frames(300);assert.ok(pack.all.has(gone.m),'a short absence is fine');
+    frames(400);
+    assert.ok(!pack.all.has(gone.m),'the person who left is forgotten');
+    assert.ok(pack.all.has(here.m));
+    here.m.count=0;scene.onBeforeRender();assert.equal(here.m.visible,false);
+    scene.onAfterRender();assert.equal(here.m.visible,true);
+});
