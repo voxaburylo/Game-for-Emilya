@@ -89,7 +89,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
     world.addContactMaterial(new C.ContactMaterial(slick,metal,{friction:.06/60,restitution:.05}));
     world.defaultContactMaterial.restitution=.05;
     let stuck=0,pushing=0,anchor=null,field=null,walls=[],wallKey='',wallClock=0,car=null,vehicle=null,chassis=null,info=null,last=null;
-    const tmp=new C.Vec3(),fw=new C.Vec3();
+    const tmp=new C.Vec3(),fw=new C.Vec3(),LAND=2;   // LAND — слой земли в столкновениях
 
     // Земля — кусок карты высот 32 × 32 м с шагом 0,5 м вокруг машины, переносится следом.
     function makeField(x,z){
@@ -108,7 +108,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             }
             data.push(row);
         }
-        const body=new C.Body({mass:0});
+        const body=new C.Body({mass:0,collisionFilterGroup:LAND});
         body.addShape(new C.Heightfield(data,{elementSize:es}));
         body.quaternion.setFromEuler(-Math.PI/2,0,0);
         body.position.set(x0,0,z0+L);
@@ -151,7 +151,8 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
     // Стоящая машина: тяжёлый ящик на ручнике. Сдвинуть можно, но она быстро встаёт.
     const parked=new Map();
     function addParked(s){
-        const b=new C.Body({mass:carMass[s.model]||1200,linearDamping:.9,angularDamping:.9});
+        // Земли не касается: высоту ставит pushCars, а на склоне ящик сам сползал вниз на десяток метров.
+        const b=new C.Body({mass:carMass[s.model]||1200,linearDamping:.9,angularDamping:.9,collisionFilterMask:~LAND});
         b.addShape(new C.Box(new C.Vec3(s.hw,.55,s.hd)));
         b.linearFactor.set(1,0,1);b.angularFactor.set(0,1,0);
         b.position.set(s.x,ground(s.x,s.z)+.85,s.z);
