@@ -475,7 +475,8 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
                 addXp(q.subject,xp);
                 data.player.grades.push({s:q.subject,g,t:Date.now()});data.player.grades=data.player.grades.slice(-40);
                 data.player.next[q.subject]=Date.now()+LESSON_COOLDOWN;
-                gain=`<div class="sc-gain">${S.skills.map(id=>`<img src="${globalThis.Skills?.art?.(id)||'../ui/toys/skills.webp'}" alt="">`).join('')}<span>+${xp}</span></div>`;
+                // У «Торговли» значок — монеты, а «монеты +30» ребёнок понял бы как деньги.
+                gain=`<div class="sc-gain">${S.skills.map(id=>`<img src="${id!=='trade'&&globalThis.Skills?.art?.(id)||'../ui/toys/skills.webp'}" alt="">`).join('')}<span>+${xp}</span></div>`;
                 globalThis.Mood?.happen?.('lesson');
             }
             if(g>=4)fire('riverside:joy',{kind:'school',text:g===5?'Всё правильно!':'Хорошо поучился!'});
