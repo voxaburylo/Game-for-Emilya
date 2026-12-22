@@ -575,3 +575,4 @@ const AnimLayers=(()=>{
         // Сначала настоящее движение (если есть клип), иначе лёгкий наклон корпуса.
         emote(kind){if(!hero||hero.sleeping)return;if(hero.riding||!hero.gesture?.(kind))hero.emote(kind);}};
 })();
+globalThis.AnimLayers=AnimLayers;   // город и стройка зовут смех через globalThis
