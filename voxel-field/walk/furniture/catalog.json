@@ -167,5 +167,8 @@
 {"id":"brass_vase_02","cat":"Декор","name":"Латунная ваза","n":165,"type":"Декор","rooms":["Декор"],"order":1270,"market":true},
 {"id":"wooden_lantern_01","cat":"Декор","name":"Деревянный фонарь","n":166,"type":"Декор","rooms":["Декор"],"order":1280,"market":true},
 {"id":"tea_set_01","cat":"Декор","name":"Чайный сервиз","n":167,"type":"Декор","rooms":["Декор"],"order":1290,"market":true},
-{"id":"potted_plant_04","cat":"Декор","name":"Цветок в горшке","n":168,"type":"Декор","rooms":["Декор"],"order":1300,"market":true}
+{"id":"potted_plant_04","cat":"Декор","name":"Цветок в горшке","n":168,"type":"Декор","rooms":["Декор"],"order":1300,"market":true},
+{"id":"bouquet_tulips","cat":"Декор","name":"Букет тюльпанов","n":169,"type":"Декор","rooms":["Декор"],"order":1310,"shop":true},
+{"id":"bouquet_spring","cat":"Декор","name":"Весенний букет","n":170,"type":"Декор","rooms":["Декор"],"order":1320,"shop":true},
+{"id":"bouquet_field","cat":"Декор","name":"Букет нарциссов","n":171,"type":"Декор","rooms":["Декор"],"order":1330,"shop":true}
 ]

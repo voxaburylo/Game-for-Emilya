@@ -46,6 +46,7 @@ Object.assign(window.trip,{
         const sun=new THREE.DirectionalLight(0xfff4e2,2.4);sun.position.set(-2,3,3);S.add(sun);
         const cam=new THREE.PerspectiveCamera(24,1,.01,50),out={};
         const D=createCityDetails(THREE,{shared:new Set(),mobile:false}),wait=ms=>new Promise(r=>setTimeout(r,ms));
+        await BizRooms.goods.load();S.add(BizRooms.thing(THREE,'fishGold',.001));await wait(1500);R.render(S,cam);S.clear();S.add(new THREE.HemisphereLight(0xffffff,0xb9a78c,2.1),sun);   // первый снимок ждал картинку и выходил пустым
         const shot=async(name,g,{dir=[.55,.55,1],pad=1.12,box=null,delay=120}={})=>{
             S.add(g);await wait(delay);g.updateMatrixWorld(true);
             const b=box||new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3()),r=b.getSize(new THREE.Vector3()).length()/2*pad;
@@ -59,9 +60,11 @@ Object.assign(window.trip,{
         for(const k of ['strawberry','lemon','cherry','candles'])await shot('cake-'+k,cake('vanilla','white',k));
         for(const k of ['red','blue','green'])await shot('box-'+k,group(g=>BizRooms.box(THREE,D,g,k)));
         for(const k of ['gold','white','pink'])await shot('bow-'+k,group(g=>BizRooms.box(THREE,D,g,k==='gold'?'blue':'red',k)));
-        for(const [k,mix] of [['tulipRed',['tulipRed']],['tulipYellow',['tulipYellow','tulipPink','tulip']],['narcissus',['narcissus','anemone2']]])
-            await shot('bouquet-'+k,group(g=>{for(let i=0;i<9;i++){const a=i*2.4,r=.022*Math.sqrt(i),f=BizRooms.thing(THREE,mix[i%mix.length],.46);
-                f.position.set(Math.cos(a)*r,0,Math.sin(a)*r);f.rotation.set(Math.sin(a)*r*5,a,-Math.cos(a)*r*5,'YXZ');g.add(f);}BizRooms.wrap(D,g);}),{dir:[.3,.35,1],delay:2500});
+        // Букеты — та же вещь, что потом стоит дома (tools/bouquets.mjs).
+        for(const [k,id] of Object.entries(BizStreet.bouquets)){
+            const {scene:m}=await new Promise((r,j)=>{const L=new THREE.GLTFLoader();L.setMeshoptDecoder?.(globalThis.MeshoptDecoder);L.load('furniture/'+id+'/'+id+'.glb',r,undefined,j);});
+            await shot('bouquet-'+k,m,{dir:[.3,.35,1],delay:900});
+        }
         await shot('feed-fish',BizRooms.thing(THREE,'fishGold',.1),{dir:[1,.3,.15]});
         await shot('feed-bone',group(g=>{const b=D.batch(),s=new THREE.SphereGeometry(1,20,14);b.can(0xf3e6c8,0,0,0,.03,.2,.03,0,0,Math.PI/2);
             for(const x of [-1,1])for(const y of [-1,1])b.add(s,0xf3e6c8,x*.11,y*.026,0,.038,.036,.034);b.finish(g);g.rotation.z=.5;}),{dir:[.1,.3,1]});
@@ -75,6 +78,11 @@ Object.assign(window.trip,{
             if(tint)m.traverse(o=>o.isMesh&&o.material.color.set(tint));
             const mix=new THREE.AnimationMixer(m);mix.clipAction(animations[0]).play();mix.update(.4);m.updateMatrixWorld(true);m.traverse(o=>o.skeleton?.update());
             await shot('pet-'+id,m,{dir,pad:.8,box:new THREE.Box3().setFromObject(m,true),delay:500});
+        }
+        for(const [id,file] of [['cat','pet-cat'],['dog','pet-dog']]){
+            const {scene:m,animations}=await new Promise((r,j)=>{const L=new THREE.GLTFLoader();L.setMeshoptDecoder?.(globalThis.MeshoptDecoder);L.load('models/'+file+'.glb',r,undefined,j);});
+            const mix=new THREE.AnimationMixer(m);mix.clipAction(animations.find(a=>/idle|stand/i.test(a.name))||animations[0]).play();mix.update(.4);m.updateMatrixWorld(true);m.traverse(o=>o.skeleton?.update());
+            await shot('friend-'+id,m,{dir:[.6,.3,1],pad:.8,box:new THREE.Box3().setFromObject(m,true),delay:900});
         }
         await shot('pet-fish',BizRooms.thing(THREE,'fishBlue',.1),{dir:[1,.3,.15]});
         // Причёски: одна голова, восемь стрижек, шесть красок.
