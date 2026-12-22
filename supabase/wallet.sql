@@ -155,7 +155,8 @@ begin
   if w.piggy_day is not null and v_piggy > 0 then
     days := least(3, greatest(0, today - w.piggy_day));
     for i in 1..days loop
-      g := floor(least(v_piggy, 2000) * 0.03);
+      -- Не меньше ₵ 1 в день: и маленькая копилка должна расти.
+      g := greatest(1, floor(least(v_piggy, 2000) * 0.03));
       v_piggy := v_piggy + g; grew := grew + g;
     end loop;
   end if;

@@ -374,7 +374,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     };
     function updateJob(){
         const active=family.workStart!==null,count=earth.workProgress(),total=gardenContract.cells;
-        find('job-progress').textContent=active?'Вскопано '+count+' из '+total+' · ₵ '+gardenContract.pay:'Вскопать '+total+' новые клетки · ₵ '+gardenContract.pay;
+        find('job-progress').textContent=active?'🪏 / 🥕 '+count+' из '+total+' · ₵ '+gardenContract.pay:'Вскопай или собери урожай: '+total+' · ₵ '+gardenContract.pay;
         jobButton.disabled=active&&count<total;
         jobButton.textContent=active?(count===total?'Получить оплату':'Заказ в работе'):'Взять заказ';
     }
