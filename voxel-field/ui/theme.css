@@ -233,6 +233,8 @@ body:has(dialog.resident-choice[open],.face-editor[open]) #pad{display:none}
 html body #roof-view{right:var(--hud-right)!important;top:calc(var(--hud-top) + 58px)!important;min-width:var(--hud-col);justify-content:center;white-space:nowrap}
 html body #wall-view{right:var(--hud-right)!important;top:calc(var(--hud-top) + 108px)!important;min-width:var(--hud-col);justify-content:center;white-space:nowrap}
 html body #build-camera{right:var(--hud-right)!important;top:calc(var(--hud-top) + 158px)!important;width:var(--hud-col)!important}
+/* Телефон: кнопки камеры стройки одним рядом под верхней строкой, дом под ними не прячется */
+@media(max-width:480px){html body #build-camera{left:var(--hud-right)!important;top:calc(var(--hud-top) + 64px)!important;width:auto!important}}
 /* окошко «Крыша»: слева от столбика, чтобы не закрывать кнопки */
 html body #roof-panel{right:calc(var(--hud-right) + var(--hud-col) + 8px)!important;top:calc(var(--hud-top) + 58px)!important;max-height:calc(100dvh - 80px);overflow:auto}
 /* меню ☰ на низком экране (телефон лёжа) прокручивается — нижние пункты не уходят за край */
