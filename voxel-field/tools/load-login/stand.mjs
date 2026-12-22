@@ -1,9 +1,9 @@
 // Стенд входа и сохранений: настоящая игра и библиотека supabase, а сервер подменён здесь же.
 // В сеть не уходит ничего: адрес базы отвечает подмена, остальные внешние адреса закрыты.
 // Запуск: node voxel-field/tools/load-login/stand.mjs <сценарий> [секунд]
-//   traffic — что клиент просит при входе и по таймерам (число запросов и байт);
+//   traffic — что клиент просит при входе и по таймерам (число запросов и байт); HTTPS=1 — вместе с чёрным ящиком;
 //   checks  — вход при 429, протухший вход при 429, обрыв связи, закрытие игры.
-import {createRequire} from 'node:module';import http from 'node:http';import fs from 'node:fs';import path from 'node:path';
+import {createRequire} from 'node:module';import http from 'node:http';import https from 'node:https';import {execFileSync} from 'node:child_process';import fs from 'node:fs';import path from 'node:path';
 const require=createRequire('/opt/node22/lib/node_modules/');
 const {chromium}=require('playwright');
 const ROOT=process.env.STAND_ROOT||path.resolve(import.meta.dirname,'../..'),PORT=+process.env.STAND_PORT||8133;
@@ -60,11 +60,30 @@ export function backend(){
     };
     return db;
 }
-export async function game(db,{https=false,phone=true,store={}}={}){
-    const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox']});
+// Настоящий сетевой сервер вместо перехвата: только так видно, что доходит после закрытия вкладки.
+// Адрес базы браузер находит на этом компьютере, остальные имена не находит вовсе.
+function localDb(db){
+    const dir=fs.mkdtempSync('/tmp/stand-');
+    execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-keyout',dir+'/k','-out',dir+'/c','-days','2','-subj','/CN='+DB],{stdio:'ignore'});
+    // Ответ через 150 мс, как по мобильной сети: без задержки закрытая вкладка успевает отправить всё.
+    const s=https.createServer({key:fs.readFileSync(dir+'/k'),cert:fs.readFileSync(dir+'/c')},(q,r)=>setTimeout(()=>{
+        const cors={'access-control-allow-origin':'*','access-control-allow-headers':q.headers['access-control-request-headers']||'*','access-control-allow-methods':'*','access-control-max-age':'3600','access-control-expose-headers':'*'};
+        if(q.method==='OPTIONS'){db.pre=(db.pre||[]).concat(q.url.split('/').pop());r.writeHead(204,cors);return r.end();}
+        let body='';q.setEncoding('utf8');q.on('data',x=>body+=x).on('end',()=>{
+            const a=db.answer(q.method,'https://'+DB+q.url,body,q.headers);
+            if(!a)return q.socket.destroy();
+            r.writeHead(a.status,{...cors,'content-type':'application/json'});r.end(a.text);
+        });
+    },150)).listen(PORT+1000);
+    return ()=>{s.close();s.closeAllConnections();fs.rmSync(dir,{recursive:true});};
+}
+export async function game(db,{https:secure=false,phone=true,store={},real=false}={}){
+    const closeDb=real?localDb(db):()=>{};
+    const browser=await chromium.launch({executablePath:'/usr/bin/google-chrome',args:['--use-angle=swiftshader','--enable-unsafe-swiftshader','--no-sandbox',
+        ...(real?['--no-proxy-server','--ignore-certificate-errors',`--host-resolver-rules=MAP ${DB}:443 127.0.0.1:${PORT+1000}, MAP * ~NOTFOUND , EXCLUDE localhost, EXCLUDE 127.0.0.1`]:[])]});
     const ctx=await browser.newContext(phone?{viewport:{width:800,height:390},isMobile:true,hasTouch:true,serviceWorkers:'block'}:{serviceWorkers:'block',viewport:{width:1920,height:1080}});
-    const origin=https?'https://game.test':'http://localhost:'+PORT,cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*','access-control-expose-headers':'*'};
-    await ctx.route(()=>true,async r=>{
+    const origin=secure?'https://game.test':'http://localhost:'+PORT,cors={'access-control-allow-origin':'*','access-control-allow-headers':'*','access-control-allow-methods':'*','access-control-expose-headers':'*'};
+    if(!real)await ctx.route(()=>true,async r=>{
         const q=r.request(),u=new URL(q.url());
         if(u.hostname==='localhost')return r.continue();
         if(u.hostname==='game.test'){
@@ -86,8 +105,11 @@ export async function game(db,{https=false,phone=true,store={}}={}){
         if(event==='phx_join')db.join?.(topic,ws);
     }));
     await ctx.addInitScript(s=>{for(const [k,v] of Object.entries(s))if(localStorage.getItem(k)===null)localStorage.setItem(k,v);},store);
+    // Участок с монетами наружу: __earth.family.coins.
+    await ctx.addInitScript(()=>{let w;Object.defineProperty(window,'Wallet',{configurable:true,get:()=>w,set(v){const a=v.attach;v.attach=function(e){window.__earth=e;return a.call(this,e);};w=v;}});});
     const page=await ctx.newPage();page.errors=[];page.on('pageerror',e=>page.errors.push(e.message.slice(0,160)));
     await page.goto(origin+'/walk/');
+    browser.on('disconnected',closeDb);
     return {browser,ctx,page,origin};
 }
 export const signed=(life=3600)=>({'riverside.account':JSON.stringify(session(life)),'riverside.nick':'Лисичка'});
@@ -104,13 +126,14 @@ export function table(log,from=0,to=Infinity){
 if(process.argv[1]===import.meta.filename){
     const [,,what='traffic',secs='150']=process.argv,server=await serve();
     if(what==='traffic'){
-        const db=backend();db.ws=[];const t0=Date.now(),{browser,page}=await game(db,{store:signed(),https:process.env.HTTPS==='1'});
+        const db=backend();db.ws=[];const t0=Date.now(),{browser,page}=await game(db,{store:{...signed(),...(process.env.HTTPS==='1'?{'walk.perf.send.v1':'yes'}:{})},https:process.env.HTTPS==='1'});
         await play(page);console.log('в игре через',Math.round((Date.now()-t0)/1000),'с');const t1=Date.now()+8000;await wait(8000);
         console.log('ВХОД');console.table(table(db.log,0,t1));
         await wait(+secs*1000);console.log('ЗА',secs,'с ИГРЫ');console.table(table(db.log,t1));
         console.log('каналы',[...new Set(db.ws.filter(x=>x.event==='phx_join').map(x=>x.topic))]);
         console.log('прогресс на сервере, байт',JSON.stringify(db.progress).length,'отправки',db.log.filter(x=>x.name==='progress_save').map(x=>x.up).join(' '));
+        if(db.perf.length){console.log('чёрный ящик, байт',db.perf.map(x=>JSON.stringify(x.data).length).join(' '));fs.writeFileSync('/tmp/load-login-perf.json',JSON.stringify(db.perf));}
         console.log('ошибки страницы',page.errors);await browser.close();
-    }else await (await import('./checks.mjs')).run({backend,game,play,signed,session,wait});
+    }else await (await import('./checks.mjs')).run({backend,game,play,signed,session,wait},process.argv[3]);
     server.close();process.exit(0);
 }
