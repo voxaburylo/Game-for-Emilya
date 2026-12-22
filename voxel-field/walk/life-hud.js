@@ -486,7 +486,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(Object.hasOwn(handTools,id)){
             action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
         }
-        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
+        if(id==='log'){
+            action('Сделать мебель',()=>{hidePantry();globalThis.woodShop?.open();},true,!globalThis.woodShop);
+            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(earth.nutrition(id)>0){
             const gain=Math.min(100-visibleSatiety,earth.nutrition(id));

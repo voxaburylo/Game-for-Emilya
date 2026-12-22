@@ -99,7 +99,7 @@ function createFestTree(THREE,spruce,{scale=.6,more=1,trunk=0}={}){
     }
     const ball=new THREE.SphereGeometry(.115/Math.sqrt(more),18,14);
     const toys=[0xb5182a,0xd9a23a,0x1f5fa8,0xb5182a,0xc9ced6].map(c=>mat(c,.22,{metalness:.35}));
-    let glow=null;
+    let glow=null;const hung=[];
     function halo(){
         if(glow)return glow;
         const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),r=g.createRadialGradient(32,32,1,32,32,32);
@@ -107,9 +107,12 @@ function createFestTree(THREE,spruce,{scale=.6,more=1,trunk=0}={}){
         return glow=new THREE.CanvasTexture(c);
     }
     function part(step,fresh){
-        const add=o=>{root.add(o);fresh?.(o);};
+        const add=o=>{root.add(o);if(typeof fresh==='function')fresh(o);};
         const hang=(y,n,shift)=>{n=Math.round(n*more);for(let i=0;i<n;i++){
             const p=reach(y,shift+i*Math.PI*2/n);if(!p)continue;
+            // Two balls on the tip of one branch would shine through each other.
+            if(hung.some(q=>Math.hypot(q[0]-p[0],q[1]-p[1],q[2]-p[2])<.12))continue;
+            hung.push(p);
             const m=new THREE.Mesh(ball,toys[(i+step)%toys.length]);m.castShadow=true;m.position.set(...p);add(m);}};
         if(step===1){hang(3.05,9,.35);hang(3.7,8,.1);hang(4.4,7,.5);}
         if(step===2){hang(5.1,7,.2);hang(5.8,6,.7);}
@@ -329,7 +332,7 @@ function createWinterFest(THREE,scene,{ground,riverbed,riverLevel,limit=Infinity
         tree=createFestTree(THREE,spruce);
         tree.group.position.set(treeSpot.x,ground(treeSpot.x,treeSpot.z),treeSpot.z);tree.group.rotation.y=toward(treeSpot);root.add(tree.group);
     }
-    const treePart=(step,fresh)=>tree?.part(step,fresh&&grow);
+    const treePart=(step,fresh)=>tree?.part(step,fresh?grow:undefined);
 
     // ---------- лунка ----------
     const fish=new THREE.Mesh(new THREE.PlaneGeometry(.62,.62),new THREE.MeshBasicMaterial({transparent:true,alphaTest:.3,side:THREE.DoubleSide}));
