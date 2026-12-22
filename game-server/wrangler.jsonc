@@ -1,0 +1,21 @@
+{
+  "name": "riverside-live",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "durable_objects": {
+    "bindings": [
+      { "name": "Lobby", "class_name": "Lobby" },
+      { "name": "Copy", "class_name": "Copy" }
+    ]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Lobby", "Copy"] }],
+  "vars": {
+    // Проект Supabase и его открытый ключ (тот же, что в игре, это не секрет): проверка входа.
+    "SUPABASE_URL": "https://wvbqkedzsijveyhuldqp.supabase.co",
+    "SUPABASE_KEY": "sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn",
+    // С каких адресов можно подключаться, через запятую. Пусто — с любых.
+    "ORIGINS": ""
+  },
+  "observability": { "enabled": true, "head_sampling_rate": 0.05 }
+}

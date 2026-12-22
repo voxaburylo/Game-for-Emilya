@@ -1,0 +1,19 @@
+{
+  "name": "riverside-live",
+  "private": true,
+  "type": "module",
+  "description": "Игровой сервер: кто рядом (копии города до 16 человек)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/server.test.mjs",
+    "load": "node test/load.mjs"
+  },
+  "dependencies": {
+    "jose": "6.3.1",
+    "partyserver": "0.5.10"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

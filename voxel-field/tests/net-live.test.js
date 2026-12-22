@@ -200,6 +200,8 @@ test('Свой сервер: копию назначает он, позиции 
     assert.equal(live.name,'live:city:4');assert.equal(live.count,2);assert.equal(live.period(1),120);
     s.onmessage({data:JSON.stringify({e:'tick',d:[{id:'x',x:1,z:2,yaw:0,look:null},{id:'me',x:0,z:0,yaw:0}]})});
     assert.deepEqual(got.map(m=>m.id),['x']);
+    s.onmessage({data:JSON.stringify({e:'tick',d:[{id:'x',x:5,ride:[1,1,0,0]},{id:'x',ride:null}]})});
+    assert.equal(got[1].z,2);assert.ok(got[1].ride);assert.ok(!('look' in got[1])&&!('ride' in got[2])&&got[2].x===5);
     s.onclose();await run(8000);
     assert.equal(live.name,'live:city:4','соседи по копии остаются вместе');assert.ok(live.ready);assert.equal(sockets.length,1);
 });

@@ -93,7 +93,7 @@ function serverRooms({url,client,id,hood,later,friends=()=>[],Socket=globalThis.
         try{token=(await client?.auth?.getSession?.())?.data?.session?.access_token||'';}catch{}
         const q=new URLSearchParams({zone:zone==='city'?'city':'home:'+hood,id,key,want:want||'',friends:friends().slice(0,60).join()});
         return new Promise(done=>{
-            let ws,over=false;
+            let ws,over=false;const full=new Map();   // pid -> последняя позиция целиком
             const room={zone,copy:0,name:'',members:new Map(),seated:true,ready:false,closed:false,server:true};
             const answer=ok=>{if(over)return;over=true;if(!ok)room.close();done(ok?room:null);};
             room.sit=()=>{};
@@ -105,13 +105,19 @@ function serverRooms({url,client,id,hood,later,friends=()=>[],Socket=globalThis.
             ws.onmessage=({data})=>{
                 if(room.closed)return;
                 let m;try{m=JSON.parse(data);}catch{return;}
-                if(m.e==='tick')for(const p of m.d||[]){if(p?.id!==id)on.message(room,'pos',p);}
+                if(m.e==='tick')for(const d of m.d||[]){
+                    // Приходят только изменившиеся поля; null — поля больше нет. Внешность — только когда прислали.
+                    if(!d||typeof d.id!=='string'||d.id===id)continue;
+                    const {look,...rest}=d,p={...full.get(d.id),...rest};
+                    for(const k in p)if(p[k]===null)delete p[k];
+                    full.set(d.id,p);on.message(room,'pos','look' in d?{...p,look}:p);
+                }
                 else if(m.e==='seat'){
                     room.copy=m.copy|0;room.name='live:'+(zone==='city'?'city':'home:'+hood)+':'+room.copy;room.ready=true;
                     room.members=new Map([[id,0],...(m.who||[]).map(w=>[w,0])]);answer(true);on.count(room);
                 }
                 else if(m.e==='in'){room.members.set(m.id,0);on.join(room,m.id);on.count(room);}
-                else if(m.e==='out'){room.members.delete(m.id);on.leave(room,m.id);on.count(room);}
+                else if(m.e==='out'){room.members.delete(m.id);full.delete(m.id);on.leave(room,m.id);on.count(room);}
                 else if(m.e==='social'||m.e==='shun')on.message(room,m.e,m.d);
             };
             ws.onclose=ws.onerror=()=>{
@@ -150,7 +156,7 @@ function createNetLive({client,id,hood,where,friends=null,on,server=NET_SERVER,S
             heard.set(pid,h);
             if(h.dressed||t-h.first>1500)on.pos(payload);
         },
-        join(room){if(room===cur&&!look){look=true;lookAt=now()+(room.members.size<=3?0:100+random()*700);}},
+        join(room){if(room===cur&&!look&&!room.server){look=true;lookAt=now()+(room.members.size<=3?0:100+random()*700);}},
         leave(room,pid){
             if(room!==cur)return;   // из прежней копии ушедших убирает moveTo
             // Мог перейти туда же, куда и я, или моргнула связь.
