@@ -567,7 +567,7 @@ async function mapWalk(world,earth,poses) {
         if(point){garden.drag(point);movePlotBadge(e);}
     }
     function mapCancel(){
-        if(tapStart?.selection&&garden.selection===tapStart.selection)garden.cancel();
+        if(tapStart?.selection&&garden.selection===tapStart.selection)garden.abort();
         tapStart=null;
     }
     function mapUp(e){
@@ -1971,6 +1971,9 @@ ${bedLight('terrainPoint.y')}
       #build-camera .bc-wide{grid-column:span 2;flex-direction:column;gap:1px;min-height:50px}
       #build-camera .bc-dots{display:flex;gap:3px}#build-camera .bc-dots i{width:5px;height:5px;border-radius:50%;background:#c9d0c0;transition:background .2s}#build-camera .bc-dots i.on{background:#3d7a52}
       #build-camera button[aria-pressed=true]{background:#276b70;color:#fff;border-color:#276b70}
+      /* Телефон: кнопки камеры одним рядом под верхней строкой, а не столбиком поверх дома (22.12.2026) */
+      @media (max-width:480px){#build-camera{grid-template-columns:repeat(5,1fr)}
+        #build-camera button{min-height:44px}#build-camera .bc-wide{grid-column:auto;min-height:44px;gap:2px}#build-camera .bc-wide>span:first-child>span{display:none}}
       @media (max-height:460px){#build-camera button{min-height:36px}#build-camera .bc-wide{min-height:40px}#build-camera .bc-wide span{display:none}}`;
     document.head.append(camCss);
     function paintCamPanel(){
@@ -2006,17 +2009,19 @@ ${bedLight('terrainPoint.y')}
     function bottomCover(){
         let top=innerHeight;
         for(const id of ['bm','build-bar','furn-bar','decor-bar']){
-            const el=document.getElementById(id);if(!el||el.hidden||el.classList.contains('bm-leaving'))continue;
+            const el=document.getElementById(id);if(!el||el.hidden||el.classList.contains('bm-leaving')||el.matches('.at-item,.at-below'))continue;   // значки у самой вещи — не нижняя панель
             const r=el.getBoundingClientRect();if(r.height&&r.width>innerWidth*.3&&r.top>innerHeight*.35)top=Math.min(top,r.top);
         }
         return Math.max(0,innerHeight-top);
     }
     function updateBuildCamera(dt){
         camPanel.hidden=!freeCam;
-        // сдвиг запоминаем по раскрытому меню и держим всю стройку — дом не прыгает, когда меню сворачивается
+        // Дом стоит посередине свободной части экрана. Раньше сдвиг под раскрытое меню держался всю стройку,
+        // и на телефоне дом уезжал под верхний край и кнопки камеры, а нижняя половина пустовала (22.12.2026).
+        // Пока палец тянет рамку или вещь, картинка не двигается.
         // Measuring the panels makes the browser lay out the page: only in building mode.
-        if(freeCam){const cover=bottomCover();if(cover>keptCover||!document.getElementById('bm')?.hidden)keptCover=cover;}
-        else keptCover=0;
+        if(freeCam&&!look)keptCover=bottomCover();
+        else if(!freeCam)keptCover=0;
         const want=freeCam?Math.min(keptCover*.5,innerHeight*.22):0;
         viewShift+=(want-viewShift)*(-Math.expm1(-dt*7));if(Math.abs(want-viewShift)<.5)viewShift=want;
         const w=hostSize.w,h=Math.max(1,hostSize.h);
@@ -2388,6 +2393,32 @@ ${bedLight('terrainPoint.y')}
         if(base||terrainPoint)return base||terrainPoint;
         return ray.intersectObjects(wilderness.lands,false)[0]?.point||null;
     }
+    // Стену ведём в плоскости той высоты, за которую её взяли (стрелка или место на стене).
+    // Точка на земле за стеной убегала вперёд пальца, и стена прыгала (22.12.2026).
+    const gripPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0),gripHit=new THREE.Vector3();
+    function gripPoint(e,y){
+        const r=canvas.getBoundingClientRect();
+        ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
+        gripPlane.constant=-y;
+        return ray.ray.intersectPlane(gripPlane,gripHit)?{x:gripHit.x,z:gripHit.z}:null;
+    }
+    // Что взяли пальцем: стрелку сдвига (с запасом вокруг неё) или саму стену.
+    function wallGrip(e,point){
+        const r=canvas.getBoundingClientRect(),at=new THREE.Vector3(),o=ray.ray.origin,d=ray.ray.direction;
+        let best=null,near=e.pointerType==='mouse'?20:32;
+        for(const h of garden.handles||[]){
+            const y=h.deck+(globalThis.loweredWalls?.has(h.key)?.6:1.35);
+            at.set(h.x,y,h.z).project(camera);if(at.z>=1)continue;
+            const far=Math.hypot(r.left+(at.x+1)/2*r.width-e.clientX,r.top+(1-at.y)/2*r.height-e.clientY);
+            if(far<near){near=far;best={point:{x:h.x,z:h.z,y:h.deck,handle:h.key,width:1},y};}
+        }
+        if(!best&&point?.width!==undefined){
+            const along=point.width>point.depth,k=along?'z':'x',t=(point[k]-o[k])/d[k],y=o.y+t*d.y;
+            if(Number.isFinite(y)&&t>0)best={point,y};
+        }
+        if(best)best.point.grip=gripPoint(e,best.y);
+        return best;
+    }
     const camFocus=new THREE.Vector3();
     let freeCam=false,buildZoom=1.7,walkPitch=pitch;
     // Режим разработчика: владелец строит город (city-editor.js).
@@ -2403,8 +2434,10 @@ ${bedLight('terrainPoint.y')}
             minX=Math.min(minX,c.x);maxX=Math.max(maxX,c.x);
             minZ=Math.min(minZ,c.z);maxZ=Math.max(maxZ,c.z);
         }
-        const {x,z}=level,span=Math.max(maxX-minX,maxZ-minZ)+4;
-        return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(span/7,1.3,3.4)};
+        const {x,z}=level,size=Math.max(maxX-minX,maxZ-minZ);
+        // На телефоне экран узкий: отъезжаем так, чтобы дом с краями поместился и по ширине (22.12.2026).
+        const wide=(size+3)/(18*Math.tan(camera.fov*Math.PI/360)*Math.max(.3,camera.aspect));
+        return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(Math.max((size+4)/7,wide),1.3,3.4)};
     }
     // Выделение на огороде (посев, полив, сбор): камера над огородом, а не над домом.
     function gardenSite(p){
@@ -2455,8 +2488,9 @@ ${bedLight('terrainPoint.y')}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
         look={x:e.clientX,y:e.clientY,moved:0,cameraOnly:!!(input.forward||input.right)};
         if(garden.enabled&&!camPan){
-            const point=fieldPoint(e);
-            if(!point||garden.begin(point)===false){look=null;return;}
+            let point=fieldPoint(e);
+            const grip=wallGrip(e,point);if(grip){point=grip.point;if(point.grip)look.gripY=grip.y;}
+            if(!point||garden.begin(point)===false){look=null;movePlotBadge(e);return;}
             look.plot=point;look.selection=garden.selection;
             movePlotBadge(e);
         }
@@ -2489,7 +2523,7 @@ ${bedLight('terrainPoint.y')}
             if(!garden.selection||garden.selection!==look.selection)return;
             if(!look.dragging&&Math.hypot(dx,dy)<7)return;
             look.dragging=true;
-            const point=fieldPoint(e);
+            const point=look.gripY===undefined?fieldPoint(e):gripPoint(e,look.gripY);
             if(point){garden.drag(point);movePlotBadge(e);}
             return;
         }
@@ -2523,7 +2557,7 @@ ${bedLight('terrainPoint.y')}
             }
             // Даже при тапе проверяем попадание по земле, но до порога свайпа
             // сохраняем точку нажатия, чтобы не захватить соседнюю клетку.
-            const point=garden.enabled&&!camPan&&fieldPoint(e);
+            const point=garden.enabled&&!camPan&&(start.gripY===undefined?fieldPoint(e):gripPoint(e,start.gripY));
             if(!point){garden.cancel();return;}
             const tap=!start.dragging&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<7;
             garden.finish(tap?start.plot:point);return;
@@ -2624,13 +2658,17 @@ ${bedLight('terrainPoint.y')}
     }
     function lookCancel(){
         if(look?.furn)furniture.drop?.();
-        if(look?.selection&&garden.selection===look.selection)garden.cancel();
+        if(look?.selection&&garden.selection===look.selection)garden.abort();
         look=null;
     }
+    let pinchTwist=0;
     const sceneTouched=bindScenePointers(canvas,{down:lookDown,move:lookMove,up:lookUp,cancel:lookCancel},(dx,dy,twist,zoom)=>{
         if(freeCam){
             focusGoal=null;yawGoal=null;
-            panBy(dx,dy);yaw+=twist;adjustZoom(1/zoom);
+            // Щипок почти всегда чуть крутит пальцы. Поворачиваем только при явном повороте, а потом
+            // встаём вдоль участка: под углом «квадрат» пальцем выходит узкой полосой (T3 №17).
+            pinchTwist+=twist;const turning=Math.abs(pinchTwist)>.2;
+            panBy(dx,dy);if(turning)yaw+=twist;adjustZoom(1/zoom);
             hint.hidden=true;return;
         }
         turnView(dx,dy,twist);
@@ -2640,6 +2678,15 @@ ${bedLight('terrainPoint.y')}
         input.release();keys.clear();spaceHeld=false;
         sceneTouched.cancel();motionState.stop();
     }
+    for(const type of ['pointerup','pointercancel'])canvas.addEventListener(type,()=>{
+        if(freeCam&&!cityDev.active&&Math.abs(pinchTwist)>.2)yawGoal=squareYaw(yaw);
+        pinchTwist=0;
+    });
+    // Точка мира → точка экрана: подсказка-рука (kid-guide.js) встаёт прямо над фундаментом.
+    globalThis.buildScreen=(x,y,z)=>{
+        const v=new THREE.Vector3(x,y,z).project(camera),r=canvas.getBoundingClientRect();
+        return freeCam&&v.z<1?{x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height}:null;
+    };
     bindWalkKeys(keys,()=>{
         if(!garden.building&&!freeCam){
             target=null;garden.cancel();fishing.interrupt();

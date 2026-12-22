@@ -67,6 +67,12 @@ function createPlotSelection(){
             lastTick=context.currentTime;
         }
     }
+    // Рамка сразу по двум углам: стены прилипли к фундаменту, а палец ушёл мимо края.
+    function frame(a,b){
+        if(state!=='active')return;
+        const now=[...goal];anchor={x:a.x,z:a.z};rectangle(b.x,b.z);
+        if(age===0&&now.some((v,i)=>v!==goal[i]))bounds.set(goal);
+    }
     function finish(){
         previewDeck=null;cells=null;
         if(state!=='active')return;
@@ -295,5 +301,5 @@ function createPlotSelection(){
             ctx.restore();
         }
     }
-    return {showBrush,previewCells,previewWall,showHandles,previewFoundation,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
+    return {showBrush,previewCells,previewWall,showHandles,previewFoundation,begin,drag,frame,finish,cancel,update,applyShader,drawMap,builtGrid};
 }
