@@ -642,6 +642,17 @@ function vehicleSpeed(v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,
     return dir*Math.max(0,Math.min(Math.max(cap,speed-4*dt),speed+dt*change))||0;
 }
 
+// Помощник заднего хода с прицепом (как Trailer Backup Assist у пикапов).
+// Руль задаёт, куда поедет ПРИЦЕП: вправо — корма прицепа идёт вправо, отпустил —
+// прицеп едет прямо. Передние колёса трактора сами держат нужный угол сцепки.
+// steer −1…1, fold — курс трактора минус курс прицепа. Возвращает угол передних колёс.
+function trailerBackup(steer,fold,{base,hitch,tongue,limit,grip=1}){
+    const wanted=-.62*steer;
+    const bend=Math.max(-1.3,Math.min(1.3,.9*(wanted-fold)));
+    const tan=base*(bend-Math.sin(fold)/tongue)/(1+hitch/tongue*Math.cos(fold))/grip;
+    return Math.max(-limit,Math.min(limit,Math.atan(tan)));
+}
+
 function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},blocked=()=>false,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,hitWall,animals=[],hens,roadSplash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>!globalThis.WorldWeather?.winter&&ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
@@ -721,13 +732,16 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
 
     // Мусор, который лежит в прицепе (копии моделей из litter.js).
     const cargo=new THREE.Group();trailer.add(cargo);
+    const cargoSpots=[[0,0],[-.3,.44],[.3,-.42],[.28,.46],[-.28,-.44],[0,.8],[0,-.8],[-.33,0],[.33,.02],[.02,.42]];
     function showCargo(){
         cargo.clear();
         st.load.forEach((k,i)=>{
             const g=new THREE.Group();
-            const col=i%4,row=Math.floor(i/4)%4,layer=Math.floor(i/16);
-            g.position.set((-.45+col*.3)*PK,(.42+layer*.2+(i%3)*.03)*PK,(-.75+row*.3)*PK);
-            g.rotation.y=i*1.7;g.scale.setScalar(.72*PK);cargo.add(g);
+            // Внутри бортов (1,28 × 2,17 м, середина z −0,50) и от середины к краям:
+            // первый мешок лежит посреди кузова, а не висит на борту.
+            const [x,z]=cargoSpots[i%cargoSpots.length],layer=Math.floor(i/cargoSpots.length);
+            g.position.set(x+layer*.09,.73+layer*.27+(i%3)*.02,-.504+z);
+            g.rotation.y=i*1.7;g.scale.setScalar(.92);cargo.add(g);
             litter?.model?.(k,m=>{if(m)g.add(m.clone());});
         });
     }
@@ -956,6 +970,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
     const shades={tractor:vehicleShade(bodies.tractor,machines.tractor),jcb:vehicleShade(bodies.jcb,machines.jcb)},shadeTrailer=vehicleShade(trailer,P);
     const springs={tractor:{},jcb:{}},springP={},sway={y:0,pitch:0,roll:0};
     function cargoMessage(full,short){
+        if(/^Нет места за/.test(short||''))tryOther(1);
         if(short&&driving&&!T.loader)driverNotice(short,full);
         else message(full);
     }
@@ -1211,6 +1226,29 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         return hit;
     }
     let scraping=0,rockUnder=0;
+    // assisted — положение руля на экране, когда колёсами правит помощник;
+    // stuckCue — куда ехать, если упёрлись: 1 вперёд, −1 назад (подсвечиваем педаль).
+    let assisted=null,hitchArmed=false,stuckCue=0,cueTime=0,struggle=0,easy=0,autoLow=false,afterStop=null;
+    function tryOther(dir){stuckCue=dir;cueTime=4;}
+    // «Нажал на ходу» — сначала сами тормозим, потом делаем.
+    function whenStopped(fn){
+        if(Math.abs(car.v)<.02&&car.shiftWait<=0){car.v=0;fn();}
+        else afterStop={fn,time:4};
+    }
+    // Трактор почти стоит, а газ нажат: сам включаем пониженную («черепаху»)
+    // и выключаем, когда выехали на ровное. Ребёнок не обязан знать про передачи.
+    function gearbox(dt,pushing){
+        if(lowGear&&!autoLow)return;
+        if(!lowGear){
+            const hard=pushing&&cueTime<=0&&!waitingForAnimal&&Math.abs(car.v)<.4&&(spin>.5||drag>.3||Math.abs(car.grade||0)>.3);
+            struggle=hard?struggle+dt:0;
+            if(struggle>.8){shiftRange(true);autoLow=true;easy=0;}
+        }else{
+            const free=Math.abs(car.grade||0)<.2&&drag<.2&&spin<.3;
+            easy=free||!pushing?easy+dt:0;
+            if(easy>(free?1:3))shiftRange(false);
+        }
+    }
     // Почти в лоб в дерево/столб: если оно не точно по центру, машину
     // сносит вбок по его боку, как в жизни, а не прилипает к стволу.
     function glance(o,next,hit,dt){
@@ -1394,6 +1432,10 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         // Wheels shear saturated clay faster than they can climb the rut.
         // A lighter throttle or low range restores grip, including in reverse.
         want*=mireTraction(drag,spin,lowGear);
+        // С прицепом назад не спешим: на 13 км/ч угол сцепки не удержать и в жизни.
+        if(throttle<0&&towing())want=Math.max(want,-2.4);
+        // К дышлу подкатываем плавно и встаём рядом, а не бьём в прицеп.
+        if(throttle<0&&hitchArmed)want=Math.max(want,-Math.sqrt(2.4*Math.max(0,(trailerGuide()?.behind??9)-.4))-.12);
         if(T.tipper)want*=1-.24*haul.volume/haul.capacity;else if(blade)want*=blade.drag();   // полная лопата и резка земли — тяжелее
         const travel=Math.sign(car.v)||dir;
         const gap=travel?animalLimit(travel<0&&towing()?st.trailer:o,travel,null,travel<0&&towing()):Infinity;
@@ -1424,11 +1466,12 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
                 spin=Math.max(spin,Math.abs(w.scrub));
             }
         }
-        if(car.steep>.35){
+        if(car.steep>.35&&lowGear){
+            if(Math.abs(car.v)<.1)tryOther(throttle>0?-1:1);
             const now=performance.now();
             if(now-steepTold>4000){
                 steepTold=now;
-                message(lowGear?'Слишком круто. Сделай съезд положе.':'Сбавь ход и включи пониженную.');
+                message('Слишком круто. Сделай съезд положе.');
             }
         }
         const v0=car.v;
@@ -1440,7 +1483,16 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         car.accel=(car.v-v0)/Math.max(dt,1e-3);
         // Руль: плавно, к центру возвращается быстрее; на скорости угол меньше.
         const maxSteer=.62*(1-.45*Math.min(1,Math.abs(car.v)/R.maxSpeed));
-        const target=steerIn*maxSteer;
+        let target=steerIn*maxSteer;
+        const backing=throttle<0&&car.v<=0,base=axles.front[2]-axles.rear[2];
+        if(backing&&towing())target=trailerBackup(steerIn,wrap(o.yaw-st.trailer.yaw),
+            {base,hitch:-machines.tractor.hitch,tongue:P.tongue,limit:maxSteer,grip:1-.32*drag});
+        else if(backing&&!steerIn){
+            // Почти подъехал к дышлу: трактор сам чуть подруливает к нему.
+            const g=trailerGuide(),bend=g&&hitchBend(g);
+            if(g&&g.behind>.3&&g.skew<1&&Math.abs(bend)<=hitchTurn)target=Math.max(-maxSteer,Math.min(maxSteer,Math.atan(base*bend)));
+        }
+        assisted=backing&&towing()?steerIn*maxSteer:null;
         car.steer+=(target-car.steer)*Math.min(1,dt*(Math.abs(target)<Math.abs(car.steer)?8:4.5));
         if(Math.abs(car.v)<.01){car.yawRate=0;return {dx:0,dz:0};}
         // Вправо: yaw уменьшается (см. side()).
@@ -1463,11 +1515,13 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
                 broken=hitWall(sections,springs[st.drive].y,mass,-hit.x,-hit.z,speed);
             }
             crash=Math.max(crash,Math.abs(car.v));   // удар для поломок (garage.js)
+            if(!broken)tryOther(car.v>0?-1:1);
             bump(broken?null:car.v>0?'Впереди препятствие. Сдай назад или поверни.':'Сзади препятствие.');
             if(broken)message('Повреждена стена. Чтобы восстановить её, открой «Стройка» и нажми «Назад».');
             return {dx:0,dz:0};
         }
         if(offRoad(next,T.len,T.width)){
+            tryOther(car.v>0?-1:1);
             car.v=car.yawRate=0;
             const now=performance.now();if(now-wetTold>4000){wetTold=now;message('Дальше проехать нельзя.');}
             return {dx:0,dz:0};
@@ -1486,6 +1540,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
             if(animal||stuck||fold>1.3&&car.v<0){
                 Object.assign(st.trailer,old);
                 if(animal)return animalStop();
+                tryOther(stuck&&car.v>0?-1:1);
                 if(stuck)bump('Прицеп за что-то зацепился. Поверни или сдай назад.');
                 else{car.v=0;const now=performance.now();if(now-foldTold>3000){foldTold=now;driverNotice('Выпрями прицеп\nПроедь вперёд','Прицеп складывается! Проедь немного вперёд прямо, потом снова назад.');}}
                 return {dx:0,dz:0};
@@ -1536,11 +1591,18 @@ body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:no
 .tractor-pin.main{animation:tractor-pin 1.6s ease-in-out infinite}
 @keyframes tractor-pin{50%{box-shadow:0 0 0 9px #2f7a5233,0 4px 14px #0005}}
 .tractor-pin[hidden]{display:none}
-@media(prefers-reduced-motion:reduce){.tractor-pin.main{animation:none}}
+@media(prefers-reduced-motion:reduce){.tractor-pin.main{animation:none}#tractor-drive button.cue:not(.on){animation:none;outline:4px solid #ffcf69}}
 body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),dialog[open]) .tractor-pin{display:none}
 body.driving #land-act{display:none}
-#tractor-speed{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:6;background:#203b32dc;color:#fff;border-radius:12px;font:700 14px var(--ui-font,system-ui);pointer-events:none;display:flex;align-items:center;gap:9px;width:min(332px,94vw);height:52px;box-sizing:border-box;padding:4px 4px 4px 12px}
-#tractor-speed span{min-width:0;flex:1;line-height:1.25;white-space:pre-line;font-size:13px;font-variant-numeric:tabular-nums}
+#tractor-speed{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:6;background:#203b32dc;color:#fff;border-radius:12px;font:700 14px var(--ui-font,system-ui);pointer-events:none;display:flex;align-items:center;justify-content:center;gap:9px;width:max-content;max-width:94vw;height:52px;box-sizing:border-box;padding:4px 14px}
+#tractor-speed span{min-width:0;line-height:1.25;white-space:pre-line;font-size:15px;font-variant-numeric:tabular-nums}
+#tractor-speed span:empty,#tractor-speed i:empty,#tractor-speed u[hidden]{display:none}
+#tractor-speed i{display:flex;align-items:center;gap:6px}#tractor-speed i img{width:44px;height:44px;object-fit:contain}#tractor-speed i svg{width:32px;height:32px}
+#tractor-speed u{width:70px;height:14px;border-radius:7px;background:#ffffff30;overflow:hidden;text-decoration:none}
+#tractor-speed u b{display:block;height:100%;border-radius:7px;background:#ffcf69}
+/* Мигает та педаль (или стрелка руля), которую надо нажать сейчас. */
+#tractor-drive button.cue:not(.on){animation:tractor-cue .9s ease-in-out infinite}
+@keyframes tractor-cue{50%{background:#ffcf69;color:#432f12;box-shadow:0 0 0 7px #ffcf6977}}
 #tractor-speed.ready span{color:#b9ffd0}
 #tractor-speed button{pointer-events:auto;touch-action:manipulation;min-height:42px;flex:none;border:1px solid #fff6;background:#416353;color:#fff;border-radius:9px;padding:0 11px;font:700 13px var(--ui-font,system-ui)}
 #tractor-speed button[aria-pressed=true]{background:#ffda87;color:#382d15;border-color:#fff1b6}
@@ -1630,6 +1692,9 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
 #tractor-dialog #buy-dig-permit{background:#276447;color:#fff;justify-content:center}
 #tractor-dialog #buy-dig-permit:disabled{opacity:.6}
 #tractor-dialog #buy-dig-permit+button{justify-content:center;background:transparent}
+#tractor-dialog .td-permit{display:flex;align-items:center;justify-content:center;gap:12px;font-size:30px}
+#tractor-dialog .td-permit img{width:76px;height:76px;object-fit:contain}
+#tractor-dialog #buy-dig-permit::before{content:'✓';font-size:26px}#tractor-dialog #buy-dig-permit+button::before{content:'✕';font-size:22px}
 #tractor-dialog p{margin:0}#tractor-dialog small{color:#6b776d}
 #tractor-dialog .td-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#fff;border:1px solid #dfe3d6;font:600 14px var(--ui-font,system-ui);color:#24302a;text-align:left;width:100%}
 #tractor-dialog .td-row b{font-size:26px}#tractor-dialog .td-row span{flex:1}#tractor-dialog .td-row span small{display:block;font-weight:500}
@@ -1649,7 +1714,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
     function updateDashboard(dt,brake){
         noticeTime=Math.max(0,noticeTime-dt);
-        meter.hidden=rear.active&&!noticeTime;speedo.hidden=rear.active||T.loader;
+        meter.hidden=rear.active&&!noticeTime;
         const stopping=brake||car.shiftWait>0;
         const label=noticeTime&&(T.loader||rear.active)?notice:stopping?'Тормоз':car.v<0?'Назад':car.v>0?'Вперёд':'Стоим';
         const rate=Math.round(Math.abs(car.v)*3.6)+' км/ч';
@@ -1657,26 +1722,69 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(direction.textContent!==label)direction.textContent=label;
         meter.classList.toggle('reverse',car.v<0);
         meter.classList.toggle('braking',!!stopping);
-        if(speedo.hidden)return;
-        const cargoText=c=>Math.round(c.volume*1000)+' / '+Math.round(c.capacity*1000)+' л';
-        let status=T.tipper?'Кузов · '+cargoText(haul):towing()?'Прицеп · '+(soilTrailer.volume?cargoText(soilTrailer):st.load.length+'/'+R.capacity):'Трактор';
-        if(!T.tipper&&blade?.level>=0)status+=' · Отвал '+(blade.load>=.05?Math.round(blade.load*1000)+' л':'пуст');
-        const guide=trailerGuide();
+        // Что показать: картинка, стрелка «куда ехать» и число. Слова остаются
+        // в aria-label для взрослых, дети понимают плашку и мигающую педаль без чтения.
+        const litres=c=>Math.round(c.volume*1000)+' / '+Math.round(c.capacity*1000)+' л';
+        const guide=trailerGuide(),cues=new Set();
+        let pic='',glyph='',num='',fill=null,label2='',ready=false;
+        if(T.tipper){pic='';glyph='truck';num=litres(haul);fill=haul.volume/haul.capacity;label2='Кузов · '+num;}
+        else if(towing()){
+            const soil=soilTrailer.volume;
+            pic='trailer';num=soil?litres(soilTrailer):st.load.length+'/'+R.capacity;
+            fill=soil?soil/soilTrailer.capacity:st.load.length/R.capacity;label2='Прицеп · '+num;
+        }
+        if(!T.tipper&&!T.loader&&blade?.level>=0){
+            pic='blade';fill=null;num=blade.load>=.05?Math.round(blade.load*1000)+' л':'';label2='Отвал '+(num||'пуст');
+        }
         if(guide&&guide.behind>=-hitchReach){
-            const distance=guide.gap.toFixed(1).replace('.',',')+' м';
-            if(guide.gap<=hitchReach)status=car.v?'Остановись для сцепки':'Можно прицепить';
+            pic='trailer';fill=null;num=guide.gap.toFixed(1).replace('.',',')+' м';
+            if(guide.gap<=hitchReach){ready=true;num='';glyph='link';label2=car.v?'Остановись для сцепки':'Можно прицепить';}
             else{
-                const cue=Math.abs(guide.across)>.45?(guide.across>0?'Дышло справа':'Дышло слева')
-                    :guide.skew>.45?'Выровняй трактор':guide.behind<0?'Подай вперёд':'Сдавай прямо';
-                status='До сцепки '+distance+'\n'+cue;
+                const bend=hitchBend(guide),away=guide.behind<.3||Math.abs(bend)>hitchTurn||guide.skew>1.2;
+                glyph=away?'up':'down';cues.add(away?'gas':'reverse');
+                if(!away&&Math.abs(guide.across)>.25)cues.add(guide.across>0?'right':'left');
+                label2='До сцепки '+num+'. '+(away?'Подай вперёд':'Сдавай прямо');
             }
         }
-        if(T.tipper&&haul.busy)status='Идёт разгрузка';
-        if(spin>1.45)status=drag>.48&&!lowGear?'Включи пониженную':'Буксует';
-        if(waitingForAnimal)status='Пропускаем животное';
-        if(noticeTime)status=notice;
-        speedo.classList.toggle('ready',status==='Можно прицепить');
-        if(readout.textContent!==status)readout.textContent=status;
+        if(T.tipper&&haul.busy){glyph='dump';label2='Идёт разгрузка';}
+        if(spin>1.45&&lowGear&&cueTime<=0){glyph='slow';label2='Буксует';}
+        if(waitingForAnimal){pic='paw';glyph='stop';num='';fill=null;label2='Пропускаем животное';}
+        if(afterStop){glyph='stop';label2='Тормоз';}
+        if(blade?.collecting&&!car.throttle)cues.add('gas');
+        if(cueTime>0&&!afterStop){
+            if(car.throttle===stuckCue||car.v*stuckCue>.3)cueTime=0;
+            else{cues.clear();cues.add(stuckCue>0?'gas':'reverse');glyph=stuckCue>0?'up':'down';label2=stuckCue>0?'Подай вперёд':'Сдай назад';}
+        }
+        cuePedals(cues);
+        if(noticeTime&&!T.loader){num=notice;fill=null;label2=notice;}
+        speedo.hidden=rear.active||T.loader&&glyph!=='up'&&glyph!=='down'&&glyph!=='slow'&&!waitingForAnimal||!(pic||glyph||num);
+        if(speedo.hidden)return;
+        speedo.classList.toggle('ready',ready);
+        const key=pic+'|'+glyph;
+        if(art.key!==key){
+            art.key=key;
+            art.innerHTML=(pic?'<img alt="" src="'+statusPics[pic]+'">':'')+(glyph?statusGlyphs[glyph]:'');
+        }
+        if(readout.textContent!==num)readout.textContent=num;
+        if(speedo.title!==label2){speedo.title=label2;speedo.setAttribute('aria-label',label2);}
+        gaugeBar.hidden=fill===null;
+        if(fill!==null)gaugeFill.style.width=Math.round(Math.min(1,fill)*100)+'%';
+    }
+    const statusPics={trailer:'icons/machines/trailer.webp',blade:'icons/machines/blade.webp',paw:'../ui/toys/paw.webp'};
+    const stroke=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+d+'"/></svg>';
+    const statusGlyphs={
+        up:stroke('M12 21V4M5 11l7-7 7 7'),down:stroke('M12 3v17M5 13l7 7 7-7'),
+        stop:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 1.500h8l6.500 6.500v8L16 22.500H8L1.500 16V8z" fill="#e2503a" stroke="#fff" stroke-width="1.600"/><path d="M7 12h10" stroke="#fff" stroke-width="3.400" stroke-linecap="round"/></svg>',
+        link:'<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4" aria-hidden="true"><rect x="4" y="13" width="18" height="14" rx="7"/><rect x="18" y="13" width="18" height="14" rx="7"/></svg>',
+        truck:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M1 5h13v9H3zm14 3h5l3 5v5h-2a3 3 0 0 0-6 0H9a3 3 0 0 0-6 0H1v-3h14zm2 2v3h4l-2-3zM8 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0m12 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0"/></svg>',
+        dump:'<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M2 6h14l-3 9H4zm15-1 5-3 1 2-5 3zM6 18h2v4H6zm4 0h2v5h-2zm4-1h2l1 4h-2z"/></svg>',
+        slow:'<svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="19" cy="22" rx="12" ry="8.500" fill="currentColor"/><circle cx="33.500" cy="20.500" r="4" fill="currentColor"/><path d="M10 29l-2 4M28 29l2 4" stroke="currentColor" stroke-width="3.200" stroke-linecap="round"/></svg>'
+    };
+    const art=document.createElement('i'),gaugeBar=document.createElement('u'),gaugeFill=document.createElement('b');art.key='';gaugeBar.append(gaugeFill);
+    let cueKey='';
+    function cuePedals(cues){
+        const key=[...cues].join();if(key===cueKey)return;cueKey=key;
+        for(const b of drivePad.querySelectorAll('button[data-k]'))b.classList.toggle('cue',cues.has(b.dataset.k));
     }
     const readout=document.createElement('span'),range=document.createElement('button');
     // T5: пониженная передача — одна и та же круглая кнопка с черепахой (медленно, но сильно)
@@ -1685,9 +1793,9 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     range.innerHTML='<svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="19" cy="22" rx="12" ry="8.5" fill="currentColor"/><path d="M11 22h16M15 15.5l2.5 6.5M23 15.5l-2.5 6.5" stroke="#12382d" stroke-width="1.6" fill="none" opacity=".55"/><circle cx="33.5" cy="20.5" r="4" fill="currentColor"/><path d="M10 29l-2 4M16 30.5l-.5 3.5M23 30.5l.5 3.5M28 29l2 4" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M7 22l-4 2" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
     range.setAttribute('aria-keyshortcuts','L');
     range.title='Точный ход, торможение двигателем и помощь при сцепке (L)';
-    speedo.append(readout,range);
+    speedo.append(art,readout,gaugeBar,range);
     function shiftRange(on){
-        lowGear=on;
+        lowGear=on;autoLow=false;struggle=easy=0;
         range.setAttribute('aria-pressed',String(on));
     }
     range.addEventListener('pointerdown',ev=>ev.stopPropagation());
@@ -1740,7 +1848,8 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(!driving||!T.loader)return;
         if(rear.active){rear.close();resetInput();}
         else{
-            if(Math.abs(car.v)>.2||blade?.debug.pour){driverNotice(blade?.debug.pour?'Выгрузка':'Остановись','Останови JCB и заверши выгрузку.');return;}
+            if(car.v){whenStopped(toggleRear);return;}
+            if(blade?.debug.pour){driverNotice('Выгрузка','Останови JCB и заверши выгрузку.');return;}
             if(!rear.open()){driverNotice('Загрузка','Стрела ещё загружается.');return;}
             suspendDriving();finishTracks();blade?.stop(cur);
         }
@@ -1748,7 +1857,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
     function transfer(){
         if(!driving||!truckNear()||haul.busy||(!T.tipper&&!rear.active))return;
-        if(Math.abs(car.v)>.2){driverNotice('Остановись','Останови машину перед пересадкой.');return;}
+        if(car.v){whenStopped(transfer);return;}
         const next=T.tipper?'jcb':'tipper';
         rear.close();shiftRange(false);suspendDriving();finishTracks();engine.stop();driving=false;
         enter(next,true);
@@ -1756,11 +1865,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         save();
     }
     const digUI=createBackhoeControls({rear,blocked:vehicleBlocked,toggle:toggleRear,truck:callTruck,transfer,
-        unload:()=>{
+        unload:()=>whenStopped(()=>{
             if(T.tipper){
                 if(haul.unload(car.v)){noticeTime=0;suspendDriving();}
             }else if(towing())soilTrailer.unload(car.v);
-        },
+        }),
         read:()=>({driving,machine:T.kind,near:truckNear(),busy:!!haul?.busy,truckLoad:haul?.volume||0,truckCapacity:haul?.capacity||0,
             canDump:T.tipper?haul.volume>0:towing()&&soilTrailer.volume>0})});
     function showControls(){
@@ -1799,10 +1908,10 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(ev.code==='KeyH'&&!ev.repeat)engine.horn();
         if(T.trailer&&ev.code==='KeyT'&&!ev.repeat){
             ev.preventDefault();
-            if(car.v)driverNotice('Сначала остановись');
-            else if(towing())unhitch();
-            else if(!canHitch())driverNotice(st.trailer.owned?'Подъедь к прицепу':'Сначала купи прицеп');
-            else hitch();
+            if(Math.abs(car.v)>2)driverNotice('Сначала остановись');
+            else if(towing())whenStopped(unhitch);
+            else if(!(trailerGuide()?.gap<=hitchReach))driverNotice(st.trailer.owned?'Подъедь к прицепу':'Сначала купи прицеп');
+            else whenStopped(hitch);
         }
         if(T.tipper)return;
         if(blade?.usable&&!ev.repeat&&ev.code==='KeyF'){blade.press(1,ev.code);ev.preventDefault();}
@@ -1813,7 +1922,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     function suspendDriving(){
         releasePedals();blade?.cancelPress();digUI.clear();rear.flush();
         if(driving)resetInput();
-        car.v=car.accel=car.steer=car.yawRate=car.shiftWait=0;
+        car.v=car.accel=car.steer=car.yawRate=car.shiftWait=cueTime=0;afterStop=null;hitchArmed=false;
         if(driving)save();
     }
     addEventListener('blur',suspendDriving);
@@ -1842,9 +1951,12 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         dlg.innerHTML='<header><h2>Разрешение на копку</h2></header><div class="td-body"></div>';
         const body=dlg.querySelector('.td-body'),buy=el('button','td-row','Купить за ₵ '+price);
         const cancel=el('button','td-row','Отмена');
-        buy.id='buy-dig-permit';
+        buy.id='buy-dig-permit';buy.setAttribute('aria-label','Купить за ₵ '+price);cancel.setAttribute('aria-label','Отмена');
+        // Без чтения: лопата над землёй, цена с монетой, зелёная галочка и крестик.
+        const spade=el('div','td-permit');
+        spade.innerHTML='<img alt="" src="../ui/toys/spade.webp"><img alt="" src="../ui/toys/coins.webp"><strong>'+(+price)+'</strong>';
         const note=el('small',null,'Баланс ₵ '+coins()+(coins()<price?' · Не хватает ₵ '+(price-coins()):''));
-        body.append(el('strong',null,lot.place+' · '+lot.name),
+        body.append(spade,el('strong',null,lot.place+' · '+lot.name),
             el('p',null,'Один платёж за копку и выгрузку грунта, пока участок свободен. Земля останется в продаже.'),note,buy,cancel);
         cancel.onclick=()=>dlg.close();
         buy.disabled=coins()<price;
@@ -2106,6 +2218,9 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         return {gap,behind:-dx*sn-dz*cs,across:-dx*cs+dz*sn,skew:Math.abs(wrap(cur.yaw-st.trailer.yaw))};
     }
     function canHitch(){return !car.v&&trailerGuide()?.gap<=hitchReach;}
+    // Насколько круто надо повернуть, чтобы сцепка пришла к дышлу (плюс — вправо).
+    const hitchTurn=.3;
+    function hitchBend(g){return 1.6*g.across/(g.gap*(g.gap-machines.tractor.hitch));}
     function assistReverse(){
         const g=trailerGuide();
         // Only brake a straight approach. Never move the trailer or auto-couple.
@@ -2132,7 +2247,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         driverNotice('Прицеп подключён',soilTrailer.volume?soilMessage():'Прицеп подключён. Проезжай мимо мусора у дорог — он сам грузится в прицеп. Разгрузка на свалке у дороги на «Ольховая слобода».');
     }
     function unhitch(){
-        if(!driving||!towing()||car.v)return;
+        if(!driving||!towing()||car.v)return;hitchArmed=false;
         releasePedals();resetInput();
         car.hitched=st.trailer.hitched=false;save();driverNotice('Прицеп отцеплен');
     }
@@ -2165,7 +2280,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         const list=[];
         if(driving){
             list.push({icon:'door',soft:true,fixed:true,label:'Выйти'+(touchUI?'':' (E)'),run:()=>api.onExit?.(exit())});
-            if(canHitch())list.push({icon:'hitch',label:'Прицепить прицеп',fixed:true,run:hitch});
+            if(trailerGuide()?.gap<=hitchReach)list.push({icon:'hitch',label:'Прицепить прицеп',fixed:true,main:true,run:()=>whenStopped(hitch)});
             if(!car.v&&towing())list.push({icon:'unhitch',soft:true,label:'Отцепить прицеп',fixed:true,run:unhitch});
         }else{
             const atDealer=near(p,D,7);
@@ -2396,13 +2511,19 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if(paused&&!wasPaused)suspendDriving();
             wasPaused=paused;
             const locked=rear.active||haul?.busy||paused||boarding?.state?.kind==='cab';
-            waitingForAnimal=false;
+            waitingForAnimal=false;cueTime=Math.max(0,cueTime-dt);
+            if(locked)afterStop=null;
             if(locked)car.v=car.steer=car.accel=car.yawRate=car.shiftWait=0;
             const reverse=pedals.reverse||input.forward<0;
             const brake=pedals.hand||pedals.brake||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
-                ||lowGear&&reverse&&car.v<=0&&assistReverse();
+                ||(lowGear||hitchArmed)&&reverse&&car.v<=0&&assistReverse()||!!afterStop;
             car.braking=brake||car.shiftWait>0;
             if(locked)car.throttle=0;
+            // Помощник у дышла включается на подъезде. Встал рядом, отпустил педаль —
+            // дальше можно двигаться свободно.
+            const near=trailerGuide();
+            if(!near||!reverse&&!car.v)hitchArmed=false;
+            else if(reverse&&near.behind>.6&&Math.abs(near.across)<=.45&&near.skew<=.45)hitchArmed=true;
             const throttle=locked||brake?0:(pedals.gas?1:0)-(pedals.reverse?1:0)+input.forward;
             const steer=locked?0:pedals.steer+input.right;
             gripStep(dt,throttle,brake||car.shiftWait>0);
@@ -2415,9 +2536,15 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
                 runningSuspension(dt/steps);
                 advanced=true;
             }
+            gearbox(dt,!!throttle&&!locked);
+            if(afterStop){
+                const {fn}=afterStop;
+                if(!car.v&&car.shiftWait<=0){afterStop=null;fn();}
+                else if((afterStop.time-=dt)<=0)afterStop=null;
+            }
             spinWheels(Math.sign(car.v)*Math.hypot(moved.dx,moved.dz)*Math.hypot(1,car.grade||0),dt);
             // Подсказка: стоя на месте трактор не поворачивает.
-            if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Поворачивай на ходу. Удерживай газ и стрелку.');}}else steerIdle=0;
+            if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;tryOther(1);message('Поворачивай на ходу. Удерживай газ и стрелку.');}}else steerIdle=0;
             const push=!car.shiftWait&&Math.abs(car.v)<R.maxSpeed*.95&&throttle?Math.abs(throttle):0;
             engine.set(Math.min(1,(Math.abs(car.v)+spin)/R.maxSpeed),push);
             // Покачивание корпуса: разгон — нос вверх, тормоз — нос вниз, поворот — крен наружу.
@@ -2431,7 +2558,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             sway.y=Math.sin(clock*44)*rumble*.5;
             smoke(dt,push);
             if(!drivePad.hidden){
-                const turn='rotate('+Math.round(car.steer*202)+'deg)';
+                const turn='rotate('+Math.round((assisted??car.steer)*202)+'deg)';
                 if(rim.style.transform!==turn)rim.style.transform=turn;
             }
             updateDashboard(dt,brake);
@@ -2449,7 +2576,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
                 if(atDump&&Math.abs(car.v)<2.5){const n=st.load.length;if(litter.deliverLoad(n)){st.load=[];save();showCargo();}}
             }
             if((saveClock+=dt)>1){saveClock=0;save();}
-        }else{speedo.hidden=meter.hidden=true;sway.y=sway.pitch=sway.roll=0;smoke(dt,0);}
+        }else{speedo.hidden=meter.hidden=true;cuePedals(new Set());cueTime=0;sway.y=sway.pitch=sway.roll=0;smoke(dt,0);}
         if(clock>.25||driving){if(!driving)clock=0;render();}
         placePins();
         if(!tracks&&earth?.tyreHistory?.stamps.size)tracks=createTyreTracks(THREE,scene,ground,earth);

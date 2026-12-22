@@ -341,9 +341,27 @@ function quarryRouteScene(T,job,run){
 // Одна панель и один набор обработчиков на все рейсы. Сцена живёт до выезда в карьер.
 function quarryDispatch({T,job,renderer,keys,info,work,store,message}){
     const find=id=>document.getElementById(id),routes=find('routes'),hud=find('haul-view');
-    const pedals={gas:false,reverse:false,steer:0};
+    const pedals={gas:false,reverse:false,brake:false,steer:0};
     let run=null,view=null,clock=0,stored=true;
-    const release=bindDrivePad(hud,pedals,()=>!run||!!run.paid||run.unloading);
+    // Рисунки вместо слов: завод с силосами, баржа, весы, поднятый кузов, дорога назад.
+    const draw=(cls,s)=>'<svg class="'+cls+'" viewBox="0 0 52 42" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+s+'</svg>';
+    const pictures={
+        mill:'<path d="M6 13h10v17l-5 6-5-6zM21 13h10v17l-5 6-5-6zM36 22h12v16H36zM5 13l6-7 6 7M20 13l6-7 6 7" fill="currentColor" fill-opacity=".35"/>',
+        port:'<path d="M4 25h44l-6 10H10zM11 24V13h11v11M23 24v-8h11v8" fill="currentColor" fill-opacity=".35"/><path d="M4 39q5-4 10 0t10 0 10 0 10 0"/>',
+        scale:'<path d="M26 7v28M15 36h22M9 12h34M9 12 3 25h12zM43 12l-6 13h12z"/>',
+        tip:'<path d="M8 23 28 7l9 12-15 10z" fill="currentColor"/><path d="M9 35h34M35 26h8v6"/><path d="M8 29v2M13 31v1"/><circle cx="17" cy="36" r="3" fill="currentColor"/><circle cx="37" cy="36" r="3" fill="currentColor"/>',
+        back:'<path d="M19 8 7 20l12 12M8 20h23q13 0 13 14" stroke-width="5"/>'
+    };
+    const pad=find('car-drive');
+    let release=()=>{},shownAction='',shownTarget='';
+    // Педали берём у погрузчика: ребёнок уже знает их вид и место.
+    function pedalPad(){
+        if(pad.firstChild)return;
+        pad.innerHTML=find('tractor-drive').innerHTML;
+        for(const b of pad.querySelectorAll('button'))b.classList.remove('on','cue');
+        release=bindDrivePad(pad,pedals,()=>!run||!!run.paid||run.unloading);
+        find('to-yard').innerHTML=draw('glyph',pictures.back);
+    }
     function reset(){release();keys.clear();}
     addEventListener('blur',reset);
     function menu(){
@@ -355,7 +373,11 @@ function quarryDispatch({T,job,renderer,keys,info,work,store,message}){
             const button=find('to-'+r.id);
             button.hidden=!!trip&&trip.id!==r.id;
             const left=Math.ceil(r.length-(trip?.m||0));
-            button.textContent=(trip?'Продолжить · ':'')+r.name+' · '+left+' м · ₵ '+job.tripPay(r.id,cargo);
+            const pay=job.tripPay(r.id,cargo),name=document.createElement('span'),far=document.createElement('small'),sum=document.createElement('b');
+            button.innerHTML=draw('glyph',pictures[r.id]);
+            far.textContent=left+' м';name.append((trip?'Продолжить · ':'')+r.name,far);sum.textContent='₵ '+pay;
+            const coin=new Image();coin.alt='';coin.src='../ui/toys/coins.webp';
+            button.append(name,coin,sum);
         }
         routes.showModal();
     }
@@ -364,7 +386,7 @@ function quarryDispatch({T,job,renderer,keys,info,work,store,message}){
     for(const r of quarryRoutes)find('to-'+r.id).onclick=()=>{
         if(job.state.trip?job.state.trip.id!==r.id:!job.depart(r.id))return;
         if(!store()){find('cargo').textContent='Не удалось сохранить рейс. Проверь свободное место.';return;}
-        reset();clock=0;stored=true;
+        pedalPad();reset();clock=0;stored=true;
         run=quarryDrive(job);view=quarryRouteScene(T,job,run);
         routes.close();document.body.classList.add('hauling');hud.hidden=false;
     };
@@ -392,20 +414,35 @@ function quarryDispatch({T,job,renderer,keys,info,work,store,message}){
         if(!run)return;
         const key=(a,b)=>Number(keys.has('Key'+a)||keys.has('Arrow'+b));
         const wasPaid=run.paid;
-        run.advance(dt,pedals.gas||key('W','Up'),pedals.reverse||key('S','Down'),pedals.steer||key('D','Right')-key('A','Left'));
+        const brake=pedals.brake&&run.speed>0;
+        run.advance(dt,!pedals.brake&&(pedals.gas||key('W','Up')),pedals.reverse||key('S','Down')||brake,pedals.steer||key('D','Right')-key('A','Left'));
         if((clock+=dt)>3||!wasPaid&&run.paid){stored=store();clock=0;}
         const t=run.trip,dist=Math.ceil(run.stop()-t.m);
         const ready=!dist&&!run.speed&&Math.abs(t.lane)<=1;
         const set=(id,text)=>{const el=find(id);if(el.textContent!==text)el.textContent=text;};
-        set('haul-target',run.paid?'Рейс завершён':(t.weighed?run.route.name:'Весовая')+' · '+dist+' м');
+        const goal=run.paid?'coins':t.weighed?run.route.id:'scale',name=run.paid?'Рейс завершён':t.weighed?run.route.name:'Весовая';
+        if(shownTarget!==goal){
+            shownTarget=goal;const at=find('haul-target');
+            at.innerHTML=(run.paid?'<img alt="" src="../ui/toys/coins.webp">':draw('glyph',pictures[goal]))+'<b></b>';at.title=name;at.setAttribute('aria-label',name);
+        }
+        const far=find('haul-target').querySelector('b'),metres=run.paid?'+₵ '+run.paid:dist+' м';
+        if(far.textContent!==metres)far.textContent=metres;
+        pad.querySelector('.gas').classList.toggle('cue',!run.speed&&!ready);
+        const steer=pedals.steer||key('D','Right')-key('A','Left');
+        pad.querySelector('.rim').style.transform='rotate('+Math.round(steer*70)+'deg)';
         set('haul-info',!stored?'Проверь свободное место':run.paid?'Доставлено '+t.cargo+' м³ · +₵ '+run.paid:
             run.unloading?'Выгрузка…':run.gate<1&&t.weighed?'Шлагбаум открывается':
             ready?job.site.product+' · '+t.cargo+' м³ · '+(t.cargo*job.site.density/1000).toFixed(2).replace('.',',')+' т':
             !run.speed?'Держи газ · помощь в поворотах':Math.round(Math.abs(run.speed)*3.6)+' км/ч · '+t.cargo+' м³');
         act.hidden=!run.paid&&(!ready||run.unloading);
-        set('haul-action',run.paid?'В карьер':t.weighed?'Разгрузить':'Взвесить');
+        const deed=run.paid?'back':t.weighed?'tip':'scale';
+        if(shownAction!==deed){
+            shownAction=deed;
+            act.innerHTML=draw('glyph',pictures[deed])+'<span></span>';
+            act.lastChild.textContent=run.paid?'В карьер':t.weighed?'Разгрузить':'Взвесить';
+        }
         find('to-yard').hidden=!!run.paid||run.unloading;
-        find('haul-controls').hidden=!!run.paid||run.unloading||ready;
+        pad.hidden=!!run.paid||run.unloading||ready;
         globalThis.walkDiagnostics?.part(1);
         view.draw(renderer,dt);
     }
