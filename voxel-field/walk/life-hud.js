@@ -409,15 +409,23 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         const key=event.target.closest('button[data-care]')?.dataset.care;
         if(!key)return;
         if(key==='food'){showPack('Перекус');find('bag-up').focus();return;}
-        if(key==='sleep'){dismissPantry();globalThis.Mood.sleep();return;}
         if(!globalThis.objectActs?.care)return;
         const item=globalThis.objectActs.care(key);
         if(item){hidePantry();item();return;}
-        // Never buy a fixture from a need. Offer a link to the bathroom shelf.
-        note.replaceChildren('Рядом нет '+(key==='toilet'?'унитаза. ':'душа или раковины. '));
-        const link=document.createElement('button');link.type='button';link.textContent='Ванная ›';
-        link.onclick=()=>{hidePantry();globalThis.buildMenu.bathroom();};
-        note.append(link);
+        // Чего не хватает — картинкой с ценой. Сами не покупаем: нажатие открывает
+        // нужную полку магазина. Без кровати можно ещё и вздремнуть на месте.
+        const shop=globalThis.furnitureShop,tiles=document.createElement('div');tiles.className='care-need';
+        const tile=(art,src,label,text,run)=>{
+            const b=document.createElement('button');b.type='button';b.title=label;b.setAttribute('aria-label',label);
+            const img=document.createElement('img');img.alt='';img.src=src;b.append(img,text);
+            b.onclick=()=>{hidePantry();run();};b.dataset.need=art;tiles.append(b);
+        };
+        const [id,shelf,label]={toilet:['bath_toilet','bath','Купить унитаз'],clean:['shower_cabin','bath','Купить душ'],
+            sleep:['GothicBed_01','bedroom','Купить кровать']}[key];
+        tile('buy','icons/furniture/'+id+'.webp',label,'₵ '+(shop?.priceOf?.(id)??''),()=>globalThis.buildMenu.shelf(shelf));
+        if(key==='sleep')tile('nap','icons/pics/sleepy.webp','Вздремнуть здесь','',()=>globalThis.Mood.sleep());
+        note.replaceChildren(tiles);
+        tiles.scrollIntoView?.({block:'nearest'});
     };
     function bagBack(){
         if(selected){showShelf();return;}

@@ -178,6 +178,9 @@ html body #life-hud #hero-panel:not([hidden]){width:min(390px,var(--hud-width));
 #life-hud #pantry-scroll{padding:6px 13px 14px}
 #hero-panel:has(#hero-care:not([hidden])) :is(.pantry-vitals,#produce,#open-phone),
 #hero-panel:has(#pantry-detail:not([hidden])) .pack-nav{display:none!important}
+.care-need{display:flex;gap:10px;justify-content:center;padding:6px 0}
+.care-need button{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:104px;padding:8px;border:2px solid var(--ui-gold,#e8a92e);border-radius:16px;background:#fff8e2;font:850 16px var(--ui-font);color:var(--ui-ink);cursor:pointer}
+.care-need img{width:72px;height:72px;object-fit:contain}
 .care-body{display:grid;grid-template-columns:minmax(0,41%) minmax(0,1fr);gap:10px}
 #care-figure{display:grid;place-items:center;position:relative;background:radial-gradient(ellipse 38% 5% at 50% 92%,#617e5e40,transparent),linear-gradient(160deg,#caeae2,#e8f2ce);border-radius:22px;overflow:hidden}
 #care-figure::after{content:'↔';display:block;position:absolute;bottom:1px;color:#456963;font-weight:900;pointer-events:none}
@@ -286,6 +289,9 @@ html body :is(#life-save,[data-picture=save]){--sheet:url(toys/save.webp);--grid
 html body :is(#menu-phone,#open-phone,[data-picture=phone]){--sheet:url(toys/phone.webp);--grid:contain;--col:50%;--row:50%}
 html body :is(#menu-skills,[data-care=joy],[data-picture=skills]){--sheet:url(toys/skills.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-care=toilet],[data-need=toilet],[data-picture=toilet]){--sheet:url(toys/toilet.webp);--grid:contain;--col:50%;--row:50%}
+html body [data-picture=teddy]{--sheet:url(toys/teddy.webp);--grid:contain;--col:50%;--row:50%}
+html body :is([data-picture=backpack]){--sheet:url(toys/backpack.webp);--grid:contain;--col:50%;--row:50%}
+html body :is([data-picture=homework]){--sheet:url(toys/homework.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-care=sleep],[data-need=sleep],[data-picture=sleep]){--sheet:url(toys/sleep.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-care=clean],[data-need=clean],[data-picture=soap]){--sheet:url(toys/soap.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-care=food],[data-need=food],[data-art=harvest-apple],[data-picture=apple]){--sheet:url(toys/apple.webp);--grid:contain;--col:50%;--row:50%}
