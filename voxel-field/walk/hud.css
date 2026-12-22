@@ -43,6 +43,15 @@
 #life-hud #goals-toggle[data-art]::before{--icon-size:32px}
 #life-hud #goal-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.16}
 #pad{bottom:var(--above-dock);left:var(--hud-left)}
+/* Палец ребёнка редко попадает точно в круг: вокруг джойстика и прыжка есть невидимый запас.
+   Вниз запас маленький, чтобы не закрыть кнопку заданий. */
+#pad::before,#jump::before{content:"";position:absolute;inset:-34px -40px -8px -12px;border-radius:44px}
+#jump::before{inset:-16px -12px -8px -16px}
+@media(max-height:460px){#pad{width:80px;height:80px}}
+@media(min-width:700px) and (min-height:600px) and (pointer:coarse){
+    #pad{width:124px;height:124px}#pad i{width:50px;height:50px}
+    html body #hint.kh{bottom:calc(var(--above-dock) + 134px)}
+}
 @media(max-width:450px){
     #life-hud #hero-toggle{flex-direction:column;gap:2px;padding:4px 6px;min-width:84px}
     #life-hud #hero-name{font-size:13px}
@@ -236,4 +245,5 @@ body:has(#build-review:not([hidden])) #build-camera{visibility:hidden}
 #jump svg{width:40px;height:40px;filter:drop-shadow(0 1px 2px #0007)}
 #jump:active{background:#f6fbef55;transform:scale(.94)}
 #jump[hidden]{display:none}
-@media(max-height:460px){#jump{width:62px;height:62px}}
+@media(max-height:460px){#jump{width:66px;height:66px}}
+@media(min-width:700px) and (min-height:600px) and (pointer:coarse){#jump{width:92px;height:92px}}

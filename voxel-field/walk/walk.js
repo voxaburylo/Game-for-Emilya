@@ -1786,7 +1786,11 @@ ${bedLight('terrainPoint.y')}
     hookFish.visible=false;scene.add(hookFish);
     let yaw=0,pitch=.58,zoomScale=1,fishZoom=1,look=null,target=null;
     let viewBlend=0,fishHeading=0,fishReach=0,followDistance=11.5,focusHeight=null;
-    const cameraPrefs=bindCameraSettings(),followCamera=chaseCamera(cameraPrefs),clearBank=quarryCamera(ground);
+    const cameraPrefs=bindCameraSettings(),followCamera=chaseCamera(cameraPrefs),clearBank=quarryCamera((x,z)=>{
+        // Житель внизу у воды, а камера за мостом: мост закрывает его так же, как гора.
+        const over=cityPlan.deck(x,z,.55);
+        return over!=null&&resident.position.y<over-1?over+1.1:ground(x,z);
+    });
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
@@ -2453,7 +2457,8 @@ ${bedLight('terrainPoint.y')}
         }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
-        look={x:e.clientX,y:e.clientY,moved:0,cameraOnly:!!(input.forward||input.right)};
+        // Правая и средняя кнопки мыши только крутят камеру, меню у вещей не открывают.
+        look={x:e.clientX,y:e.clientY,moved:0,cameraOnly:!!(input.forward||input.right)||e.pointerType==='mouse'&&e.button>0};
         if(garden.enabled&&!camPan){
             const point=fieldPoint(e);
             if(!point||garden.begin(point)===false){look=null;return;}
@@ -2771,9 +2776,9 @@ ${bedLight('terrainPoint.y')}
     const skirt=typeof createSkirtSpring==='function'?createSkirtSpring(person):null;
     // Прыжок: значок рядом с джойстиком или пробел. Сам прыжок — в кадре, где ясно,
     // стоит ли житель на ногах (не плывёт, не едет, не занят делом).
-    let jumpWanted=false;
+    let jumpWanted=0;   // сколько секунд ещё помним нажатие: чуть рано, до приземления, тоже считается
     const jumpButton=document.querySelector('#jump');
-    const wantJump=()=>{jumpWanted=true;};
+    const wantJump=()=>{jumpWanted=.3;};
     if(jumpButton)jumpButton.onpointerdown=e=>{e.preventDefault();e.stopPropagation();wantJump();};
     // Значок виден там же, где джойстик: стили прячут #pad в окнах, стройке и т. п.
     let jumpLook=0;
@@ -2874,9 +2879,13 @@ ${bedLight('terrainPoint.y')}
                 p.z=clamp(z+uz*length/steps,-field.limit,field.limit);
                 // Все препятствия сразу: стены, мебель, деревья, ферма, город.
                 const next=collision.move(x,z,p.x,p.z);p.x=next.x;p.z=next.z;
+                // Джойстик упёр в косяк, а дверь рядом: чуть вбок и в проход.
+                if(feet&&remaining===null&&!coasting&&Math.hypot(p.x-x,p.z-z)<length/steps*.3){
+                    const aside=collision.slip(x,z,ux,uz,length/steps);if(aside){p.x=aside.x;p.z=aside.z;}
+                }
                 if(Array.isArray(next.hit))bumped=next.hit;
-                // перила моста (у них своя логика в city.js)
-                if(!city.busy&&!field.home(p.x,p.z)){const rail=city.collide(p.x,p.z,x,z);if(rail){p.x=rail.x;p.z=rail.z;}}
+                // перила моста (у них своя логика в city.js); мост в город стоит и на нашей долине
+                if(!city.busy){const rail=city.collide(p.x,p.z,x,z);if(rail){p.x=rail.x;p.z=rail.z;}}
                 // лавки и рестораны на участках (land.js)
                 {const shop=estate.blockMove(x,z,p.x,p.z);p.x=shop.x;p.z=shop.z;}
                 // Впереди высокий край (пол дома без ступенек): не «телепорт» наверх, а забраться.
@@ -2949,12 +2958,12 @@ ${bedLight('terrainPoint.y')}
         if(!driving&&!ride.riding&&dt>0)stepSoil(p.x,p.z,(p.x-oldX)/dt,(p.z-oldZ)/dt,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
-        if(jumpWanted){
-            jumpWanted=false;
+        if(jumpWanted>0){
+            jumpWanted-=dt;
             const busy=swimming>0||depthHere>.45||tractor.driving||ride.riding||ride.boarding.state||autos.active||
                 acts.acting||acts.resting||acts.busy||garden.action||fishing.cast||editing||social.open||city.busy||
                 litter.picking||berries.picking||mushrooms.picking;
-            if(!busy)body.jump(p,person.height<1.4?2.8:3.1);
+            if(busy||body.jump(p,person.height<1.4?2.8:3.1))jumpWanted=0;
         }
         if(swimming>0){
             const stroke=clamp((pace-.05)/.9,0,1);
