@@ -34,7 +34,7 @@ test('код гаража прочитан: цвета, обвес, наборы
     assert.equal(paints.length,12);assert.equal(rims.length,6);assert.equal(neons.length,5);
     assert.ok(kits);assert.deepEqual(sets,['mud','ring','drift']);
     assert.deepEqual(Object.keys(farmKits),['tractor','jcb','tipper']);
-    assert.ok(carModels.includes('niva')&&carModels.includes('raptor'));
+    assert.deepEqual(carModels,['hatchback','Hybrid','suv','niva','zhiguli','muscle','coupe','supercar']);
 });
 test('каждая машина игры снята со всеми деталями',()=>{
     for(const m of carModels){

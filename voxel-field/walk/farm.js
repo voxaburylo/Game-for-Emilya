@@ -159,12 +159,16 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     const ready=Promise.resolve();
 
     // ---------- куры ----------
-    // Четыре породы — готовые модели со Sketchfab (CC BY, авторы в models/CREDITS.md).
+    // Три породы — готовые модели со Sketchfab (CC BY, авторы в models/CREDITS.md).
     // У каждой своя анимация ходьбы и покоя. yaw поворачивает модель клювом в +Z.
+    // Порода курицы в сохранении — номер места в этом списке (tint), поэтому мест по-прежнему четыре.
+    // Третье место было у пёстрой курицы: её модель убрана 22.12.2026 (лицензия не разрешала
+    // коммерческое использование), такие куры из старых сохранений теперь рыжие.
+    const henBrown={url:'models/hens/hen-brown.glb',walk:[3.2,4.64],pace:1.45,yaw:0};
     const henBreeds=[
         {url:'models/hens/hen-white.glb',walk:'walk',idle:'idle1',yaw:Math.PI},
-        {url:'models/hens/hen-brown.glb',walk:[3.2,4.64],pace:1.45,yaw:0},
-        {url:'models/hens/hen-speckled.glb',walk:'Chicken_Walk',idle:'Chicken_IdlePecking',yaw:-Math.PI/2},
+        henBrown,
+        henBrown,
         {url:'models/hens/hen-round.glb',walk:'walk',idle:'idle',yaw:0},
     ];
     const henHeight=.42,henFiles=new Map(),henLoader=new THREE.GLTFLoader();

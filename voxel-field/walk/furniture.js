@@ -365,7 +365,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             return g;
         }
         const tread=id==='stair_white'?paint(0xf1eee6,.5):wood('oak_veneer_01',[1,1]),side=id==='stair_white'?paint(0xf7f5ef,.5):wood('dark_wood',[1,1]);
-        for(let i=0;i<n;i++){const top=(i+1)*h/n;g.add(box(w,.05,d+.02,tread,0,top-.025,-run/2+d/2+i*d),box(w-.02,h/n,.02,side,0,top-h/n/2,-run/2+i*d));}
+        for(let i=0;i<n;i++){const top=(i+1)*h/n;g.add(box(w,.05,d+.032,tread,0,top-.025,-run/2+d/2+i*d),box(w-.02,h/n,.02,side,0,top-h/n/2,-run/2+i*d));}
         const slope=Math.atan2(h,run),len=Math.hypot(h,run);
         for(const s of[-1,1]){const st=box(.05,.3,len,side,s*(w/2+.025),h/2-.1,0);st.rotation.x=-slope;g.add(st);}
         const rail=box(.05,.05,len,side,w/2+.025,h/2+h/(2*n)+.90,0);rail.rotation.x=-slope;g.add(rail);

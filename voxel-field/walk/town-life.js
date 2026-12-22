@@ -58,7 +58,7 @@ const TownLife=(()=>{
         line('westTurn',['eastTurn',51,-14.8],'east');
         line('eastTurn',['walk',53.8,-11.3],['corner',53.8,-1.5],['gate',54,2.23]);
         line('side',['bread',37,2.23],['shopCross',46,2.23],['lampTurn',51,2.23],['binTurn',53,2.75],'gate',['centre',64,2.23],['eastLamp',70,2.23],['cafeWalk',75.5,2.74],['coffeeCross',82,2.23]);
-        line(['fireGate',29.5,11.65],['binSouth',37,12.4],['officeCross',46,11.65],['south',64,11.65],['clinicCross',82,11.65]);
+        line(['fireGate',29.5,11.65],['binSouth',37,11.65],['officeCross',46,11.65],['south',64,11.65],['clinicCross',82,11.65]);
         link('officeCross','shopCross');link('centre','south');link('clinicCross','coffeeCross');
         line('corner',['notice',57.2,-1.94],['square',63.9,-1.5],['park',70.5,-1.5],['schoolWalk',73.6,-1.5],['eastPark',73.6,-10.2],['schoolGate',76,-12.6]);
         link('square','centre');line('schoolWalk',['cafeTurn',74.38,.7],['cafeBin',74.52,2.67],'cafeWalk');

@@ -8,9 +8,12 @@
 // но без физики: она проезжает насквозь и никого не толкает. Плавность — готовая библиотека
 // @geckos.io/snapshot-interpolation (BSD-3, vendor/snapshot-interpolation.min.js):
 // у каждого гостя свой буфер снимков с его собственными часами.
-const netCarModels=['hatchback','Hybrid','suv','niva','canyon','raptor','zhiguli','muscle','coupe','supercar'];   // новые — только в конец: по сети идёт номер
+// Номер модели в сообщении — место в этом списке, поэтому порядок менять нельзя. Места 4 и 5 были у двух
+// пикапов, убранных из игры 22.12.2026: старая версия игры у друга ещё может прислать такой номер —
+// тогда рисуем замену из оставшихся моделей (как на площадке, street-cars.js offroadSpecs).
+const netCarModels=['hatchback','Hybrid','suv','niva','niva','suv','zhiguli','muscle','coupe','supercar'];   // новые — только в конец
 // Полуширина и полудлина кузова — как у машин города (city.js) и площадки внедорожников (street-cars.js).
-const netCarSize={hatchback:[1.025,1.915],Hybrid:[.972,2.23],suv:[1.12,2.16],niva:[.86,1.86],canyon:[1,2.72],raptor:[1.12,2.98],
+const netCarSize={hatchback:[1.025,1.915],Hybrid:[.972,2.23],suv:[1.12,2.16],niva:[.86,1.86],
     zhiguli:[.82,2.07],muscle:[.98,2.43],coupe:[1,2.17],supercar:[1,2.22]};
 // Поля тюнинга и их допустимые значения. Всё, что не подходит, отбрасывается.
 const netTuneInts={tyre:[0,2],brake:[0,2],lift:[-1,1],engine:[0,3],drive:[0,2],race:[0,2],light:[0,2],num:[0,99],
@@ -182,7 +185,15 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
             rutDirty=true;
         }
     }
-    return {receive,update,drop,get cars(){return cars;},car:pid=>cars.get(pid)};
+    // Машина игрока pid для столкновений в гонке: как её сейчас видно на экране.
+    function solid(pid){
+        const c=cars.get(pid);
+        if(!c?.mesh||!c.shown||c.mesh.visible===false)return null;
+        const yaw=c.rot+(globalThis.carSpec?.(c)?.flip?Math.PI:0),v=c.v||0;
+        return {key:'net:'+pid,x:c.x,y:c.mesh.position.y,z:c.z,yaw,vx:Math.sin(yaw)*v,vz:Math.cos(yaw)*v,hw:c.hw,hd:c.hd,
+            mass:globalThis.carSpec?.(c)?.mass};
+    }
+    return {receive,update,drop,solid,get cars(){return cars;},car:pid=>cars.get(pid)};
 }
 // Своя машина → то, что уходит в сеть (вызывает net.js через street-cars.js).
 function netCarState(c,record){

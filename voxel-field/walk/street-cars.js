@@ -1,8 +1,21 @@
 // carSpec из car-physics.js (в браузере он загружен раньше); в тестах без него — запасной вариант.
 var carSpec=globalThis.carSpec||(c=>c?.model==='suv'?{flip:1,awd:1,eye:1.52,load:.75}:{eye:1.19});
 // Vehicle heading uses local +Z. The SUV was exported facing -Z.
-const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['Внедорожник',490],niva:['Нива',420],canyon:['GMC Canyon',780],raptor:['Raptor',950],
+const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Гибрид',360],suv:['Внедорожник',490],niva:['Вездеход',420],
     zhiguli:['Семёрка',260],muscle:['Маслкар',680],coupe:['Спорткупе',840],supercar:['Суперкар',990]};
+// Площадка внедорожников рядом с «Сельхозтехникой» (tractor.js, x -25).
+// 22.12.2026: два пикапа убраны из игры — лицензия их моделей не разрешала коммерческое использование.
+// Места offroad-1 и offroad-2 больше не продаются (retired). У тех, кто пикап уже купил, на этом месте
+// стоит замена из оставшихся моделей; покраска и тюнинг из сохранения остаются.
+const offroadSpecs=()=>[{key:'offroad-0',model:'niva',x:-25,z:-3,rot:Math.PI/2,hw:.86,hd:1.86},
+    {key:'offroad-1',model:'suv',retired:true,x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.16},
+    {key:'offroad-2',model:'niva',retired:true,x:-27,z:-17.8,rot:Math.PI/2,hw:.86,hd:1.86},
+    // Второй ряд (x -35) — Маслкар и Спорткупе, за дорогой (x -40) — Семёрка и Суперкар.
+    {key:'offroad-3',model:'zhiguli',x:-40,z:3.4,rot:Math.PI/2,hw:.82,hd:2.07},
+    {key:'offroad-4',model:'muscle',x:-35,z:-7.4,rot:Math.PI/2,hw:.98,hd:2.43},
+    {key:'offroad-5',model:'coupe',x:-35,z:-11.8,rot:Math.PI/2,hw:1,hd:2.17},
+    {key:'offroad-6',model:'supercar',x:-40,z:7.6,rot:Math.PI/2,hw:1,hd:2.22}];
+const offroadLive=(s,cars)=>!s.retired||!!cars?.[s.key];
 function carPoint(c,x,z,yaw=c.rot+(carSpec(c).flip?Math.PI:0)){
     return {x:c.x+x*Math.cos(yaw)+z*Math.sin(yaw),z:c.z-x*Math.sin(yaw)+z*Math.cos(yaw)};
 }
@@ -100,7 +113,7 @@ function createBackKey(){
         return on;
     }};
 }
-// Машины на площадке у «Сельхозтехники»: семь сразу — лишние мегабайты и треугольники для планшета с 4 ГБ.
+// Машины на площадке у «Сельхозтехники»: все сразу — лишние мегабайты и треугольники для планшета с 4 ГБ.
 // Непроданная грузится ближе 35 м (за рулём — раньше, на 3 с пути) и не рисуется дальше 55; своя видна за 90 м.
 function lotCarNeed(dist,owned,v=0){
     const load=owned?90:35+Math.min(25,Math.abs(v)*3);
@@ -126,11 +139,11 @@ function lotCarShadow(o){
     if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
     return o.geometry.boundingSphere.radius>.24;
 }
-function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
+function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
     const terrain=ground;
     ground=(x,z)=>Math.max(terrain(x,z),earth.foundationAt?.(x,z)?.deck??-Infinity);
-    let spray=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
+    let spray=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,dark=false,time=0,clock=0,info='',until=0;
     let panel;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
     let audioThrottle=0;
@@ -146,6 +159,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
                     return raceTraction(t,wx.wxWet.value,wx.wxSnow.value,v);
                 },
                 smash,
+                rivals:()=>globalThis.RaceTrack?.rivals||[],
                 home:(x,z,yaw)=>{const id=globalThis.RaceTrack?.active;return typeof raceHome==='function'?raceHome(x,z,yaw,raceTracks[id]?.line?id:null):[];},
                 sink:(x,z)=>typeof bogDepth==='function'?bogDepth(x,z,ground(x,z)):0,
                 ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&terrain(x,z)>=riverLevel-.04,
@@ -308,16 +322,10 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         if(rutClock>.4){rutClock=0;tyres.commit();}
         if(!distance&&!gas&&Math.abs(c.v)<.05&&rutClock===0)tyres.save();
     }
-    // Площадка внедорожников рядом с «Сельхозтехникой» (tractor.js, x -25): Нива, Raptor, Canyon,
-    // во втором ряду (x -35) Маслкар и Спорткупе, за дорогой (x -40) Семёрка и Суперкар. Ключи «offroad-N» — по порядку покупки, не по типу.
-    // Модель грузится, когда житель подходит (lotCarNeed); потом это обычная машина города.
-    const offroad=[{key:'offroad-0',model:'niva',x:-25,z:-3,rot:Math.PI/2,hw:.86,hd:1.86},
-                   {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98},
-                   {key:'offroad-2',model:'canyon',x:-27,z:-17.8,rot:Math.PI/2,hw:1.0,hd:2.72},
-                   {key:'offroad-3',model:'zhiguli',x:-40,z:3.4,rot:Math.PI/2,hw:.82,hd:2.07},
-                   {key:'offroad-4',model:'muscle',x:-35,z:-7.4,rot:Math.PI/2,hw:.98,hd:2.43},
-                   {key:'offroad-5',model:'coupe',x:-35,z:-11.8,rot:Math.PI/2,hw:1.0,hd:2.17},
-                   {key:'offroad-6',model:'supercar',x:-40,z:7.6,rot:Math.PI/2,hw:1.0,hd:2.22}];
+    // Площадка внедорожников (offroadSpecs выше). Модель грузится, когда житель подходит (lotCarNeed);
+    // потом машины — обычные машины города. Убранное место грузится, только если машина уже куплена.
+    const offroad=offroadSpecs();
+    const live=s=>offroadLive(s,earth.family?.cars);
     let rentLoading=false;
     // T5: купить внедорожник из «Предметы → Транспорт» (раньше — только подойдя к машине на площадке).
     // Машина остаётся стоять на площадке у «Сельхозтехники»; окно то же — фото, цена, ✕/✓.
@@ -329,7 +337,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     }
     const lotPlace=s=>lotSpot(s,lotTaken(s),(x,z)=>ground(x,z)>riverLevel+.1&&collision.free(x,z,1));
     function shopBuy(key){
-        const s=offroad.find(o=>o.key===key);if(!s||earth.family.cars?.[key])return;
+        const s=offroad.find(o=>o.key===key);if(!s||s.retired||earth.family.cars?.[key])return;
         const [name,price]=streetSpecs[s.model],short=Math.max(0,price-earth.family.coins);
         const buy=()=>{
             if(earth.family.coins<price)return;
@@ -341,7 +349,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         const ok=document.querySelector('#item-view .accept');
         if(ok){ok.disabled=!!short;ok.classList.toggle('short',!!short);}
     }
-    globalThis.carShop={buy:shopBuy,list:()=>offroad.map(s=>({key:s.key,name:streetSpecs[s.model][0],price:streetSpecs[s.model][1],owned:!!earth.family.cars?.[s.key]}))};
+    globalThis.carShop={buy:shopBuy,list:()=>offroad.filter(s=>!s.retired).map(s=>({key:s.key,name:streetSpecs[s.model][0],price:streetSpecs[s.model][1],owned:!!earth.family.cars?.[s.key]}))};
     // Прокат у автодрома: две машины у арки въезда, грузятся, когда житель ближе 90 м.
     const rentals=typeof raceRentals==='function'?raceRentals().map(s=>({...s,lot:{x:s.x,z:s.z,rot:s.rot}})):[];
     // Машины разбираются один раз на всю игру (gltf-loader.js GLTFLoader.shared), здесь — своя копия.
@@ -373,7 +381,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     }
     function offroadLot(key){
         if(!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
-        for(const s of offroad){
+        for(const s of offroad.filter(live)){
             const saved=earth.family?.cars?.[s.key],at=s.mesh?s:saved||s,need=lotCarNeed(Math.hypot(p.x-at.x,p.z-at.z),!!saved,car?.v);
             if(s.mesh){if(!s.driven)s.mesh.visible=need.show;continue;}
             if(s.loading||s.retry>time)continue;   // нет сети — попробуем ещё раз через 20 с
@@ -540,6 +548,8 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         const t=exit?phase:1-phase;
         p.set(c.x+(side.x-c.x)*t,floor(c.x,c.z),c.z+(side.z-c.z)*t);
         resident.visible=t>.76;resident.rotation.y=c.rot+sign*Math.PI/2;
+        // Стемнело — фары включаются сами (на телефоне клавиши L нет), рассвело — гаснут.
+        if(!!night?.()!==dark){dark=!dark;lights=dark;}
         r.beam.visible=lights;
         c.lightsOn=lights;c.blink=-Math.sign(turn);   // для других игроков (net-cars.js)
         for(const {side,end,bulb} of r.lamps){

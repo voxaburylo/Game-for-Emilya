@@ -132,7 +132,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const paintRef={hatchback:.09,Hybrid:.7,suv:.55};
     const texLoader=new T.TextureLoader(),masks={};
     const mask=model=>masks[model]??=(()=>{const t=texLoader.load('city/cars/'+model+'-paint.webp');t.flipY=false;return t;})();
-    const bodyNames=['Hybrid','Hatchback','SUV_Body','kuzov','RaptorM_CarPaint_Max1','CarPaint1','CarPaint'],wheelNames=['Rim','Wheels3','SUV_Wheels','disk','RaptorM_Rim_Main_Max_002'];
+    const bodyNames=['Hybrid','Hatchback','SUV_Body','kuzov','CarPaint'],wheelNames=['Rim','Wheels3','SUV_Wheels','disk'];
     let open=false,current=null,tab='fix',working=0,ui=null,dash=null,picking='';
     // Примерка (D3): платная деталь сначала ставится на машину бесплатно. Зелёная галочка — купить,
     // красный крестик — машина возвращается как была. trial = {what, price, r0 (запись до примерки), before (полоски до)}.
@@ -146,7 +146,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     // ---------- вид машины ----------
     function tuneShader(mat,{mask:m,ref,rim,atlasGlass}){
         const coat=!rim&&scene?.background?.isCubeTexture&&mat.isMeshStandardMaterial;
-        // Модели без картинки (Нива, диски Raptor): красим весь материал ровно.
+        // Модели без картинки (вездеход niva): красим весь материал ровно.
         const flat=!mat.map;if(flat)m=null;
         const u={color:{value:new T.Color(1,1,1)},on:{value:0},dirt:{value:0}};
         if(m)u.mask=m;
@@ -1081,8 +1081,8 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
     // фотостудией tools/garage-thumbs, трактор/JCB/самосвал — farm-<машина>). Какие снимки есть — garage-thumbs/index.json;
     // нет снимка (новая машина ещё не снята) — прежний рисунок.
     let thumbIndex=null;
-    const thumbModels=new Set(['hatchback','Hybrid','suv','niva','canyon','raptor','zhiguli','muscle','coupe','supercar','farm-tractor','farm-jcb','farm-tipper']);
-    if(typeof fetch==='function')fetch('garage-thumbs/index.json?v=3').then(r=>r.ok?r.json():null).then(j=>{if(j){thumbIndex=j;tabModel=undefined;if(open)render();}}).catch(()=>{});
+    const thumbModels=new Set(['hatchback','Hybrid','suv','niva','zhiguli','muscle','coupe','supercar','farm-tractor','farm-jcb','farm-tipper']);
+    if(typeof fetch==='function')fetch('garage-thumbs/index.json?v=5').then(r=>r.ok?r.json():null).then(j=>{if(j){thumbIndex=j;tabModel=undefined;if(open)render();}}).catch(()=>{});
     const hasPics=c=>!!c&&(thumbIndex?!!thumbIndex[c.model]:thumbModels.has(c.model));
     const hasPic=(model,id)=>thumbIndex?!!thumbIndex[model]?.includes(id):thumbModels.has(model);
     // G2: снимки колеса (шины, диски, тормоза, гоночная резина) — крупно: на маленькой плитке видно само колесо, а не всю машину.
@@ -1109,7 +1109,8 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
         tabIcons();
         const r=record(current),coins=earth.family.coins;
         ui.querySelector('.gu-coins').innerHTML=coinSvg+' '+coins;
-        const tabs=current.farm?farmTabs:order.filter(k=>k!=='farmkit');
+        // Прокатную машину только чинят: купленный для неё тюнинг пропал бы после выхода из игры.
+        const tabs=current.rent?['fix']:current.farm?farmTabs:order.filter(k=>k!=='farmkit');
         if(!tabs.includes(tab))tab=tabs[0];
         for(const b of ui.querySelectorAll('[data-tab]')){b.setAttribute('aria-pressed',String(b.dataset.tab===tab));b.hidden=!tabs.includes(b.dataset.tab);}
         const body=ui.querySelector('.gu-body'),hp=r.hp??100;

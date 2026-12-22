@@ -141,7 +141,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
         // Пол: бетонная плита чуть выше самой высокой точки под ней.
         let top=-Infinity;
         for(const u of [-P.w/2,0,P.w/2])for(const v of [-1,P.d/2,P.d+1]){const q=raceLifePitPoint(u,v);top=Math.max(top,ground(q.x,q.z));}
-        pit.floor=top+.08;
+        pit.floor=top+.025;   // земля под боксом выровнена (race-track.js raceTrackShape): пол твёрдый
         g.position.set(P.x,0,P.z);g.rotation.y=P.yaw;
         const concrete=new T.MeshStandardMaterial({map:texture('race/pad.webp',[3,2]),normalMap:texture('race/pad-nor.webp',[3,2]),roughness:.92,color:0xd8d6d0});
         const slab=new T.Mesh(new T.BoxGeometry(P.w+1,.5,P.d+2),concrete);
@@ -167,7 +167,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
         // Столкновения: стены и стойки.
         const solids=[];
         const box=(u,v,hw,hd)=>{const q=raceLifePitPoint(u,v);solids.push({x:q.x,z:q.z,hw,hd,rot:P.yaw,tag:'race-pit'});};
-        box(0,0,P.w/2,.12);for(const s of [-1,1])box(s*P.w/2,P.d/2,.12,P.d/2);
+        box(0,P.d,P.w/2,.12);for(const s of [-1,1])box(s*P.w/2,P.d/2,.12,P.d/2);
         for(const sx of [-1,0,1])for(const v of [.1,P.d-.1])box(sx*(P.w/2-.1),v,.12,.12);
         // Подъёмники (furnitureBuilds.car_lift из garage.js).
         for(const [i,b] of raceLifeBays.entries()){
@@ -204,8 +204,8 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             try{globalThis.carGarage?.dress?.(c);}catch{}
             if(typeof carRig==='function')c.rig??=carRig(T,c);
             const flip=typeof carSpec==='function'&&carSpec(c).flip?Math.PI:0;
-            c.mesh.position.set(b.x,y0,b.z);c.mesh.rotation.y=b.rot+flip;root.add(c.mesh);
-            c.solid={x:b.x,z:b.z,hw:c.hw,hd:c.hd,rot:b.rot,tag:'race-pit'};
+            c.mesh.position.set(b.x,y0,b.z);c.mesh.rotation.y=P.yaw+Math.PI+flip;   // носом внутрь, между стойками подъёмникаroot.add(c.mesh);
+            c.solid={x:b.x,z:b.z,hw:c.hw,hd:c.hd,rot:P.yaw,tag:'race-pit'};
             pit.car=c;
         }).catch(e=>console.warn('race-life suv',e));
     }

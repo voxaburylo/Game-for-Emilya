@@ -20,7 +20,7 @@ const file=m=>path.join(WALK,'city/cars',m+'.glb');
 const head=m=>{const b=fs.readFileSync(file(m));return JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));};
 const parse=m=>{const b=fs.readFileSync(file(m));
     return new THREE.GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'').then(a=>a.scene);};
-const lot=[...read('street-cars.js').matchAll(/\{key:'(offroad-\d+)',model:'(\w+)',x:(-?[\d.]+),z:(-?[\d.]+),rot:Math\.PI\/2,hw:([\d.]+),hd:([\d.]+)\}/g)]
+const lot=[...read('street-cars.js').matchAll(/\{key:'(offroad-\d+)',model:'(\w+)',(?:retired:true,)?x:(-?[\d.]+),z:(-?[\d.]+),rot:Math\.PI\/2,hw:([\d.]+),hd:([\d.]+)\}/g)]
     .map(([,key,model,...n])=>({key,model,x:+n[0],z:+n[1],hw:+n[2],hd:+n[3]}));
 
 for(const [model,want] of Object.entries(cars)){
@@ -84,10 +84,10 @@ for(const [model,want] of Object.entries(cars)){
 }
 
 test('Номера моделей в сети у прежних машин не сдвинулись',()=>{
-    assert.deepEqual([...get('netCarModels')].slice(0,6),['hatchback','Hybrid','suv','niva','canyon','raptor']);
+    assert.deepEqual([...get('netCarModels')].slice(0,6),['hatchback','Hybrid','suv','niva','niva','suv']);
 });
 
-test('На площадке семь машин, и ни одна не стоит в другой',()=>{
+test('На площадке семь мест, и ни одна машина не стоит в другой',()=>{
     assert.deepEqual(lot.map(s=>s.key),[0,1,2,3,4,5,6].map(n=>'offroad-'+n));
     for(const [i,a] of lot.entries())for(const b of lot.slice(i+1))   // rot = 90°: длина вдоль x, ширина вдоль z
         assert.ok(Math.abs(a.x-b.x)>a.hd+b.hd+.3||Math.abs(a.z-b.z)>a.hw+b.hw+.8,a.key+' и '+b.key);

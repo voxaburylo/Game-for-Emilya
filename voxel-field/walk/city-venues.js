@@ -173,7 +173,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const cream=lambert({color:style.trim}),accent=lambert({color:ink});
         const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
         const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',culture:'decor/herringbone_parquet.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp',candy:'decor/floor_tiles_08.jpg',toys:'decor/laminate_floor_03.jpg',florist:'decor/herringbone_parquet.jpg'}[s]||floor;
-        merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
+        merger().box(w,.535,d,0,-.3275,0,0,2).mesh(mat.stone,obj);
         merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex(floorOf)}),obj).receiveShadow=true;
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
         const trim=merger(),frames=merger(),panes=merger(),sides=[];
@@ -182,7 +182,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             const {nx,nz,x,z,w:width,d:depth}=part;
             if(nz===1){
                 const span=width-.5;
-                trim.box(.3,h,.32,Math.sign(x)*(X-.15),h/2,z);
+                trim.box(.3,h,.32,Math.sign(x)*(X-.138),h/2,z);   // a centimetre proud of the side wall
                 frames.box(width,.55,depth,x,.275,z);
                 for(const m of [-.5,0,.5])frames.box(.09,2.05,.17,x+m*span,1.53,z);
                 for(const y of [.55,2.12,2.55])frames.box(span,.09,.17,x,y,z);
@@ -198,7 +198,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 }else wallParts.box(width,cut,depth,x,cut/2,z,0,style.wallSize);
                 if(h>cut)upper.box(width,h-cut,depth,x,(h+cut)/2,z,0,nx?2:style.wallSize);
                 const masonry=wallParts.mesh(plaster,side);masonry.castShadow=masonry.receiveShadow=true;
-                if(!nx)merger().box(width+.035,.2,depth+.035,x,.1,z).mesh(mat.wood,side);
+                if(!nx)merger().box(width+.03,.19,depth+.035,x,.095,z).mesh(mat.wood,side);
             }
         }
         // Clerestory windows on the taller shops.
@@ -427,7 +427,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                     staff=createPoliceCrew(THREE,{inside,plan,details});
                 }
                 // People in other venues (venue-crew.js and friends): VenueCrew[style].
-                const crewFor=!plan.clinic&&globalThis.VenueCrew?.[s];
+                const crewFor=!plan.clinic&&(typeof o.crew==='function'?o.crew:globalThis.VenueCrew?.[s]);
                 if(crewFor&&!staff&&(here||(!sealed&&(insideFootprint||windowVisible)))){
                     staff=crewFor(THREE,{inside,plan,item:o,shared,details,mobile,base,gltf,
                         serve:()=>{if(active===door.room)serve.onclick();}});

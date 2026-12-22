@@ -68,7 +68,8 @@ const PersonLook=(()=>{
         }
         if(model==='elina'){
             const outfit=look?.base===model&&look.costume==='rumi'?'elina-rumi':'elina';
-            return 'models/'+outfit+'.glb?v=people5';
+            // Куртка перекрашена отдельно от платья: у неё своя версия файла.
+            return 'models/'+outfit+'.glb?v='+(outfit==='elina-rumi'?'people6':'people5');
         }
         return 'models/'+model+'.glb';
     }

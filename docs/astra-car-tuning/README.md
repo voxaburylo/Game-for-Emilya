@@ -42,9 +42,9 @@
 |---|---|
 | ![Місто](../../voxel-field/walk/garage-thumbs/suv/pack-3.webp) | ![Свято](../../voxel-field/walk/garage-thumbs/suv/pack-4.webp) |
 
-## Нива
+## Всюдихід
 
-[Переглянути всі деталі · Нива](niva.md)
+[Переглянути всі деталі · Всюдихід](niva.md)
 
 | Гонка | Бездоріжжя |
 |---|---|
@@ -53,27 +53,3 @@
 | Місто | Свято |
 |---|---|
 | ![Місто](../../voxel-field/walk/garage-thumbs/niva/pack-3.webp) | ![Свято](../../voxel-field/walk/garage-thumbs/niva/pack-4.webp) |
-
-## GMC Canyon
-
-[Переглянути всі деталі · GMC Canyon](canyon.md)
-
-| Гонка | Бездоріжжя |
-|---|---|
-| ![Гонка](../../voxel-field/walk/garage-thumbs/canyon/pack-1.webp) | ![Бездоріжжя](../../voxel-field/walk/garage-thumbs/canyon/pack-2.webp) |
-
-| Місто | Свято |
-|---|---|
-| ![Місто](../../voxel-field/walk/garage-thumbs/canyon/pack-3.webp) | ![Свято](../../voxel-field/walk/garage-thumbs/canyon/pack-4.webp) |
-
-## Ford Raptor
-
-[Переглянути всі деталі · Ford Raptor](raptor.md)
-
-| Гонка | Бездоріжжя |
-|---|---|
-| ![Гонка](../../voxel-field/walk/garage-thumbs/raptor/pack-1.webp) | ![Бездоріжжя](../../voxel-field/walk/garage-thumbs/raptor/pack-2.webp) |
-
-| Місто | Свято |
-|---|---|
-| ![Місто](../../voxel-field/walk/garage-thumbs/raptor/pack-3.webp) | ![Свято](../../voxel-field/walk/garage-thumbs/raptor/pack-4.webp) |

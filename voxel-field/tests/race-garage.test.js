@@ -76,7 +76,7 @@ test('привод в наборе «грязь» — доплата до бло
 });
 test('призы за места из prices.js',()=>{
     assert.deepEqual([1,2,3,4,5].map(R.prize),[60,45,35,25,0]);
-    assert.ok(R.modelOf('offroad-1')==='raptor'&&R.modelOf('urban-west-3')==='suv'&&R.modelOf('urban-east-0')==='Hybrid');
+    assert.ok(R.modelOf('offroad-0')==='niva'&&R.modelOf('offroad-1')==='suv'&&R.modelOf('offroad-2')==='niva'&&R.modelOf('urban-west-3')==='suv'&&R.modelOf('urban-east-0')==='Hybrid');
 });
 test('сохранение: earth.js carTune оставляет гоночные поля',()=>{
     const src=fs.readFileSync(path.join(__dirname,'../walk/earth.js'),'utf8');

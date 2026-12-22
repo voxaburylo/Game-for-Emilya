@@ -166,10 +166,10 @@ test('Parts that share a place replace each other and stay paid for',async()=>{
     r.bull=true;style.yield(r,'bull');
     assert.ok(!r.nose&&r.own.includes('nose:2'));
     assert.equal(style.plan(r,{nose:2}).cost,0);
-    // A roof rack and a spoiler meet on the niva, but not on a pickup or a saloon.
+    // A roof rack and a spoiler meet on the niva, but not on a saloon.
     const lip=(await wear({airfoil:1})).length;
     assert.equal((await wear({rack:true,wing:true})).length,lip);
-    for(const [model,meet] of [['niva',1],['suv',1],['hatchback',1],['Hybrid',0],['raptor',0],['canyon',0]]){
+    for(const [model,meet] of [['niva',1],['suv',1],['hatchback',1],['Hybrid',0],['zhiguli',0],['supercar',0]]){
         const q={rack:true,own:[]};style.plan(q,{airfoil:3},model).apply(q);assert.equal(!q.rack,!!meet,model);
         const w={airfoil:3,wing:true,own:[]};style.yield(w,'rack',model);assert.equal(!w.airfoil&&!w.wing,!!meet,model);
     }

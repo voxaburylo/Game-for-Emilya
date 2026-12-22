@@ -11,18 +11,6 @@ by tiunov.se (https://sketchfab.com/tiunov.se), CC BY 4.0 (http://creativecommon
 Changed for this game: parts regrouped (body, driver door, four wheels), scaled to a 2.2 m wheelbase,
 turned to face +Z, simplified, materials made less metallic, default paint changed.
 
-raptor.glb — "2017 Ford F-150 Raptor" (https://sketchfab.com/3d-models/2017-ford-f-150-raptor-2be278ef4dc94d9fa00fae8b33da8273)
-by Ddiaz Design (https://sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/).
-Non-commercial use only; this changed version is shared under the same licence.
-Changed for this game: parts regrouped, scaled to a 3.6 m wheelbase, simplified, textures in KTX2,
-materials made less metallic, default paint changed.
-
-canyon.glb — "2023 GMC Canyon AT4X" (https://sketchfab.com/3d-models/2023-gmc-canyon-at4x-372b6c66794649499c7bffbb07888609)
-by Ddiaz Design (https://sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/).
-Non-commercial use only; this changed version is shared under the same licence.
-Changed for this game: parts regrouped, scaled to a 3.33 m wheelbase, heavily simplified, interior textures removed,
-textures in KTX2, materials made less metallic, default paint changed.
-
 zhiguli.glb — "Lada 2107" (https://sketchfab.com/3d-models/lada-2107-55bd23c141284e758e4eacc01df14037)
 by Aslan_ (https://sketchfab.com/Aslan_), CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
 Changed for this game: turned to face +Z, scaled to a 2.42 m wheelbase, driver door separated, maker's badge and

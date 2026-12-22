@@ -6,7 +6,7 @@ The residents Mark, Lina and Ilya use the MakeHuman hm08 base mesh, body shape t
 
 Emilia (`elina.glb`) uses the CC0 MakeHuman hm08 mesh and child and expression targets for the sculpted face, eyelids and arms. The dress, veil, hair, materials and secondary rig were made for this character. Twelve motions from the game's `lina.glb` were retargeted to Emilia's proportions. She has custom arm, wrist and finger tracks during walking, running, idle and waving. Her portrait and map sprites are renders of the character. [MakeHuman core data](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data)
 
-Emilia’s alternate Rumi outfit (`elina-rumi.glb`) shares her face, rig and animations. Both versions feature a custom portrait sculpt with separate enamel, eyelid and cheek motion, an updated smile, and small hoop earrings. No reference photo is bundled. The jacket, illustrated patches, shorts and sneakers were modelled for the game from front and back costume references provided by the player. The portrait and map sprites were rendered from this model.
+Emilia’s alternate jacket outfit (`elina-rumi.glb`; the file name and the `rumi` id are internal) shares her face, rig and animations. Both versions feature a custom portrait sculpt with separate enamel, eyelid and cheek motion, an updated smile, and small hoop earrings. The turquoise jacket, shorts and sneakers are an original design modelled for the game. Its four embroidered patches (a sun over a river with a little house, a daisy, mountains above a flower meadow, and a star badge with trim stripes) are original artwork drawn for the game; they contain no text, names or third-party logos. The portrait was rendered from this model in the game’s character editor. The map sprites are the earlier renders of this model with the jacket and trim repainted in the new colours.
 
 The fitted clothes and baked fabric shading for the four adult residents are stored in their GLBs. Their additional skin, eye and hair shading and motion layers run in the game. The six optional `*-lod.bin` index files are generated offline using [meshoptimizer](https://github.com/zeux/meshoptimizer) by Arseny Kapoulkine (MIT). See `voxel-field/tools/build-resident-lod.js` for the build command.
 
@@ -32,12 +32,11 @@ The lawn, garden soil, path earth and gravel textures (`ground-grass.webp`, `gro
 
 # Farm hens
 
-The four hen breeds in `models/hens/` are Sketchfab models. They were converted to compact GLBs with 512 px WebP textures and resampled animations.
+The three hen breeds in `models/hens/` are Sketchfab models. They were converted to compact GLBs with 512 px WebP textures and resampled animations.
 
 - `hen-brown.glb`: "Chicken" by MAXDESIGN-3D. [Source](https://sketchfab.com/3d-models/chicken-4ab19d3a675343959815ae770f8b178e) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 - `hen-white.glb`: "Chicken from wolf online original" by MUD. [Source](https://sketchfab.com/3d-models/chicken-from-wolf-online-original-126693b613e545c28bcbaa7b5f3c6742) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 - `hen-round.glb`: "fantasy chicken animation" by hino. [Source](https://sketchfab.com/3d-models/fantasy-chicken-animation-f2b473b72a4048f7b45bc116a00547a3) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
-- `hen-speckled.glb`: "Chicken - Stylized 3D Model" by AnimalMesh 3D. [Source](https://sketchfab.com/3d-models/chicken-stylized-3d-model-cf5bdf537e6a4f86af8261dae2605d2d) · [CC BY-NC 4.0](http://creativecommons.org/licenses/by-nc/4.0/), non-commercial use only: remove it before the game is sold.
 
 The coop, fence and gate are original game geometry with Poly Haven plank textures.
 
@@ -104,11 +103,9 @@ All Sketchfab models below are [CC BY 4.0](http://creativecommons.org/licenses/b
 - `lure.glb`: "Fishing lure Chubby 38 #3" by Zverev Kirill. [Source](https://sketchfab.com/3d-models/fishing-lure-chubby-38-3-209706089c414a73b4c2907f2d34024d)
 - Pier `pier.glb` (Poly Haven `modular_wooden_pier`), bucket `wooden_bucket_01.glb` (Poly Haven `wooden_bucket_01`), riverbed `bed-*.jpg` (Poly Haven `brown_mud_rocks_01`), skies `sky-*.jpg` baked from Poly Haven HDRIs `lakeside`, `resting_place`, `dresden_moat`, `golf_course_sunrise`, `qwantani_dusk_2`. [Poly Haven, CC0](https://polyhaven.com)
 
-Added 12.12.2026 from packs the player downloaded himself (files in `walk/city/houses/`, textures shrunk to 512–1024 px WebP, normal maps dropped). Sketchfab pages and exact licenses still to be confirmed with the player:
-- `asia-tall`, `asia-shop`, `asia-mid`, `asia-low`, `asia-row`: cut out of "Asian buildings set" (Sketchfab).
-- `graffiti`: "building" (Sketchfab, file `new test.fbx`).
-- `street`: "Low poly street gameready" (Sketchfab).
-- `monument`: "Monument to the little founders of Kyiv", a Scaniverse scan (Sketchfab).
+Added 12.12.2026 from packs the player downloaded himself (files in `walk/city/houses/`, textures shrunk to 512–1024 px WebP, normal maps dropped). Both are published under the Sketchfab Standard licence (free download):
+- `asia-tall`, `asia-shop`, `asia-mid`, `asia-low`, `asia-row`: cut out of "Asian buildings set" by golukumar (Sketchfab).
+- `street`: "Low poly street gameready" by dasy444 (Sketchfab).
 
 The tractor blade (`blade.js`) is original game geometry with Poly Haven textures `rusty_painted_metal` (blade and frame) and `rusty_metal_02` (cutting edge), 512 px WebP in `blade/`; the soil in front of the blade uses `ground-soil.webp`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
 
@@ -125,7 +122,7 @@ The nearest wild birds and the butterflies are Sketchfab models, converted to co
 - `crow.glb`: "Crow" by alexanders823. [Source](https://sketchfab.com/3d-models/crow-d5a9b0df4da3493688b63ce42c8a83e2)
 - `butterfly.glb`: "Monarch Butterfly (Danaus plexippus) - Animated" by animalanimator. [Source](https://sketchfab.com/3d-models/monarch-butterfly-danaus-plexippus-animated-9682aebc9f93491b9cf1d0b2f021a87f)
 
-The bridge into town (`walk/city/viaduct.glb`) is a photo scan of the brick railway viaduct at Bernhardsthal (Austria) from Sketchfab ("Viadukt", author and licence still to be confirmed). Changed for the game: cut out of its surrounding ground, railing removed, simplified to 60k triangles and its texture re-baked to one 2048 px WebP.
+The brick bridge into town is original game geometry built in `walk/city.js`, with the Poly Haven texture `large_red_bricks` (CC0). The earlier photo-scan models (viaduct, monument, graffiti building) were removed on 22.12.2026 because their licences did not allow this use.
 ## Модель земли для техники (earth.js, раздел «Земля для техники»)
 Устройство земли (плотный и рыхлый слои, разрыхление ×1,25, осыпание до угла откоса по 8 соседям,
 обвал крутых стенок) переписано по образцу LiveDirt — https://github.com/Mohith26/livedirt,
@@ -224,3 +221,6 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 # City ship build
 
 `city/town-ship.glb` holds `dutch_ship_medium`, one barrel of `wooden_barrels_01`, `treasure_chest` and `wooden_lantern_01` from Poly Haven (CC0), simplified, sorted in building order and packed by `tools/town-ship.mjs`, then `tools/ktx2-compress.sh` and `tools/meshopt-compress.mjs`. [Poly Haven licence](https://polyhaven.com/license). The gangplank, stairs, wheel, benches, life rings and flag are original game geometry.
+
+## Мастерская у пенька (22.12.2026, `walk/wood-shop.js`)
+Poly Haven, лицензия CC0 (https://polyhaven.com/license): models/wood-shop.glb — tree_stump_01, handsaw_wood, wooden_hammer_01, wooden_axe_03, упрощены и сжаты (`tools/woodshop.mjs`, `tools/ktx2-compress.sh`). Кора и доски — bark_brown_02 и brown_planks_09 из furniture/tex. Верстак и поленница — собственная геометрия игры.

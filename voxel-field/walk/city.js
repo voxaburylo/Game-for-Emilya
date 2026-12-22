@@ -22,7 +22,7 @@ function cityAddress(o){
         'corner-shop':['trade','🛍️','Крамниця на розі'],twin:['trade','☕','Кав’ярня'],narrow:['trade','🛒','Бакалія'],
         arcade:['trade','🛍️','Торгові ряди'],'asia-row':['trade','🛍️','Торгові ряди'],brick:['business','🧵','Ательє'],tiled:['business','🪚','Майстерня'],
         gazebo:['culture','🌿','Альтанка'],pavilion:['culture','🎼','Музичний павільйон'],rotunda:['culture','🏛️','Ротонда'],
-        monument:['culture','🗿','Пам’ятник засновникам Києва'],museum:['culture','🏛️','Музей']
+        museum:['culture','🏛️','Музей']
     };
     const use=o.use||o.s,vet=!use&&o.m==='flowers';
     const [kind,icon,alias]=roles[use]||models[o.m]||roles.house;
@@ -85,9 +85,9 @@ const cityPlan=(()=>{
     }
     const B0=key[bridge.a],B1=key[bridge.b],bx=B1[0]-B0[0],bz=B1[1]-B0[1],blen=Math.hypot(bx,bz);
     const bdir={x:bx/blen,z:bz/blen,len:blen};
-    // The bridge into town is a brick railway viaduct (city/viaduct.glb, a photo scan) at 0.72 of
-    // its real size: three arches, the big one over the river. at: its middle, metres from B0;
-    // y0: height of the model's zero (its deck top is 10.4 m above it, at the road).
+    // The bridge into town is a brick bridge with three arches, the big one over the river
+    // (built in code, see the «bridge» block). at: its middle, metres from B0;
+    // y0: the foot of its brickwork (its top, 10.4*scale above, is the road's bed).
     // half: half width of the brick walls; side: the outer edge of the side arches; abut: end of
     // the brickwork. The ground is cut away under the arches and built up at its ends (viaductGround).
     const viaduct={scale:.72,at:9,half:3.9,side:8.6,abut:11.2,end:11.8};
@@ -125,7 +125,8 @@ const cityPlan=(()=>{
     }
     for(const b of bridges){const dx=b.b[0]-b.a[0],dz=b.b[1]-b.a[1],l=Math.hypot(dx,dz);b.dir={x:dx/l,z:dz/l,len:l};}
     // Round little squares where a dirt road reaches its district: the road never just stops.
-    const ends=dirt.map(r=>{const p=r.samples[r.samples.length-1];return {x:p.x,z:p.z,y:p.y,r:4.5,name:r.to};});
+    // Дорога к карьеру кончается воротами двора (quarry-world.js): без площадки, вывески и лавок.
+    const ends=dirt.filter(r=>r.to!=='Карьер').map(r=>{const p=r.samples[r.samples.length-1];return {x:p.x,z:p.z,y:p.y,r:4.5,name:r.to};});
     // Spatial index of road pieces in 8 m cells so the ground can ask quickly.
     const CELL=8,index=new Map(),reach=12;
     let bx0=Infinity,bx1=-Infinity,bz0=Infinity,bz1=-Infinity;
@@ -281,8 +282,8 @@ const cityPlan=(()=>{
         police:{label:'Полиция',name:'Полиция',wall:'white_plaster_02',wallSize:2,trim:0x2c3e66,sign:0x1f4e8c,big:true,beacon:0x2f7bff,w:12,d:9,h:7.2},
         fire:{label:'Пожарная часть',name:'Пожарная часть',wall:'brick_wall_001',wallSize:2,trim:0xf2efe8,sign:0xb3261e,big:true,garage:true,tower:true,w:17,d:11,h:7.6},
         school:{label:'Школа',name:'Школа',wall:'beige_wall_001',wallSize:2,trim:0xffffff,sign:0x3a6b35,big:true,w:18,d:11,h:7.6},
-        // A post office pavilion: white walls, a red band and a glass front.
-        post:{label:'Нова пошта',name:'Нова пошта',wall:'white_plaster_02',wallSize:2,trim:0xc8202a,sign:0xc8202a,vitrine:true,w:8,d:6,h:4.3},
+        // A post office pavilion: white walls, a teal band and a glass front (an invented look, no real company).
+        post:{label:'Пошта',name:'Пошта',wall:'white_plaster_02',wallSize:2,trim:0x1f7a8c,sign:0x1f7a8c,vitrine:true,w:8,d:6,h:4.3},
         // Дом культуры (culture-house.js): портик с колоннами, внутри сцена, кино, кружок и игровая.
         culture:{label:'Дом культуры',name:'Дом культуры',wall:'yellow_plaster',wallSize:2,trim:0xf1ede2,sign:0x8f2f2c,big:true,w:18,d:14,h:6.4},
         house:{label:'Жилой дом',name:'',wall:'white_plaster_02',wallSize:2,trim:0x6d5a48,sign:null,w:9,d:8,h:7},
@@ -391,15 +392,15 @@ const cityPlan=(()=>{
         const F=fountain;
         for(const [dx,dz] of [[0,-1],[-1,0],[1,0]])add({t:'bench',x:R(F.x+dx*5.6),z:R(F.z+dz*5.4),r:R(Math.atan2(-dx,-dz))});
         add({t:'bench',x:square.x1-1.6,z:square.z0+1.3,r:0});add({t:'bench',x:square.x0+3.2,z:square.z0+1.3,r:0});
-        for(const [x,z] of [[53,2],[75.5,2],[60,12.3],[68,12.3],[S.x0+1,S.z+S.half+1.2]])add({t:'bin',x,z,r:0});
-        for(const [x,z,r] of [[52.5,-8,0],[75.5,-8,0],[60,-.3,0],[68,-.3,0]])add({t:'planter',x,z,r:R(r)});
+        for(const [x,z] of [[53,2],[75.5,2],[60,12.3],[68,12.3],[S.x0+2.1,12.6]])add({t:'bin',x,z,r:0});
+        for(const [x,z,r] of [[51.4,-8,Math.PI/2],[76.6,-8,Math.PI/2],[60,-.3,0],[68,-.3,0]])add({t:'planter',x,z,r:R(r)});
         for(const z of [-5.4,-1.8]){
             add({t:'table',x:75.6,z,r:0});
             add({t:'bench',x:51.6,z,r:Math.PI/2});
         }
         const plants=[];
         // Frame the north end of the square without closing the path to school.
-        for(const x of [53,59.5,68.5,74.6])plants.push(['oak',x,-14.65]);
+        for(const x of [53.4,59.5,68.5,74.6])plants.push(['oak',x,-14.65]);
         for(const x of [55,57,59,61,67,69,71,73]){
             plants.push(['bush',x,-13.9],['flowers',x+.4,-13.2],['meadow',x-.4,-13.3]);
         }
@@ -419,13 +420,13 @@ const cityPlan=(()=>{
         const list=[
             ['bin',65.25,-11.4,0],['bin',58.4,-7.25,0],['bin',69.6,-4.75,0],['bin',72.4,-10.3,0],['bin',58.45,-11.7,0],['bin',51.6,-6.65,0],['bin',51.6,-3.05,0],
             ['bin',32,-57.4,0],['bin',40,-57.4,0],['bin',41,35.75,0],['bin',41,48.75,0],['bin',41,57.75,0],['bin',146.9,39.99,0],['bin',152.42,31.25,0],
-            ['bin',157.94,21.82,0],['bin',163.46,12.39,0],['bin',150.4,60.75,0],['bin',158.61,60.49,0],['bin',91.92,12.02,0],['bin',52.3,-33.7,0],
+            ['bin',157.94,21.82,0],['bin',163.46,12.39,0],['bin',150.4,60.75,0],['bin',158.61,60.49,0],['bin',91.3,12.3,0],['bin',52.3,-33.7,0],
             ['bin',60.08,35.08,0],['bin',61,61.3,0],['busstop',123.4,39.8,1.35],['locker',128,64.4,1.04],['bin',128.03,66.97,0],['bin',133.85,24.05,0],
-            ['bin',148.2,34,0],['bin',159.39,19.18,0],['bin',142.7,43,0],['manhole',15.4,-8,1.57],['manhole',56.6,-40,1.57],['manhole',65.6,42,-1.57],
+            ['bin',148.2,34,0],['bin',159.39,19.18,0],['bin',142.83,43.07,0],['manhole',15.4,-8,1.57],['manhole',56.6,-40,1.57],['manhole',65.6,42,-1.57],
             ['manhole',118.95,36.53,-1.81],['manhole',122.32,5.89,-0.23],['manhole',147.8,15.37,-0.24],['manhole',143.78,31.19,-0.22],
             ['manhole',110.07,46.83,-0.22],['manhole',115.69,48.97,-0.21],['manhole',132.31,55.17,0.74],['manhole',147.28,25.65,0.98],
-            ['manhole',123.65,65.17,-0.49],['utilitybox',10.03,-36.3,0],['utilitybox2',67.79,-12.81,-2.36],['utilitybox',53.38,60.8,0],
-            ['utilitybox2',162.12,44.83,1.57]];
+            ['manhole',123.65,65.17,-0.49],['utilitybox',41.3,-39.5,-1.57],['utilitybox2',42.6,-8.3,3.14],['utilitybox',53.38,60.8,0],
+            ['utilitybox2',155.2,32.26,2.59]];
         const items=l.items.slice(),taken=items.filter(o=>o.x!=null&&!['area','road','building','model'].includes(o.t));
         let n=0;
         for(const [t,x,z,r] of list){
@@ -450,6 +451,12 @@ const cityPlan=(()=>{
             ['coveredcar',162.9,29.1,-.545]])if(!taken.some(o=>Math.hypot(o.x-x,o.z-z)<1))items.push({id:'rl-'+(n++).toString(36),t,x,z,r});
         return {...l,items,real:1};
     }
+    // This bin left 40 cm between itself and the park fountain, and people got stuck there.
+    // It stands on the other side of the same bench now. Saved towns get it too.
+    function clearWays(l){
+        return l.items.some(o=>o.t==='bin'&&o.x===158.61&&o.z===60.49)?
+            {...l,items:l.items.map(o=>o.t==='bin'&&o.x===158.61&&o.z===60.49?{...o,x:159.6,z:58.3}:o)}:l;
+    }
     // What makes the centre look like a Ukrainian town: the post office with its parcel lockers,
     // a bus stop, a coffee kiosk, green waste containers, the flag and a few more road signs.
     function ukraineStreet(l){
@@ -457,11 +464,11 @@ const cityPlan=(()=>{
         const S=street;
         // The post office behind the police station, its door to the lane to the north quarter.
         // Deep enough for a room inside: a counter, parcel shelves along the walls.
-        add({t:'building',s:'post',name:'Нова пошта',x:29.5,z:-10.55,r:Math.PI,w:8,d:6,h:4.3});
+        add({t:'building',s:'post',name:'Пошта',x:29.5,z:-10.55,r:Math.PI,w:8,d:6,h:4.3});
         add({t:'area',k:'pavers',x:29.5,z:-14.4,w:8,d:1.8});
         add({t:'locker',x:35.2,z:-11.6,r:Math.PI});
         // A second parcel locker by the office, on the pavement of the main street.
-        add({t:'locker',x:44.7,z:12.75,r:Math.PI});
+        add({t:'locker',x:44.7,z:12.6,r:Math.PI});
         // The bus stop on the south pavement near the crossing, the sign at the kerb.
         add({t:'busstop',x:56.6,z:13.25,r:Math.PI});
         add({t:'sign',k:'bus',x:54.4,z:11,r:Math.PI/2});
@@ -472,13 +479,11 @@ const cityPlan=(()=>{
         // Waste containers on their own asphalt pad behind the shop.
         add({t:'area',k:'asphalt',x:46.2,z:-11.3,w:4.4,d:2.2});
         add({t:'container',x:45.2,z:-11.3,r:Math.PI});add({t:'container',x:46.9,z:-11.3,r:Math.PI+.12});
-        add({t:'bin',x:48.6,z:-11.1});
+        add({t:'bin',x:48.9,z:-11.1});
         // The flag of Ukraine at the head of the square, behind the fountain.
         add({t:'flagpole',x:center.x,z:-12.9});
-        // The monument (a photo scan, city/houses/monument.glb) on the quiet half of the square.
-        if(models.has('monument'))add({t:'model',m:'monument',x:68.8,z:-10.4,r:-Math.PI/4});
         // Road signs: the speed limit at the town gate and «children» by the school.
-        add({t:'sign',k:'speed40',x:S.x0-.6,z:S.z+S.half+.9,r:Math.PI/2});
+        add({t:'sign',k:'speed40',x:S.x0+1.5,z:S.z+S.half+.3,r:Math.PI/2});
         add({t:'sign',k:'children',x:88.6,z:3.1,r:-Math.PI/2});
         add({t:'sign',k:'parking',x:S.x0+6,z:S.z-4,r:-Math.PI/2});
         return l;
@@ -492,6 +497,10 @@ const cityPlan=(()=>{
     const models=new Map((typeof cityModels==='undefined'?[]:cityModels).map(m=>[m.id,m]));
     const dims=o=>o.t==='model'?models.get(o.m):o;
     const num=(v,d=0,lo=-1e4,hi=1e4)=>{v=+v;return Number.isFinite(v)?Math.max(lo,Math.min(hi,v)):d;};
+    // 22.12.2026: вывески с названиями настоящих компаний заменены выдуманными. Город, сохранённый
+    // редактором раньше, хранит старые названия — при загрузке подменяем и их.
+    const oldNames={post:{'Нова пошта':'Пошта'},shop:{'АТБ-Маркет':'Маркет «Кошик»','Аврора':'Усе для дому'}};
+    const shownName=(name,style)=>{name=String(name);return oldNames[style]?.[name]||name;};
     function sanitize(l){
         const items=[];
         for(const o of Array.isArray(l?.items)?l.items.slice(0,3000):[]){
@@ -499,7 +508,7 @@ const cityPlan=(()=>{
             const it={id:String(o.id||uid()).slice(0,16),t:o.t,x:num(o.x),z:num(o.z),r:num(o.r,0,-20,20)};
             if(o.t==='building'){
                 const st=styles[o.s]?o.s:'house',S=styles[st];
-                Object.assign(it,{s:st,name:String(o.name??S.name).replace(/[<>]/g,'').slice(0,24),w:num(o.w,S.w,4,40),d:num(o.d,S.d,4,40),h:num(o.h,S.h,3,30)});
+                Object.assign(it,{s:st,name:shownName(o.name??S.name,st).replace(/[<>]/g,'').slice(0,24),w:num(o.w,S.w,4,40),d:num(o.d,S.d,4,40),h:num(o.h,S.h,3,30)});
                 if(walls.includes(o.wall))it.wall=o.wall;
             }else if(o.t==='area'){
                 Object.assign(it,{k:areaKinds[o.k]?o.k:'pavers',w:num(o.w,8,1,120),d:num(o.d,8,1,120)});
@@ -508,7 +517,7 @@ const cityPlan=(()=>{
             }else if(o.t==='model'){
                 if(!models.has(o.m))continue;it.m=o.m;
                 // What the house is inside (a shop, the police…): then it has a door to go in.
-                if(styles[o.use]){it.use=o.use;it.name=String(o.name??styles[o.use].name??'').replace(/[<>]/g,'').slice(0,24);}
+                if(styles[o.use]){it.use=o.use;it.name=shownName(o.name??styles[o.use].name??'',o.use).replace(/[<>]/g,'').slice(0,24);}
             }else if(o.t==='road'){
                 const pts=(Array.isArray(o.pts)?o.pts:[]).slice(0,200).map(p=>[num(p?.[0]),num(p?.[1])]);
                 if(pts.length<2)continue;
@@ -625,10 +634,10 @@ const cityPlan=(()=>{
             prop('planter',x,-60.3);
         }
         prop('bench',10,-34,Math.PI/2);prop('bin',10,-32);
-        add({t:'sign',k:'giveway',x:14.1,z:4.6,r:Math.PI});
-        add({t:'sign',k:'speed20',x:14.2,z:.8,r:0});
+        add({t:'sign',k:'giveway',x:14.6,z:4.6,r:Math.PI});
+        add({t:'sign',k:'speed20',x:14.6,z:.8,r:0});
         for(const z of [-23,-31,-39,-47]){
-            plants.push(['birch',60,z],['bush',59.3,z+.9],['flowers',59.1,z+1.7]);
+            plants.push(['birch',60.2,z],['bush',60.5,z+.9],['flowers',60.1,z+1.7]);
         }
         for(const z of [-24,-43,-49])plants.push(['oak',11,z],['flowers',12,z+.6]);
         for(const x of [24,30,43,49])prop('planter',x,-49.2);
@@ -732,11 +741,12 @@ const cityPlan=(()=>{
         const items=town.items.slice(),plants=town.plants.slice();
         let serial=0;
         const add=(t,x,z,r=0,props={})=>items.push({id:'park-'+(++serial),t,x,z,r,...props});
-        const path=(id,pts,k='path')=>items.push({id:'park-'+id,t:'road',k,pts});
-        const bend=districtPoint(620,902),start=districtPoint(646,922);
-        path('link',[[131.7,53.5],[148,53.5],[162,53.5],[167,53.5]]);
-        path('walk',[[154,73],bend,districtPoint(641,915),start],'trail');
-        path('alley',[start,districtPoint(627,987),[171.5,73]]);
+        const path=(id,pts)=>items.push({id:'park-'+id,t:'road',k:'path',pts});
+        const start=districtPoint(646,922);
+        // Every walk leads somewhere: the street, the fountain and the alley make one loop.
+        path('link',[[131.7,53.5],[148,53.5],[162,53.5],[176.9,53.5]]);
+        path('alley',[start,districtPoint(627,987),[171.5,72]]);
+        path('south',[[171.5,72],[163,72],[157,71.6],[155,69.6],[155,66.5]]);
         path('square',[[155,53.5],[155,57]]);
         path('east',[[159.8,62],[165,62],[174.5,62]]);
         add('area',155,62,0,{w:11,d:11,k:'cobble'});
@@ -745,18 +755,18 @@ const cityPlan=(()=>{
         add('model',159,46,0,{m:'rotunda'});
         for(const side of [-1,1]){
             add('bench',155+side*4.6,59.5,-side*Math.PI/2);
-            add('planter',155+side*1.15,66.4);
+            add('planter',155+side*2.3,66.4);
             add('lamp',155+side*4.8,57.5);
             add('table',159+side*2.55,50.4);
-            add('planter',159+side*3.45,48.6);
+            add('planter',159+side*3.6,46.9,Math.PI/2);
         }
         for(const x of [141,150,159,164])add('lamp',x,51.7);
         for(const z of [55,60,70]){
             const x=177.6-(z-51.4)*.285;
             add('lamp',x+2,z);
-            add('bench',x-2.5,z-2,1.3);
+            add('bench',x-2.7,{55:56,60:59.2,70:68}[z],1.3);
         }
-        for(const [x,z] of [[144,49],[151,49],[154,45],[165,45],[143,58],[148,65],[143,69],[151,70],[166,68],[181,55],[179,63],[177,71],[170,57]]){
+        for(const [x,z] of [[144,49],[151,49],[153.2,45],[165,45],[143,58],[148,65],[143,69],[151,70],[166,68],[181,55],[179,63],[177,71],[170,57]]){
             plants.push([z%2?'birch':'oak',x,z],['bush',x+.8,z+.7],['flowers',x-.7,z+.5],['fern',x+.4,z-1]);
         }
         return {...town,items,plants,park:1};
@@ -789,8 +799,9 @@ const cityPlan=(()=>{
         [[502,893],[526,855],[550,814],[574,773]].forEach(([e,n],i)=>{
             building('flat'+i,'house','Виконкомівська',e+13,n,8,4.6,12,-2.115,i%2?'beige_wall_001':'white_stucco');
         });
-        building('atb','shop','АТБ-Маркет',457,984,10,8,4.8,-2.1,'white_stucco');
-        building('avr','shop','Аврора',432,865,8,8,4.6,-1.79,'painted_brick');
+        // Выдуманные названия магазинов; ключи atb и avr остались прежними (на них держатся интерьеры и сохранения).
+        building('atb','shop','Маркет «Кошик»',457,984,10,8,4.8,-2.1,'white_stucco');
+        building('avr','shop','Усе для дому',432,865,8,8,4.6,-1.79,'painted_brick');
         building('fort','shop','Фортуна',453,778,8,8,4.6,-.22,'yellow_plaster');
         for(const [i,[e,n,r]] of [[351,751,-.22],[388,759,-.22],[343,843,2.92],[373,853,2.92],[493,793,-.22],[345,953,2.92]].entries())
             building('home'+i,'house',i<2?'Кримська':i===5?'Садова':'Південна',e,n,5.6,4.5,3.5,r,i%2?'brick_wall_001':'beige_wall_001');
@@ -876,17 +887,18 @@ const cityPlan=(()=>{
         front('flowers',70,69.6,Math.PI);
         front('pavilion',77,69.6,Math.PI);
         for(const z of [17,26,36,48,60,66]){
-            prop('lamp',61,z);prop('planter',67,z);
+            prop('lamp',61,z);prop('planter',66.6,z===36?33.6:z===48?44.4:z,Math.PI/2);   // along the kerb, clear of the doors
         }
         for(const z of [32,44,56,62]){
             prop('lamp',47,z);
-            plants.push(['birch',40.5,z],['flowers',40.7,z+1]);
+            plants.push(['birch',38.8,z],['flowers',39,z+1]);
         }
         for(const z of [37,50,59])prop('bench',41,z,Math.PI/2);
-        for(const x of [49,54,59])prop('planter',x,32);
+        for(const x of [49,54,59])prop('planter',x,31.6);
         for(const z of [35.5,39.5,54.5,58.5])
             plants.push(['birch',49.6,z],['flowers',49.1,z+.7]);
-        for(const z of [33,61])plants.push(['birch',57,z],['flowers',56,z],['bush',52,z]);
+        // Behind the benches of the west pavement.
+        for(const z of [38,51])plants.push(['birch',38.8,z],['flowers',39,z+1],['bush',38.7,z-1]);
         return {...town,items,plants,south:1};
     }
     function extendNorth(l){
@@ -914,11 +926,12 @@ const cityPlan=(()=>{
         return ukraineStreet(oldTown(l));
     }
     function setLayout(l){
-        layout=realStreet(streetDetails(extendTown(sanitize(l))));
+        layout=clearWays(realStreet(streetDetails(extendTown(sanitize(l)))));
         if(eastLots)layout=extendCityEast(layout,{dims,smoothLine,styles,has:id=>typeof CityParts==='undefined'||CityParts.makers.has(id)});
         if(globalThis.BizStreet)layout=BizStreet.extend(layout);
         revision++;
         useRelief(layout.relief);
+        live.fountains=layout.items.filter(o=>o.t==='fountain');
         live.roads=[];live.areas=[];live.houses=[];buildings.length=0;
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         const grow=(x,z,m)=>{x0=Math.min(x0,x-m);x1=Math.max(x1,x+m);z0=Math.min(z0,z-m);z1=Math.max(z1,z+m);};
@@ -965,7 +978,8 @@ const cityPlan=(()=>{
     // Height of paving above the ground at (x,z): things stand on top of squares and pavements.
     function lift(x,z){
         const at=liveAt(x,z,0);if(!at)return 0;
-        return Math.max(at.area?.lift||0,at.road?.lift||0);
+        const f=live.fountains.find(o=>Math.abs(Math.hypot(x-o.x,z-o.z)-FOUNTAIN_RING.middle)<FOUNTAIN_RING.half);
+        return Math.max(at.area?.lift||0,at.road?.lift||0,f?FOUNTAIN_RING.lift:0);
     }
     // No wild trees or rocks on the town, the roads, the bridges and the road ends.
     function clear(x,z){
@@ -1248,7 +1262,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Poly Haven concrete_pavers: the grey interlocking slabs of every Ukrainian pavement.
         pavers:overSnow(lambert({map:tex('city/paving-tile.webp'),...relief('paving-tile',1.1),color:new THREE.Color(1.32,1.29,1.22),polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
         cobble:overSnow(lambert({map:tex('city/cobble.jpg'),...relief('cobble',1.5),color:0xd0c8bc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
-        curb:lambert({map:tex('city/concrete.webp'),...relief('concrete',.8),color:0xf2eee6}),
+        // The same offset as the paving beside it: without it the slabs, a couple of centimetres
+        // lower, won over the kerb at a distance, and the kerb flickered.
+        curb:lambert({map:tex('city/concrete.webp'),...relief('concrete',.8),color:0xf2eee6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),
         concrete:lambert({map:tex('city/concrete.webp'),...relief('concrete',1),color:0xf4f0e8}),
         stone:lambert({map:tex('decor/castle_brick_02_white.jpg'),...relief('castle_brick_02_white'),color:0xcfc6b8,side:THREE.DoubleSide}),
         iron:lambert({color:0x2e3a36}),
@@ -1441,6 +1457,47 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             g.setIndex(idx);g.computeVertexNormals();
         }
         const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);return m;
+    }
+    // Paving that meets paving: signed gap to the edge of each neighbour (below zero inside it).
+    function pavingNear(o){
+        const own=[...P.live.roads,...P.live.areas].find(q=>q.item.id===o.id),out=[];
+        if(!own)return out;
+        const touch=b=>b[0]<=own.box[1]&&b[1]>=own.box[0]&&b[2]<=own.box[3]&&b[3]>=own.box[2];
+        for(const q of P.live.roads)if(q.item.id!==o.id&&['asphalt','lane','path'].includes(q.kind)&&touch(q.box))
+            out.push({kind:q.kind,item:q.item,gap:(x,z)=>P.lineGap(q.samples,x,z)-q.half});
+        for(const {item:a,box} of P.live.areas)if(a.id!==o.id&&touch(box))
+            out.push({kind:'area',item:a,gap:(x,z)=>{const [u,v]=P.rot(x-a.x,z-a.z,-(a.r||0));return Math.max(Math.abs(u)-a.w/2,Math.abs(v)-a.d/2);}});
+        return out;
+    }
+    // Cut away the part of a paving mesh that lies on its neighbours, so nothing is laid twice.
+    function trimPaving(mesh,near){
+        if(!near.length)return;
+        const old=mesh.geometry,flat=old.index?old.toNonIndexed():old,names=Object.keys(flat.attributes);
+        const size=names.map(n=>flat.attributes[n].itemSize),out=names.map(()=>[]);
+        const vertex=i=>names.map((n,k)=>Array.from(flat.attributes[n].array.subarray(i*size[k],(i+1)*size[k])));
+        let tris=[];
+        for(let i=0;i<flat.attributes.position.count;i+=3)tris.push([vertex(i),vertex(i+1),vertex(i+2)]);
+        const at=names.indexOf('position');
+        for(const q of near){
+            const next=[];
+            for(const t of tris){
+                const d=t.map(v=>q.gap(v[at][0],v[at][2]));
+                if(d.every(v=>v>=0)){next.push(t);continue;}
+                const poly=[];
+                for(let i=0;i<3;i++){
+                    const j=(i+1)%3,a=t[i],b=t[j];
+                    if(d[i]>=0)poly.push(a);
+                    if(d[i]>=0!==d[j]>=0){const f=d[i]/(d[i]-d[j]);poly.push(a.map((l,k)=>l.map((v,m)=>v+(b[k][m]-v)*f)));}
+                }
+                for(let i=2;i<poly.length;i++)next.push([poly[0],poly[i-1],poly[i]]);
+            }
+            tris=next;
+        }
+        for(const t of tris)for(const v of t)v.forEach((l,k)=>out[k].push(...l));
+        const g=new THREE.BufferGeometry();
+        names.forEach((n,k)=>g.setAttribute(n,new THREE.Float32BufferAttribute(out[k],size[k])));
+        mesh.geometry=g;old.dispose();
+        if(!tris.length)mesh.visible=false;
     }
     // A rounded end: the road never stops with a square cut where another road begins.
     function roundEnd(p,q,half,lift,material,uScale,parent){
@@ -1869,7 +1926,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // ---------- fountain ----------
     function makeFountain(o){
         const fountain=new THREE.Group();fountain.position.set(o.x,surface(o.x,o.z)-.05,o.z);fountain.rotation.y=o.r;
-        details.fountain(fountain,merger);
+        details.fountain(fountain,merger,ground(o.x,o.z)+FOUNTAIN_RING.lift-fountain.position.y);
         fountain.userData.cityItem=o.id;
         return {obj:fountain};
     }
@@ -2137,8 +2194,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             roundEnd(s[s.length-1],s[s.length-2],K.half,lift,material,uv,g);
             // In town only the wide street is painted, and only down the middle.
             if(o.k==='asphalt')markings(s,K.half,g,others,false);
-            // A raised pavement gets a kerb on both sides.
-            if(o.k==='path')for(const side of [-1,1])ribbon(s,K.half,lift-.02,mat.curb,1,1,side*K.half-.09*side,side*K.half,g);
+            // A walk stops at the edge of a street or a square. Its kerb also opens where walks meet.
+            if(o.k==='path'){
+                const near=pavingNear(o),solid=near.filter(q=>q.kind!=='path');
+                for(const m of g.children)trimPaving(m,solid);
+                for(const side of [-1,1])trimPaving(ribbon(s,K.half,lift+.015,mat.curb,1,1,side>0?K.half-.13:-K.half,side>0?K.half:.13-K.half,g),near);
+            }
         }
         g.userData.cityItem=o.id;
         return {obj:g};
@@ -2209,7 +2270,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const cp=[],cu=[],ci=[];
             ring.forEach(([x,z],k)=>{const y=ground(x,z);cp.push(x,y+K.lift+.02,z,x,y-.08,z);cu.push((x+z),.2,(x+z),0);const a=k*2,b=((k+1)%ring.length)*2;ci.push(a,a+1,b,b,a+1,b+1);});
             const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(cp,3));cg.setAttribute('uv',new THREE.Float32BufferAttribute(cu,2));cg.setIndex(ci);cg.computeVertexNormals();
-            const curbMat=mat.curb.clone();curbMat.side=THREE.DoubleSide;g.add(new THREE.Mesh(cg,curbMat));
+            const curbMat=mat.curb.clone();curbMat.side=THREE.DoubleSide;const wall=new THREE.Mesh(cg,curbMat);g.add(wall);
             // A stone border along the edge, a little above the paving: the kerb's top.
             const bp=[],bu=[],bi=[],inset=.15;
             const loc=[];for(let i=0;i<nx;i++)loc.push([-o.w/2+o.w*i/nx,-o.d/2]);for(let j=0;j<nz;j++)loc.push([o.w/2,-o.d/2+o.d*j/nz]);
@@ -2224,7 +2285,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.Float32BufferAttribute(bp,3));bg.setAttribute('uv',new THREE.Float32BufferAttribute(bu,2));bg.setIndex(bi);bg.computeVertexNormals();
             if(bg.attributes.normal.getY(0)<0){bi.reverse();bg.setIndex(bi);bg.computeVertexNormals();}
             const edge=new THREE.Mesh(bg,mat.curb);edge.receiveShadow=true;g.add(edge);
-
+            // No kerb across a neighbouring pavement, or across a walk of the same tiles.
+            const near=pavingNear(o).filter(q=>q.kind==='area'&&P.areaKinds[q.item.k].lift>.06||q.kind==='path'&&o.k==='pavers');
+            trimPaving(wall,near);trimPaving(edge,near);
         }
         const slots=P.parking(o);
         if(slots.length)parkingDetail(g,o,slots);
@@ -2290,7 +2353,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         modelCache.set(kind,true);
         gltf.load(K.url,g=>{
             g.scene.updateMatrixWorld(true);const parts=[];
-            g.scene.traverse(o=>{if(o.isMesh){shared.add(o.material);parts.push({geometry:o.geometry,material:o.material,matrix:o.matrixWorld.clone()});}});
+            g.scene.traverse(o=>{if(o.isMesh){shared.add(o.material);seatArms(o.material);parts.push({geometry:o.geometry,material:o.material,matrix:o.matrixWorld.clone()});}});
             // Фонари, урны, скамейки рисуются «пачкой» (InstancedMesh): видеокарте для
             // этого нужна своя программа. Готовим её до показа, а не в первом кадре.
             const probe=new THREE.Group(),shadow=kind==='table'||kind==='bench'||kind==='planter';
@@ -2388,7 +2451,19 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const sight=new THREE.Ray(),hit=new THREE.Vector3();
     const wallMask=cityWallMask(THREE);
     const homes=createCityHomes(THREE,{P,root,ground,details,tex,furniture,camera,earth});
+    // Комнаты карьера за городом: контора, столовая, мастерская (quarry-world.js).
+    let pitDoors=[];
+    const pitFloor=(x,z)=>pitDoors.find(d=>d.room.plan.contains(x,z))?.room.base;
+    function addPitRoom(o,plan,parent){
+        const {obj,door}=venues.make(o,plan);
+        parent.add(obj);pitDoors.push(door);
+        venues.reset([...doors,...pitDoors]);
+    }
     function updateView(p,sun){
+        if(pitDoors.length&&Math.abs(p.x-325)<70&&Math.abs(p.z-84)<70){
+            frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+            for(const d of pitDoors)d.room.view(frustum);
+        }
         if(!root.visible)return;
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         // На телефоне дымка к 63 м уже сплошная: лавочки, люки и вещи в витринах за ней не рисуем.
@@ -2458,7 +2533,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(const o of items){
             if(!['building','fountain','board','road','area','model','sign'].includes(o.t))continue;
             seen.add(o.id);
-            const sig=JSON.stringify(o)+(o.t==='road'?roadsSig:o.t==='area'?'':areasSig);
+            const sig=JSON.stringify(o)+(o.t==='road'?roadsSig+(o.k==='path'?JSON.stringify(pavingNear(o).map(q=>q.item)):''):o.t==='area'?JSON.stringify(pavingNear(o).map(q=>q.item)):areasSig);
             const old=built.get(o.id);
             if(old&&old.sig===sig){if(o.t==='road')ri++;continue;}
             if(old){old.dispose?.();dispose(old.obj);}
@@ -2480,7 +2555,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Doors: the same array object (odd jobs keep it), refilled.
         doors.length=0;
         for(const o of items){const b=built.get(o.id);if(!b)continue;if(b.door)doors.push(b.door);}
-        venues.reset(doors);
+        venues.reset([...doors,...pitDoors]);
         facades=items.filter(item=>item.t==='building'||item.t==='model'&&P.dims(item).solid).map(item=>{
             const o=item.t==='model'?{...P.dims(item),...item}:item;
             const entry=built.get(o.id),{obj,door}=entry;
@@ -2525,35 +2600,32 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     {
         const {B0,bdir,bridge,deckY}=P,len=bdir.len+1,ang=Math.atan2(bdir.x,bdir.z);
         const g=new THREE.Group();g.position.set(B0[0]+bdir.x*bdir.len/2,0,B0[1]+bdir.z*bdir.len/2);g.rotation.y=ang;lanes.add(g);
-        const stone=merger(),iron=merger();
-        stone.box(bridge.half*2,.8,len,0,deckY-.42,0,0,2.5);
-        for(const s of [-1,1]){stone.box(.32,.75,len,s*(bridge.half-.16),deckY+.35,0,0,2.5);}
-        const pierH=deckY-.8-1;
-        for(const t of [-1/6,1/6])stone.box(bridge.half*2-.4,pierH,1.3,0,1+pierH/2,t*len,0,2.5);
-        const endH=deckY-riverLevel+1.2;
-        for(const s of [-1,1])stone.box(bridge.half*2+1,endH,2.4,0,deckY-.12-endH/2,s*(len/2+.5),0,2.5);
-        // The plain stone bridge stands only until the viaduct model has loaded (or if it can't).
-        const plain=stone.mesh(mat.stone,g);plain.matrixAutoUpdate=true;
-        for(const s of [-1,1]){
-            iron.box(.07,.07,len,s*(bridge.half-.16),deckY+1.05,0);
-            for(let z=-len/2+.5;z<=len/2-.4;z+=1.5)iron.box(.05,.35,.05,s*(bridge.half-.16),deckY+.88,z);
+        // The brick bridge into town: three arches built here in code (drawn for the game), the big
+        // one over the river. Its size is plan.viaduct: half width V.half, side arches out to V.side,
+        // brickwork to V.end; its top is the road's bed.
+        const V=P.viaduct,top=deckY-.03,bottom=V.y0,dt=V.at-bdir.len/2;
+        const arches=[[0,3.6,top-4.9],[6.65,1.95,top-3.95],[-6.65,1.95,top-3.95]].sort((p,q)=>q[0]-p[0]);
+        const wall=new THREE.Shape();
+        wall.moveTo(-V.end,bottom);wall.lineTo(-V.end,top);wall.lineTo(V.end,top);wall.lineTo(V.end,bottom);
+        for(const [c,r,spring] of arches){
+            wall.lineTo(c+r,bottom);wall.lineTo(c+r,spring);wall.absarc(c,spring,r,0,Math.PI,false);wall.lineTo(c-r,bottom);
         }
-        const plainRail=iron.mesh(mat.iron,g);plainRail.matrixAutoUpdate=true;
-        // Brick railway viaduct (photo scan, see CREDITS.md): its own deck is the road's bed,
-        // with an iron railing along both edges.
-        if(gltf)gltf.load('city/viaduct.glb',m=>{
-            const V=P.viaduct,v=new THREE.Group();
-            v.position.set(V.x,V.y0,V.z);v.rotation.y=ang;v.scale.setScalar(V.scale);
-            m.scene.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.material.side=THREE.DoubleSide;}});
-            v.add(m.scene);lanes.add(v);
-            g.remove(plain,plainRail);plain.geometry.dispose();plainRail.geometry.dispose();
-            const rail=merger(),L=V.end*2-.6,off=V.half-.22,dt=V.at-bdir.len/2;
-            for(const s of [-1,1]){
-                rail.box(.07,.07,L,s*off,deckY+1.05,dt);rail.box(.05,.05,L,s*off,deckY+.55,dt);
-                for(let z=-L/2;z<=L/2+.01;z+=L/Math.round(L/1.6))rail.box(.06,1.08,.06,s*off,deckY+.54,dt+z);
-            }
-            rail.mesh(mat.iron,g).matrixAutoUpdate=true;
-        },undefined,()=>{});
+        wall.closePath();
+        const brickGeo=new THREE.ExtrudeGeometry(wall,{depth:V.half*2,bevelEnabled:false,curveSegments:12});
+        brickGeo.translate(0,0,-V.half);brickGeo.rotateY(-Math.PI/2);brickGeo.translate(0,0,dt);
+        {const uv=brickGeo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/2.6,uv.getY(i)/2.6);}
+        const brick=new THREE.Mesh(brickGeo,lambert({map:tex('decor/large_red_bricks.jpg'),color:0xd9cfc4,side:THREE.DoubleSide}));
+        brick.name='town-bridge';brick.castShadow=brick.receiveShadow=true;brick.matrixAutoUpdate=true;g.add(brick);
+        // A pale stone band under the road and a low stone kerb along both edges.
+        const stone=merger(),rail=merger(),L=V.end*2-.6,off=V.half-.22;
+        stone.box(V.half*2+.36,.28,V.end*2+.2,0,top-.5,dt,0,2.5);
+        for(const s of [-1,1])stone.box(.36,.22,V.end*2,s*(V.half-.18),top+.1,dt,0,2.5);
+        stone.mesh(mat.stone,g).matrixAutoUpdate=true;
+        for(const s of [-1,1]){
+            rail.box(.07,.07,L,s*off,deckY+1.05,dt);rail.box(.05,.05,L,s*off,deckY+.55,dt);
+            for(let z=-L/2;z<=L/2+.01;z+=L/Math.round(L/1.6))rail.box(.06,1.08,.06,s*off,deckY+.54,dt+z);
+        }
+        rail.mesh(mat.iron,g).matrixAutoUpdate=true;
     }
 
     // ---------- signs: «Центр →» at the edge of the plot, a welcome sign at the town ----------
@@ -2801,8 +2873,8 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
-        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??globalThis.CityBuild?.floorAt(x,z),
+    return {addPitRoom,updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
+        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??globalThis.CityBuild?.floorAt(x,z)??pitFloor(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
             const a=venues.active;

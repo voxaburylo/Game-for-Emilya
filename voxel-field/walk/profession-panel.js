@@ -13,6 +13,7 @@ function careerUniform(T,person){
             group=null;
         }
         if(!id)return;
+        const before=new Set();person.body.traverse(o=>before.add(o));
         const child=(person.model==='elina'||person.model==='girl');
         group=new T.Group();
         const size=(child?person.height/1.2*1.19:person.height/1.76)/bone.getWorldScale(new T.Vector3()).x;
@@ -40,6 +41,17 @@ function careerUniform(T,person){
         }
         bone.add(group);
         removeVest=careerVest(T,person,id);
+        // Шапка и жилет — новые вещи со своими программами для видеокарты. Пока они
+        // готовятся (gpu-warm.js), их не видно: иначе кадр, где горожанин надел
+        // жилет, замирал на 0,08–0,09 с на каждую часть (ПК пользователя 19.12).
+        const prepare=globalThis.prepareForScreen;
+        if(typeof prepare!=='function')return;
+        const fresh=[];person.body.traverse(o=>{if(!before.has(o)&&o.visible){o.visible=false;fresh.push(o);}});
+        const mine=group;
+        Promise.resolve(prepare(person.body)).catch(()=>{}).then(()=>{
+            if(group!==mine)return;
+            for(const o of fresh)o.visible=true;
+        });
     };
 }
 
@@ -66,7 +78,7 @@ function workVehicle(id,tractor){
     const picture=machine==='tractor'?'tractor':'jcb';
     return {owned:!!fleet[machine]?.owned,spot:loader?fleet.jcb:tractor.rules.dealer,
         picture:'icons/machines/'+picture+'.webp',
-        label:loader?'Викликати самоскид із JCB':machine==='tractor'?'Купити трактор':'Купити JCB для самоскида'};
+        label:loader?'Викликати самоскид з екскаватора':machine==='tractor'?'Купити трактор':'Купити екскаватор для самоскида'};
 }
 function createProfessionPanel({earth,city,tractor,services,person,stop,message,guide}){
     const game=Professions.create(earth),wear=careerUniform(THREE,person);
@@ -279,7 +291,7 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
         }
     }
     wear(game.uniform);
-    return {update};
+    return {update,get uniform(){return game.uniform;}};
 }
 // A removable work vest follows the same bones, morphs and folds as the clothes.
 // Sample in bind space so changing clothes during a turn cannot bake in the pose.
