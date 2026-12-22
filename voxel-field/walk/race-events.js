@@ -2,6 +2,8 @@
 
 // Выбор заезда, соперники и расчёт итогов. Один и тот же маршрут может быть
 // кольцевой гонкой или дрифтом, у каждого события свой рекорд и сетевой канал.
+// Новый вид гонки: трасса в raceTracks (race-track.js), строка здесь [название, подсказка]
+// и снимок race/cards/<id>.webp (tools/race-cards.py). Карточка в окне выбора появится сама.
 const raceEvents={
     ring:['Лугове кільце','Швидкі дуги'],ridge:['Серпантин','Підйоми та шпильки'],
     dirt:['Болотна петля','Багно і трамплін'],gravel:['Кам’яний кряж','Гравій і гребінь'],
@@ -169,12 +171,10 @@ function raceAward(r,places,earth){
 }
 
 function raceMenu(start,stop,fmt){
-    const box=document.createElement('dialog'),flag=document.createElement('button');
-    box.id='cup';flag.id='cup-key';flag.type='button';flag.hidden=true;
-    flag.textContent='🏁 Гонки';
-    document.body.append(box,flag);
+    const box=document.createElement('dialog');
+    box.id='cup';
+    document.body.append(box);
     const modes={npc:'Суперники',solo:'Соло',online:'Мережа'};
-    const kinds={ring:'Кільце',dirt:'Офроуд',drift:'Дрифт'};
     // T5 (21.12): у каждой кнопки меню своя картинка, слово — мелко под ней (дети не читают).
     const car=(x,y,c)=>'<g transform="translate('+x+' '+y+')"><rect x="-7" y="-3.5" width="14" height="6" rx="2.2" fill="'+c+'"/><path d="M-4.2-3.5l2-3h4.4l2 3z" fill="'+c+'"/><circle cx="-4" cy="2.8" r="1.9" fill="#222"/><circle cx="4" cy="2.8" r="1.9" fill="#222"/></g>';
     const pics={
@@ -202,27 +202,33 @@ function raceMenu(start,stop,fmt){
         return '<svg aria-hidden="true" viewBox="'+[x-m,z-m,w+2*m,h+2*m].join(' ')+'" fill="none" stroke="currentColor" stroke-width="'+m*.58+'" stroke-linejoin="round">'+path+
             '<circle cx="'+(t.line?.[0].x??-15)+'" cy="'+(t.line?.[0].z??0)+'" r="'+m*.56+'" fill="#efaa45" stroke="none"/></svg>';
     }
+    // Одно окно на все гонки: карточка-снимок трассы, с кем ехать, зелёный флаг «Старт».
     function choose(id=track){
-        flag.hidden=true;page='choose';track=id;
-        const t=raceTracks[id],kind=t.icon==='mud'?'dirt':t.icon;
-        const tabs=(all,active)=>'<nav>'+Object.keys(all).map(k=>btn(all===kinds?"type-"+k:k,pic(k)+'<small>'+all[k]+'</small>',active===k)).join('')+'</nav>';
-        const roads=Object.keys(raceEvents).filter(k=>raceTracks[k].icon===t.icon).map(k=>{
-            const q=raceTracks[k];
-            return btn(k,preview(q)+'<span><b>'+raceEvents[k][0]+'</b><small>'+raceEvents[k][1]+'</small><small>'+(q.time?'60 с':Math.round(q.length)+' м × '+q.laps)+'</small></span>',k===id);
+        page='choose';track=id;
+        const t=raceTracks[id],bal=globalThis.GameBalance?.race;
+        const cards=Object.keys(raceEvents).map(k=>{
+            const q=raceTracks[k],kind=q.icon==='mud'?'dirt':q.icon;
+            return btn(k,'<span class="cup-shot">'+preview(q)+'<img alt="" draggable="false" src="race/cards/'+k+'.webp?v=1">'+pic(kind)+'</span><small>'+raceEvents[k][0]+'</small>',k===id);
         }).join('');
-        const offline=mode==='online'&&!globalThis.RaceNet;
-        const bal=globalThis.GameBalance?.race;
-        const tip=offline?'Для мережевої гонки увійдіть у спільну кімнату.':
-            mode==='solo'?(t.time?'500 / 1500 / 3000 очок · '+(bal?.drift||[20,40,70]).join(' / ')+' ₵':'Рекорд кола +'+(bal?.record??30)+' ₵'):
-            (mode==='npc'?'3 суперники':'2–4 гравці')+' · '+(bal?.prize||[90,60,40,25]).join(' / ')+' ₵';
-        draw('Автодром',tabs(kinds,kind)+'<section>'+roads+'</section>'+tabs(modes,mode)+'<p>'+tip+'</p>'+
-            '<button class="cup-start" data-cup="start" aria-label="'+(mode==='online'?'До старту':'Старт')+'" '+(offline?'disabled':'')+'>'+
+        // «По сети» показываем, только когда есть с кем: лишняя серая кнопка путает.
+        const online=!!globalThis.RaceNet;
+        if(mode==='online'&&!online)mode='npc';
+        const who=Object.keys(modes).filter(k=>k!=='online'||online)
+            .map(k=>btn(k,pic(k)+'<small>'+modes[k]+'</small>',mode===k)).join('');
+        const tip=mode!=='solo'?['🥇','🥈','🥉'].map((m,i)=>m+' '+(bal?.prize||[90,60,40])[i]).join('  ')+' ₵':
+            t.time?'🔥 '+(bal?.drift||[20,40,70]).join(' / ')+' ₵':'👻 +'+(bal?.record??30)+' ₵';
+        const top=box.open?box.querySelector('section')?.scrollTop||0:0;
+        draw('🏁 Гонки','<section class="cup-cards">'+cards+'</section><nav>'+who+'</nav><p>'+tip+'</p>'+
+            '<button type="button" class="cup-start" data-cup="start" aria-label="Старт">'+
             '<svg class="cup-flag" viewBox="0 0 40 32" aria-hidden="true"><path d="M9 3v27" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M10 4h22l-5 6 5 6H10z" fill="#fff"/><path d="M10 4h5.5v4H10zm11 0h5.5v4H21zM15.5 8H21v4h-5.5zm11 0h3.6l-1.6 2 1.6 2h-3.6zM10 12h5.5v4H10zm11 0h5.5v4H21z" fill="#1d1d1d"/></svg>'+
-            '<small>'+(mode==='online'?'До старту':'Старт')+'</small></button>');
+            '<small>Старт</small></button>');
+        box.querySelector('section').scrollTop=top;
+        // Нет снимка — под ним остаётся рисунок трассы.
+        for(const img of box.querySelectorAll('.cup-shot img'))img.onerror=()=>img.remove();
     }
     function dismiss(){
         if(box.open)box.close();
-        page='';flag.hidden=true;
+        page='';
     }
     function wait(n,done=false,count=0){
         const text=done?'Чекаємо на фініш інших учасників':count?'На старті '+n+' / 4 · Старт через '+count+' с':n?'На старті '+n+' / 4 · Чекаємо на суперників':'З’єднання…';
@@ -237,7 +243,7 @@ function raceMenu(start,stop,fmt){
         const me=places.find(x=>x.me);
         draw(!Number.isFinite(me?.ms)?'Не фінішували':r.mode==='solo'?'Фініш':me.place+' місце',
             '<ol></ol><p>'+(failed?'Не вдалося зберегти приз':coins?'Приз +'+coins+' ₵':r.mode==='online'&&places.filter(o=>Number.isFinite(o.ms)).length<2?'Для призу потрібні два фініші':'Без призу')+
-            '</p><nav>'+btn('again','Ще раз')+btn('menu','Траси')+'</nav>');
+            '</p><nav>'+btn('again','<b class="cup-ico">↻</b><small>Ще раз</small>')+btn('menu','<b class="cup-ico">🏁</b><small>Гонки</small>')+'</nav>');
         for(const row of places){
             const li=document.createElement('li'),name=document.createElement('b'),result=document.createElement('span');
             li.className=row.me?'me':'';
@@ -246,20 +252,15 @@ function raceMenu(start,stop,fmt){
             li.append(name,result);box.querySelector('ol').append(li);
         }
     }
-    flag.onclick=()=>choose(flag.dataset.id);
     box.onclick=e=>{
         const key=e.target.closest('[data-cup]')?.dataset.cup;
         if(!key)return;
         if(key==='close')return stop();
         if(key==='menu'){stop();return choose();}
         if(key==='start'||key==='again'){stop();return start(track,mode);}
-        if(key.startsWith("type-"))return choose(key.slice(5));
         if(Object.hasOwn(modes,key)){mode=key;choose();}
         else if(Object.hasOwn(raceEvents,key))choose(key);
     };
     box.oncancel=e=>{e.preventDefault();stop();};
-    return {dismiss,choose,wait,podium,get open(){return box.open;},offer(id){
-        if(flag.hidden!==(!id||box.open))flag.hidden=!id||box.open;
-        if(id&&flag.dataset.id!==id)flag.dataset.id=id;
-    }};
+    return {dismiss,choose,wait,podium,get open(){return box.open;}};
 }

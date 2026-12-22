@@ -22,20 +22,16 @@
   border-radius:22px;background:rgba(24,32,28,.82);font-size:34px}
 #race-hud .rh-finish[hidden]{display:none}
 
-#cup-key,#cup{font:600 15px/1.35 system-ui,sans-serif;color:#213a31}
-#cup-key{position:fixed;z-index:91;top:calc(env(safe-area-inset-top) + 72px);left:50%;transform:translateX(-50%);border:1px solid #fff9;border-radius:22px;background:#fffaf0;padding:12px 20px;box-shadow:0 3px 14px #132c2640}
+#cup{font:600 15px/1.35 system-ui,sans-serif;color:#213a31}
 #cup{box-sizing:border-box;border:none;background:#fffcf4;padding:18px;border-radius:24px;width:min(464px,94vw);max-height:calc(96dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom));margin:auto;overflow:auto;overscroll-behavior:contain;touch-action:pan-y;box-shadow:0 14px 60px #0b291f55}
 #cup::backdrop{background:#081b1daf}
 #cup .cup-heading,#cup li{display:flex;align-items:center;justify-content:space-between;gap:6px}
 #cup .cup-heading{font-size:22px;margin-bottom:12px}
 #cup button{appearance:none;color:inherit;font:inherit;border:0;background:#ebece3;border-radius:15px;min-height:44px;cursor:pointer;padding:6px;touch-action:manipulation}
 #cup .cup-heading button{font:26px/1 system-ui;width:44px;border-radius:50%}
-#cup nav,#cup section{display:flex;gap:6px}
-#cup nav button,#cup section button{flex:1;min-width:0}
+#cup nav{display:flex;gap:6px}
+#cup nav button{flex:1;min-width:0}
 #cup nav button[aria-pressed=true],#cup .cup-start{color:white;background:#206946}
-#cup section{margin:14px 0}
-#cup section button{background:#f5f2e8;text-align:left;padding:10px;border:2px solid transparent}
-#cup section button[aria-pressed=true]{background:#e0f1dd;border-color:#29784f}
 #cup svg{display:block;width:100%;height:92px;margin-bottom:6px}
 #cup small{display:block;font-size:12px;margin-top:3px;opacity:.82}
 #cup p{font-size:14px;text-align:center}
@@ -63,15 +59,11 @@
   #race-hud.drift:has(.rh-lights:not([hidden])) .rh-drift{display:none}
 }
 @media(max-height:505px){
-  #race-hud,#cup-key{top:calc(env(safe-area-inset-top) + 10px)}
-}
+  #race-hud,}
 #race-hud .rh-drift b{max-width:58px}
 #race-hud.drift .rh-lights:not([hidden]){display:flex}
 @media(max-height:505px){
   #cup{padding:10px 14px;width:min(560px,94vw)}
-  #cup section button{display:flex;align-items:center;gap:8px;padding:6px}
-  #cup section{margin:6px 0}
-  #cup svg{height:56px;width:64px;margin:0}
   #cup p,#cup .cup-heading{margin:4px 0}
   #cup li{padding:6px 12px}
 }
@@ -85,3 +77,22 @@ body:has(#race-hud:not([hidden])) #hud-activity{top:calc(env(safe-area-inset-top
 #cup .cup-start{display:flex;align-items:center;justify-content:center;gap:8px}
 #cup svg.cup-flag{height:30px;width:38px;margin:0}
 #cup .cup-start small{display:inline;margin:0;font-size:15px}
+/* Окно выбора гонки (22.12): снимки трасс карточками, прокручивается только их список. */
+#cup[open]:has(.cup-cards){display:flex;flex-direction:column;width:min(620px,96vw);overflow:hidden;padding:14px}
+#cup .cup-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px;min-height:120px;overflow:auto;margin-bottom:10px;padding:2px}
+#cup .cup-cards button{padding:4px;border:4px solid transparent;background:#f5f2e8;min-width:0;font-size:14px}
+#cup .cup-cards button[aria-pressed=true]{background:#e0f1dd;border-color:#29784f}
+#cup .cup-shot{display:block;position:relative;aspect-ratio:3/2;border-radius:10px;overflow:hidden;background:#dfe5d3}
+#cup .cup-shot>svg{width:100%;height:100%;margin:0}
+#cup .cup-shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#cup .cup-shot svg.cup-pic{position:absolute;right:4px;bottom:4px;width:46px;height:36px;padding:2px;box-sizing:border-box;border-radius:9px;background:#fffcf4e8;z-index:1}
+#cup .cup-cards small{opacity:1;margin:4px 0 2px;text-align:center}
+#cup .cup-start{flex:none}
+#cup .cup-ico{font-size:30px;line-height:1}
+#cup:has(.cup-cards) p{margin:8px 0}
+@media(max-height:505px){
+  #cup[open]:has(.cup-cards){width:min(760px,96vw);padding:8px 12px}
+  #cup .cup-cards{grid-template-columns:none;grid-auto-flow:column;grid-auto-columns:138px;margin-bottom:6px}
+  #cup:has(.cup-cards) .cup-heading{margin:0 0 4px}
+  #cup:has(.cup-cards) p{margin:4px 0}
+}

@@ -292,8 +292,8 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         if(ok){ok.disabled=!!short;ok.classList.toggle('short',!!short);}
     }
     globalThis.carShop={buy:shopBuy,list:()=>offroad.map(s=>({key:s.key,name:streetSpecs[s.model][0],price:streetSpecs[s.model][1],owned:!!earth.family.cars?.[s.key]}))};
-    // Прокат у автодрома: по машине у старта каждой трассы, грузятся, когда житель ближе 90 м.
-    const rentals=typeof raceRentals==='function'?raceRentals(ground):[];
+    // Прокат у автодрома: две машины у арки въезда, грузятся, когда житель ближе 90 м.
+    const rentals=typeof raceRentals==='function'?raceRentals().map(s=>({...s,lot:{x:s.x,z:s.z,rot:s.rot}})):[];
     // Машины разбираются один раз на всю игру (gltf-loader.js GLTFLoader.shared), здесь — своя копия.
     function carModel(loader,model,ok,fail){
         const url='city/cars/'+model+'.glb';
@@ -342,7 +342,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         m.position.set(at.x,ground(at.x,at.z)+.02,at.z);m.rotation.set(0,at.rot,0);
         for(const w of c.rig?.wheels||[]){w.pivot.position.y=w.hub;w.pivot.rotation.set(0,0,0);}
         if(c.rig){c.rig.beam.visible=false;c.rig.lamps.forEach(l=>l.bulb.visible=false);c.rig.door.rotation.y=0;}
-        earth.family.cars[c.key]={...earth.family.cars[c.key],...pose(c)};
+        if(!c.rent)earth.family.cars[c.key]={...earth.family.cars[c.key],...pose(c)};
     }
     function swap(key){
         if(!car||exit||phase<1||Math.abs(car.v)>.4)return false;
@@ -572,6 +572,20 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         // Своя машина для сети (net.js → net-cars.js): пока сидим в ней.
         get net(){return car&&phase===1&&!exit&&typeof netCarState==='function'?netCarState(car,owned(car)):null;},
         get car(){return car;},   // машина, за рулём которой житель (автодром race-track.js)
+        // Сесть в прокатную машину автодрома нужной модели (race-track.js). В своей машине остаёмся.
+        // false — прокатная ещё не загрузилась или садиться сейчас нельзя.
+        board(model){
+            if(car&&(!car.rent||car.model===model))return true;
+            const next=city.cars.find(c=>c.rent&&c.model===model);
+            if(!next||exit||blocked())return false;
+            if(car){
+                physics?.detach();tyres?.save();
+                park(car,car.lot);
+                car.driven=false;delete car.c;delete car.s;car=null;
+            }
+            drive(next);
+            return car===next;
+        },
         // Поставить свою машину на место (старт заезда, место на старте живой гонки).
         place(x,z,rot){
             if(!car)return false;
