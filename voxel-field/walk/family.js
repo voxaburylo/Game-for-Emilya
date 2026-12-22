@@ -68,6 +68,16 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     const now=()=>Date.now(),t0=now;
     const g=(kid,m,f)=>kid.sex==='f'?f:m;
 
+    // Имя ребёнка — имя, а не слово: словарь игры превращал Сашу в «Сашко».
+    const keepName=n=>{n=safe(n);if(n&&n!=='Малыш'&&n!=='Малышка')globalThis.ukKeep?.(n);};
+    // Дорога для дальних походов (road-way.js): по мостам, а не по дну реки.
+    const wet=(x,z)=>typeof riverLevel==='number'&&floor(x,z)<riverLevel+.04;
+    const roadLines=()=>{
+        if(typeof cityPlan==='undefined')return [];
+        return [...(cityPlan.roads||[]),...(cityPlan.live?.roads||[])].map(r=>r.samples).filter(Array.isArray);
+    };
+    const roads=typeof createRoadWay==='function'?createRoadWay({lines:roadLines,wet}):null;
+
     // ---------- состояние ----------
     let fam=null;            // {id,surname,secret,rev}
     let members=new Map();   // uid -> {nick,traits,look}
@@ -157,6 +167,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             asks[u]={};for(const a of Object.keys(KID_ACTS))if(Array.isArray(v[a]))asks[u][a]=[num(v[a][0],0,99,0),num(v[a][1],0,99,0)];
         }
         const bond={};if(k.bond&&typeof k.bond==='object')for(const [u,v] of Object.entries(k.bond).slice(0,4))if(okId(u))bond[u]=num(v,0,100,30);
+        keepName(k.name);
         return {id,name:safe(k.name,16,'Малыш'),sex:k.sex==='f'?'f':'m',stage:k.stage,born:num(k.born,0,9e15,now()),grew:num(k.grew,0,9e15,now()),
             growth:num(k.growth,0,1e6,0),adopted:!!k.adopted,named:!!k.named,
             look:typeof PersonLook!=='undefined'&&k.look?PersonLook.clean(k.look):null,base:['resident','lina','mark','ilya'].includes(k.base)?k.base:(k.sex==='f'?'lina':'mark'),
@@ -234,7 +245,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
                 // У второго родителя проходим отрезок равномерно с небольшим
                 // запасом на разброс времени доставки, без рывка в начале пакета.
                 L.remaining=posPeriod+.04;
-                Object.assign(L,{tx:p.x,tz:p.z,tyaw:+p.yaw||0,anim:['idle','walk','run'].includes(p.anim)?p.anim:'idle',lying:!!p.lying,asleep:!!p.asleep,act:KID_ACTS[p.act]?p.act:null,remote:true});
+                Object.assign(L,{tx:p.x,tz:p.z,tyaw:+p.yaw||0,anim:['idle','walk','run'].includes(p.anim)?p.anim:'idle',lying:!!p.lying,asleep:!!p.asleep,inside:!!p.inside,act:KID_ACTS[p.act]?p.act:null,remote:true});
                 if(typeof p.say==='string'&&p.say!==L.said){
                     L.said=p.say;if(p.say)say(k,safe(p.say,60));
                 }
@@ -311,38 +322,47 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         data.stork={at:now()+3*60e3};data.t=now();dirty=true;
         toast('🕊️ Аист уже летит! Малыш появится через пару минут.');paint();
     }
-    function makeKid({sex,stage,name,adopted}){
+    function makeKid({sex,stage,name,adopted,ready}){
         const id='k'+Math.random().toString(36).slice(2,10);
         const ps=[...members.values()];
         const parentTraits=ps.map(m=>(m.traits||[]).map(t=>KID_TRAIT_FROM[t]).filter(Boolean));
         if(members.has(me))parentTraits[ps.findIndex(m=>m.nick==='Я')]=((typeof Mood!=='undefined'&&Mood.traits?.())||[]).map(t=>KID_TRAIT_FROM[t]).filter(Boolean);
         const traits=[];
         if(!adopted)for(const list of parentTraits){const t=list.length?pick(list):null;if(t&&!traits.includes(t))traits.push(t);}
+        if(ready)traits.push(ready.trait);
         while(traits.length<1){const t=pick(Object.keys(KID_TRAITS));if(!traits.includes(t))traits.push(t);}
         const likes={};for(const l of Object.keys(KID_LIKES))likes[l]=.12+Math.random()*.22;
         for(const t of traits)if(KID_TRAITS[t].like)likes[KID_TRAITS[t].like]+=.2;
         const skills={};for(const l of Object.keys(KID_LIKES))skills[l]=stage==='child'?Math.random()*1.5:0;
-        const base=sex==='f'?pick(['resident','lina']):pick(['mark','ilya']);
-        const look=adopted?randomLook(base,sex):childLook(base,sex);
+        const base=ready?.base||(sex==='f'?pick(['resident','lina']):pick(['mark','ilya']));
+        const look=ready?readyLook(ready):adopted?randomLook(base,sex):childLook(base,sex);
         const bond={};for(const u of members.keys())bond[u]=adopted?20:40;
-        const k={id,name:safe(name,16,sex==='f'?'Малышка':'Малыш'),sex,stage,born:now(),grew:now(),growth:0,adopted:!!adopted,named:!!name,
+        const k={id,name:safe(name,16,sex==='f'?'Малышка':'Малыш'),sex,stage,born:now(),grew:now(),growth:0,adopted:!!adopted,named:!!adopted,
             look,base,traits,needs:{food:80,energy:80,fun:70,love:70},likes,skills,habits:{},asks:{},bond,firsts:[],memory:[],last:now(),t:now()};
         remember(k,adopted?`${g(k,'Пришёл','Пришла')} в семью ${fam.surname}`:`${g(k,'Родился','Родилась')}! Аист принёс ${g(k,'его','её')} в семью ${fam.surname}`);
-        data.kids[id]=k;if(!data.home)setHomeHere();data.t=now();dirty=true;
+        keepName(k.name);data.kids[id]=k;if(!data.home)setHomeHere();data.t=now();dirty=true;
         return k;
     }
     function checkStork(){
         if(!data.stork||now()<data.stork.at||!isHost()||!atHome())return;
         data.stork=null;
-        const k=makeKid({sex:Math.random()<.5?'f':'m',stage:'baby',adopted:false});
+        // Имя есть сразу: если окно закрыть, малыш не останется безымянным.
+        const sex=Math.random()<.5?'f':'m',taken=Object.values(data.kids).map(k=>k.name);
+        const free=KID_NAMES[sex].filter(([n])=>!taken.includes(n));
+        const k=makeKid({sex,stage:'baby',name:pick(free.length?free:KID_NAMES[sex])[0],adopted:false});
         toast(`🕊️ Аист принёс ${k.sex==='f'?'девочку':'мальчика'}!`);
         send('newkid',{kid:k.id});askName(k);save();paint();
     }
-    function adopt(sex,stage,name){
+    function adopt(ready){
         if(!fam||Object.keys(data.kids).length>=4)return;
         if(data.home&&data.home.room!==room){toast('Дети живут в другом доме. Сначала перейди туда.');return;}
-        const k=makeKid({sex,stage,name,adopted:true});
+        const k=makeKid({sex:ready.sex,stage:ready.stage,name:ready.name,adopted:true,ready});
         toast(`🏡 ${k.name} теперь живёт с вами!`);save();paint();
+    }
+    function readyLook(r){
+        if(typeof PersonLook==='undefined')return null;
+        return PersonLook.clean({base:r.base,height:PersonLook.BASES[r.base],shape:KID_FACE,skin:r.skin,hairColor:r.hairColor,
+            hairStyle:-1,makeup:{},glasses:-1,hat:-1,earrings:-1,outfit:r.outfit});
     }
     // Внешность малыша: тело и лицо — среднее между родителями, цвет кожи смешан, волосы от одного из них.
     function childLook(base,sex){
@@ -352,6 +372,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         if(!looks.length)return randomLook(base,sex);
         const shape={};const keys=new Set(looks.flatMap(l=>Object.keys(l.shape||{})));
         for(const key of keys)if(key!=='bust'&&key!=='weight'&&key!=='muscle')shape[key]=clamp(looks.reduce((s,l)=>s+(l.shape?.[key]||0),0)/looks.length*.85+(Math.random()-.5)*.12,-1,1);
+        for(const [key,v] of Object.entries(KID_FACE))shape[key]=clamp((shape[key]||0)*.5+v,-1,1);
         const skins=looks.map(l=>l.skin).filter(Boolean);
         const same=looks.filter(l=>(l.base==='resident'||l.base==='lina')===(sex==='f'));
         const hairFrom=pick(looks);
@@ -367,7 +388,8 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     }
     function randomLook(base,sex){
         if(typeof PersonLook==='undefined')return null;
-        const shape={};for(const k of ['face_fat','face_long','cheeks','nose_size','nose_tip','lips_upper','eyes_size'])shape[k]=(Math.random()-.5)*.5;
+        const shape={};for(const k of ['face_fat','face_long','cheeks','nose_size','nose_tip','lips_upper','eyes_size'])shape[k]=(Math.random()-.5)*.3;
+        for(const [key,v] of Object.entries(KID_FACE))shape[key]=(shape[key]||0)+v;
         return PersonLook.clean({base,height:PersonLook.BASES[base],shape,skin:pick(['#f1d3bf','#e7c1a4','#d7a785','#b98563','#8d5a3b']),
             hairColor:pick(['#2b1d14','#4a3020','#7a5432','#b08850','#d8bd84','#8c3b1e']),hairStyle:-1,makeup:{},glasses:-1,hat:-1,earrings:-1,outfit:kidOutfit(sex||(base==='resident'||base==='lina'?'f':'m'))});
     }
@@ -410,7 +432,9 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     function localReact(k,a){const L=live.get(k.id);if(L)L.act=a;globalThis.Skills?.addXp?.('social',2);joy(KID_ACTS[a].e+' '+k.name);}
     function doAct(k,a,uid){
         const A=KID_ACTS[a],L=liveOf(k),nick=uid===me?null:(members.get(uid)?.nick||'родитель');
-        if(!A?.stages?.includes(k.stage)||L.sleep)return;
+        if(!A?.stages?.includes(k.stage)||L.sleep||L.inside)return;
+        // По дороге в школу можно поболтать, но не лечь спать и не уйти гулять.
+        if(L.trip&&(a==='sleep'||a==='walk')){say(k,'🎒');return;}
         if(a==='joke'||a==='cheer'||a==='talk'){
             if(L.busy?.act===a&&L.busy.until>now())return L.say;
             L.path=null;
@@ -490,7 +514,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
 
     // Думает раз в пару секунд: выбирает самое важное дело.
     function think(k,L){
-        const p=player(),home=homePoint();if(!home)return;
+        const p=player(),home=homePoint();if(!home||L.trip||L.inside)return;
         const t=now();
         if(L.sleep){
             if(k.needs.energy>=99||t>L.sleep.until){L.sleep=null;L.lying=false;say(k,k.stage==='baby'?'*проснулся*':'Доброе утро!');}
@@ -565,11 +589,40 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         const o=ps.find(o=>o.uid===uid);return o?{x:o.x,z:o.z}:null;
     }
     function randomSpot(c,r){
-        for(let i=0;i<8;i++){const a=Math.random()*Math.PI*2,d=1+Math.random()*r,x=c.x+Math.cos(a)*d,z=c.z+Math.sin(a)*d;if(!collision||collision.free(x,z,.2))return {x,z};}
+        for(let i=0;i<8;i++){const a=Math.random()*Math.PI*2,d=1+Math.random()*r,x=c.x+Math.cos(a)*d,z=c.z+Math.sin(a)*d;if((!collision||collision.free(x,z,.2))&&!wet(x,z)&&(!roads||roads.dry(c,{x,z})))return {x,z};}
         return {x:c.x,z:c.z};
     }
     function goTo(k,L,x,z,run=false){
-        L.path=collision?collision.route(L.x,L.z,x,z,.18):[{x,z}];L.run=run;
+        L.run=run;
+        const round=roads&&!roads.dry(L,{x,z})&&roads.way(L,{x,z});
+        L.path=round||(collision?collision.route(L.x,L.z,x,z,.18):[{x,z}]);
+    }
+    // Дальний поход (в школу и обратно). Путь — короткие отрезки по дорогам, каждый
+    // обходит препятствия сам. Дела по пути поход не сбрасывают.
+    function setTrip(L,x,z,label){
+        L.trip={legs:roads?.way(L,{x,z})||[{x,z}],label,idle:0,tries:0};
+        L.path=null;L.sleep=null;L.lying=false;L.follow=null;L.waiting=null;L.inside=false;
+    }
+    function travel(k,L,dt){
+        const T=L.trip,leg=T.legs[0],left=Math.hypot(leg.x-L.x,leg.z-L.z);
+        if(left<(T.legs.length>1?1.2:.35)){
+            T.legs.shift();T.best=Infinity;T.idle=T.tries=0;L.path=null;
+            if(!T.legs.length){
+                L.trip=null;L.inside=T.label==='school';
+                if(L.inside&&L.bubble){scene.remove(L.bubble);L.bubble=null;}
+                dispatchEvent(new CustomEvent('riverside:kid-arrived',{detail:{childId:k.id,label:T.label}}));
+            }
+            return;
+        }
+        if(!L.path?.length||L.path.leg!==leg){L.path=collision?collision.route(L.x,L.z,leg.x,leg.z,.18):[{x:leg.x,z:leg.z}];L.path.leg=leg;}
+        follow(k,L,dt,1.4);
+        // Не приближается: сначала другой обход, затем (лучше когда никто не видит) к следующей точке дороги.
+        if(left<(T.best??Infinity)-.05){T.best=left;T.idle=0;}
+        else if((T.idle+=dt)>3){
+            T.idle=0;L.path=null;
+            const p=player(),seen=Math.hypot(p.x-L.x,p.z-L.z)<16;
+            if(++T.tries>(seen?3:0)){L.x=leg.x;L.z=leg.z;L.gait?.reset();}
+        }
     }
 
     // ---------- 3D: дети, кроватка, облачка ----------
@@ -622,12 +675,24 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));
         s.scale.set(w/256*1.05,.3,1);s.renderOrder=11;return s;
     }
+    // Имя видно и на телефоне издалека: табличка не мельче 34 точек экрана.
+    // low — нижний край в долях высоты: облачко стоит ровно над табличкой с именем.
+    function legible(s,low){
+        const base=s.scale.clone();s.center.set(.5,low);
+        s.onBeforeRender=(r,sc,camera)=>{
+            if(!camera.isPerspectiveCamera)return;
+            const far=s.position.distanceTo(tmpA.setFromMatrixPosition(camera.matrixWorld));
+            const size=base.y*innerHeight/(2*far*Math.tan(camera.fov*Math.PI/360)/camera.zoom);
+            const k=clamp(34/size,1,2.6);
+            s.scale.copy(base).multiplyScalar(k);s.updateMatrixWorld();
+        };
+    }
     function say(k,text){
         if(!text)return;
         const L=liveOf(k);L.say=text;L.sayAt=now();
         if(!atHome())return;
         if(L.bubble)scene.remove(L.bubble);
-        L.bubble=textSprite(text,{bg:'rgba(255,255,255,.97)',w:420,size:24});L.bubbleUntil=now()+4500;scene.add(L.bubble);
+        L.bubble=textSprite(text,{bg:'rgba(255,255,255,.97)',w:420,size:24});legible(L.bubble,-.9);L.bubbleUntil=now()+4500;scene.add(L.bubble);
     }
     // сердечки над головой при обнимашках
     const heartsList=[];
@@ -707,7 +772,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             posTimer-=dt;
             if(posTimer<=0&&channel&&present.size>1){
                 posTimer=posPeriod;
-                send('pos',{kids:Object.values(data.kids).slice(0,6).map(k=>{const L=live.get(k.id)||{};return {id:k.id,x:+(L.x||0).toFixed(2),z:+(L.z||0).toFixed(2),yaw:+(L.yaw||0).toFixed(2),anim:L.anim,lying:!!L.lying,asleep:!!L.sleep,act:L.act||null,say:L.say&&t-L.sayAt<4000?L.say:''};})});
+                send('pos',{kids:Object.values(data.kids).slice(0,6).map(k=>{const L=live.get(k.id)||{};return {id:k.id,x:+(L.x||0).toFixed(2),z:+(L.z||0).toFixed(2),yaw:+(L.yaw||0).toFixed(2),anim:L.anim,lying:!!L.lying,asleep:!!L.sleep,inside:!!L.inside,act:L.act||null,say:L.say&&t-L.sayAt<4000?L.say:''};})});
             }
             stateTimer-=dt;if(stateTimer<=0){stateTimer=6;if(present.size>1)sendState();}
         }
@@ -715,6 +780,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     }
     function stepKid(k,L,dt){
         const S=KID_STAGES[k.stage];L.anim='idle';
+        if(L.inside)return;
         if(k.stage==='baby'){
             const c=data.crib;
             if(c){L.x=c.x;L.z=c.z;L.yaw=c.rot;}
@@ -725,20 +791,24 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             if(b&&Math.hypot(b.x-L.x,b.z-L.z)<1.6){L.x=b.x;L.z=b.z;L.yaw=b.rot;L.lying=true;L.path=null;return;}
             if(!b&&!L.path?.length){L.anim='idle';if(t0()>(L.zzz||0)){say(k,'💤');L.zzz=t0()+8000;}return;}
         }
-        if(L.busy&&!L.path?.length){
+        if(L.trip&&!(L.busy?.until>now())){L.busy=null;travel(k,L,dt);return;}
+        if(L.busy&&(L.trip||!L.path?.length)){
             const face=L.busy.face===me?player():L.busy.face?partnerPos(L.busy.face):null;
             if(face)L.yaw=Math.atan2(face.x-L.x,face.z-L.z);
-            if(KID_ACTS[L.busy.act]?.run){L.yaw+=dt*1.8;const v=S.speed*1.5*dt;move(L,L.x+Math.sin(L.yaw)*v,L.z+Math.cos(L.yaw)*v);L.anim='run';}
+            if(KID_ACTS[L.busy.act]?.run&&!L.trip){L.yaw+=dt*1.8;const v=S.speed*1.5*dt;move(L,L.x+Math.sin(L.yaw)*v,L.z+Math.cos(L.yaw)*v);L.anim='run';}
             return;
         }
-        const next=L.path?.[0];
-        if(!next){
+        if(!L.path?.length){
             if(L.waiting){const q=L.waiting.uid===me?player():partnerPos(L.waiting.uid);if(q)L.yaw=Math.atan2(q.x-L.x,q.z-L.z);}
             return;
         }
+        follow(k,L,dt);
+    }
+    function follow(k,L,dt,brisk=1){
+        const S=KID_STAGES[k.stage],next=L.path[0];
         const dx=next.x-L.x,dz=next.z-L.z,d=Math.hypot(dx,dz);
-        if(d<.15){L.path.shift();if(!L.path.length&&L.arrive){dispatchEvent(new CustomEvent('riverside:kid-arrived',{detail:{childId:k.id,label:L.arrive}}));L.arrive=null;}return;}
-        const speed=S.speed*(L.run?2:1)*(k.traits.includes('active')?1.12:1),v=Math.min(d,speed*dt);
+        if(d<.15){L.path.shift();return;}
+        const speed=S.speed*brisk*(L.run?2:1)*(k.traits.includes('active')?1.12:1),v=Math.min(d,speed*dt);
         const ox=L.x,oz=L.z;move(L,L.x+dx/d*v,L.z+dz/d*v);
         if(Math.hypot(L.x-ox,L.z-oz)<v*.2){L.stuck=(L.stuck||0)+dt;if(L.stuck>3){L.path=null;L.stuck=0;return;}}else L.stuck=0;
         let dy=Math.atan2(dx,dz)-L.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));L.yaw+=dy*Math.min(1,dt*8);
@@ -749,6 +819,10 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     }
     const tmpA=new THREE.Vector3(),tmpB=new THREE.Vector3();
     function drawKid(k,L,dt,speed){
+        // Пока идут уроки, ребёнок в здании школы.
+        if(L.holder)L.holder.visible=!L.inside;
+        if(L.tag)L.tag.visible=!L.inside;
+        if(L.inside)return;
         const S=KID_STAGES[k.stage],y0=floor(L.x,L.z);
         if(L.actor){
             const b=L.holder;
@@ -773,11 +847,13 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
                 if(L.blanket&&L.blanket.parent===b)b.remove(L.blanket);
             }
         }
-        const top=L.lying?y0+1.1:y0+S.h+.38;
-        const label=`${mood(k)} ${k.name}`;
-        if(L.tagKey!==label){if(L.tag)scene.remove(L.tag);L.tag=textSprite(label,{w:300,size:26});L.tag.scale.multiplyScalar(.8);L.tagKey=label;scene.add(L.tag);}
+        const top=L.lying?y0+1:y0+S.h+.24;
+        // Пора в школу или ждёт домашка — картинка рядом с именем вместо кнопки на главном экране.
+        if(!(now()<L.todoAt)){L.todoAt=now()+1000;L.todo=globalThis.School?.todo?.(k.id)||null;}
+        const label=`${mood(k)} ${k.name}${L.trip||L.todo==='go'?' 🎒':L.todo==='homework'?' ✏️':''}`;
+        if(L.tagKey!==label){if(L.tag)scene.remove(L.tag);L.tag=textSprite(label,{w:300,size:26});L.tag.scale.multiplyScalar(.8);legible(L.tag,0);L.tagKey=label;scene.add(L.tag);}
         L.tag.position.set(L.x,top,L.z);
-        if(L.bubble){L.bubble.position.set(L.x,top+.32,L.z);if(now()>L.bubbleUntil){scene.remove(L.bubble);L.bubble=null;}}
+        if(L.bubble){L.bubble.position.set(L.x,top,L.z);if(now()>L.bubbleUntil){scene.remove(L.bubble);L.bubble=null;}}
     }
 
     // ---------- окна ----------
@@ -798,6 +874,28 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
 #family-panel .diary{margin:6px 0 0;padding:0 0 0 16px;font-size:13px;color:#46564b}
 #family-panel .note{color:var(--ui-muted,#5d6f62);font-size:13px;margin:8px 0;padding:9px 11px;border-radius:12px;background:#eef3e8}
 #family-panel .actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+#family-panel button.kid{display:flex;gap:12px;align-items:center;width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer}
+#family-panel .face{width:76px;height:76px;border-radius:18px;object-fit:cover;background:#efe7d3;flex:none}
+#family-panel .face.big{width:150px;height:150px;display:block;margin:4px auto 8px}
+#family-panel .kid>div{flex:1;min-width:0}
+#family-panel .bars{grid-template-columns:26px 1fr;gap:5px 8px;font-size:19px;line-height:1}#family-panel .bar{height:11px}
+#family-panel .bar.low i{background:#ec883a}
+#family-panel .traits{font-size:24px;letter-spacing:4px}
+#family-panel .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));gap:8px;margin:10px 0}
+#family-panel .tiles.names{grid-template-columns:repeat(3,1fr)}
+#family-panel .tiles.four{grid-template-columns:repeat(4,1fr)}
+#family-panel .four .tile{font-size:12.5px;padding:6px 3px;overflow:hidden}
+#family-panel .tile{display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 4px;border:2px solid var(--ui-line,#e2dccb);border-radius:16px;background:#fff;color:inherit;font:700 15px var(--ui-font,system-ui);cursor:pointer;min-height:96px;justify-content:center}
+#family-panel .tile[aria-pressed=true]{border-color:var(--ui-primary,#2f7a52);background:var(--ui-primary-soft,#e1f0e3)}
+#family-panel .tile:disabled{opacity:.4;cursor:default}
+#family-panel .tile img{width:60px;height:60px;object-fit:contain}#family-panel .tile .face{width:100%;height:auto;aspect-ratio:1;object-fit:cover}
+#family-panel .tile .small{padding:12%;box-sizing:border-box}
+#family-panel .pair{display:flex;align-items:center;justify-content:center}#family-panel .pair img{width:46px;height:46px}#family-panel .pair img+img{margin-left:-8px}
+#family-panel .head h2{display:flex;align-items:center;gap:8px;min-width:0}#family-panel .head h2 img{width:38px;height:38px}
+#family-panel .edit{border:0;background:none;padding:6px;cursor:pointer}#family-panel .edit img{width:30px;height:30px;display:block}
+#family-panel .center{text-align:center}#family-panel .go{width:100%;min-height:58px;display:flex;align-items:center;justify-content:center;gap:10px;font-size:18px}#family-panel .go img{width:42px;height:42px}
+#family-panel summary{cursor:pointer;padding:8px 0;font-weight:700}
+@media(max-width:380px){#family-panel .tiles.four{grid-template-columns:repeat(2,1fr)}}
 #family-panel input,#family-panel select{min-height:40px;border-radius:10px;border:1px solid var(--ui-line-strong,#d3cbb5);padding:0 10px;font:15px system-ui;min-width:0}
 #family-panel form{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 #kid-card{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 70px);z-index:8;max-width:min(560px,calc(100vw - 20px));
@@ -810,9 +908,29 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
 `;
     document.head.append(css);
     const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids.filter(x=>x!=null&&x!==false));return n;};
+    const pic=(id,className='')=>el('img',{src:`icons/pics/${id}.webp`,alt:'',className});
+    const tile=(picture,text,onclick,label)=>{const b=el('button',{type:'button',className:'tile',onclick},picture,el('span',{},text));if(label){b.title=label;b.setAttribute('aria-label',label);}return b;};
+    const title=(picture,text,...more)=>el('h2',{},pic(picture),el('span',{},text),...more);
     const btn=(text,onclick,cls='')=>el('button',{type:'button',className:'ui-btn '+cls,onclick},text);
 
     function toast(text){walkFeedback(panel,text,4000);}
+
+    // Портрет ребёнка снимаем с него самого: раньше в разговоре было взрослое лицо.
+    const faces=new Map();
+    function face(k){
+        if(k.stage==='baby')return 'icons/pics/baby.webp';
+        const L=live.get(k.id),plain=`icons/pics/${k.sex==='f'?'girl':'boy'}.webp`;
+        if(!L?.actor||!L.head||L.lying||L.inside||!globalThis.ModelView?.view)return faces.get(k.id)?.url||plain;
+        const old=faces.get(k.id);if(old?.key===L.actorKey)return old.url;
+        const c=document.createElement('canvas');c.width=c.height=192;
+        const span=KID_STAGES[k.stage].h*(k.stage==='toddler'?.33:.29);
+        const stop=ModelView.view(c,L.holder,true,{span,yaw:.2,at:v=>{L.head.getWorldPosition(v);v.y+=span*.07;return v;},
+            // Куда смотрит лицо, видно по плечам: на развороте тело повёрнуто не так, как путь.
+            front(){const j=L.actor.joints,r=j.upperarmr.getWorldPosition(tmpA).sub(j.upperarml.getWorldPosition(tmpB));return Math.atan2(r.z,-r.x);}});
+        if(!stop)return old?.url||plain;
+        const url=c.toDataURL('image/png');stop();
+        faces.set(k.id,{key:L.actorKey,url});return url;
+    }
 
     const panel=el('dialog',{id:'family-panel'});panel.setAttribute('aria-label','Семья');document.body.append(panel);
     panel.addEventListener('click',e=>{if(e.target===panel)panel.close();});
@@ -824,7 +942,8 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         const sig=JSON.stringify([view,fam,[...members],[...invitesIn],[...invitesOut],data.crib,data.stork,Object.values(data.kids).map(k=>[k.t,k.stage,k.name])]);
         if(sig===painted&&force!==true)return;painted=sig;
         const close=el('button',{type:'button',className:'ui-icon-btn',onclick:()=>panel.close()},'×');close.setAttribute('aria-label','Закрыть');
-        if(!me){panel.replaceChildren(el('div',{className:'head'},el('h2',{},'👪 Семья'),close),el('p',{className:'note'},'Семью можно создать только с аккаунтом.'));return;}
+        const back=btn('‹',()=>open());back.setAttribute('aria-label','Назад');
+        if(!me){panel.replaceChildren(el('div',{className:'head'},title('family','Семья'),close),el('p',{className:'note'},'Семью можно создать только с аккаунтом.'));return;}
         if(view.page==='invite'){
             const f=el('form');const input=el('input',{placeholder:'Фамилия семьи',maxLength:16,required:true,value:''});input.setAttribute('aria-label','Фамилия семьи');
             f.append(input,el('button',{type:'submit',className:'ui-btn ui-btn--primary'},'👪 Позвать'));
@@ -835,64 +954,74 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             setTimeout(()=>input.focus(),50);return;
         }
         if(view.page==='adopt'){
-            const f=el('form');
-            const sex=el('select',{},el('option',{value:'f'},'Девочка'),el('option',{value:'m'},'Мальчик'));
-            const age=el('select',{},el('option',{value:'toddler'},'Карапуз (2–4 года)'),el('option',{value:'child'},'Ребёнок (6–10 лет)'));
-            const name=el('input',{placeholder:'Имя',maxLength:16,required:true});name.setAttribute('aria-label','Имя');
-            f.append(sex,age,name,el('button',{type:'submit',className:'ui-btn ui-btn--primary'},'🏡 Взять домой'));
-            f.onsubmit=e=>{e.preventDefault();const n=safe(name.value);if(n.length<2){toast('Имя: от 2 букв');return;}adopt(sex.value,age.value,n);open();};
-            panel.replaceChildren(el('div',{className:'head'},el('h2',{},'🏡 Детский дом'),close),
-                el('p',{},'Здесь живут дети, которые очень ждут свою семью. Выберите, кого возьмёте домой, и дайте имя.'),f,
-                el('p',{className:'note'},'Ребёнок будет жить там, где вы сейчас. Своего характера у него пока немного, он сложится от того, чем вы будете вместе заниматься.'),btn('Назад',()=>open()));
+            const taken=new Set(Object.values(data.kids).map(k=>k.name));
+            const list=FAMILY_KIDS.filter(r=>!taken.has(r.name)),r=list.find(r=>r.id===view.id);
+            for(const r of list)keepName(r.name);
+            const photo=(r,cls='')=>el('img',{className:'face '+cls,src:`icons/kids/${r.id}.webp`,alt:''});
+            if(r){
+                const T=KID_TRAITS[r.trait];
+                const take=btn('',()=>{adopt(r);open();},'ui-btn--primary go');take.append(pic('house'),'Взять домой');
+                const others=btn('‹',()=>open({page:'adopt'}));others.setAttribute('aria-label','Назад');
+                panel.replaceChildren(el('div',{className:'head'},others,el('h2',{},el('span',{},r.name)),close),photo(r,'big'),
+                    el('p',{className:'center'},`${T.i} ${r.sex==='f'?T.f:T.n}`),take);
+            }else panel.replaceChildren(el('div',{className:'head'},back,title('house2','Детский дом'),close),
+                el('div',{className:'tiles four'},...list.map(r=>tile(photo(r,r.stage==='toddler'?'small':''),r.name,()=>open({page:'adopt',id:r.id})))));
             return;
         }
-        if(view.page==='kid'&&data.kids[view.id]){const k=data.kids[view.id];const school=typeof School!=='undefined'&&School.openDiary&&(k.stage==='child'||k.stage==='teen')?btn('📒 Школьный дневник',()=>{panel.close();School.openDiary(k.id);}):null;panel.replaceChildren(el('div',{className:'head'},el('h2',{},'👶 '+k.name),close),...kidDetails(k),el('div',{className:'actions'},school,btn('Назад',()=>open())));return;}
+        if(view.page==='kid'&&data.kids[view.id]){
+            const k=data.kids[view.id],L=live.get(k.id);
+            const edit=el('button',{type:'button',className:'edit',onclick:()=>askName(k)},pic('homework'));edit.setAttribute('aria-label','Сменить имя');
+            const school=typeof School!=='undefined'&&School.openDiary&&(k.stage==='child'||k.stage==='teen')?tile(pic('school'),'Школа',()=>{panel.close();School.openDiary(k.id);}):null;
+            panel.replaceChildren(el('div',{className:'head'},back,el('h2',{},el('span',{},`${mood(k)} ${k.name}`),edit),close),
+                el('img',{className:'face big',src:face(k),alt:''}),...(L?.trip||L?.inside?[el('p',{className:'center'},L.inside?'🏫':'🎒')]:[]),...kidDetails(k),...(school?[el('div',{className:'tiles'},school)]:[]));
+            return;
+        }
         const parts=[];
         if(invitesIn.size){
             parts.push(el('h3',{},'Зовут в семью'));
             for(const [u,i] of invitesIn)parts.push(el('div',{className:'row'},el('span',{},`${i.nick} — семья ${i.surname}`),btn('Да',()=>answer(u,true),'ui-btn--primary'),btn('Нет',()=>answer(u,false))));
         }
         if(!fam){
-            panel.replaceChildren(el('div',{className:'head'},el('h2',{},'👪 Семья'),close),...parts,
-                el('p',{className:'note'},'Чтобы создать семью, открой «Друзья» и нажми 👪 рядом с другом. Вместе вы придумаете фамилию, будете вместе заботиться о детях: малыша принесёт аист, а ребёнка постарше можно взять в Детском доме.'),
+            // Позвать друга можно прямо отсюда: окно «Друзья» открывается той же картинкой.
+            const friends=document.getElementById('friends-open');
+            panel.replaceChildren(el('div',{className:'head'},title('family','Семья'),close),...parts,
+                el('div',{className:'tiles'},...(friends?[tile(pic('handshake'),'Позвать друга',()=>{panel.close();friends.click();})]:[])),
+                el('p',{className:'note'},'Семью создают вдвоём: нажми 👪 рядом с другом.'),
                 ...(invitesOut.size?[el('h3',{},'Ждём ответа'),...[...invitesOut.values()].map(i=>el('div',{className:'row'},el('span',{},i.nick),el('small',{},'ждём')))]:[]));
             return;
         }
-        parts.push(el('h3',{},'Взрослые'));
         for(const [u,m] of members){
-            if(u===me){parts.push(el('div',{className:'row'},el('span',{},'Ты')));continue;}
+            if(u===me)continue;
             const here=present.get(u)===room,b=btn('🤗 Обнять',()=>hug(u));b.disabled=!here;
             parts.push(el('div',{className:'row'},el('span',{},`${m.nick} ${here?'🟢':present.has(u)?'🟡 в другом месте':'⚪ не в игре'}`),b));
         }
-        if(members.size<2)parts.push(el('p',{className:'note'},'В семье пока один взрослый. Можно позвать друга: «Друзья» → 👪.'));
+
         const kids=Object.values(data.kids);
-        parts.push(el('h3',{},`Дети (${kids.length} из 4)`));
-        if(!kids.length)parts.push(el('p',{className:'note'},'Детей пока нет. Поставьте детскую кроватку и позовите аиста, или загляните в Детский дом.'));
-        for(const k of kids){
-            const card=el('div',{className:'kid'},el('b',{},`${mood(k)} ${k.name}`),' ',el('small',{},`${KID_STAGES[k.stage].name} · ${kidAge(k)}`),bars(k),
-                el('div',{className:'chips'},...k.traits.map(t=>el('span',{className:'chip'},KID_TRAITS[t].i+' '+g(k,KID_TRAITS[t].n,KID_TRAITS[t].f)))),
-                btn('Подробнее',()=>open({page:'kid',id:k.id})));
-            parts.push(card);
-        }
-        if(data.home&&data.home.room!==room)parts.push(el('p',{className:'note'},'Дети живут в другом доме (другая комната игры). Они там, где стоит кроватка.'));
-        if(data.stork)parts.push(el('p',{className:'note'},'🕊️ Аист уже летит! Малыш появится скоро, когда кто-то из вас будет дома.'));
-        const acts=el('div',{className:'actions'});
-        acts.append(btn(data.crib?'🛏️ Перенести кроватку сюда':'🛏️ Поставить кроватку',putCrib));
+        for(const k of kids)parts.push(el('button',{type:'button',className:'kid',onclick:()=>open({page:'kid',id:k.id})},
+            el('img',{className:'face',src:face(k),alt:''}),el('div',{},el('b',{},`${mood(k)} ${k.name}`),bars(k))));
+        if(data.home&&data.home.room!==room)parts.push(el('p',{className:'note'},'🏠 Дети живут в другом доме.'));
+        if(data.stork)parts.push(el('p',{className:'note'},'🕊️ Аист уже летит!'));
+        // Кроватка → аист: пока кроватки нет, аист стоит серым.
+        const cribPicture=()=>el('img',{src:'icons/kids/crib.webp',alt:''});
+        const acts=el('div',{className:'tiles'},tile(cribPicture(),'Кроватка',()=>{putCrib();if(data.crib)panel.close();},data.crib?'Перенести кроватку сюда':'Поставить кроватку'));
         if(kids.length<4){
-            const s=btn('🕊️ Позвать аиста',callStork,'ui-btn--primary');s.disabled=!data.crib||!!data.stork||!atHome();
-            if(!data.crib)s.title='Сначала поставьте кроватку';
-            acts.append(s,btn('🏡 Детский дом',()=>open({page:'adopt'})));
+            const stork=tile(el('span',{className:'pair'},pic('dove'),pic('baby')),'Аист',callStork,data.crib?'Позвать аиста':'Сначала поставьте кроватку');
+            stork.disabled=!data.crib||!!data.stork||!atHome();
+            acts.append(stork,tile(pic('house2'),'Детский дом',()=>open({page:'adopt'})));
         }
         parts.push(acts);
         const leaveBtn=btn('Выйти из семьи',()=>{leaveBtn.replaceWith(el('span',{},'Точно? '),btn('Да, выйти',()=>{leave();panel.close();},'ui-btn--danger'));});
-        parts.push(el('h3',{},' '),leaveBtn);
-        panel.replaceChildren(el('div',{className:'head'},el('h2',{},'👪 Семья '+fam.surname),close),...parts);
+        parts.push(leaveBtn);
+        panel.replaceChildren(el('div',{className:'head'},title('family',fam.surname),close),...parts);
     }
     setInterval(()=>{if(panel.open)paint();},3000);
     function bars(k){
         const b=el('div',{className:'bars'});
-        for(const [n,label] of [['food','🍎 Сытость'],['energy','😴 Бодрость'],['fun','🎈 Веселье'],['love','💗 Внимание']])
-            b.append(el('span',{},label),el('div',{className:'bar'},el('i',{style:`width:${Math.round(k.needs[n])}%`})));
+        for(const [n,icon,label] of [['food','🍎','Сытость'],['energy','😴','Бодрость'],['fun','🎈','Веселье'],['love','💗','Внимание']]){
+            const v=Math.round(k.needs[n]),bar=el('div',{className:'bar'+(v<35?' low':'')},el('i',{style:`width:${v}%`}));
+            bar.setAttribute('role','img');bar.setAttribute('aria-label',`${label}: ${v}`);
+            b.append(el('span',{title:label},icon),bar);
+        }
         return b;
     }
     function kidDetails(k){
@@ -900,24 +1029,40 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         const skills=Object.entries(k.skills).filter(s=>s[1]>=.5).sort((a,b)=>b[1]-a[1]);
         const parentNick=u=>u===me?'ты':members.get(u)?.nick||'второй родитель';
         const fav=Object.entries(k.bond).sort((a,b)=>b[1]-a[1])[0];
-        return [el('p',{},`${k.sex==='f'?'Девочка':'Мальчик'}, ${KID_STAGES[k.stage].name}, ${kidAge(k)}${k.adopted?' · из Детского дома':''}`),bars(k),
-            el('h3',{},'Характер'),el('div',{className:'chips'},...k.traits.map(t=>el('span',{className:'chip'},KID_TRAITS[t].i+' '+g(k,KID_TRAITS[t].n,KID_TRAITS[t].f)))),
-            el('h3',{},'Больше всего любит'),el('div',{className:'chips'},...likes.slice(0,3).map(([l,v])=>el('span',{className:'chip'},`${KID_LIKES[l]} ${'❤'.repeat(Math.max(1,Math.round(v*3)))}`))),
-            el('h3',{},'Умения'),skills.length?el('div',{className:'chips'},...skills.map(([l,v])=>el('span',{className:'chip'},`${KID_LIKES[l]}: ${v.toFixed(1)}`))):el('p',{className:'note'},'Пока учится. Занимайтесь вместе, и умения появятся.'),
+        // Подробности для взрослых свёрнуты: детям хватает полосок и значков.
+        const more=el('details',{},el('summary',{},'📖'),
+            el('p',{},`${KID_STAGES[k.stage].name}, ${kidAge(k)}`),
+            el('div',{className:'chips'},...k.traits.map(t=>el('span',{className:'chip'},KID_TRAITS[t].i+' '+g(k,KID_TRAITS[t].n,KID_TRAITS[t].f)))),
+            skills.length?el('div',{className:'chips'},...skills.map(([l,v])=>el('span',{className:'chip'},`${KID_LIKES[l]}: ${v.toFixed(1)}`))):null,
             fav?el('p',{},`💗 Любимый взрослый: ${parentNick(fav[0])}`):null,
-            el('h3',{},'Дневник (что запомнил'+g(k,'','а')+')'),el('ol',{className:'diary',reversed:true},...k.memory.slice(-8).reverse().map(m=>el('li',{},`${new Date(m.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}: ${m.s}`))),
-            el('p',{className:'note'},'Ребёнок сам выбирает, чем заняться. Чем чаще вы делаете с ним что-то, тем больше ему это нравится, и тем лучше получается. Он запоминает, кто из родителей обычно соглашается поиграть, и в какое время вы обычно что-то делаете.')];
+            el('ol',{className:'diary',reversed:true},...k.memory.slice(-8).reverse().map(m=>el('li',{},`${new Date(m.t).toLocaleDateString('ru-RU',{day:'numeric',month:'short'})}: ${m.s}`))));
+        more.firstChild.setAttribute('aria-label','Подробнее');
+        const loved=el('p',{className:'center traits',title:'Больше всего любит'},likes.slice(0,3).map(([l])=>KID_LIKES[l].split(' ')[0]).join(' '),' ❤️');
+        return [bars(k),loved,more];
     }
-    // как назвать малыша (кто первый увидел окошко, тот и даёт имя)
+    // Имя выбирают по картинке. Взрослый может вписать своё. Как бы окно ни закрыли, имя останется.
     function askName(k){
-        const f=el('form');const name=el('input',{placeholder:'Имя малыша',maxLength:16,required:true});
-        f.append(name,el('button',{type:'submit',className:'ui-btn ui-btn--primary'},'Готово'));
-        f.onsubmit=e=>{e.preventDefault();const n=safe(name.value);if(n.length<2)return;
-            if(data.kids[k.id]){data.kids[k.id].name=n;data.kids[k.id].named=true;touch(data.kids[k.id]);save();}panel.close();};
-        view={page:'name'};if(!panel.open)panel.showModal();
-        panel.replaceChildren(el('div',{className:'head'},el('h2',{},`🕊️ Аист принёс ${k.sex==='f'?'девочку':'мальчика'}!`)),
-            el('p',{},'Как назовёте малыша?'),f,el('p',{className:'note'},'Малыш спит в кроватке. Кормите, качайте и пойте ему песенки, и он подрастёт.'));
-        setTimeout(()=>name.focus(),50);
+        let name=k.name;const born=!k.named;
+        const own=el('input',{placeholder:'Другое имя',maxLength:16});own.setAttribute('aria-label','Другое имя');
+        const list=KID_NAMES[k.sex].slice();
+        if(!list.some(([n])=>n===name))list.unshift([name,k.sex==='f'?'girl':'boy']);
+        for(const [n] of list)keepName(n);
+        const names=el('div',{className:'tiles names'},...list.slice(0,6).map(([n,p])=>{
+            const b=tile(pic(p),n,()=>{name=n;own.value='';mark();});b.dataset.name=n;return b;}));
+        const mark=()=>{for(const b of names.children)b.setAttribute('aria-pressed',String(b.dataset.name===name));};
+        own.oninput=()=>{const n=safe(own.value);name=n.length<2?k.name:n;mark();};
+        const f=el('form',{},el('button',{type:'submit',className:'ui-btn ui-btn--primary go',ariaLabel:'Готово'},'✓'));
+        const keep=()=>{
+            panel.removeEventListener('close',keep);
+            const now=data.kids[k.id];if(!now||now.named&&now.name===name)return;
+            keepName(name);now.name=name;now.named=true;touch(now);save();
+        };
+        panel.addEventListener('close',keep);
+        f.onsubmit=e=>{e.preventDefault();keep();if(born)panel.close();else open({page:'kid',id:k.id});};
+        view={page:'name'};if(!panel.open)panel.showModal();mark();
+        panel.replaceChildren(el('div',{className:'head'},born?title('dove',`Аист принёс ${k.sex==='f'?'девочку':'мальчика'}!`):title('homework','Имя')),
+            ...(born?[pic('baby','face big')]:[]),names,own,f);
+        own.style.width='100%';own.style.marginBottom='10px';own.style.boxSizing='border-box';
     }
 
     // Карточка ребёнка, когда стоишь рядом: кнопки дел.
@@ -926,7 +1071,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     function nearestKid(){
         if(!atHome())return null;
         const p=player();let best=null,bd=2.6;
-        for(const k of Object.values(data.kids)){const L=live.get(k.id);if(!L)continue;const d=Math.hypot(L.x-p.x,L.z-p.z);if(d<bd){bd=d;best=k;}}
+        for(const k of Object.values(data.kids)){const L=live.get(k.id);if(!L||L.inside)continue;const d=Math.hypot(L.x-p.x,L.z-p.z);if(d<bd){bd=d;best=k;}}
         return best;
     }
     // Новое меню выбирает по касанию. Старым страницам оставляем карточку.
@@ -936,11 +1081,12 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         const list=[];
         for(const k of Object.values(data.kids)){
             const L=live.get(k.id);
-            if(!L?.holder)continue;
-            list.push({id:'kid:'+k.id,kid:true,body:L.holder,actor:L.actor,model:k.base,name:k.name,
+            if(!L?.holder||L.inside)continue;
+            list.push({id:'kid:'+k.id,kid:true,get portrait(){return face(k);},body:L.holder,actor:L.actor,model:k.base,name:k.name,
                 height:KID_STAGES[k.stage].h,stage:k.stage,sleeping:!!(L.remote?L.asleep:L.sleep),want:L.waiting?.act,
                 reply:L.remote?L.say:'',replyAt:L.sayAt||0,
                 joy:()=>Math.round(wellbeing(k.needs)),
+                school:()=>globalThis.School?.todo?.(k.id)||null,goSchool:()=>globalThis.School?.help?.(k.id),
                 choices:()=>Object.keys(KID_ACTS).filter(id=>KID_ACTS[id].stages.includes(k.stage)),
                 act:id=>act(k,id),details:()=>open({page:'kid',id:k.id})});
         }
@@ -981,10 +1127,13 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         get sig(){return JSON.stringify([fam?.id,members.size,invitesIn.size,invitesOut.size]);},
         update,open,socialTargets,useSocialMenu(){tapToTalk=true;card.hidden=true;},
         kids:()=>Object.values(data.kids).map(k=>{const L=live.get(k.id)||{};return {id:k.id,name:k.name,sex:k.sex,stage:k.stage,ageDays:(now()-k.born)/864e5,
-            x:L.x,z:L.z,busy:!!(L.busy||L.sleep||L.follow),traits:[...k.traits],likes:{...k.likes},skills:{...k.skills}};}),
+            x:L.x,z:L.z,here:atHome()&&isHost(),away:atHome()&&L.trip?.label||null,inside:!!L.inside,
+            busy:!!(L.busy||L.sleep||L.follow||atHome()&&(L.trip||L.inside)),traits:[...k.traits],likes:{...k.likes},skills:{...k.skills}};}),
         sendKid(id,{x,z,label}={}){const k=data.kids[id];if(!k||!isHost()||k.stage==='baby'||!Number.isFinite(x)||!Number.isFinite(z))return false;
-            const L=liveOf(k);L.sleep=null;L.lying=false;L.busy={act:null,until:now()+30*60e3};goTo(k,L,x,z);L.arrive=label||'point';return true;},
-        kidHome(id){const k=data.kids[id],h=homePoint();if(!k||!h)return false;const L=liveOf(k);L.busy=null;goTo(k,L,h.x,h.z);L.arrive='home';return true;},
+            setTrip(liveOf(k),x,z,label||'point');return true;},
+        kidHome(id){const k=data.kids[id],h=homePoint();if(!k||!h)return false;const L=liveOf(k);L.busy=null;setTrip(L,h.x,h.z,'home');return true;},
+        // Страницу перезагрузили, пока шли уроки: ребёнок уже в здании.
+        kidInside(id,{x,z}){const k=data.kids[id];if(!k)return;const L=liveOf(k);Object.assign(L,{x,z,trip:null,path:null,sleep:null,lying:false,inside:true});},
         // для окна «Друзья»
         friendButtons(uid,nick){
             if(!me||!okId(uid))return [];

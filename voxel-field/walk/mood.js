@@ -37,7 +37,9 @@ const moodWishes=[
     {id:'dig',text:'Хочу поработать лопатой',icon:'🪏',count:'dug',need:4,needs:'spade',likes:['hardworking']},
     {id:'wood',text:'Хочу заготовить дрова',icon:'🪵',count:'logs',need:3,needs:'axe',likes:['hardworking','nature']},
     {id:'travel',text:'Хочу погулять в другом районе',icon:'🗺️',count:'travels',need:1,likes:['social','nature']},
-    {id:'friends',text:'Хочу пообщаться с друзьями',icon:'💬',count:'social',need:1,only:'social',likes:['social']},
+    {id:'friends',text:'Хочу пообщаться с друзьями',icon:'💬',count:'social',need:1,likes:['social']},
+    {id:'flowers',text:'Хочу собрать цветы',icon:'💐',count:'plants',need:1,likes:['gardener','nature']},
+    {id:'lesson',text:'Хочу на урок в школу',icon:'📚',count:'lesson',need:1,likes:['social']},
     {id:'nap',text:'Хочу отдохнуть',icon:'🛏️',count:'slept',need:1,tired:true,likes:['sleepy']}
 ];
 // Сколько радости даёт событие и каким чертам — вдвое больше.
@@ -45,7 +47,8 @@ const moodJoy={
     dug:{joy:1,love:['hardworking'],tire:1},sown:{joy:1,love:['gardener'],tire:.5},picked:{joy:3,love:['gardener'],tire:.5},
     berries:{joy:2,love:['nature'],tire:.3},caught:{joy:4,love:['fisher'],tire:1},cooked:{joy:3,love:['cook']},
     ate:{joy:2,love:['cook']},logs:{joy:1,love:['hardworking','nature'],tire:2},travels:{joy:4,love:['social','nature']},
-    social:{joy:6,love:['social']},level:{joy:10,love:[]},fun:{joy:5,love:['cheerful']},plants:{joy:2,love:['gardener','nature']}
+    social:{joy:6,love:['social']},level:{joy:10,love:[]},fun:{joy:5,love:['cheerful']},plants:{joy:2,love:['gardener','nature']},
+    lesson:{joy:4,love:[]}
 };
 const moodLines={
     dug:['Хорошо поработал!','Хорошо поработала!'],sown:'Пусть растёт!',picked:'Какой урожай!',berries:'Вкусная черника!',caught:'Рыбка!',
@@ -182,12 +185,14 @@ const Mood=(()=>{
     // ---------- Желания ----------
     function pickWish(){
         const f=earth.family;
-        const pool=moodWishes.filter(w=>(!w.needs||f.tools[w.needs])&&(!w.only||has(w.only))&&(!w.tired||energy()<50)&&w.id!==state.lastWish);
+        // Два последних желания подряд не повторяем: новичку без инструментов доставались одни и те же.
+        const recent=[].concat(state.lastWishes||state.lastWish||[]);
+        const pool=moodWishes.filter(w=>(!w.needs||f.tools[w.needs])&&(!w.tired||energy()<50)&&!recent.includes(w.id));
         const weights=pool.map(w=>w.likes.some(has)?3:1);
         let r=Math.random()*weights.reduce((a,b)=>a+b,0);
         const w=pool.find((_,i)=>(r-=weights[i])<0)||pool[0];
         if(!w)return;
-        state.wish={id:w.id,base:state.counts[w.count]||0,since:now()};state.lastWish=w.id;save();
+        state.wish={id:w.id,base:state.counts[w.count]||0,since:now()};state.lastWishes=[...recent,w.id].slice(-2);save();
     }
     function wishSpec(){return moodWishes.find(w=>w.id===state.wish?.id)||null;}
     function wishHave(){const w=wishSpec();return w?Math.min(w.need,(state.counts[w.count]||0)-state.wish.base):0;}
@@ -204,9 +209,6 @@ const Mood=(()=>{
     function skipWish(){state.wish=null;state.nextWishAt=now()+1000;save();tick();}
 
     // ---------- Сон ----------
-    function hasBed(){
-        try{return JSON.parse(localStorage.getItem('riverside.walk.furniture.v1')||'[]').some(f=>['GothicBed_01','old_bed_frame','vintage_day_bed'].includes(f.id));}catch{return false;}
-    }
     function rested(bed){
         const before=energy();
         setEnergy(bed||has('sleepy')?100:energy()+45);
@@ -216,24 +218,13 @@ const Mood=(()=>{
         bubble('☀️',bed?g('Выспался!','Выспалась!'):g('Отдохнул!','Отдохнула!'));react('smile');emote('stretch');
         return Math.round(energy()-before);
     }
+    // Сон один на всю игру: герой идёт к своей кровати и ложится (object-acts.js),
+    // поэтому и бодрость, и задание «Поспи в кровати» считаются одинаково.
+    // Кровати рядом нет — дремлет там, где стоит.
     function sleep(){
-        // Если в задачах ждёт шаг «Поспи в кровати», жмём его кнопку: шаг засчитается, а бодрость мы восполним по затемнению.
-        const questButton=[...document.querySelectorAll('#goals-panel .quest-box button')].find(b=>/Лечь спать/.test(b.textContent));
-        if(questButton&&hasBed()){questButton.click();return;}
-        const bed=hasBed();
-        const night=document.createElement('div');night.id='mood-night';night.textContent=bed?'Спокойной ночи… 💤':'Тихий час… 💤';
-        sleeping=true;
-        document.body.append(night);requestAnimationFrame(()=>night.classList.add('on'));
-        setTimeout(()=>{night.textContent=bed?'Доброе утро! ☀️':'Как хорошо '+g('отдохнул','отдохнула')+'! ☀️';},1500);
-        setTimeout(()=>{night.classList.remove('on');setTimeout(()=>night.remove(),900);sleeping=false;rested(bed);},2600);
+        const acts=globalThis.objectActs,bed=acts?.care?.('sleep');
+        if(bed)bed();else acts?.nap?.();
     }
-    // Сон из задач (quests.js) тоже восполняет бодрость.
-    new MutationObserver(list=>{
-        for(const m of list)for(const n of m.addedNodes)if(n.id==='quest-night'){
-            sleeping=true;
-            setTimeout(()=>{sleeping=false;rested(true);},2600);
-        }
-    }).observe(document.body,{childList:true});
 
     // ---------- Экран ----------
     const style=document.createElement('style');
@@ -260,8 +251,6 @@ const Mood=(()=>{
  padding:4px 10px;font:600 14px system-ui,sans-serif;color:#3b3a22;box-shadow:0 3px 12px #1d33262e;white-space:nowrap;display:flex;gap:5px;align-items:center}
 #mood-bubble i{font-style:normal;font-size:20px;line-height:1}
 #mood-bubble::after{content:'';position:absolute;left:50%;bottom:-6px;width:10px;height:10px;background:#fffdf4;border:solid #e3d6a7;border-width:0 1px 1px 0;transform:translateX(-50%) rotate(45deg)}
-#mood-night{position:fixed;inset:0;z-index:40;background:#0d1730;color:#e8ecff;display:grid;place-items:center;font-size:22px;opacity:0;transition:opacity .9s}
-#mood-night.on{opacity:.94}
 @media(prefers-reduced-motion:no-preference){#mood-bubble:not([hidden]){animation:mood-pop .3s ease-out}
  @keyframes mood-pop{from{opacity:0;transform:translate(-50%,-80%) scale(.8)}to{opacity:1;transform:translate(-50%,-100%)}}}
 `;
@@ -310,9 +299,7 @@ const Mood=(()=>{
         if(w)wish.append(el('p',{},el('b',{textContent:'Желание: '}),w.icon+' '+w.text+(w.need>1?' · '+have+'/'+w.need:'')),
             el('small',{textContent:'Награда: ₵ '+wishReward()+' и радость'}));
         else wish.append(el('p',{textContent:'Скоро появится новое желание…'}));
-        const bed=hasBed();
-        const row=el('div',{className:'mood-row'},
-            el('button',{type:'button',textContent:bed?'🛏 Лечь спать':'🌿 Вздремнуть',title:bed?'Бодрость станет полной':has('sleepy')?'Соня высыпается полностью':'+45 бодрости. С кроватью — полностью',onclick:sleep}));
+        const row=el('div',{className:'mood-row'});
         if(w)row.append(el('button',{type:'button',className:'quiet',textContent:'Другое желание',onclick:skipWish}));
         box.replaceChildren(
             el('div',{className:'mood-now'},el('i',{textContent:m.icon}),el('div',{},el('b',{textContent:m.label}),el('small',{textContent:m.tip}))),
@@ -386,7 +373,7 @@ const Mood=(()=>{
             if(clock&&d.completed){
                 if(d.act==='toilet'){
                     clock.toilet=100;clock.clean=Math.max(0,clock.clean-5);
-                    reminded.delete('toilet');save();render();bubble('🧼','Теперь помою руки');
+                    reminded.delete('toilet');save();render();
                 }
                 if(d.act==='wash'||d.act==='shower'||d.act==='bath'){
                     // Руки помыть мало: после «аварии» отмывают только душ и ванна.
@@ -396,7 +383,10 @@ const Mood=(()=>{
                     else{reminded.delete('clean');happen('fun',1,'Чистота!');}
                 }
             }
-            if(d.act==='sleep')rested(true);
+            // Лёг и сразу встал — это ещё не сон (так же считает задание «Поспи в кровати»).
+            const slept=d.completed||d.seconds>=5;
+            if(d.act==='sleep'){if(slept)rested(true);}
+            else if(d.act==='nap'&&!slept);
             else if(d.act==='nap'||d.act==='sit'&&d.seconds>20)d.act==='nap'?rested(false):setEnergy(energy()+5);
             else if(['tv','read','play','computer'].includes(d.act))happen('fun',1,{tv:'Интересно!',read:'Какая книга!',play:'Весело!',computer:'Здорово!'}[d.act]);
             else if(d.act==='water'||d.act==='pick')happen('plants',1);

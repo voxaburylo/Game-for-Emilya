@@ -40,7 +40,7 @@ const skillBook=Object.freeze({
     social:{icon:'😊',name:'Общение',how:'Дружи, звони друзьям и ходи в гости.',
         bonus:t=>3*Math.round(1+9*t),luck:()=>0,
         perk:l=>'подарок в гостях раз в день: ₵ '+3*l},
-    sport:{icon:'💪',name:'Спорт',how:'Катайся на велосипеде и самокате.',
+    sport:{icon:'💪',name:'Спорт',how:'Катайся на велосипеде и самокате, ходи на физкультуру.',
         bonus:t=>1+.25*t,luck:()=>0,
         perk:l=>'едешь быстрее на '+Math.round(25*(l-1)/9)+'%, мышцы крепче'}
 });
@@ -143,8 +143,8 @@ const Skills=(()=>{
         const s=skillBook[id];
         celebrateText('🎉 '+s.name+': уровень '+lvl+'!',s.icon+' Теперь '+s.perk(lvl)+'.');
     }
-    const pictures={fishing:'tackle',garden:'garden',cooking:'dish',build:'house',wood:'axe',
-        animals:'paw',trade:'coins',social:'heart',sport:'ball_game'};
+    const pictures={fishing:'rod_shop',garden:'garden',cooking:'dish',build:'house',wood:'axe',
+        animals:'paw',trade:'coins',social:'chat',sport:'ball_game'};
     let active='fishing';
     function render(){
         if(!list)return;
@@ -213,6 +213,6 @@ const Skills=(()=>{
     if(document.readyState==='loading')addEventListener('DOMContentLoaded',mount);else mount();
 
     function cheer(text){pill(text,2200);}
-    return {addXp,level,bonus,chance,lucky,progress,visitGift,open,cheer,list:()=>Object.keys(skillBook)};
+    return {addXp,art:id=>'../ui/toys/'+pictures[id]+'.webp',level,bonus,chance,lucky,progress,visitGift,open,cheer,list:()=>Object.keys(skillBook)};
 })();
 globalThis.Skills=Skills;
