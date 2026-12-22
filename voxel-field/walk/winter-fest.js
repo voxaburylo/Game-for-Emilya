@@ -118,6 +118,7 @@ function createFestTree(THREE,spruce,{scale=.6,more=1,trunk=0}={}){
             const s=new THREE.Shape();for(let i=0;i<10;i++){const a=i*Math.PI/5+Math.PI/2,r=i%2?.17:.4;s[i?'lineTo':'moveTo'](Math.cos(a)*r,Math.sin(a)*r);}
             const star=new THREE.Mesh(new THREE.ExtrudeGeometry(s,{depth:.05,bevelEnabled:true,bevelSize:.035,bevelThickness:.05,bevelSegments:2}),
                 mat(0xe8b52e,.28,{metalness:.55,emissive:0x8a5a00,emissiveIntensity:.35}));
+            toys.push(star.material);   // звезда тоже становится прозрачной вместе с ёлкой
             star.castShadow=true;star.position.set(0,8.62,0);add(star);
         }
         if(step===5){
@@ -139,7 +140,7 @@ function createFestTree(THREE,spruce,{scale=.6,more=1,trunk=0}={}){
         const p=group.position,foot=2.1*scale-SINK,top=8.7*scale-SINK;
         for(let i=0;i<=16;i++){
             const u=i/16,y=cam.y+(hero.y+1-cam.y)*u-p.y;if(y<foot||y>top)continue;
-            const r=3.05*scale*(1-(y-foot)/(top-foot))+(i?0:.7);
+            const r=(i?2.2:3.2)*scale*(1-(y-foot)/(top-foot));   // край кроны жителя почти не закрывает
             if(Math.hypot(cam.x+(hero.x-cam.x)*u-p.x,cam.z+(hero.z-cam.z)*u-p.z)<r)return true;
         }
         return false;
