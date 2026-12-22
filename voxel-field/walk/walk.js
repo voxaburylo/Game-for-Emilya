@@ -1218,6 +1218,7 @@ ${paint.bedShader}
     if(typeof fishingPierClear==='function')world.plants=world.plants.filter(([x,z])=>!fishingPierClear(x,z,surveyHeight(world,x,z)));
     // На поле и во дворе хутора (country-life.js) деревьев нет.
     if(typeof countryFarmClear==='function')world.plants=world.plants.filter(([x,z])=>!countryFarmClear(x,z,2));
+    if(typeof propertyYardClear==='function')world.plants=world.plants.filter(([x,z])=>!propertyYardClear(x,z,2));
     const groups = new Map(),undergrowth=new Map(),treeMeshes=[],treeSlots=new Map();
     for(const [x,z,type,rotation] of world.plants) {
         if (!groups.has(type)) groups.set(type,[]);
@@ -1702,6 +1703,7 @@ ${bedLight('terrainPoint.y')}
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
         if(typeof townBuildClear==='function'&&townBuildClear(x,z))return 0;
         if(typeof countryFarmClear==='function'&&countryFarmClear(x,z))return 0;
+        if(typeof propertyYardClear==='function'&&propertyYardClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
         // Thin the meadow into sparse fringe tufts before it reaches bare sand.
