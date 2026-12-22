@@ -68,3 +68,33 @@ test('Второй вход в класс получает новый холст
     assert.doesNotMatch(mood,/mood-night|quest-night/);
     assert.match(mood,/care\?\.\('sleep'\)/);
 });
+
+test('Second level arithmetic and musical answers agree with the displayed quantities',()=>{
+    for(let i=0;i<100;i++){
+        for(const q of c.L.questions('math',5,1)){
+            const [a,sign,b]=q.show;
+            const count=a.big==null?q.show.reduce((n,x)=>n+(x.n||0)-(x.x||0),0)
+                :a.big+(sign.s==='+'?1:-1)*b.big;
+            assert.equal(q.options[q.answer].n,count);
+        }
+        for(const q of c.L.questions('music'))if(q.tones){
+            if(q.lit)assert.equal(q.tones[q.answer],Math.max(...q.tones));
+            else assert.equal(q.options[q.answer].n,q.tones.length);
+        }
+    }
+});
+
+test('Пари з природи та праці, початкові літери й протилежності',()=>{
+    const pairs={cow:'milk',hen:'egg',bee:'honey',sheep:'wool',bird:'nest',squirrel:'nut',
+        rabbit:'carrot',rain:'umbrella',snowflake:'snowman',caterpillar:'butterfly',seedling:'flower',mouse:'cheese',
+        nail:'wrench',log:'chair',thread:'shirt',wheat:'bread',tomato:'salad',brick:'house2',paper:'scissors',
+        hands:'soap',door:'key',palette:'brush',egg:'pan'};
+    for(const s of ['nature','craft'])for(const q of c.L.questions(s,20))
+        assert.equal(q.options[q.answer].p,pairs[q.show[0].p]);
+    const opposite={sun:'moon',fire:'snowflake',happy:'sad',elephant:'mouse',rocket:'snail'};
+    for(let i=0;i<100;i++)for(const q of c.L.questions('reading',5,1)){
+        const a=q.options[q.answer],first=q.show[0];
+        if(a.w)assert.equal(a.w[0],first.big);
+        if(q.show[1]?.s==='⇄')assert.ok(opposite[first.p]===a.p||opposite[a.p]===first.p);
+    }
+});

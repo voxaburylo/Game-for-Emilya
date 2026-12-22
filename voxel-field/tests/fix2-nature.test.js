@@ -114,7 +114,7 @@ test('Еда остаётся в кормушке, если её переста�
     api.update(2);assert.equal(api.count(item),3);
     item.x=14.5;api.update(2);
     assert.equal(api.count(item),3);
-    ctx.objectActExtras.wild_feeder(item).find(o=>/Положить/.test(o.label)).fn();
+    ctx.objectActExtras.wild_feeder(item).find(o=>/^Покласти: .* ×2$/.test(o.label)).fn();
     assert.equal(family.fishUsed.pike,2);assert.ok(feeders()[0].has(['pike']));
 });
 

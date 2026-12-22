@@ -213,7 +213,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const S=P.styles;
     // Назви каталогу залежать від ключів моделей, а не від мови збереженого міста.
     const buildings={shop:'Магазин',cafe:'Кафе',bakery:'Пекарня',office:'Офіс',hospital:'Лікарня',
-        police:'Поліція',fire:'Пожежна частина',school:'Школа',post:'Нова пошта',house:'Житловий будинок'};
+        police:'Поліція',fire:'Пожежна частина',school:'Школа',post:'Пошта',house:'Житловий будинок'};
     const signs={stop:'Стоп',giveway:'Дати дорогу',main:'Головна дорога',noentry:'В’їзд заборонено',
         speed20:'Обмеження 20',speed40:'Обмеження 40',crossing:'Пішохідний перехід',children:'Обережно, діти',
         parking:'Паркування',bus:'Зупинка автобуса',oneway:'Односторонній рух',noparking:'Стоянку заборонено'};
@@ -225,7 +225,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         bandstand:'Велика альтанка',gazebo:'Альтанка',rotunda:'Ротонда',gate:'Ворота з огорожею',
         gate2:'Ворота',footbridge:'Місток','asia-tall':'Високий азійський будинок','asia-shop':'Азійський будинок із крамницями',
         'asia-mid':'Азійський цегляний будинок','asia-low':'Азійська крамниця','asia-row':'Азійський будинок із балконом',
-        graffiti:'Будинок із графіті',street:'Макет вулиці',monument:'Пам’ятник засновникам Києва',arcade:'Прибутковий будинок'};
+        graffiti:'Майстерня художників',street:'Макет вулиці',arcade:'Прибутковий будинок'};
     const defaultSign=k=>S[k]?.name?buildings[k]:'';
     const signText=o=>o.name===S[o.s||o.use]?.name?defaultSign(o.s||o.use):o.name||'';
     const catalog={

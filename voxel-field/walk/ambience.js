@@ -612,7 +612,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             }
         }
         if(pace>.3&&!ride&&!airborne&&!fx?.fishing&&!carState()){
-            stepClock+=dt*Math.min(3.45,pace*1.15);
+            stepClock+=dt*Math.max(Math.min(3.45,pace*1.15),pace*.63);
             if(stepClock>1){stepClock%=1;footstep(p,wet,pace);}
         }else stepClock=.7;
     }

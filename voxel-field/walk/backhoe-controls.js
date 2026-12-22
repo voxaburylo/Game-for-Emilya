@@ -172,7 +172,7 @@ body:has(#dig-pad:not([hidden])) :is(#tractor-speed,#tractor-keys,#tractor-drive
         const svg=mode.querySelector?.('svg');
         if(svg&&mode.dataset&&mode.dataset.icon!==want){mode.dataset.icon=want;svg.outerHTML=icon(want);}
         call.hidden=loader?!rear.active:!(tipper&&near);
-        if(!call.hidden)label(call,tipper?'В JCB':near?'В самосвал\n'+Math.round(truckLoad*1000)+' / '+Math.round(truckCapacity*1000)+' л':'Подать самосвал');
+        if(!call.hidden)label(call,tipper?'В экскаватор':near?'В самосвал\n'+Math.round(truckLoad*1000)+' / '+Math.round(truckCapacity*1000)+' л':'Подать самосвал');
         call.disabled=busy;
         tip.hidden=loader||!canDump&&!busy;
         tip.disabled=busy;label(tip,busy?'Разгружаем…':'Выгрузить');

@@ -8,7 +8,7 @@
     const diag=globalThis.walkDiagnostics;
     if(!diag||globalThis.walkBlackbox)return;
     const permission='walk.perf.send.v1';
-    const sharing=()=>{try{const c=localStorage.getItem(permission);return c==null||c==='yes';}catch{return false;}};
+    const sharing=()=>{try{const c=localStorage.getItem(permission);return c==='yes';}catch{return false;}};
     const remote=()=>location.protocol==='https:'&&new URLSearchParams(location.search).get('online')!=='0';
     const r1=n=>Number.isFinite(n)?Math.round(n*10)/10:0;   // 0,1 мс
     const r0=n=>Number.isFinite(n)?Math.round(n):0;

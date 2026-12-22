@@ -81,6 +81,9 @@ function createClinicStaff(THREE,{inside,plan,shared,details,mobile=false}){
             body.name='clinic-'+station;
             uniform(actor,medical);
             const pose=medical?clinicExamPose(THREE,actor,details):null;
+            // Халат и поза меняют вещи жителя: готовим их для видеокарты до показа.
+            if(typeof globalThis.prepareForScreen==='function')await Promise.resolve(globalThis.prepareForScreen(body)).catch(()=>{});
+            if(disposed){release(body);return;}
             body.position.set(position.x,0,position.z);
             const home=Math.atan2(position.x-target.x,position.z-target.z);
             body.rotation.y=home;
