@@ -22,5 +22,7 @@
 #town-build .tb-coins{display:flex;height:42px}#town-build .tb-coins img{width:42px;height:42px;object-fit:contain}#town-build .tb-coins img+img{margin-left:-24px}
 #town-build .tb-acts>button>img,#town-build .tb-yes img{width:64px;height:64px;object-fit:contain}
 #town-build .tb-yes{margin:auto}
+#town-build .tb-acts>.tb-go{display:flex;align-items:center;justify-content:center;gap:8px}
+#town-build .tb-acts>.tb-go>img[src^="city/"]{width:84px;object-fit:cover;border-radius:12px}
 body:has(#town-build:not([hidden])) #stick,body:has(#town-build:not([hidden])) .hint{visibility:hidden}
 @media(max-width:560px){#town-build .tb-pic{width:112px}#town-build .tb-row{gap:4px}#town-build .tb-row span{width:26px;height:26px;border-width:2px}#town-build .tb-acts{min-height:74px;gap:7px}#town-build .tb-coins,#town-build .tb-coins img{height:34px}#town-build .tb-coins img{width:34px}}

@@ -3,10 +3,13 @@
 // Стройка одна на всех игроков (supabase/town-build.sql), у гостя без аккаунта своя, на устройстве.
 // Первая стройка — парк у фонтана: 30 шагов по 50 ₵. Каждые 50 ₵ добавляют в мир одну вещь.
 //   CityBuild — счёт, окно взноса и подарок (живёт всегда);
+//   townTools, townSite — общее для всех строек: детали, щит, рост вещей по шагам;
 //   createTownPark — сама стройка в мире, часть города 'town' (city-parts.js).
+// Вторая стройка, корабль, — в town-ship.js. Стройка без id ещё не нарисована: туда монеты не берём.
 const TOWN_STAGES=[
     {id:'park',goal:1500,name:'Парк',picture:'city/town-park.webp',spot:{x:148.6,z:54.6},gift:'painted_wooden_bench'},
-    {goal:2500},{goal:4000},{goal:6000},{goal:8000},{goal:10000}
+    {id:'ship',goal:2500,name:'Корабль',picture:'city/town-ship.webp',spot:{x:165.2,z:92.4},gift:'dutch_ship_medium'},   // town-ship.js
+    {goal:4000},{goal:6000},{goal:8000},{goal:10000}
 ];
 const TOWN_COIN=50;                     // один шаг стройки
 const townSteps=(paid,goal)=>paid>=goal?Math.round(goal/TOWN_COIN):Math.floor(Math.max(0,paid)/TOWN_COIN);
@@ -57,6 +60,133 @@ function createTownStore({rpc=null,pay=null,coins,store=globalThis.localStorage,
     return {refresh,give,accept,get builds(){return builds;},get ready(){return ready;},get busy(){return busy;}};
 }
 
+// ---------- общее для всех строек ----------
+// Склейка простых деталей, готовые модели из одного .glb и якоря на земле.
+function townTools({THREE,root,ground,mobile,gltf,shared},url){
+    const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),v=new THREE.Vector3(),s3=new THREE.Vector3();
+    const at=(x,y,z,ry=0,s=1,rx=0,rz=0)=>new THREE.Matrix4().compose(v.set(x,y,z),q.setFromEuler(e.set(rx,ry,rz,'YXZ')),Array.isArray(s)?s3.set(...s):s3.setScalar(s));
+    // Склейка простых форм одного материала в одну сетку.
+    function gather(){
+        const parts=[];
+        return {
+            add(g,...place){parts.push(g.applyMatrix4(at(...place)));return this;},
+            // Доска: рисунок дерева в метрах, волокна вдоль длинной стороны.
+            box(w,h,d,x,y,z,ry=0,rx=0,rz=0){
+                const g=new THREE.BoxGeometry(w,h,d),uv=g.attributes.uv,seed=(parts.length*.37)%1;
+                [[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]].forEach(([a,b],f)=>{for(let i=f*4;i<f*4+4;i++){
+                    const U=uv.getX(i)*a,V=uv.getY(i)*b;
+                    if(a>b)uv.setXY(i,V*.8+seed,U*.8);else uv.setXY(i,U*.8+seed,V*.8);
+                }});
+                return this.add(g,x,y,z,ry,1,rx,rz);
+            },
+            mesh(material,cast=true){
+                const m=new THREE.Mesh(cityGeometry(THREE,parts),material);for(const g of parts)g.dispose();
+                m.castShadow=cast&&!mobile;m.receiveShadow=true;return m;
+            }
+        };
+    }
+    const noise=i=>{const n=Math.sin(i*127.1+3.7)*43758.5453;return n-Math.floor(n);};
+    // Готовые модели Poly Haven (CC0): holder → [{geometry, material}].
+    let models=null,gone=false;const waiting=[];
+    function model(name,done){models?done(models[name]):waiting.push([name,done]);}
+    (townTools.models[url]||=new Promise(ok=>{
+        if(!gltf)return ok(null);
+        gltf.load(url,g=>{
+            g.scene.updateMatrixWorld(true);const out={};
+            for(const holder of g.scene.children)holder.traverse(o=>{
+                if(!o.isMesh)return;
+                (out[holder.name]||=[]).push({geometry:o.geometry.applyMatrix4(o.matrixWorld),material:o.material,glass:/glass/.test(o.material.name)});
+            });
+            Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>ok(out));
+        },undefined,()=>{townTools.models[url]=null;ok(null);});
+    })).then(list=>{
+        if(gone||!list)return;
+        for(const parts of Object.values(list))for(const p of parts){shared.add(p.geometry);shared.add(p.material);for(const k of ['map','normalMap'])if(p.material[k])shared.add(p.material[k]);}
+        models=list;for(const [name,done] of waiting)done(models[name]);waiting.length=0;
+    });
+    function placed(name,matrices,{glass=null,cast=true}={}){
+        const g=new THREE.Group();
+        model(name,parts=>{for(const p of parts||[]){
+            const im=new THREE.InstancedMesh(p.geometry,p.glass&&glass?glass:p.material,matrices.length);
+            matrices.forEach((m,i)=>im.setMatrixAt(i,m));im.computeBoundingSphere();
+            im.castShadow=cast&&!mobile&&!p.glass;im.receiveShadow=true;g.add(im);
+        }});
+        return g;
+    }
+    function anchor(x,z){const g=new THREE.Group();g.position.set(x,ground(x,z),z);root.add(g);return g;}
+    return {at,gather,noise,model,placed,anchor,dispose(){gone=true;}};
+}
+townTools.models={};
+
+// Щит с картинкой, рост вещей по шагам, пыль и касание. steps: [x, z, построить(группа)].
+function townSite({THREE,root,mobile},{at,gather,anchor,noise},{index,steps,place,wood,solid,onStep=()=>{},onFrame=()=>{}}){
+    const S=TOWN_STAGES[index];let gone=false;
+    // Щит у дорожки: картинка готового парка и полоска, сколько уже собрано.
+    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=384;
+    const sign=new THREE.CanvasTexture(canvas);sign.colorSpace=THREE.SRGBColorSpace;sign.anisotropy=4;
+    const board=anchor(place.x,place.z);
+    {
+        const b=gather();for(const s of [-1,1])b.box(.1,2.05,.1,s*.72,1.02,.04);b.box(1.62,1.26,.05,0,1.42,0);b.box(1.78,.07,.22,0,2.1,-.02);
+        const face=new THREE.Mesh(new THREE.PlaneGeometry(1.52,1.14),new THREE.MeshLambertMaterial({map:sign}));face.position.set(0,1.42,-.03);face.rotation.y=Math.PI;
+        board.add(b.mesh(wood),face);
+    }
+    board.rotation.y=place.rot||0;
+    let art=null;
+    function paint(paid,goal){
+        const g=canvas.getContext?.('2d');if(!g)return;
+        g.fillStyle='#f6f1e3';g.fillRect(0,0,512,384);
+        if(art?.complete&&art.naturalWidth){const k=Math.max(480/art.naturalWidth,290/art.naturalHeight),w=480/k,h=290/k;g.drawImage(art,(art.naturalWidth-w)/2,(art.naturalHeight-h)/2,w,h,16,16,480,290);}
+        else{g.fillStyle='#a9c08a';g.fillRect(16,16,480,290);}
+        const bar=(w,c)=>{g.fillStyle=c;g.beginPath();g.roundRect?.(16,324,Math.max(36,w),40,20);g.fill();};
+        bar(480,'#d8cfb8');if(paid>0)bar(480*Math.min(1,paid/goal),'#2f7a52');
+        sign.needsUpdate=true;
+    }
+    if(typeof Image!=='undefined'){art=new Image();art.onload=()=>{if(!gone)paint(...money);};art.src=S.picture;}
+
+    // ---------- рост ----------
+    const pieces=[],growing=[];let shown=-1,money=[0,S.goal];
+    const solids=[];   // один и тот же массив: city-parts.js берёт ссылку один раз
+    const dust=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(72),3)),
+        new THREE.PointsMaterial({color:0xcdbfa5,size:.22,transparent:true,opacity:0,depthWrite:false}));
+    dust.visible=false;dust.frustumCulled=false;root.add(dust);
+    function show(step,pop){
+        step=Math.max(0,Math.min(steps.length,step));
+        if(step===shown)return;
+        const gap=Math.min(.32,4/(step-pieces.length));   // много сразу — быстрее друг за другом
+        for(let i=pieces.length;i<step;i++){
+            const [x,z,make]=steps[i],g=anchor(x,z);make(g,x,z);pieces.push(g);
+            // Каждая новая вещь вырастает по очереди.
+            if(pop){g.scale.setScalar(.001);growing.push({g,x,z,t:-gap*growing.length});}
+        }
+        for(let i=step;i<pieces.length;i++)root.remove(pieces[i]);   // не бывает в игре, только при проверке
+        pieces.length=Math.min(pieces.length,step);
+        onStep(step);shown=step;solids.splice(0,Infinity,...solid(step));
+    }
+    function update(dt,p,clock){
+        onFrame(dt,p,clock?.night||0,shown);
+        const b=globalThis.CityBuild?.builds?.[index];
+        if(b&&(b.paid!==money[0]||shown<0)){const first=shown<0;money=[b.paid,b.goal];paint(...money);show(townSteps(b.paid,b.goal),!first);}
+        for(let i=growing.length-1;i>=0;i--){
+            const a=growing[i],was=a.t;a.t+=dt;if(a.t<0)continue;
+            if(was<=0){globalThis.CityBuild?.show(a.x,a.z,index);dust.position.set(a.x,a.g.position.y+.1,a.z);dust.userData.t=0;dust.visible=true;}
+            const u=Math.min(1,a.t/.75),k=1+2.2*(u-1)**3+1.2*(u-1)**2;a.g.scale.set(Math.max(.001,.6+.4*k),Math.max(.001,k),Math.max(.001,.6+.4*k));
+            if(u>=1){a.g.scale.setScalar(1);growing.splice(i,1);}
+        }
+        if(dust.visible){
+            const t=dust.userData.t+=dt,pos=dust.geometry.attributes.position;
+            for(let i=0;i<24;i++){const a=i*2.4,r=.4+t*(.9+noise(i));pos.setXYZ(i,Math.cos(a)*r,t*(.5+noise(i+3)*.8),Math.sin(a)*r);}
+            pos.needsUpdate=true;dust.material.opacity=Math.max(0,.55*(1-t/.9));if(t>.9)dust.visible=false;
+        }
+        globalThis.CityBuild?.near(p,board.position,index);
+    }
+    function pick(ray,limit){
+        const hit=ray.intersectObject(board,true)[0];
+        return hit&&hit.distance<=limit?{distance:hit.distance,tap(){globalThis.CityBuild?.open(index);}}:null;
+    }
+    return {update,pick,show,steps:steps.length,pieces,get shown(){return shown;},obstacles:solids,
+        dispose(){gone=true;globalThis.CityBuild?.near(null,null,index);}};
+}
+
 // ---------- Парк ----------
 // Места в мире. Пруд, пергола, конь и столы стоят на траве между старыми дорожками парка.
 const TOWN_PARK={
@@ -66,6 +196,7 @@ const TOWN_PARK={
 };
 // Трава не растёт в пруду, под перголой и вокруг коня.
 function townBuildClear(x,z){
+    if(typeof townShipClear==='function'&&townShipClear(x,z))return true;
     if(x<138||x>172||z<54||z>70)return false;
     const {pond:p,pergola:g,horse:h}=TOWN_PARK;
     return ((x-p.x)/(p.rx+.75))**2+((z-p.z)/(p.rz+.75))**2<1||
@@ -99,7 +230,8 @@ function townParkObstacles(step){
 }
 
 function createTownPark(kit){
-    const {THREE,root,ground,mobile,gltf,shared,tex,plants}=kit;
+    const {THREE,mobile,shared,tex,plants}=kit,tools=townTools(kit,'city/town-park.glb');
+    const {at,gather,noise,placed,anchor}=tools;
     const T=TOWN_PARK,winter=!!globalThis.WorldWeather?.winter;
     const keep=t=>{shared.add(t);return t;};
     const lambert=o=>new THREE.MeshLambertMaterial(o);
@@ -138,29 +270,6 @@ function createTownPark(kit){
     water.customProgramCacheKey=()=>'town-pond'+(winter?'-ice':'');
     if(winter)globalThis.WorldWeather?.liftOverSnow?.(water);   // лёд выше поднятого снегом дна
 
-    const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),v=new THREE.Vector3(),s3=new THREE.Vector3();
-    const at=(x,y,z,ry=0,s=1,rx=0,rz=0)=>new THREE.Matrix4().compose(v.set(x,y,z),q.setFromEuler(e.set(rx,ry,rz,'YXZ')),Array.isArray(s)?s3.set(...s):s3.setScalar(s));
-    // Склейка простых форм одного материала в одну сетку.
-    function gather(){
-        const parts=[];
-        return {
-            add(g,...place){parts.push(g.applyMatrix4(at(...place)));return this;},
-            // Доска: рисунок дерева в метрах, волокна вдоль длинной стороны.
-            box(w,h,d,x,y,z,ry=0,rx=0,rz=0){
-                const g=new THREE.BoxGeometry(w,h,d),uv=g.attributes.uv,seed=(parts.length*.37)%1;
-                [[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]].forEach(([a,b],f)=>{for(let i=f*4;i<f*4+4;i++){
-                    const U=uv.getX(i)*a,V=uv.getY(i)*b;
-                    if(a>b)uv.setXY(i,V*.8+seed,U*.8);else uv.setXY(i,U*.8+seed,V*.8);
-                }});
-                return this.add(g,x,y,z,ry,1,rx,rz);
-            },
-            mesh(material,cast=true){
-                const m=new THREE.Mesh(cityGeometry(THREE,parts),material);for(const g of parts)g.dispose();
-                m.castShadow=cast&&!mobile;m.receiveShadow=true;return m;
-            }
-        };
-    }
-    const noise=i=>{const n=Math.sin(i*127.1+3.7)*43758.5453;return n-Math.floor(n);};
     // Плоская фигура на земле: рисунок в метрах мира, край чуть неровный.
     function patch(rx,rz,y,{inner=0,seed=1,n=60,x=0,z=0,wave=1}={}){
         const pos=[],uv=[],idx=[],col=[],nor=[];
@@ -202,33 +311,6 @@ function createTownPark(kit){
     }
     const cloud=(n,seed,box)=>Array.from({length:n},(_,i)=>box(noise(i*2+seed),noise(i*2+1+seed),noise(i*5+seed+3)));
 
-    // Готовые модели: конь, стол, мешок цемента, фонарь, камень (Poly Haven, CC0).
-    let models=null,gone=false;const waiting=[];
-    function model(name,done){models?done(models[name]):waiting.push([name,done]);}
-    (createTownPark.models||=new Promise(ok=>{
-        if(!gltf)return ok(null);
-        gltf.load('city/town-park.glb',g=>{
-            g.scene.updateMatrixWorld(true);const out={};
-            for(const holder of g.scene.children)holder.traverse(o=>{
-                if(!o.isMesh)return;
-                (out[holder.name]||=[]).push({geometry:o.geometry.applyMatrix4(o.matrixWorld),material:o.material,glass:/glass/.test(o.material.name)});
-            });
-            Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>ok(out));
-        },undefined,()=>{createTownPark.models=null;ok(null);});
-    })).then(list=>{
-        if(gone||!list)return;
-        for(const parts of Object.values(list))for(const p of parts){shared.add(p.geometry);shared.add(p.material);for(const k of ['map','normalMap'])if(p.material[k])shared.add(p.material[k]);}
-        models=list;for(const [name,done] of waiting)done(models[name]);waiting.length=0;
-    });
-    function placed(name,matrices,{glass=null,cast=true}={}){
-        const g=new THREE.Group();
-        model(name,parts=>{for(const p of parts||[]){
-            const im=new THREE.InstancedMesh(p.geometry,p.glass&&glass?glass:p.material,matrices.length);
-            matrices.forEach((m,i)=>im.setMatrixAt(i,m));im.computeBoundingSphere();
-            im.castShadow=cast&&!mobile&&!p.glass;im.receiveShadow=true;g.add(im);
-        }});
-        return g;
-    }
     const lampGlass=new THREE.MeshBasicMaterial({color:0xffe2a0,transparent:true,opacity:.75});
     const lanterns=list=>placed('lantern',list,{glass:lampGlass,cast:false});
 
@@ -378,7 +460,6 @@ function createTownPark(kit){
     }
 
     // ---------- площадка: щит с картинкой, песок, доски, цемент, колышки ----------
-    function anchor(x,z){const g=new THREE.Group();g.position.set(x,ground(x,z),z);root.add(g);return g;}
     const site=anchor(144,58);
     {
         const wood=gather(),L=(x,z)=>[x-144,z-58];
@@ -400,91 +481,36 @@ function createTownPark(kit){
         }
         marks.add(pegs.mesh(mat.wood),rope.mesh(mat.rope,false));
     }
-    // Щит у дорожки: картинка готового парка и полоска, сколько уже собрано.
-    const canvas=document.createElement('canvas');canvas.width=512;canvas.height=384;
-    const sign=new THREE.CanvasTexture(canvas);sign.colorSpace=THREE.SRGBColorSpace;sign.anisotropy=4;
-    const board=anchor(T.board.x,T.board.z);
-    {
-        const b=gather();for(const s of [-1,1])b.box(.1,2.05,.1,s*.72,1.02,.04);b.box(1.62,1.26,.05,0,1.42,0);b.box(1.78,.07,.22,0,2.1,-.02);
-        const face=new THREE.Mesh(new THREE.PlaneGeometry(1.52,1.14),lambert({map:sign}));face.position.set(0,1.42,-.03);face.rotation.y=Math.PI;
-        board.add(b.mesh(mat.wood),face);
-    }
-    let art=null;
-    function paint(paid,goal){
-        const g=canvas.getContext?.('2d');if(!g)return;
-        g.fillStyle='#f6f1e3';g.fillRect(0,0,512,384);
-        if(art?.complete&&art.naturalWidth){const k=Math.max(480/art.naturalWidth,290/art.naturalHeight),w=480/k,h=290/k;g.drawImage(art,(art.naturalWidth-w)/2,(art.naturalHeight-h)/2,w,h,16,16,480,290);}
-        else{g.fillStyle='#a9c08a';g.fillRect(16,16,480,290);}
-        const bar=(w,c)=>{g.fillStyle=c;g.beginPath();g.roundRect?.(16,324,Math.max(36,w),40,20);g.fill();};
-        bar(480,'#d8cfb8');if(paid>0)bar(480*Math.min(1,paid/goal),'#2f7a52');
-        sign.needsUpdate=true;
-    }
-    if(typeof Image!=='undefined'){art=new Image();art.onload=()=>{if(!gone)paint(...money);};art.src=TOWN_STAGES[0].picture;}
-
-    // ---------- рост ----------
-    const pieces=[],growing=[];let shown=-1,money=[0,TOWN_STAGES[0].goal];
-    const solids=[];   // один и тот же массив: city-parts.js берёт ссылку один раз
-    const dust=new THREE.Points(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(new Float32Array(72),3)),
-        new THREE.PointsMaterial({color:0xcdbfa5,size:.22,transparent:true,opacity:0,depthWrite:false}));
-    dust.visible=false;dust.frustumCulled=false;root.add(dust);
-    function show(step,pop){
-        step=Math.max(0,Math.min(steps.length,step));
-        if(step===shown)return;
-        const gap=Math.min(.32,4/(step-pieces.length));   // много сразу — быстрее друг за другом
-        for(let i=pieces.length;i<step;i++){
-            const [x,z,make]=steps[i],g=anchor(x,z);make(g,x,z);pieces.push(g);
-            // Каждая новая вещь вырастает по очереди.
-            if(pop){g.scale.setScalar(.001);growing.push({g,x,z,t:-gap*growing.length});}
-        }
-        for(let i=step;i<pieces.length;i++)root.remove(pieces[i]);   // не бывает в игре, только при проверке
-        pieces.length=Math.min(pieces.length,step);
-        marks.visible=step<5;site.visible=step<steps.length;
-        shown=step;solids.splice(0,Infinity,...townParkObstacles(step));
-    }
-    function update(dt,p,clock){
-        time.value+=dt;
-        const night=clock?.night||0;
-        lampGlass.color.setRGB(.55+.45*night,.5+.32*night,.4+.1*night);mat.bulb.color.setRGB(.8+.2*night,.76+.08*night,.62-.1*night);
-        const b=globalThis.CityBuild?.builds?.[0];
-        if(b&&(b.paid!==money[0]||shown<0)){const first=shown<0;money=[b.paid,b.goal];paint(...money);show(townSteps(b.paid,b.goal),!first);}
-        for(let i=growing.length-1;i>=0;i--){
-            const a=growing[i],was=a.t;a.t+=dt;if(a.t<0)continue;
-            if(was<=0){globalThis.CityBuild?.show(a.x,a.z);dust.position.set(a.x,a.g.position.y+.1,a.z);dust.userData.t=0;dust.visible=true;}
-            const u=Math.min(1,a.t/.75),k=1+2.2*(u-1)**3+1.2*(u-1)**2;a.g.scale.set(Math.max(.001,.6+.4*k),Math.max(.001,k),Math.max(.001,.6+.4*k));
-            if(u>=1){a.g.scale.setScalar(1);growing.splice(i,1);}
-        }
-        if(dust.visible){
-            const t=dust.userData.t+=dt,pos=dust.geometry.attributes.position;
-            for(let i=0;i<24;i++){const a=i*2.4,r=.4+t*(.9+noise(i));pos.setXYZ(i,Math.cos(a)*r,t*(.5+noise(i+3)*.8),Math.sin(a)*r);}
-            pos.needsUpdate=true;dust.material.opacity=Math.max(0,.55*(1-t/.9));if(t>.9)dust.visible=false;
-        }
-        // Пруд появился прямо под жителем (монеты принёс друг): поставить на берег.
-        if(p&&shown>=2&&townPondAt(p.x,p.z,-.25)<1&&!(shown>=8&&townDeckAt(p.x,p.z))){p.x=149.2;p.z=D.z;}
-        globalThis.CityBuild?.near(p,board.position);
-    }
-    function pick(ray,limit){
-        const hit=ray.intersectObject(board,true)[0];
-        return hit&&hit.distance<=limit?{distance:hit.distance,tap(){globalThis.CityBuild?.open();}}:null;
-    }
-    return {update,pick,show,steps:steps.length,pieces,get shown(){return shown;},obstacles:solids,
-        dispose(){gone=true;globalThis.CityBuild?.near(null);}};
+    const view=townSite(kit,tools,{index:0,steps,place:T.board,wood:mat.wood,solid:townParkObstacles,
+        onStep(step){marks.visible=step<5;site.visible=step<steps.length;},
+        onFrame(dt,p,night,shown){
+            time.value+=dt;
+            lampGlass.color.setRGB(.55+.45*night,.5+.32*night,.4+.1*night);mat.bulb.color.setRGB(.8+.2*night,.76+.08*night,.62-.1*night);
+            // Пруд появился прямо под жителем (монеты принёс друг): поставить на берег.
+            if(p&&shown>=2&&townPondAt(p.x,p.z,-.25)<1&&!(shown>=8&&townDeckAt(p.x,p.z))){p.x=149.2;p.z=D.z;}
+        }});
+    return {...view,dispose(){tools.dispose();view.dispose();}};
 }
 if(typeof CityParts!=='undefined')CityParts.add('town',createTownPark);
 
 // ---------- окно взноса ----------
 if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBuild=(()=>{
     const GIFTS='riverside.town.gifts.v1';
-    let store=null,earth=null,dlg=null,pin=null,here=null,leading=false,clock=0,shaken=null,aim=null;
+    let store=null,earth=null,dlg=null,pin=null,pinOf=-1,leading=-1,clock=0,drawn=null,aim=null,seen=0;
+    const here=[],floors=[];   // here[i] — место щита, если житель рядом со стройкой i
     const uid=()=>typeof Account!=='undefined'&&Account.signedIn?Account.id:'guest';
+    const ready=i=>!!TOWN_STAGES[i]?.id,full=i=>{const b=store?.builds[i];return !!b&&b.paid>=b.goal;};
+    // Стройка, на которую сейчас собирают; -1 — всё нарисованное построено.
+    const current=()=>TOWN_STAGES.findIndex((s,i)=>s.id&&!full(i));
     const park=()=>store?.builds[0];
     const coins=()=>earth?.family?.coins||0;
     const read=()=>{try{return JSON.parse(localStorage.getItem(GIFTS))||{};}catch{return {};}};
     // Подарок — вещь для дома каждому, кто помогал. Вещи раздаёт gifts.js.
-    const gift=()=>{const b=park();return !!(b&&b.paid>=b.goal&&b.mine>0&&globalThis.WalkGifts?.add&&!read()[uid()]?.park);};
+    const gift=i=>full(i)&&store.builds[i].mine>0&&!!globalThis.WalkGifts?.add&&!read()[uid()]?.[TOWN_STAGES[i].id];
     function takeGift(){
-        if(!gift())return;
-        const all=read();(all[uid()]||={}).park=1;try{localStorage.setItem(GIFTS,JSON.stringify(all));}catch{return;}
-        WalkGifts.add(TOWN_STAGES[0].gift);render();
+        if(!gift(seen))return;
+        const all=read(),s=TOWN_STAGES[seen];(all[uid()]||={})[s.id]=1;try{localStorage.setItem(GIFTS,JSON.stringify(all));}catch{return;}
+        WalkGifts.add(s.gift);render();
     }
     function attach(e){
         if(store)return;
@@ -498,14 +524,14 @@ if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBui
     }
     function build(){
         dlg=document.createElement('section');dlg.id='town-build';dlg.hidden=true;dlg.setAttribute('role','dialog');dlg.setAttribute('aria-label','Общая стройка');
-        dlg.innerHTML='<button type="button" class="tb-close" aria-label="Закрыть">✕</button><div class="tb-main"><img class="tb-pic" alt="" src="'+TOWN_STAGES[0].picture+'">'+
+        dlg.innerHTML='<button type="button" class="tb-close" aria-label="Закрыть">✕</button><div class="tb-main"><img class="tb-pic" alt="">'+
             '<div class="tb-side"><div class="tb-row"></div><div class="tb-bar" role="progressbar" aria-valuemin="0"><i></i><img alt="" src="../ui/toys/spade.webp"></div><div class="tb-acts"></div></div></div>';
         dlg.querySelector('.tb-close').onclick=close;
         // Касания окна не должны двигать жителя.
         for(const n of ['pointerdown','click','touchstart','wheel'])dlg.addEventListener(n,ev=>ev.stopPropagation());
         dlg.querySelector('.tb-acts').onclick=ev=>{
             const b=ev.target.closest('button');if(!b)return;
-            if(b.dataset.act==='go'){leading=true;close();return;}
+            if(b.dataset.act==='go'){leading=current();close();return;}
             if(b.dataset.act==='gift'){takeGift();return;}
             if(b.dataset.give)give(+b.dataset.give,b);
         };
@@ -514,41 +540,49 @@ if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBui
     }
     const no=b=>{b?.animate?.([{transform:'none'},{transform:'translateX(-6px)'},{transform:'translateX(6px)'},{transform:'none'}],{duration:220});};
     async function give(n,button){
-        const b=park();if(!b||b.paid>=b.goal||!store.ready||store.busy)return no(button);   // вторая стройка ещё не нарисована — туда не платим
-        if(coins()<Math.min(n,b.goal-b.paid))return no(button);
+        const i=seen,b=store.builds[i];
+        if(i!==current()||!store.ready||store.busy||coins()<Math.min(n,b.goal-b.paid))return no(button);
         dlg.classList.add('busy');
-        try{const res=await store.give(b.stage,n);globalThis.AnimLayers?.emote?.('laugh');dispatchEvent(new CustomEvent('town-build',{detail:{stage:b.stage,took:res.took,done:park().paid>=park().goal}}));}
+        try{const res=await store.give(b.stage,n);globalThis.AnimLayers?.emote?.('laugh');dispatchEvent(new CustomEvent('town-build',{detail:{stage:b.stage,took:res.took,done:full(i)}}));}
         catch{no(button);store.refresh();}
         finally{dlg.classList.remove('busy');render();}
     }
     function render(){
         if(!dlg||dlg.hidden||!store)return;
-        const b=park(),done=b.paid>=b.goal;
-        dlg.querySelector('.tb-row').innerHTML=store.builds.map(x=>'<span class="'+(x.paid>=x.goal?'done':x.stage===1?'now':'later')+'">'+(x.paid>=x.goal?'✓':x.stage===1?'<img alt="" src="'+TOWN_STAGES[0].picture+'">':'')+'</span>').join('');
+        const b=store.builds[seen],now=current(),pic=i=>'<img alt="" src="'+TOWN_STAGES[i].picture+'">';
+        const shot=dlg.querySelector('.tb-pic');if(shot.getAttribute('src')!==TOWN_STAGES[seen].picture)shot.src=TOWN_STAGES[seen].picture;
+        dlg.querySelector('.tb-row').innerHTML=store.builds.map((x,i)=>'<span class="'+(full(i)?'done':i===now?'now':'later')+'">'+(full(i)?'✓':i===now?pic(i):'')+'</span>').join('');
         const bar=dlg.querySelector('.tb-bar'),share=Math.min(1,b.paid/b.goal);
         bar.setAttribute('aria-valuemax',b.goal);bar.setAttribute('aria-valuenow',b.paid);
         bar.querySelector('i').style.width=share*100+'%';bar.querySelector('img').style.left=share*100+'%';
         const coin='<img alt="" src="../ui/toys/coins.webp">';
         const left=b.goal-b.paid,sums=[...new Set([50,200,500].map(n=>Math.min(n,left)))];
-        const html=done?(gift()?'<button type="button" data-act="gift" aria-label="Подарок"><img alt="" src="../ui/toys/chest.webp"></button>':'<b class="tb-yes" aria-label="Построено"><img alt="" src="../ui/toys/cheer.webp"></b>')
-            :here?sums.map((n,i)=>'<button type="button" data-give="'+n+'"'+(coins()<n||!store.ready?' class="poor" aria-disabled="true"':'')+' aria-label="'+n+' ₵"><span class="tb-coins c'+(i+1)+'">'+coin.repeat(i+1)+'</span><b>'+n+'</b></button>').join('')
-            :'<button type="button" data-act="go" aria-label="Показать дорогу"><img alt="" src="../ui/toys/map_pin.webp"></button>';
-        const acts=dlg.querySelector('.tb-acts');if(shaken!==html){acts.innerHTML=html;shaken=html;}
+        const html=gift(seen)?'<button type="button" data-act="gift" aria-label="Подарок"><img alt="" src="../ui/toys/chest.webp"></button>'
+            :now<0?'<b class="tb-yes" aria-label="Построено"><img alt="" src="../ui/toys/cheer.webp"></b>'
+            :seen===now&&here[now]?sums.map((n,i)=>'<button type="button" data-give="'+n+'"'+(coins()<n||!store.ready?' class="poor" aria-disabled="true"':'')+' aria-label="'+n+' ₵"><span class="tb-coins c'+(i+1)+'">'+coin.repeat(i+1)+'</span><b>'+n+'</b></button>').join('')
+            // Стрелка к стройке; если открыта другая, рядом её картинка.
+            :'<button type="button" class="tb-go" data-act="go" aria-label="Показать дорогу">'+(seen===now?'':pic(now))+'<img alt="" src="../ui/toys/map_pin.webp"></button>';
+        const acts=dlg.querySelector('.tb-acts');if(drawn!==html){acts.innerHTML=html;drawn=html;}
     }
-    function open(){if(!store)return;if(!dlg)build();dlg.hidden=false;shaken=null;store.refresh();render();}
+    // index — щит, которого коснулись; без него — стройка, на которую сейчас собирают.
+    function open(index){
+        if(!store)return;if(!dlg)build();
+        const now=current();seen=ready(index)?index:now<0?TOWN_STAGES.findLastIndex(s=>s.id):now;
+        dlg.hidden=false;drawn=null;store.refresh();render();
+    }
     function close(){if(dlg)dlg.hidden=true;}
-    // Зовёт стройка в мире каждый кадр: место жителя и щита.
-    function near(p,at){
-        const was=here;here=p&&Math.hypot(p.x-at.x,p.z-at.z)<14?at:null;
-        if(!!was!==!!here)render();
-        if(!pin){pin=document.createElement('button');pin.type='button';pin.id='town-pin';pin.hidden=true;pin.onclick=open;document.body.append(pin);}
-        const b=park(),show=!!here&&Math.hypot(p.x-at.x,p.z-at.z)<5.5&&(!dlg||dlg.hidden)&&!!b&&(b.paid<b.goal||gift());
-        if(show&&globalThis.WorldPins)WorldPins.set(pin,{img:b.paid<b.goal?'../ui/toys/coins.webp':'../ui/toys/chest.webp',label:'Общая стройка',soft:true,at:{x:at.x,y:at.y+2.55,z:at.z}});
-        if(pin.hidden===show)pin.hidden=!show;
-        if(p&&(clock+=1)%1800===0&&here)store?.refresh();   // взносы друзей видны без перезахода
+    // Зовёт стройка в мире каждый кадр: место жителя и щита. Стройку убрали из мира — p=null.
+    function near(p,at,index=0){
+        const was=here[index],far=p?Math.hypot(p.x-at.x,p.z-at.z):Infinity;here[index]=far<14?at:null;
+        if(!!was!==!!here[index])render();
+        if(!pin){pin=document.createElement('button');pin.type='button';pin.id='town-pin';pin.hidden=true;pin.onclick=()=>open(pinOf);document.body.append(pin);}
+        const pay=index===current(),show=far<5.5&&(!dlg||dlg.hidden)&&!!store&&(pay||gift(index));
+        if(show){pinOf=index;globalThis.WorldPins?.set(pin,{img:pay?'../ui/toys/coins.webp':'../ui/toys/chest.webp',label:'Общая стройка',soft:true,at:{x:at.x,y:at.y+2.55,z:at.z}});}
+        if(pinOf===index&&pin.hidden===show)pin.hidden=!show;
+        if(here[index]&&(clock+=1)%1800===0)store?.refresh();   // взносы друзей видны без перезахода
     }
     // Окно открыто — камера поворачивается к вещи, которая сейчас вырастает. Палец ребёнка важнее.
-    function show(x,z){if(dlg&&!dlg.hidden)aim={x,z,t:2.2};}
+    function show(x,z,index){if(dlg&&!dlg.hidden&&index===seen)aim={x,z,t:2.2};}
     function turn(yaw,p,dt,touching){
         if(!aim)return yaw;
         aim.t-=dt;if(touching||aim.t<=0||!dlg||dlg.hidden){aim=null;return yaw;}
@@ -557,16 +591,19 @@ if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBui
     }
     // Стрелки к стройке (goal-trail.js). true — указатель занят стройкой.
     function lead(trail,p){
-        if(!leading)return false;
-        const s=TOWN_STAGES[0].spot;
-        if(Math.hypot(p.x-s.x,p.z-s.z)<3){leading=false;trail.hide();return false;}
+        if(leading<0)return false;
+        const s=TOWN_STAGES[leading].spot;
+        if(Math.hypot(p.x-s.x,p.z-s.z)<3){leading=-1;trail.hide();return false;}
         trail.show(s,{picture:'../ui/toys/spade.webp'});trail.update(p);return true;
     }
     return {attach,open,close,near,lead,show,turn,refresh:()=>store?.refresh(),
         get builds(){return store?.builds;},get store(){return store;},
         // Для «Моей дороги» (my-road.js): доля собранного на парк и построен ли он.
         roadProgress:()=>{const b=park();return b?Math.min(1,b.paid/b.goal):0;},roadDone:()=>{const b=park();return !!b&&b.paid>=b.goal;},
-        // Доски мостков — пол под ногами (city.floorAt).
-        floorAt(x,z){const b=park();return b&&townSteps(b.paid,b.goal)>=9&&townDeckAt(x,z)?cityPlan.level+TOWN_PARK.deck.h:null;}};
+        // Пол под ногами (city.floorAt): стройки добавляют сюда (x,z,шагов готово) → высота или null.
+        addFloor:(index,at)=>floors.push([index,at]),
+        floorAt(x,z){for(const [i,at] of floors){const b=store?.builds[i],y=b&&b.paid?at(x,z,townSteps(b.paid,b.goal)):null;if(y!=null)return y;}return null;}};
 })();
-if(typeof module!=='undefined')module.exports={TOWN_STAGES,TOWN_COIN,TOWN_PARK,townSteps,createTownStore,townBuildClear,townPondAt,townDeckAt,townParkObstacles};
+// Доски мостков в парке.
+globalThis.CityBuild?.addFloor(0,(x,z,step)=>step>=9&&townDeckAt(x,z)?cityPlan.level+TOWN_PARK.deck.h:null);
+if(typeof module!=='undefined')module.exports={townTools,townSite,TOWN_STAGES,TOWN_COIN,TOWN_PARK,townSteps,createTownStore,townBuildClear,townPondAt,townDeckAt,townParkObstacles};

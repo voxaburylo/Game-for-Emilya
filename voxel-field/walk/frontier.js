@@ -447,7 +447,7 @@ function slopeStones(field,c){
             const r=field.hash(seed,k,84),angle=r*.037;
             const px=x+Math.cos(angle)*k*.45,pz=z+Math.sin(angle)*k*.45;
             if(field.home(px,pz)||field.trailDistance(px,pz)<1.8||
-                typeof cityPlan!=='undefined'&&cityPlan.paved(px,pz))continue;
+                typeof cityPlan!=='undefined'&&cityPlan.paved(px,pz)||typeof townShipClear==='function'&&townShipClear(px,pz,1))continue;
             const width=(.42+r%21*.01)/(1+k*.62);
             stones.push({x:px,z:pz,y:field.height(px,pz),dx,dz,width,seed:r});
         }
@@ -607,7 +607,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const seed=field.hash(c.cx*n+i,c.cz*n+j,76);
                 const x=c.x+(i+.12+(seed%73)/100)*field.size/n;
                 const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/n;
-                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z)||typeof raceTrackClear==='function'&&raceTrackClear(x,z)||typeof countryFarmClear==='function'&&countryFarmClear(x,z))continue;
+                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z)||typeof raceTrackClear==='function'&&raceTrackClear(x,z)||typeof countryFarmClear==='function'&&countryFarmClear(x,z)||typeof townShipClear==='function'&&townShipClear(x,z,.4))continue;
                 const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;
                 if(y<riverLevel+3.2&&sandMargin(x,z,y)<.05+(seed%19)*.018)continue;

@@ -220,3 +220,7 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 `city/town-park.glb` holds `horse_statue_01`, `wooden_picnic_table`, `cement_bag`, `wooden_lantern_01` and one stone of `rock_moss_set_01` from Poly Haven (CC0), simplified and packed by `tools/town-park.mjs`. [Poly Haven licence](https://polyhaven.com/license). The pond, deck, pergola, benches and arch are original game geometry with Poly Haven textures already in the game.
 
 `city/inside/biz-goods-lite.glb`, `city/ua/aircon-lite.glb`, `city/ua/manhole-lite.glb` — те же модели с меньшим числом треугольников, для телефона (`tools/goods-lite.mjs`); авторы и лицензии прежние.
+
+# City ship build
+
+`city/town-ship.glb` holds `dutch_ship_medium`, one barrel of `wooden_barrels_01`, `treasure_chest` and `wooden_lantern_01` from Poly Haven (CC0), simplified, sorted in building order and packed by `tools/town-ship.mjs`, then `tools/ktx2-compress.sh` and `tools/meshopt-compress.mjs`. [Poly Haven licence](https://polyhaven.com/license). The gangplank, stairs, wheel, benches, life rings and flag are original game geometry.
