@@ -285,3 +285,23 @@ test('Legacy appearance uses child face, original hair and retries a failed mode
     vm.runInContext('Date.now=()=>'+(Date.now()+6000),c);
     run(1);assert.equal(requests.length,2);
 });
+
+test('Actual collision grid: school and home around a wall at 10 Hz',async()=>{
+    const collision=vm.runInNewContext(fs.readFileSync(require.resolve('../walk/collision.js'),'utf8')+';createCollision()');
+    collision.add((x0,z0,x1,z1,out)=>out.push({x:6,z:15,hw:1.6,hd:.12,rot:0}));
+    const g=await fixture('child','mark',{collision});
+    const travel=done=>{
+        for(let i=0;i<250&&!done();i++){
+            g.run(1,.1);
+            const {x,z}=g.holder.position;
+            assert.ok(Math.abs(z-15)>.12||Math.abs(x-6)>1.6);
+        }
+        assert.ok(done());
+    };
+    assert.ok(g.family.sendKid(id,{x:6,z:20,label:'school'}));
+    travel(()=>g.family.kids()[0].inside);
+    assert.ok(g.family.kidHome(id));
+    travel(()=>!g.family.kids()[0].busy);
+    assert.ok(Math.abs(g.holder.position.z-10)<.36);
+    assert.equal(g.holder.visible,true);
+});
