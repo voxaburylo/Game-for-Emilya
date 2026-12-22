@@ -24,6 +24,22 @@ function racePoint(t,s,offset=0){
     const tx=a.tx+(b.tx-a.tx)*f,tz=a.tz+(b.tz-a.tz)*f;
     return {x:a.x+(b.x-a.x)*f-tz*offset,z:a.z+(b.z-a.z)*f+tx*offset,yaw:Math.atan2(tx,tz)};
 }
+// Подвеска машин без физики. Критически затухающий g-h фильтр: сглаживает кочки и стыки
+// земли, но не отстаёт на ровном подъёме (простое усреднение утопило бы машину в горку).
+function raceSettle(state,target,dt,stiff=18){
+    const still=Math.exp(-stiff*dt),g=1-still*still,h=(1-still)**2;
+    for(const [key,want] of Object.entries(target)){
+        const a=state[key];
+        // Первый кадр и перенос на старт: сразу на место, без пролёта.
+        if(!a||Math.abs(want-a.x)>1.5){state[key]={x:want,v:0};continue;}
+        if(dt<=0)continue;
+        const guess=a.x+a.v*dt,miss=want-guess;
+        a.x=guess+g*miss;a.v+=h*miss/dt;
+    }
+    return state;
+}
+// Скорость соперников на прямой, м/с. Менять темп гонки — только здесь.
+const raceBotSpeed={pad:8.2,dirt:10.6,asphalt:14.4};
 // Соперники едут по трём траекториям без жёстких контактов. Фиксированный шаг
 // независим от частоты кадров. На финише можно досчитать время отставших.
 function raceOpponent(t,i){
@@ -37,28 +53,34 @@ function raceOpponent(t,i){
     const pace=1-i*.103;
     const radius=pad?t.r*.48*pace:0;
     const phi=pad?(i+.5)*2*Math.PI/3:0;
+    // Расчёт идёт шагами по 0,05 с, а экран рисует чаще. Показываем место между двумя
+    // последними шагами, иначе машина две трети кадров стоит и потом прыгает.
+    let before={s:bot.s,angle:0,steer:0},part=1;
+    const mix=key=>before[key]+(bot[key]-before[key])*part;
     function pose(){
+        const s=mix('s'),angle=mix('angle'),steer=mix('steer');
         if(pad){
-            const a=phi+bot.s/radius;
-            return {x:t.x-radius*Math.cos(a),z:t.z+radius*Math.sin(a),yaw:a+bot.angle};
+            const a=phi+s/radius;
+            return {x:t.x-radius*Math.cos(a),z:t.z+radius*Math.sin(a),yaw:a+angle,s,angle,steer};
         }
-        const f=raceSmooth(0,30,bot.s);
-        const p=racePoint(t,bot.s,lane*(1-f)+f*((i-1)*1.85+.52*Math.sin(bot.s*.08+i)));
-        p.yaw+=bot.angle;
-        return p;
+        const f=raceSmooth(0,30,s);
+        const p=racePoint(t,s,lane*(1-f)+f*((i-1)*1.85+.52*Math.sin(s*.08+i)));
+        p.yaw+=angle;
+        return Object.assign(p,{s,angle,steer});
     }
-    if(pad)bot.s=0;
+    if(pad)bot.s=before.s=0;
     const dt=.05;
     function advance(seconds){
-        const target=Math.min(12000,Math.floor(Math.min(seconds,t.time||600)/dt+1e-6));
+        const exact=Math.min(12000,Math.min(seconds,t.time||600)/dt+1e-6),target=Math.floor(exact);
         while(bot.step<target&&!bot.ms){
             const time=++bot.step*dt;
+            before={s:bot.s,angle:bot.angle,steer:bot.steer};
             let bend=1;
             if(!pad){
                 const a=racePoint(t,bot.s),b=racePoint(t,bot.s+10);
                 bend=Math.sin(b.yaw-a.yaw);
             }
-            const top=pad?8.2:dirt?10.6:14.4;
+            const top=raceBotSpeed[pad?'pad':dirt?'dirt':'asphalt'];
             const speed=top*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend));
             bot.v+=Math.max(-7*dt,Math.min(4.4*dt,speed-bot.v));
             bot.s+=dt*bot.v;bot.steer=.48*bend;
@@ -69,6 +91,7 @@ function raceOpponent(t,i){
                 if(time>=t.time)bot.ms=t.time*1000;
             }else if(bot.s>=t.length*t.laps)bot.ms=(time-(bot.s-t.length*t.laps)/bot.v)*1000;
         }
+        part=bot.step?Math.min(1,exact-target):1;
     }
     return Object.assign(bot,{pose,advance});
 }
@@ -104,9 +127,14 @@ function raceFleet(T,root,ground,shadows){
             shadows[i].set(p.x,p.z,z,x);
             const front=ground(p.x+x*1.22,p.z+z*1.22),back=ground(p.x-x*1.22,p.z-z*1.22);
             const left=ground(p.x-z*.76,p.z+x*.76),right=ground(p.x+z*.76,p.z-x*.76);
-            c.mesh.position.set(p.x,(front+back+left+right)*.25+.06,p.z);
-            c.mesh.rotation.set(Math.atan2(back-front,2.44),p.yaw,Math.atan2(right-left,1.52)+bot.steer*.065,'YXZ');
-            for(const w of c.rig.wheels)w.pivot.rotation.set(bot.s/w.radius,w.front?bot.steer-bot.angle:0,0,'YXZ');
+            // Новый заезд начинается с чистой подвески.
+            if(c.bot!==bot||seconds<c.time){c.bot=bot;c.ride={};c.time=seconds;}
+            const ride=raceSettle(c.ride,{y:(front+back+left+right)*.25+.06,
+                pitch:Math.atan2(back-front,2.44),roll:Math.atan2(right-left,1.52)+p.steer*.065},seconds-c.time);
+            c.time=seconds;
+            c.mesh.position.set(p.x,ride.y.x,p.z);
+            c.mesh.rotation.set(ride.pitch.x,p.yaw,ride.roll.x,'YXZ');
+            for(const w of c.rig.wheels)w.pivot.rotation.set(p.s/w.radius,w.front?p.steer-p.angle:0,0,'YXZ');
         }
     }
     return show;
