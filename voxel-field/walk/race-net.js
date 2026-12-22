@@ -71,7 +71,7 @@ function createRaceNet({client,room,id,name,car,feedCar,rivalCar=null,now=()=>Da
     function open(t){
         close();
         track=t;state='lobby';entered=now();ready=!!t.autoReady;starting=0;
-        const key=(room+'-'+t.id).toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,60);
+        const key=((typeof room==='function'?room():room)+'-'+t.id).toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,60);
         const own=channel=client.channel('race:'+key,{config:{broadcast:{self:false},presence:{key:id}}});
         channel.on('presence',{event:'sync'},()=>{
             if(channel!==own)return;

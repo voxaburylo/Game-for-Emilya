@@ -12,11 +12,16 @@ const ACCOUNT_URL='https://wvbqkedzsijveyhuldqp.supabase.co';
 const ACCOUNT_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
 const ACCOUNT_MAIL='players.riverside-game.app';
 
+// Связь оборвалась у всех сразу — возвращаемся вразнобой. Готовые паузы supabase-js (10, 50,
+// 100 мс…, без разброса) приводили 100 игроков на сервер в одну и ту же долю секунды.
+const ACCOUNT_REALTIME={params:{eventsPerSecond:20},
+    reconnectAfterMs:n=>(.15+.85*Math.random())*Math.min(30000,4000*2**(n-1)),
+    rejoinAfterMs:n=>(.3+.7*Math.random())*Math.min(20000,3000*2**(n-1))};
 const Account=(()=>{
     const params=new URLSearchParams(location.search);
     const usable=typeof supabase!=='undefined'&&params.get('online')!=='0';
     const client=usable?supabase.createClient(ACCOUNT_URL,ACCOUNT_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'riverside.account'},
-        realtime:{params:{eventsPerSecond:20}}}):null;
+        realtime:ACCOUNT_REALTIME}):null;
     let user=null,nick='';
     const GUEST='riverside.account.guest';
     const guestBefore=()=>{try{return localStorage.getItem(GUEST)==='1';}catch{return false;}};

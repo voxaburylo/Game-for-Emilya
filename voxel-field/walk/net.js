@@ -3,7 +3,8 @@
 // Playing together over the internet. Every open game joins one room (the link's
 // ?room=…, «riverside» by default) on the game's own Supabase project:
 //  - each player sends where their resident stands, which way they face and what they
-//    are doing about eight times a second; the others draw that resident walking there;
+//    are doing to the people of their copy of the town or valley (net-live.js: up to 16
+//    people, up to eight times a second); the others draw that resident walking there;
 //  - the house (foundations, walls, floors, wallpaper) and the furniture are one shared
 //    copy kept in the room's row; whoever changes it saves the row and tells the others,
 //    who load it. Each owner is in charge of their own plots: a save takes their own
@@ -100,7 +101,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     const id=Math.random().toString(36).slice(2,10);
     // one connection for everything; with an account (account.js) it is the signed-in one
-    const client=(typeof Account!=='undefined'&&Account.client)||supabase.createClient(NET_URL,NET_KEY,{auth:{persistSession:false},realtime:{params:{eventsPerSecond:20}}});
+    const client=(typeof Account!=='undefined'&&Account.client)||supabase.createClient(NET_URL,NET_KEY,{auth:{persistSession:false},realtime:typeof ACCOUNT_REALTIME==='object'?ACCOUNT_REALTIME:{params:{eventsPerSecond:20}}});
     const me=(typeof Account!=='undefined'&&Account.signedIn&&Account.id)||null;
 
     // ---------- badge ----------
@@ -444,27 +445,53 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
     // Игру открыли в другом месте (progress.js): эта вкладка замолкает и уходит из мира.
     let parked=false;
-    globalThis.addEventListener?.('walk:parked',()=>{parked=true;online=false;retryAt=Infinity;client.removeAllChannels?.();});
+    globalThis.addEventListener?.('walk:parked',()=>{parked=true;online=false;retryAt=Infinity;live?.stop();client.removeAllChannels?.();});
 
     // ---------- connection ----------
+    // Канал района room:<район> несёт только «дом изменился». Люди — в живых каналах net-live.js.
+    // Без net-live.js (не загрузился) всё идёт через канал района, как раньше.
     const channel=client.channel('room:'+room,{config:{broadcast:{self:false},presence:{key:id}}});
     let onTalk;
-    channel.on('broadcast',{event:'social'},({payload})=>{
-        if(payload?.to===id&&payload.from!==id&&typeof payload.from==='string'&&others.get(payload.from)?.canTalk&&!hidden(payload.from))
-            onTalk?.(payload.from,payload);
-    });
+    const hear={
+        social(payload){
+            if(payload?.to===id&&payload.from!==id&&typeof payload.from==='string'&&others.get(payload.from)?.canTalk&&!hidden(payload.from))
+                onTalk?.(payload.from,payload);
+        },
     // 21.12 (T8): блокировка 🚫 убирает игрока из мира с обеих сторон. Кто заблокировал, тот
     // время от времени шлёт заблокированному «не показывай меня» — и они больше не видят друг друга.
-    channel.on('broadcast',{event:'shun'},({payload})=>{
-        if(payload?.to===id&&typeof payload.from==='string'&&payload.from!==id)shunned.add(payload.from);
+        shun(payload){if(payload?.to===id&&typeof payload.from==='string'&&payload.from!==id)shunned.add(payload.from);},
+        pos(payload){typeof netSpread==='function'?netSpread(others,payload,remote):remote(payload);},
+        drop
+    };
+    const live=typeof createNetLive==='function'?createNetLive({client,id,hood:room,where:self,
+        friends:me?{uids:()=>[...friendsApi?.friendIds||[]],
+            copies:(zone,hood)=>(friendsApi?.wheres?.()||[]).filter(f=>f.zone===zone&&(zone==='city'||f.hood===hood)&&Date.now()-f.at<70000).map(f=>f.copy),
+            tell:tellFriends}:null,
+        on:{...hear,busy:()=>race?.racing,count:()=>paintBadge()}}):null;
+    // Друзьям — где я: одна копия города на всех друзей и точка на карте. Издалека — раз в 30 с.
+    function tellFriends(place){
+        const s=self();
+        if(place)friendsApi?.tellWhere?.({...place,x:Math.round(s.x),z:Math.round(s.z),model:s.model});
+    }
+    if(!live){
+        for(const event of ['social','shun','pos'])channel.on('broadcast',{event},({payload})=>hear[event](payload));
+        channel.on('presence',{event:'leave'},({key})=>drop(key));
+    }
+    // Свёрнутая игра дом не перезагружает: сделает это один раз, когда её откроют.
+    let staleHouse=false;
+    channel.on('broadcast',{event:'house'},()=>{
+        if(document.hidden){staleHouse=true;return;}
+        if(plotsKnown())inTurn(pull).catch(()=>{});
     });
-    channel.on('broadcast',{event:'pos'},({payload})=>remote(payload));
-    channel.on('broadcast',{event:'house'},()=>{if(plotsKnown())inTurn(pull).catch(()=>{});});
-    channel.on('presence',{event:'leave'},({key})=>drop(key));
+    document.addEventListener?.('visibilitychange',()=>{
+        if(parked)return;
+        live?.hide(document.hidden);
+        if(!document.hidden&&staleHouse){staleHouse=false;if(online&&plotsKnown())inTurn(pull).catch(()=>{});}
+    });
     channel.subscribe(async status=>{
         if(status==='SUBSCRIBED'){
             if(parked)return;
-            online=true;retryAt=misses=0;paintBadge();channel.track({at:Date.now()});
+            online=true;retryAt=misses=0;paintBadge();if(!live)channel.track({at:Date.now()});
             // Участки ещё не пришли — таймер выше загрузит дом, как только узнаем, где чьё.
             if(plotsKnown())try{await inTurn(pull);}catch(e){missed();console.warn('net',e);}
         }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){online=false;paintBadge();}
@@ -472,7 +499,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
 
     // ---------- живые гонки (race-net.js): свой канал race:<комната>-<трасса> ----------
     const nick=()=>safeName((typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names?.[self().model]);
-    const race=typeof createRaceNet==='function'?createRaceNet({client,room,id,name:nick,car:()=>car?.()||null,
+    const race=typeof createRaceNet==='function'?createRaceNet({client,room:()=>live?.name||room,id,name:nick,car:()=>car?.()||null,
         feedCar(pid,data,tune,time){
             const o=others.get(pid);
             if(!o||!netCars?.receive(pid,data,tune,time))return;
@@ -481,16 +508,24 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     globalThis.RaceNet=race;
 
     // ---------- friends and voice (friends.js) ----------
-    const friendsApi=typeof createFriends==='function'?createFriends({client,me,
+    const friendsApi=typeof createFriends==='function'?createFriends({client,me,onWhere:p=>live?.friendAt(p),
         people:()=>[...others].filter(([pid])=>!shunned.has(pid)).map(([,o])=>({uid:o.uid,name:o.name,model:o.model}))}):null;
 
+    const sayTo=(event,payload)=>live?live.send(event,payload):channel.send({type:'broadcast',event,payload});
+
     // ---------- every frame ----------
-    let lastSend=0,lastSent='',lastLook=0,lastTune='',lastTuneAt=0,lastShun=0;
+    let lastSend=0,lastTry=0,lastSent='',lastLook=0,lookText='',lastTune='',lastTuneAt=0,lastShun=0,lastLookSent=0;
     function update(dt){
         const now=performance.now();
         race?.update();
+        if(live&&!parked){
+            live.update();
+            if(friendsApi?.toldAt&&Date.now()-friendsApi.toldAt>30000)tellFriends(live.place);
+        }
+        // Как часто слать, решает net-live.js по числу людей рядом: до трёх — 8 раз/с.
         // В гонке машину видно по каналу гонки 5 раз/с, а в общий канал — раз в секунду (лимит Supabase).
-        if(online&&now-lastSend>(race?.racing?1000:120)){
+        if((live?live.ready:online)&&now-lastTry>=120){
+            lastTry=now;
             const s=self();
             const msg={id,social:1,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined,star:globalThis.BizCompany?.()?1:undefined};
             const job=uniformId(uniform?.());
@@ -505,16 +540,26 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                 if(tune!==lastTune||now-lastTuneAt>3000){msg.tune=drive.tune||{};lastTune=tune;lastTuneAt=now;}
             }else lastTune='';
             const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim+','+(transport||'')+','+(wheels||'')+','+job;
-            if(key!==lastSent||now-lastSend>1500){
-                // Своя внешность уходит с каждым редким сообщением, чтобы её увидели и те, кто зашёл позже.
-                if(now-lastLook>3000){msg.look=(look&&look())||null;lastLook=now;}
-                channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
+            const moved=key!==lastSent,fresh=!!live?.wantLook;
+            const gap=Math.max(race?.racing?1000:0,live?live.period(moved?wheels||transport?2:1:0):moved?120:1500);
+            if(fresh||now-lastSend>=gap){
+                // Внешность (большая) — когда зашёл новичок, после смены и на всякий случай раз в минуту.
+                if(fresh||now-lastLook>3000){
+                    const mine=(look&&look())||null,text=JSON.stringify(mine);
+                    if(!live||fresh||text!==lookText||now-lastLookSent>60000){msg.look=mine;lookText=text;lastLookSent=now;}
+                    lastLook=now;live?.lookSent();
+                    if(fresh&&wheels)msg.tune=drive.tune||{};
+                }
+                if(moved&&gap>250)msg.p=gap;   // следующая позиция через столько мс (netSpread)
+                if(live)live.send('pos',msg);else channel.send({type:'broadcast',event:'pos',payload:msg});
+                lastSent=key;lastSend=now;
+            }
         }
         netCars?.update(dt);
         const blend=1-Math.exp(-dt*10),viewer=others.size&&self();
         if(online&&now-lastShun>2000){
             lastShun=now;
-            for(const [pid,o] of others)if(o.uid&&friendsApi?.isBlocked?.(o.uid))channel.send({type:'broadcast',event:'shun',payload:{to:pid,from:id}});
+            for(const [pid,o] of others)if(o.uid&&friendsApi?.isBlocked?.(o.uid))sayTo('shun',{to:pid,from:id});
         }
         for(const [pid,o] of others){
             if(now-o.seen>8000){drop(pid);continue;}
@@ -601,23 +646,31 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const d=e.detail||{};
         for(const o of others.values())if(d.withUid&&o.uid===d.withUid)o.actor?.gesture?.(d.kind==='hand'?'hand':'hug');
     });
-    const people=()=>[...others].filter(([pid])=>!hidden(pid)).map(([,o])=>({name:o.name||'Гость',uid:o.uid,model:o.model,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z,yaw:o.yaw}));
+    // Рядом (своя копия) и друзья из других мест: из города любого района, из долины — своего.
+    const people=()=>{
+        const near=[...others].filter(([pid])=>!hidden(pid)).map(([,o])=>({name:o.name||'Гость',uid:o.uid,model:o.model,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z,yaw:o.yaw}));
+        const seen=new Set(near.map(p=>p.uid));
+        for(const f of live&&friendsApi?.wheres?.()||[])if(!seen.has(f.uid)&&Date.now()-f.at<70000&&(f.zone==='city'||f.hood===room))
+            near.push({name:f.name,uid:f.uid,model:f.model,friend:true,x:f.x,z:f.z,yaw:0,far:true});
+        return near;
+    };
     window.riversidePeople=people;   // for «Карта мира» (frontier.js)
+    const seenFor=live?8000:4000;   // стоящий в людной копии шлёт раз в 3,5 с
     function socialTargets(){
         const list=[];
-        if(online)for(const [pid,o] of others){
-            if(!o.actor||performance.now()-o.seen>4000||hidden(pid))continue;
+        if(live?live.ready:online)for(const [pid,o] of others){
+            if(!o.actor||performance.now()-o.seen>seenFor||hidden(pid))continue;
             list.push({id:'net:'+pid,pid,canTalk:o.canTalk,name:o.name,model:o.model,
                 actor:o.actor,body:o.actor.body,height:o.actor.height});
         }
         return list;
     }
     function sendSocial(to,msg){
-        if(online&&others.get(to)?.canTalk)channel.send({type:'broadcast',event:'social',payload:{...msg,to,from:id}});
+        if((live?live.ready:online)&&others.get(to)?.canTalk)sayTo('social',{...msg,to,from:id});
     }
     function companionActor(uid){
         for(const [pid,o] of others)if(uid&&o.uid===uid&&o.actor?.body.visible&&!o.inCar&&
-            !hidden(pid)&&performance.now()-o.seen<4000)return o.actor;
+            !hidden(pid)&&performance.now()-o.seen<seenFor)return o.actor;
     }
     return {update,companionActor,useCar(fn,trail){car=fn;if(trail)tyres=trail;},socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
         get people(){return people();},get friendIds(){return friendsApi?.friendIds||new Set();}};

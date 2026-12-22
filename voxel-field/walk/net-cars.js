@@ -113,6 +113,10 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
             else c.lag+=(lag-c.lag)*Math.max(.04,1/c.packets);
             c.si._timeOffset=c.lag;
         }
+        // В людной копии позиции приходят реже (net-live.js): запас снимков — на полтора промежутка.
+        const step=c.newest?t-c.newest.t:0;
+        // Стоящая машина шлёт редко, это не считаем.
+        if(step>0&&step<3000&&Math.abs(s.v)>.3&&Math.abs(c.newest.v)>.3)c.step=step>(c.step||0)?step:c.step+(step-c.step)*.1;
         if(!c.newest||t>c.newest.t||c.newest.t-t>1500)c.newest={...s,t};
         c.si?.snapshot.add({id:String(t),time:t,state:[{id:'car',x:s.x,y:s.y,z:s.z,q:s.q,steer:s.steer,v:s.v}]});
         c.flags=s;c.last??=s;if(!c.si)c.last=s;
@@ -139,6 +143,9 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
     function update(dt){
         for(const c of cars.values()){
             if(c.si){
+                // Запас меняем понемногу, иначе машина прыгнет назад.
+                const b=c.si.interpolationBuffer,want=Math.min(2600,Math.max(375,(c.step||0)*1.5)),d=want-b.get();
+                if(Math.abs(d)>1)b.set(b.get()+Math.sign(d)*Math.min(Math.abs(d),dt*400));
                 const out=c.si.calcInterpolation('x y z steer v q(quat)');
                 const e=out?.state?.[0];
                 if(e)c.last={...c.flags,...e};
