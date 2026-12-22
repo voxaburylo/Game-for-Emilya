@@ -40,3 +40,19 @@ test('сохранение игры во время примерки пишет 
     assert.match(earth,/const back=globalThis\.carGarage\?\.hideTrial\?\.\(\);\s*let next;try\{next=JSON\.stringify\([^]*?\}finally\{back\?\.\(\);\}/);
     assert.match(src,/function hideTrial\(\)\{[^]*?restoreRecord\(r,t\.r0\);[^]*?return \(\)=>restoreRecord\(r,keep\)/);
 });
+
+test('примерка видна: камера смотрит на деталь, а машина стоит над окном',()=>{
+    const el=()=>({style:{},textContent:'',append(){},querySelector:()=>null});
+    ctx.document={createElement:el,head:{append(){}}};
+    const T={TextureLoader:class{},MeshStandardMaterial:class{},MeshBasicMaterial:class{},Color:class{}};
+    const G=ctx.createCarGarage(T,{scene:{},earth:{family:{}},furniture:{items:[]}});
+    for(const [what,where] of [['look:pipes:2','rear'],['look:valance:1','rear'],['look:airfoil:4','rear'],['wing:1','rear'],
+        ['look:spoke:3','wheel'],['look:nose:1','front'],['look:hood:1','front'],['look:lens:2','front'],['look:mats:1',null]])
+        assert.equal(G.focusOf(what),where,what);
+    // Телефон стоя: окно занимает нижнюю половину. Середина машины должна попасть в середину верхней половины.
+    const v=G.underWindow({eye:{x:0,y:3,z:9},aim:{x:0,y:.7,z:0}},.5,50);
+    const down=Math.atan2(3-v.aim.y,9),car=Math.atan2(3-.7,9);
+    const screen=.5-Math.tan(down-car)/Math.tan(25*Math.PI/180)/2;
+    assert.ok(Math.abs(screen-.25)<.04,'машина на '+screen.toFixed(2)+' высоты экрана');
+    assert.equal(G.underWindow({eye:{x:0,y:3,z:9},aim:{x:0,y:.7,z:0}},1,50).aim.y,.7,'без окна камера прежняя');
+});

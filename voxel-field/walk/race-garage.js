@@ -88,16 +88,22 @@ function modelOf(key){
 
 // ---------- что уже куплено ----------
 // r.own: ['tyre:2','lift:-1','kit:snork','wing:1','race:1','light:2','num:7', …] — поставить снова бесплатно.
+// Уровни: купил третий мотор — второй и первый уже твои. Поставил слабее — вернуть сильный можно бесплатно.
+const levels=['light','engine','brake','drive'];
 function owns(r,what){
     if(!what||!r)return false;
     const [k,v]=what.split(':');
     if((k==='race'||k==='light'||k==='tyre'||k==='lift')&&(v==='0'||v==='-'))return true;
     const own=r.own||[];
-    if(k==='light')return own.some(s=>s.startsWith('light:')&&+s.slice(6)>=+v);
+    if(levels.includes(k))return own.some(s=>s.startsWith(k+':')&&+s.slice(k.length+1)>=+v);
     return own.includes(k+':'+v);
 }
-function remember(r){
+function remember(r,c){
     const own=new Set(r.own||[]);
+    if(r.engine)own.add('engine:'+r.engine);
+    if(r.brake)own.add('brake:'+r.brake);
+    // Заводской полный привод внедорожника тоже свой: снял — вернул бесплатно.
+    if(r.drive!==undefined)own.add('drive:'+Math.max(r.drive,c&&carSpec(c).awd?1:0));
     if(r.tyre)own.add('tyre:'+r.tyre);
     if(r.lift)own.add('lift:'+r.lift);
     if(r.race)own.add('race:'+r.race);
@@ -124,7 +130,7 @@ function plan(r,c,set,prices){
     if(s.drive){
         // Привод — доплата до уровня выше, как во вкладке «Привод».
         const def=carSpec(c).awd?1:0,now=r.drive??def;
-        if(now<s.drive){cost+=prices.drive[s.drive]-prices.drive[now];out.push(x=>{x.drive=s.drive;});}
+        if(now<s.drive){if(!owns(r,'drive:'+s.drive))cost+=prices.drive[s.drive]-prices.drive[now];out.push(x=>{x.drive=s.drive;});}
     }
     return {cost,apply:x=>out.forEach(f=>f(x))};
 }
@@ -191,7 +197,7 @@ const sep='<i style="width:2px;align-self:stretch;background:#dfe3d6;margin:0 4p
 const plugin={
     owns,
     handles:k=>['set','race','light','num','car'].includes(k),
-    dress(c,look,r){if(!c.farm){remember(r);numberDecals(c,look,r);}},
+    dress(c,look,r){if(!c.farm){remember(r,c);numberDecals(c,look,r);}},
     tabs:{
         sets:{icon:flagSvg,pic:'set-ring',name:'Наборы',render(body,g){
             body.innerHTML=Object.keys(sets).map(k=>{const p=plan(g.r,g.car,k,g.prices);return g.big(g.pic('set-'+k,setArt(k)),wearing(g.r,k),p.cost,'set:'+k);}).join('');

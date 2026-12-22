@@ -901,7 +901,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     // Камера при открытом окне у трактора (у легковых её ставит street-cars.js).
     function farmView(camera){
         if(!open||!current?.farm)return false;
-        const v=view(current);if(!v)return false;
+        const v=view(current,camera.fov);if(!v)return false;
         camera.position.set(v.eye.x,v.eye.y,v.eye.z);camera.lookAt(v.aim.x,v.aim.y,v.aim.z);
         return true;
     }
@@ -1119,7 +1119,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
                 (working?big(wrench.replace('#fff','#f4c45a'),false,0,'','gu-spin'):hp<100?big(wrench.replace('#fff','#f4c45a'),false,cost,'fix'):big('<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#3d9a5a"/><path d="m14 24 7 7 13-14" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',true,0,''));
         }else if(tab==='paint')body.innerHTML=swatch('base',0xcccccc,r.paint===undefined,0,'paint:-',true)+paints.map(c=>swatch('paint-'+hex(c),c,r.paint===c,prices.paint,'paint:'+c)).join('');
         else if(tab==='rim')body.innerHTML=rims.map((c,i)=>swatch('rim-'+i,c,i?r.rim===c:r.rim===undefined,i?prices.rim:0,'rim:'+(i?c:'-'))).join('');
-        else if(tab==='engine')body.innerHTML=[0,1,2,3].map(n=>big(pic('engine-'+n,flames(n)),(r.engine||0)===n,n?prices.engine[n]:0,'engine:'+n)).join('');
+        else if(tab==='engine')body.innerHTML=[0,1,2,3].map(n=>big(pic('engine-'+n,flames(n)),(r.engine||0)===n,n>(r.engine||0)?prices.engine[n]-prices.engine[r.engine||0]:0,'engine:'+n)).join('');
         else if(tab==='low'){
             body.innerHTML=[-1,0,1].map(n=>big(pic('lift-'+n,liftArt(n)),(r.lift||0)===n,prices.lift[n],'lift:'+n)).join('')+
                 '<div class="gu-springs" role="group" aria-label="Жорсткість підвіски">'+
@@ -1296,11 +1296,19 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
     // Камера, пока открыто окно: сбоку спереди, чтобы видеть цвет и колёса.
     let camNow=null;
     const focusOf=what=>{const [k,v]=what.split(':');
+        if(k==='look')return {spoke:'wheel',airfoil:'rear',valance:'rear',pipes:'rear',nose:'front',hood:'front',lens:'front'}[v]||null;
         if(['tyre','rim','brake','race'].includes(k))return 'wheel';
         if(k==='engine'||k==='wing'||k==='kit'&&v==='rear')return 'rear';
         if(k==='kit'&&v!=='sliders'&&v!=='rack')return 'front';
         return null;};
-    function view(c){
+    // Окно закрывает низ экрана (на телефоне стоя — больше половины), поэтому смотрим ниже машины:
+    // она поднимается в середину свободной части. top — где начинается окно (доля экрана), fov — угол камеры.
+    function underWindow(v,top,fov){
+        const d=Math.hypot(v.eye.x-v.aim.x,v.eye.y-v.aim.y,v.eye.z-v.aim.z);
+        v.aim.y-=d*(1-Math.max(.35,Math.min(1,top)))*Math.tan(fov*Math.PI/360);
+        return v;
+    }
+    function view(c,fov=50){
         if(!open){camNow=null;return null;}
         // На узком экране (телефон стоя) камера дальше, чтобы машина влезла целиком.
         const far=(innerWidth<innerHeight?1.75:1)*(c.farm?1.45:1),sign=carSpec(c).flip?-1:1,eye=carPoint(c,3.6*far,sign*3.6*far),y=c.mesh.position.y-(c.raised||0);
@@ -1313,6 +1321,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
             const from=spot==='wheel'?carPoint(c,hw+2.3*f,z*(hd*.62+1.5*f)):carPoint(c,2.2*f,z*(hd+2.8*f));
             want={eye:{x:from.x,y:y+(spot==='wheel'?.95:1.55)*f,z:from.z},aim:{x:at.x,y:y+(spot==='wheel'?.35:.75),z:at.z}};
         }
+        underWindow(want,ui.getBoundingClientRect().top/innerHeight,fov);
         // Плавный полёт камеры между видами.
         const k=camNow&&camNow.c===c?.14:1;camNow??={c,eye:{...want.eye},aim:{...want.aim}};camNow.c=c;
         for(const p of ['eye','aim'])for(const a of ['x','y','z'])camNow[p][a]+=(want[p][a]-camNow[p][a])*k;
@@ -1336,5 +1345,5 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
             }}));
     }
     return {dress,drive,view,farm,farmView,gateItems,close:()=>show(false),get open(){return open;},inGarage,prices,
-        savedLook:c=>trial&&current===c?trial.r0:record(c),get current(){return current;},get trial(){return trial;},buyTrial,cancelTrial,hideTrial,record,shape,bodyNames};
+        savedLook:c=>trial&&current===c?trial.r0:record(c),get current(){return current;},get trial(){return trial;},buyTrial,cancelTrial,hideTrial,record,shape,bodyNames,underWindow,focusOf};
 }
