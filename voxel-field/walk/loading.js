@@ -1,0 +1,29 @@
+'use strict';
+// Живая заставка: то же нарисованное место, но вода течёт, трава качается, летают бабочки.
+// Сначала всегда видна обычная картинка; ролик проявляется, когда уже играет.
+// Не вышло (экономия трафика, старый браузер) — остаётся картинка, игра этого не ждёт.
+(()=>{
+    const box=document.getElementById('status'),video=box?.querySelector('.valley-live');
+    if(!video)return;
+    const net=navigator.connection;
+    let gone=false;
+    function drop(){
+        if(gone)return;
+        gone=true;watch.disconnect();
+        // Отдаём память видео до того, как начнётся игра.
+        video.pause();video.removeAttribute('src');video.load();video.remove();
+    }
+    const watch=new MutationObserver(()=>{if(box.hidden)drop();});
+    watch.observe(box,{attributes:true,attributeFilter:['hidden']});
+    if(matchMedia('(prefers-reduced-motion: reduce)').matches||net?.saveData||/2g|3g/.test(net?.effectiveType||'')){drop();return;}
+    const tall=matchMedia('(max-aspect-ratio: 9/10)');
+    function pick(){
+        if(gone)return;
+        video.classList.remove('on');
+        video.src=tall.matches?'loading-river.mp4?v=1':'loading-valley.mp4?v=1';
+        video.play()?.catch?.(()=>{});
+    }
+    video.addEventListener('playing',()=>video.classList.add('on'));
+    tall.addEventListener?.('change',pick);
+    pick();
+})();
