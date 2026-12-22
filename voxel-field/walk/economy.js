@@ -307,7 +307,16 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
 #economy-panel .eco-dream.done{opacity:.6;cursor:default}
 #economy-panel .eco-dream i{font-style:normal;font-size:22px}
 #economy-panel .eco-dream small{display:block;color:#6a6f63;font-size:12px}
-#economy-panel .eco-pig{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}#economy-panel .eco-pig button{flex:1 1 40%;min-height:40px}
+#economy-panel .eco-piggy{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+#economy-panel .eco-piggy>img{width:84px;height:84px;object-fit:contain}
+#economy-panel .eco-night{display:inline-flex;align-items:center;gap:6px;margin-left:auto;padding:6px 12px;border-radius:999px;background:#e9f5e1;font-size:17px}
+#economy-panel .eco-night.off{opacity:.45;filter:grayscale(1)}
+#economy-panel .eco-night img{width:32px;height:32px;object-fit:contain}
+#economy-panel .eco-pig{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+#economy-panel .eco-pig button{display:grid;grid-template-columns:44px auto 44px;justify-content:center;align-items:center;gap:2px 6px;min-height:84px;padding:8px 6px}
+#economy-panel .eco-pig button img{width:44px;height:44px;object-fit:contain}
+#economy-panel .eco-pig button i{font-style:normal}
+#economy-panel .eco-pig button b{grid-column:1/-1;font-size:16px}
 #economy-panel progress{width:100%;height:10px;accent-color:#d9a531}
 #economy-panel .eco-close{border:0;background:none;font-size:24px;line-height:1;cursor:pointer;color:#55604f}
 /* 21.12: картинки вместо абзацев */
@@ -427,16 +436,25 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
 
         const savingsAt=kids.length;
         const growth=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);
-        kids.push(el('div',{className:'eco-row'},el('span',{textContent:'В копилке'}),el('b',{textContent:coin(state.piggy)})));
-        kids.push(el('p',{textContent:'Каждый новый день копилка прибавляет '+Math.round(economyRules.piggyRate*100)+'%. '+(growth>0?'Завтра будет +'+coin(growth)+'.':'Положи хотя бы ₵ 34, чтобы она начала расти.')+' Деньги в копилке не тратятся на счета.'}));
-        const pig=el('div',{className:'eco-pig'});
+        // Копилка картинками: сколько внутри, сколько прибавится за ночь, положить и забрать.
+        // Слова остаются в title/aria-label для взрослого и голоса.
+        const grows='Каждый новый день копилка прибавляет '+Math.round(economyRules.piggyRate*100)+'%. '+(growth>0?'Завтра будет +'+coin(growth)+'.':'Положи хотя бы ₵ 34, чтобы она росла.');
+        const night=el('span',{className:'eco-night'+(growth>0?'':' off'),title:grows},picture('sleep'),el('b',{textContent:'+'+coin(growth)}));
+        night.setAttribute('role','img');night.setAttribute('aria-label',grows);
+        const box=el('div',{className:'eco-piggy'},picture('piggy'),el('b',{className:'eco-big',textContent:coin(state.piggy)}),night);
+        box.setAttribute('role','group');box.setAttribute('aria-label','В копилке');
+        kids.push(box);
+        const pig=el('div',{className:'eco-pig'}),half=Math.floor(family.coins/2);
         const put=n=>transfer(Math.min(n,family.coins));
-        const take=()=>transfer(-state.piggy);
-        for(const [t,fn,off] of [['Положить '+coin(Math.min(family.coins,10)),()=>put(10),family.coins<1],
-            ['Положить '+coin(Math.min(family.coins,50)),()=>put(50),family.coins<1],
-            ['Половину · '+coin(Math.floor(family.coins/2)),()=>put(Math.floor(family.coins/2)),family.coins<2],['Забрать всё',take,!state.piggy]]){
-            const b=el('button',{type:'button',className:'ui-btn',textContent:t});b.disabled=off;b.onclick=fn;pig.append(b);
-        }
+        const act=(say,from,to,sum,fn,off)=>{
+            const b=el('button',{type:'button',className:'ui-btn',title:say},picture(from),el('i',{textContent:'➜'}),picture(to),el('b',{textContent:coin(sum)}));
+            b.setAttribute('aria-label',say);b.disabled=off;b.onclick=fn;pig.append(b);
+        };
+        // Одинаковые суммы не повторяем: с пятью монетами «10», «50» и «половина» — почти одно и то же.
+        for(const n of new Set([Math.min(family.coins,10),Math.min(family.coins,50),half].filter(n=>n>0)))
+            act('Положить '+coin(n),'coins','piggy',n,()=>put(n),false);
+        if(!family.coins)act('Положить '+coin(10),'coins','piggy',10,()=>{},true);
+        act('Забрать всё','piggy','coins',state.piggy,()=>transfer(-state.piggy),!state.piggy);
         kids.push(pig);
         const marketAt=kids.length;
         // «Рынок»: что ждут кафе, пекарня, магазин и стройка — картинка товара, сколько нужно и цена.

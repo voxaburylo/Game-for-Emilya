@@ -355,7 +355,8 @@ function quarryDispatch({T,job,renderer,keys,info,work,store,message}){
             const button=find('to-'+r.id);
             button.hidden=!!trip&&trip.id!==r.id;
             const left=Math.ceil(r.length-(trip?.m||0));
-            button.textContent=(trip?'Продолжить · ':'')+r.name+' · '+left+' м · ₵ '+job.tripPay(r.id,cargo);
+            button.querySelector('span').textContent=(trip?'Продолжить · ':'')+r.name+' · '+left+' м';
+            button.querySelector('strong').textContent='+₵ '+job.tripPay(r.id,cargo);
         }
         routes.showModal();
     }

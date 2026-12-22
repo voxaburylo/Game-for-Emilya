@@ -79,6 +79,7 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
         field('repeat','Повтори новий пароль','password','new-password')];
     const date=value=>value?new Date(value).toLocaleString('uk-UA',{dateStyle:'short',timeStyle:'short'}):'Немає даних';
 
+    let self=null;
     function open(nick,returnToLogin){
         if(document.getElementById('account-access'))return;
         const dlg=node('dialog',''),body=node('section','aa-body'),title=node('h2',''),
@@ -337,6 +338,8 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
             screen('Новий нік',()=>card(p.id),hint('Зараз: '+p.nick+'. Пароль, друзі й ділянки залишаться без змін.'),
                 form('save','Зберегти нік',[field('nick','Новий нік · 2–16 знаків','text','off',p.nick)],async v=>{
                     const n=await rpc('admin_rename',{p_id:p.id,p_nick:v.nick});
+                    // Свій нік оновлюємо одразу, а не після перезавантаження.
+                    if(self&&p.id===self.id){nick=n;self.renamed(n);}
                     await reload();card(p.id,'Новий нік: '+n);
                 }));
         }
@@ -350,7 +353,9 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
             run(async()=>{me=await call('me');home();});
         }
     }
-    function attach(menu,nick){
+    // own: {id, renamed(нік)} — хто зараз у грі та куди передати його новий нік.
+    function attach(menu,nick,own=null){
+        self=own&&{id:own.id,renamed(n){nick=n;own.renamed(n);}};
         const b=btn('account','Акаунт',()=>{document.getElementById('life-menu').open=false;open(nick);});
         b.id='account-settings';b.dataset.art='mail';b.setAttribute('aria-haspopup','dialog');
         menu.append(b);

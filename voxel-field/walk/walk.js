@@ -2257,6 +2257,7 @@ ${bedLight('terrainPoint.y')}
     }
     const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),trail:goalTrail,aim:t=>aimAt=t});
     globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
+    const lockers=createLockers({plan:cityPlan,jobs:oddJobs,height:ground,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
@@ -2624,6 +2625,7 @@ ${bedLight('terrainPoint.y')}
             if(!garden.building&&tractor.tap(ray)){look=null;return;}
             // A wall also covers the ground behind it. Do not offer to walk through it.
             if(garden.building||wallBetween){look=null;return;}
+            if(lockers.tap(ray,resident.position,hit?.distance)){look=null;return;}
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
             if(foundation&&!garden.axeMode){life.open(foundation,e);look=null;return;}
             const marker=float.position.clone().project(camera);
@@ -2977,6 +2979,7 @@ ${bedLight('terrainPoint.y')}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p,!!guided);
+        lockers.update(p,dt,tractor.driving||ride.riding||!!city.room||garden.building);
         if(guided)updateGuide(p);
         else if(!oddJobs.active&&goalTrail)questTrail(p);
         careers.update(dt);

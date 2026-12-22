@@ -5,6 +5,8 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     const book=PropertyBook.create(earth);
     const {catalog,keys,terms,cap,wages,roomCost,gearCost,orderPay,full,dayCap,daily,gearMax,companyCost}=PropertyBook;
     const talents=[['mail','Заказы каждые 30 секунд вместо 45'],['coins','+3 ₵ за каждый твой заказ'],['medal','+8 ₵ при сдаче проекта']];
+    // Работника узнают по лицу, а не по картинке его умения.
+    const face=(s,i)=>'models/look-'+s.faces[i]+'.jpg';
     const coin=n=>n.toLocaleString('ru-RU')+' ₵';
     const el=(tag,cls,...children)=>{
         const node=document.createElement(tag);
@@ -168,7 +170,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
                     }
                     if(why){notify(why);return;}
                     dismiss();
-                },art(shop?shopArt[shop.kind]||'market':'market'),el('strong','',label),el('span',l.owned?'prop-mine':'prop-price',l.owned?l.place+' · '+info:'от '+info)));
+                },art(shop?shopArt[shop.kind]||'market':'market'),el('strong','',label,el('small','prop-place',l.place)),el('span',l.owned?'prop-mine':'prop-price',l.owned?info:'от '+info)));
             }
         }
         const pits=tab==='homes'?[]:(quarries?.list()||[]).filter(q=>tab==='business'||q.owned);
@@ -418,8 +420,8 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         const t=terms(s,p);
         body.append(hint('Смена длится 3 минуты. Зарплаты выплачиваются из выручки. Семья не уходит в долг.'));
         for(const w of p.staff){
-            const [icon,skill]=talents[w.id];
-            body.append(row('member-'+w.id,icon,s.team[w.id],w.trained?skill:'Стажировка · изменить ставку',coin(w.wage),()=>{member=w.id;go('worker');}));
+            const skill=talents[w.id][1];
+            body.append(row('member-'+w.id,face(s,w.id),s.team[w.id],w.trained?skill:'Стажировка · изменить ставку',coin(w.wage),()=>{member=w.id;go('worker');}));
         }
         if(p.staff.length){
             body.append(el('div','prop-facts',art('coins'),el('div','','Прибыль · +'+coin(t.net),
@@ -435,14 +437,14 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         if(member===null){
             const choices=el('div','prop-choices');
             for(const i of free){
-                const b=button('candidate-'+i,'',()=>{candidate=i;go('worker');},art(talents[i][0]),s.team[i]);
+                const b=button('candidate-'+i,'',()=>{candidate=i;go('worker');},art(face(s,i)),s.team[i]);
                 b.setAttribute('aria-pressed',String(who===i));choices.append(b);
             }
             body.append(choices);
         }
         title.textContent=s.team[who]+' · '+s.role;
         const current=p.staff.find(w=>w.id===who);
-        body.append(el('div','prop-facts',art(talents[who][0]),el('div','',talents[who][1],
+        body.append(el('div','prop-facts',art(face(s,who)),el('div','',talents[who][1],
             el('small','',current?.trained?'Способность действует':'После первой полной смены'))),
             hint('Чем выше ставка, тем больше заработает семья.'));
         if(p.current)body.append(hint('Новые условия начнут действовать со следующей смены.'));

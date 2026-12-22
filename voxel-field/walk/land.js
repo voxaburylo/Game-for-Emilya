@@ -160,7 +160,7 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
                 if(!(owned.has(id)||id==='basket')||!s||!Object.hasOwn(shopKinds,s.kind))continue;
                 const stock={};for(const [g,n] of Object.entries(s.stock||{}))if(Object.hasOwn(foodStock,g)&&n>0)stock[g]=Math.min(landRules.levels.at(-1).shelf,n|0);
                 shops[id]={kind:s.kind,stock,till:Math.max(0,s.till|0),sold:Math.max(0,s.sold|0),last:+s.last||Date.now(),
-                    level:Math.min(landRules.levels.length-1,Math.max(0,s.level|0)),wear:Math.min(100,Math.max(0,+s.wear||0)),seller:!!s.seller};
+                    level:Math.min(landRules.levels.length-1,Math.max(0,s.level|0)),wear:Math.min(100,Math.max(0,+s.wear||0)),seller:!!s.seller,hired:!!(s.hired||s.seller)};
                 if(id==='basket')Object.assign(shops[id],{kind:'veg',basket:true,level:0,wear:0,seller:false});
             }
         }
@@ -1052,7 +1052,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                     actions.append(row);
                 }else b.append(el('p',null,'⭐ Лавка улучшена до самого высокого уровня.'));
                 const hire=card('models/mark-portrait.jpg',s.seller?'✓ Відпустити':'Продавець · 8 ₵/день',0,!sellerOk&&!s.seller);
-                hire.onclick=()=>{if(hire.disabled)return;s.seller=!s.seller;if(!save()){s.seller=!s.seller;return;}globalThis.BizLadder?.check();message?.(s.seller?'Продавец нанят.':'Продавец ушёл домой.');render();};
+                hire.onclick=()=>{if(hire.disabled)return;const hired=s.hired;s.seller=!s.seller;s.hired=true;if(!save()){s.seller=!s.seller;s.hired=hired;return;}globalThis.BizLadder?.check();message?.(s.seller?'Продавец нанят.':'Продавец ушёл домой.');render();};
                 actions.append(hire);
                 b.append(el('small',null,'Без тебе крамничка працює 8 годин, із продавцем — 24. Зарплата додається до рахунку за дім.'));
                 if(!sellerOk)b.append(el('small',null,'🔒 '+BizLadder.sold+' / '+BizLadder.need('seller')+' → ⭐'));
@@ -1121,8 +1121,14 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
     }
     const ladderQ=globalThis.BizLadder?(id,a)=>BizLadder.register(id,a):(id,a)=>(globalThis.__bizLadderQueue??=[]).push([id,a]);
     ladderQ('basket',{done:()=>!!shops.basket,open:()=>basket.open()});
-    ladderQ('stall',{done:hasStall});
-    ladderQ('seller',{done:()=>bizLots.some(l=>shops[l.id]&&((shops[l.id].level|0)>0||shops[l.id].seller))});
+    // Цена ступеньки = самое дешёвое, что можно купить на деле: участок (если своего ещё нет) и сама лавка.
+    const stallPrice=()=>{
+        const lots=bizLots.filter(l=>!owned.has(l.id)||!shops[l.id]).map(l=>owned.has(l.id)?0:bizPrice(l));
+        return lots.length?Math.min(...lots)+Math.min(...Object.values(landRules.shops).map(s=>s.price)):0;
+    };
+    ladderQ('stall',{done:hasStall,price:stallPrice});
+    // Продавца нанимают бесплатно (8 ₵ в день в счёте за дом). Уволил — ступенька остаётся пройденной.
+    ladderQ('seller',{price:()=>-1,done:()=>bizLots.some(l=>shops[l.id]&&((shops[l.id].level|0)>0||shops[l.id].seller||shops[l.id].hired))});
     const api={knock,basket,openShop,showBizLot,get coins(){return earth.family.coins;},get stakes(){return border?.posts||[];},update,blockMove,owns,lots,buyHome,signSpots,tick,get near(){return near;}};
     globalThis.riversideLand=api;
     return api;

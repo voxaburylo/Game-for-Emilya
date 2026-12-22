@@ -502,6 +502,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
 #venue-service section button{width:100%;margin-top:8px;border-radius:12px;text-align:left}
 #venue-service small{display:block;font-weight:500}
 #venue-service button:disabled{background:#e3e8de;color:#576055}
+#venue-service .office-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+#venue-service .office-tiles .ui-tile{--tile-w:100%;--tile-h:150px;--tile-pic:84px}
 #venue-service output{display:block;margin-top:10px;font-size:14px}
 body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:has(#build-bar:not([hidden])) #venue-bar,body:has(#landscape-menu:not([hidden])) #venue-bar{display:none}`;
     document.head.append(css);
@@ -518,7 +520,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
     serve.className='pic';serve.replaceChildren(servePic);
     exit.className='pic';exit.setAttribute('aria-label','Выйти');exit.title='Выйти';
     exit.innerHTML='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 34H8V6h10"/><path d="M17 20h18M29 13l7 7-7 7"/></svg>';
-    const servePics={shop:'market',cafe:'dish',bakery:'food',hospital:'heart',police:'police',post:'mail',office:'chat'};
+    const servePics={shop:'market',cafe:'dish',bakery:'../../walk/icons/food/bread',hospital:'heart',police:'police',post:'mail',office:'chat'};
     dialog.querySelector('button').onclick=()=>dialog.close();
     function menu(message=''){
         const {s,name}=active.item,id=hero(),selling=s==='shop',family=earth.family;
@@ -559,9 +561,20 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
             const mail=globalThis.walkOddJobs,n=typeof oddJobLetters==='number'?oddJobLetters:6;
             row('Разнести письма','✉ × '+n,'+'+(typeof oddJobPay==='number'?oddJobPay:40),
                 !mail||mail.active,()=>{if(!mail.take())return false;dialog.close();return true;},'Письма в сумке');
-        }else if(s==='office'||s==='police'){
+        }else if(s==='office'){
+            // В офисе берут работу: профессии, письма и свой бизнес — картинками.
+            const tiles=document.createElement('div');tiles.className='office-tiles';section.append(tiles);
+            const tile=(img,label,fn)=>{
+                const go=()=>{dialog.close();fn();};
+                tiles.append(globalThis.Tile?Tile.create({img,label,onClick:go}):Object.assign(document.createElement('button'),{type:'button',textContent:label,onclick:go}));
+            };
+            const jobs=document.getElementById('menu-professions'),mail=globalThis.walkOddJobs;
+            if(jobs)tile('../ui/toys/tools.webp','Профессии',()=>jobs.click());
+            if(mail&&!mail.active)tile('../ui/toys/mail.webp','Разнести письма',()=>mail.take());
+            if(globalThis.BizLadder?.open)tile('../ui/toys/market.webp','Мой бизнес',()=>BizLadder.open());
+        }else if(s==='police'){
             const p=document.createElement('p');
-            p.textContent='Здесь работают горожане. Скоро и ты сможешь устроиться в офис.';
+            p.textContent='Здесь работают горожане.';
             section.append(p);
         }else cityMeals[s].forEach((_,i)=>{
             const {name,price,gain,used}=earth.mealOffer(s,i);

@@ -163,8 +163,8 @@ const Professions=(()=>{
                 const size=6+3*(r.fields-1),cost=[12,40,65][r.fields];
                 v.stats=['🚜 Поля '+r.fields+' / '+cap,...r.stock.map((a,i)=>crops[ingredients[i]]+' '+a)];
                 if(!j){
-                    if(r.fields<cap)option('field','🌱 Купить поле '+(r.fields+1),()=>r.fields++,cost);
-                    if(!r.fields){v.hint='Купи первое поле. Трактор и инвентарь входят в стоимость.';return;}
+                    if(r.fields<cap)option('field','🌱 Взять поле '+(r.fields+1),()=>r.fields++,cost);
+                    if(!r.fields){v.hint='Возьми первое поле. Трактор и инвентарь входят в стоимость.';return;}
                     v.hint='Выбери контракт. Для поставки нужно 6 единиц со склада.';
                     ingredients.forEach((c,i)=>option('order'+i,crops[c]+' '+orders[id][i]+' · '+cropNames[c],()=>{
                         const a=start(i,r.stock[i]>=6?'sell':'plough');a.grid=Array(size).fill(0);
@@ -299,11 +299,11 @@ const Professions=(()=>{
             function kitchen(){
                 const pay=wage.cook,price=pay.food[l>=9?3:l>=5?2:l>=2?1:0];
                 const dishes=['🍲','🍕','🍞'];
-                v.stats=[r.stars?'⭐'.repeat(r.stars)+' Мой ресторан':'☕ Кафе','🧾 '+r.done+' заказов'];
+                v.stats=[r.stars?'⭐'.repeat(r.stars)+' Место повара':'☕ Кафе','🧾 '+r.done+' заказов'];
                 if(!j){
                     v.hint='Прими заказ. Для блюда можно купить продукты или взять их с фермы и из огорода.';
                     orders[id].forEach((name,i)=>option('order'+i,dishes[i]+' '+name,()=>start(i,'buy')));
-                    if(r.stars<3)option('upgrade',['🏡 Открыть свой ресторан','🪑 Добавить столики','🌷 Открыть террасу'][r.stars],()=>r.stars++,[35,70,115][r.stars]);
+                    if(r.stars<3)option('upgrade',['🍳 Новая плита для работы','🔪 Хорошие ножи','🧑‍🍳 Фартук шеф-повара'][r.stars],()=>r.stars++,[35,70,115][r.stars]);
                     return;
                 }
                 const recipe=recipes[k],dish=dishes[k],item=recipe[j.n];
@@ -340,7 +340,7 @@ const Professions=(()=>{
                         go('finish');
                     }}));
                 }else{
-                    v.hint='«Очень вкусно!» '+(j.bonus?'За точный нагрев +₵ '+pay.heat+'.':'')+' Доход ресторана +₵ '+r.stars*pay.star;
+                    v.hint='«Очень вкусно!» '+(j.bonus?'За точный нагрев +₵ '+pay.heat+'.':'')+' За звёзды кухни +₵ '+r.stars*pay.star;
                     finish('🧾 Рассчитать гостя',pay.dish+k*pay.step+r.stars*pay.star+(l>=7?pay.tip7:l>=4?pay.tip4:0)+(l>=10?pay.master:0));
                 }
             }

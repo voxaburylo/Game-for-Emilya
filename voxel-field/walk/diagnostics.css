@@ -1,11 +1,13 @@
 #life-menu:not(.preferences) .perf-entry{display:none!important}
-#life-menu .perf-entry{grid-column:1/-1;order:-90}
+/* Для взрослого: внизу настроек, мелко и серо — ребёнку эта кнопка не нужна. */
+#life-menu .perf-entry{grid-column:1/-1;order:99}
 #life-hud #life-menu #perf-open,#info #perf-open{
     display:flex;align-items:center;gap:8px;width:100%;min-height:50px;padding:8px 14px;
     border:1px solid #bdd7c6;border-radius:15px;background:#e3f3e9;color:#154c3c;
     font:750 15px/1.25 system-ui;text-align:left;cursor:pointer
 }
-#perf-open::after{content:'›';font:700 24px/1 system-ui}
+#life-hud #life-menu #perf-open{width:auto;min-height:44px;margin:2px auto 0;padding:4px 10px;border:0;background:none;color:#6d776f;font:600 12px/1.2 system-ui}
+#info #perf-open,#life-hud #life-menu #perf-auto{display:none}
 #perf-open #perf-auto{margin-left:auto;font-size:12px;white-space:nowrap;color:#24664d}
 #perf-dialog{
     width:min(410px,94vw);max-height:88vh;max-height:88dvh;overflow:auto;box-sizing:border-box;

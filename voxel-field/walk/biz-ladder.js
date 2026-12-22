@@ -10,9 +10,9 @@
 // {type:'sold'|'stage', stage, sold} — для заданий и празднования.
 
 const bizLadderSteps=[
-    {id:'basket',pic:'apple',name:'Корзинка у калитки'},
+    {id:'basket',pic:'icons/garden/harvest.webp',name:'Корзинка у калитки'},
     {id:'stall',pic:'market',name:'Лавка у дороги'},
-    {id:'seller',pic:'abacus',name:'Лавка с продавцом'},
+    {id:'seller',pic:'models/mark-portrait.jpg',name:'Лавка с продавцом'},
     {id:'city',pic:'house',name:'Дело в городе'},
     {id:'grow',pic:'loader',name:'Расширение'},
     {id:'company',pic:'medal',name:'Большая компания'}
@@ -23,8 +23,8 @@ function createLadder({store,steps,emit=()=>{}}={}){
     const rules=new Map((steps||[]).map(s=>[s.id,s]));
     const list=bizLadderSteps.map(s=>({...s,...(rules.get(s.id)||{})}));
     const checks=new Map();
-    let data={sold:0,stage:0};
-    try{const d=store?.load();if(d&&Number.isSafeInteger(d.sold)&&d.sold>=0)data={sold:d.sold,stage:Math.max(0,Math.min(list.length,d.stage|0))};}catch{}
+    let data={sold:0,stage:0,best:0};
+    try{const d=store?.load();if(d&&Number.isSafeInteger(d.sold)&&d.sold>=0)data={sold:d.sold,stage:Math.max(0,Math.min(list.length,d.stage|0)),best:Math.min(list.length,Math.max(d.stage|0,d.best|0,0))};}catch{}
     const save=()=>{try{store?.save(data);}catch{}};
     const index=id=>list.findIndex(s=>s.id===id);
     const isDone=i=>{try{return !!checks.get(list[i].id)?.done?.();}catch{return false;}};
@@ -36,8 +36,9 @@ function createLadder({store,steps,emit=()=>{}}={}){
     }
     function check(){
         const now=stage();
-        if(now>data.stage){data.stage=now;save();emit({type:'stage',stage:now,step:list[now-1]?.id,sold:data.sold});}
-        else if(now<data.stage){data.stage=now;save();}
+        if(now!==data.stage){data.stage=now;save();}
+        // Праздник только за новую высоту: уволил и снова нанял продавца — второй раз не поздравляем.
+        if(now>data.best){data.best=now;save();emit({type:'stage',stage:now,step:list[now-1]?.id,sold:data.sold});}
         return now;
     }
     function need(id){const s=list[index(id)];return s?s.need||0:0;}
@@ -66,8 +67,8 @@ function createLadder({store,steps,emit=()=>{}}={}){
     function view(){
         const at=stage();
         // Своя цена ступеньки (property-menu.js) важнее примерной из prices.js:
-        // ребёнок видит одну и ту же цену здесь и в окне дела.
-        const priceOf=s=>{try{const v=checks.get(s.id)?.price?.();return v>0?Math.round(v):s.price;}catch{return s.price;}};
+        // ребёнок видит одну и ту же цену здесь и в окне дела. −1 — бесплатно, цену не рисуем.
+        const priceOf=s=>{try{const v=checks.get(s.id)?.price?.();return v>0?Math.round(v):v===-1?0:s.price;}catch{return s.price;}};
         return list.map((s,i)=>({...s,price:priceOf(s),done:i<at||isDone(i),next:i===at,locked:i>at,progress:progress(s.id),
             open:checks.get(s.id)?.open||null}));
     }
@@ -88,7 +89,7 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
         ladder.seed(n);
     }catch{}
 
-    const art=n=>{const img=document.createElement('img');img.alt='';img.src='../ui/toys/'+n+'.webp';return img;};
+    const art=n=>{const img=document.createElement('img');img.alt='';img.src=n.includes('/')?n:'../ui/toys/'+n+'.webp';return img;};
     const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e;};
     const css=document.createElement('style');css.textContent=`
 #biz-ladder{border:0;border-radius:20px;padding:0;width:min(520px,96vw);max-height:92dvh;background:#fbfaf3;color:#24302a;overflow:auto}
@@ -98,14 +99,14 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
 #biz-ladder h2{flex:1;margin:0;font:800 19px system-ui}
 #biz-ladder header button{width:44px;height:44px;border:0;border-radius:50%;background:#eef1e8;font-size:24px;color:#24302a}
 #biz-ladder ol{list-style:none;margin:0;padding:8px 12px 16px;display:flex;flex-direction:column-reverse;gap:8px}
-#biz-ladder li button{width:100%;display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:12px;
+#biz-ladder li button{width:100%;display:grid;grid-template-columns:64px minmax(0,1fr) auto;align-items:center;gap:10px;
  padding:8px 12px;border-radius:16px;border:2px solid #dfe3d6;background:#fff;color:#24302a;text-align:left;font:700 15px system-ui;min-height:76px}
-#biz-ladder li img{width:60px;height:60px;object-fit:contain}
-#biz-ladder li .bl-mark{font-size:26px;width:40px;text-align:center}
+#biz-ladder li img{width:60px;height:60px;object-fit:contain;border-radius:12px}
+#biz-ladder li .bl-mark{font-size:26px;width:28px;text-align:center}
 #biz-ladder li.done button{background:#e9f5e1;border-color:#9fcf86}
 #biz-ladder li.next button{border-color:#f2b417;box-shadow:0 0 0 3px #f2b41755;animation:bl-glow 1.6s ease-in-out infinite alternate}
 #biz-ladder li.locked button{opacity:.55;filter:grayscale(.8)}
-#biz-ladder .bl-need{display:flex;align-items:center;gap:8px;margin-top:6px;font:700 14px system-ui;color:#5a6670}
+#biz-ladder .bl-need{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:6px;font:700 14px system-ui;color:#5a6670}
 #biz-ladder .bl-need img{width:24px;height:24px}
 #biz-ladder .bl-need span{white-space:nowrap}
 #biz-ladder .bl-bar{flex:1;height:10px;border-radius:5px;background:#eee6d1;overflow:hidden;min-width:50px}

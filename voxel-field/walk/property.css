@@ -57,7 +57,10 @@
 #property-dialog .prop-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px}
 #property-dialog .prop-tile{display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:5px;padding:8px 5px 11px}
 #property-dialog .prop-tile img{width:88px;height:clamp(55px,9dvh,82px)}
-#property-dialog .prop-tile strong{margin-block:auto;line-height:1.15}
+#property-dialog .prop-tile strong{margin-block:auto;line-height:1.15;max-width:100%;overflow-wrap:anywhere}
+#property-dialog .prop-tile .prop-place{font-size:13px;line-height:1.2;margin-top:2px}
+#property-dialog .prop-tile>span{max-width:100%;box-sizing:border-box;white-space:normal;overflow-wrap:anywhere}
+#property-dialog img[src*=look-]{object-fit:cover;object-position:50% 12%;border-radius:14px}
 #property-dialog .prop-hint,#property-dialog small{color:#475f51;font-size:14px;line-height:1.3;font-weight:650}
 #property-dialog small{display:block;margin-top:3px}
 #property-dialog .prop-hint{margin:2px 4px;font-size:15px}
