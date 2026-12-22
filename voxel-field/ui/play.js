@@ -34,14 +34,12 @@
     dlg.setAttribute('aria-labelledby','item-heading');
     dlg.innerHTML='<header><h2 id="item-heading"></h2><button type="button" aria-label="Закрыть" autofocus>×</button></header>'+
         '<div class="item-model"><img alt=""><canvas hidden width="392" height="284" tabindex="0" aria-label="Повернуть предмет пальцем или стрелками"></canvas></div>'+
-        '<div class="item-amount" hidden><div class="amount-picks"></div><div class="amount-step"><button type="button" aria-label="Меньше">−</button>'+
-        '<input type="range" min="1" step="1" aria-label="Сколько продать"><button type="button" aria-label="Больше">+</button></div></div>'+
+        '<div class="item-amount" hidden><input type="range" min="1" step="1" aria-label="Сколько продать"></div>'+
         '<p role="status"></p><footer><button type="button">Назад</button><button class="accept" type="button"></button></footer>';
     document.body.append(dlg);
     const canvas=dlg.querySelector('canvas'),photo=dlg.querySelector('img'),note=dlg.querySelector('p');
     const close=dlg.querySelector('header button'),[cancel,accept]=dlg.querySelectorAll('footer button');
-    const amount=dlg.querySelector('.item-amount'),picks=amount.querySelector('.amount-picks');
-    const range=amount.querySelector('input'),[less,more]=amount.querySelectorAll('.amount-step button');
+    const amount=dlg.querySelector('.item-amount'),range=amount.querySelector('input');
     let current=null,stop;
     function finish(ok=false){
         const was=current;
@@ -74,28 +72,21 @@
     }
     globalThis.confirmItem=confirmItem;
 
-    // Продать сразу много (22.12): то же окно, но с выбором количества — ползунок, −/+ и быстрые
-    // кнопки 1 / 10 / 50 / «всё» (рюкзак). На зелёной кнопке всегда вся сумма. run(штук, сумма).
+    // Продать сразу много (22.12): то же окно с ползунком количества.
+    // На зелёной кнопке всегда вся сумма. run(штук, сумма).
     function sellAmount({label,art,have,left=have,total,run}){
         if(current||have<1)return;
         let n=1,sum=0;
         confirmItem({label,art,action:'',run:()=>run(n,sum)});
         function set(value){
             n=Math.max(1,Math.min(have,Math.round(value)||1));sum=total(n);
-            range.value=n;less.disabled=n<=1;more.disabled=n>=have;
-            for(const b of picks.children)b.setAttribute('aria-pressed',String(+b.dataset.n===n));
+            range.value=n;
             byId('item-heading').textContent=label+' × '+n;
             accept.textContent='Продать за ₵ '+sum;
-            note.textContent='Останется '+(left-n)+(sum<n*total(1)?' · чем больше сразу, тем дешевле ↓':'');
+            note.textContent='Останется '+(left-n);
         }
         range.max=have;amount.hidden=have<2;
-        picks.replaceChildren(...[...[1,10,50].filter(k=>k<have),have].map(k=>{
-            const b=document.createElement('button');b.type='button';b.dataset.n=k;b.textContent=k;
-            if(k===have){b.className='all';b.setAttribute('aria-label','Продать всё: '+k);}
-            b.onclick=()=>set(k);return b;
-        }));
         range.oninput=()=>set(+range.value);
-        less.onclick=()=>set(n-1);more.onclick=()=>set(n+1);
         set(1);
     }
     globalThis.sellAmount=sellAmount;
