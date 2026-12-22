@@ -84,8 +84,8 @@ function startAlbum({earth,quests,near=()=>[]}){
 #find-album .al-gift{position:relative;width:68px;height:68px;border-radius:16px;background:#fff6d8;border:3px solid #f2b417;display:grid;place-items:center}
 #find-album .al-gift img{width:54px;height:54px;object-fit:contain}
 #find-album .al-gift b{position:absolute;right:-8px;top:-8px;width:26px;height:26px;border-radius:50%;background:#2f7a52;color:#fff;font:900 16px/26px system-ui;text-align:center}
-#album-pop{position:fixed;left:50%;top:max(84px,16%);z-index:31;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:8px 14px 8px 8px;border:3px solid #f2b417;border-radius:24px;background:#fbf6e8;box-shadow:0 8px 26px #0005;animation:al-pop .45s ease-out}
-#album-pop img{width:84px;height:84px;object-fit:contain}#album-pop .al-book{width:44px;height:44px}
+#album-pop{position:fixed;left:50%;top:calc(var(--hud-top,10px) + 62px);z-index:5;transform:translateX(-50%);display:flex;align-items:center;gap:8px;padding:4px 10px 4px 6px;border:3px solid #f2b417;border-radius:18px;background:#fbf6e8;box-shadow:0 8px 26px #0005;animation:al-pop .45s ease-out}
+#album-pop img{width:52px;height:52px;object-fit:contain}#album-pop .al-book{width:30px;height:30px}
 @media(max-width:400px){#find-album .al-tabs{gap:3px}#find-album .al-tabs button{min-width:36px;padding:2px}}
 @keyframes al-pop{from{transform:translateX(-50%) scale(.5);opacity:0}}
 @media(prefers-reduced-motion:reduce){#album-pop{animation:none}}`;
@@ -97,7 +97,7 @@ function startAlbum({earth,quests,near=()=>[]}){
     function next(){
         if(shown||!queue.length)return;
         // Открыто окно — находка подождёт, чтобы не закрывать его собой.
-        if(document.querySelector('dialog[open],#goals-panel:not([hidden])')){clearTimeout(wait);wait=setTimeout(next,700);return;}
+        if(document.querySelector(':is(dialog,#life-menu)[open],:is(#goals-panel,#hero-panel,#landscape-menu,#economy-panel,#skills-panel,#cell-actions,#pet-panel,#animal-panel,#farm-panel,#friends-panel,#family-panel,#object-acts,#roof-panel,#build-bar):not([hidden])')){clearTimeout(wait);wait=setTimeout(next,700);return;}
         const [src,page]=queue.shift(),b=shown=el('button');b.type='button';b.id='album-pop';b.title='Новая находка';b.setAttribute('aria-label',b.title);
         b.append(pic(src),pic('icons/pics/magnifier.webp','al-book'));
         const done=()=>{b.remove();shown=null;setTimeout(next,250);};

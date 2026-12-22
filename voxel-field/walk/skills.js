@@ -184,19 +184,14 @@ const Skills=(()=>{
             panel.setAttribute('aria-label','Навыки');
             document.body.append(panel);
             addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden)hide();});
-            addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&!e.target.closest('#skills-open,#menu-skills'))hide();},true);
+            addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&!e.target.closest('#skills-open'))hide();},true);
         }
         render();panel.hidden=false;panel.scrollTop=0;panel.querySelector('.ui-icon-btn').focus();
         document.getElementById('life-menu')?.removeAttribute('open');
     }
     function hide(){if(panel)panel.hidden=true;}
     function mount(){
-        const menu=document.getElementById('menu-phone');
-        if(menu&&!document.getElementById('menu-skills')){
-            const b=make('button',{id:'menu-skills',type:'button',textContent:'Навыки',onclick:open});
-            b.setAttribute('data-art','utility-checklist');menu.after(b);
-        }
-        // Нажатие на полоску уровня вверху тоже открывает навыки.
+        // Нажатие на полоску уровня вверху открывает навыки (плитки в ☰ нет, чтобы не повторяться).
         const opener=document.querySelector('#family-bar > div');
         if(opener&&!opener.id){
             opener.id='skills-open';opener.title='Навыки';

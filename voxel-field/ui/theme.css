@@ -252,7 +252,7 @@ html body #mood-bubble[hidden]{display:none!important}
 }
 /* Низкий экран (телефон лёжа): каталог стройки не заходит на правый столбик */
 @media(max-height:560px){
-    body:has(#build-camera:not([hidden])) #landscape-menu:not([hidden]){right:calc(var(--hud-right) + var(--hud-col) + 8px)!important;left:max(8px,env(safe-area-inset-left))!important;width:auto!important;max-width:none!important}
+    body:has(#build-camera:not([hidden])) #landscape-menu:not([hidden]):not(.shelf-root){right:calc(var(--hud-right) + var(--hud-col) + 8px)!important;left:max(8px,env(safe-area-inset-left))!important;width:auto!important;max-width:none!important}
 }
 
 /* ---------- Переключатели «вкл / выкл» (задача F1, 20.12.2026) ----------

@@ -19,15 +19,17 @@ const walkNotice=(()=>{
             return;
         }
         if(timer!==null)return;
+        card.onclick=null;   // обработчик прошлой плашки (заявка в друзья) не остаётся
         card.firstChild.textContent=item.title;
         card.lastChild.textContent=item.detail;
         card.hidden=false;
         started=now();
-        timer=setTimeout(()=>{
-            card.hidden=true;
-            pending.shift();
-            timer=pending.length?setTimeout(()=>{timer=null;update();},150):null;
-        },item.ms);
+        timer=setTimeout(next,item.ms);
+    }
+    function next(){
+        card.hidden=true;
+        pending.shift();
+        timer=pending.length?setTimeout(()=>{timer=null;update();},150):null;
     }
     return (title,detail='',ms=3500)=>{
         if(!card){
@@ -37,13 +39,17 @@ const walkNotice=(()=>{
             card.setAttribute('role','status');
             card.setAttribute('aria-atomic','true');
             card.append(document.createElement('b'),document.createElement('span'));
+            card.addEventListener?.('click',()=>{if(!card.hidden){clearTimeout(timer);next();}});   // нажал — убрал
             (host||document.body).append(card);
             if(host){
                 new ResizeObserver(update).observe(host);
                 document.addEventListener('visibilitychange',update);
             }
         }
-        pending.push({title,detail,ms});
+        if(pending.some(n=>n.title===title&&n.detail===detail))return;
+        // Пока открыто окно или едет машина, новости копятся. Показываем только две последние.
+        if(pending.length>2)pending.splice(1,1);
+        pending.push({title,detail,ms:ms<5000?Math.min(ms,3000):ms});
         if(pending.length===1)update();
     };
 })();

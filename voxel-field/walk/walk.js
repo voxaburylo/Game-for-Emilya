@@ -522,7 +522,7 @@ async function mapWalk(world,earth,poses) {
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-4,z=36,target=null;
     const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;return target;};
-    const fishing=fishingTrip(world,earth,()=>({x,z}),walkTo,undefined,()=>garden.showPage('tools'));
+    const fishing=fishingTrip(world,earth,()=>({x,z}),walkTo,undefined,()=>garden.showPage('angling'));
     const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay,null,null,()=>target);
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
@@ -1819,7 +1819,7 @@ ${bedLight('terrainPoint.y')}
     const motionState=residentMotion();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();hint.hidden=true;
-    },person.react,()=>garden.showPage('tools'));
+    },person.react,()=>garden.showPage('angling'));
     function barkRadius(p,angle){
         const slot=treeSlots.get(p.x+','+p.z);
         if(!slot)return;

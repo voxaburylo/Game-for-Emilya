@@ -58,3 +58,11 @@ test('За открытой панелью и в фоне время награ�
     a.advance(500);
     assert.equal(a.title(),null);
 });
+
+test('Накопившиеся новости не идут цепочкой: повторы отброшены, остаются две последние',()=>{
+    const a=app(),seen=[];
+    a.notice('1','',1000);
+    for(const t of ['2','2','3','4','5'])a.notice(t,'',1000);
+    for(let i=0;i<8;i++){if(a.title()&&a.title()!==seen.at(-1))seen.push(a.title());a.advance(600);}
+    assert.deepEqual(seen,['1','4','5']);
+});
