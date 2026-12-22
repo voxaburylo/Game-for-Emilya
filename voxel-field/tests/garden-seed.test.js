@@ -105,3 +105,22 @@ test('После сбора малины остаётся тот же куст �
     assert.equal(next.family.harvest.raspberry,1);
     assert.equal(next.waterWait(bed),0);
 });
+
+test('Узимку грядка відпочиває, а стиглий урожай можна зібрати та продати один раз',()=>{
+    const g=garden(),e=g.e;
+    assert.ok(e.openHole(x,z));assert.ok(e.sowSeed(x,z,'carrot'));e.closeHole();
+    assert.ok(e.water(x,z));g.tick(1000000);
+    ctx.WorldWeather={winter:true};
+    try{
+        const w=g.reload(),b=w.bedAt(x,z);
+        assert.equal(w.growth(b),1);assert.ok(b.watered);
+        assert.equal(w.canDig(),false);assert.equal(w.tend(x,z,'feed'),false);
+        assert.equal(w.graze(x,z),null);assert.equal(w.water(x,z),false);
+        assert.ok(w.harvest(x,z));
+        const r=g.reload();assert.equal(r.family.harvest.carrot,1);assert.ok(r.bedAt(x,z).hard);
+        assert.equal(r.harvest(x,z),false);const balance=r.family.coins;
+        assert.ok(r.useFood('carrot','sell','mark'));
+        const after=g.reload();assert.ok(after.family.coins>balance);assert.equal(after.family.harvest.carrot,0);
+        assert.equal(after.useFood('carrot','sell','mark'),false);
+    }finally{delete ctx.WorldWeather;}
+});

@@ -2448,7 +2448,8 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
     const lockers=createLockers({plan:cityPlan,jobs:oddJobs,height:ground,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
-    const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    const services=createServices(THREE,scene,{city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
             busy:()=>garden.enabled||garden.building||tractor.driving||ride.riding||acts.acting||fishing.cast||social.open,
@@ -2617,14 +2618,7 @@ ${bedLight('terrainPoint.y')}
     const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,collision,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
     wildlife.setPantry(id=>earth.quantity(id));
     // Косули приходят к грядкам без забора (wildlife.js): только с подросшим урожаем.
-    wildlife.setGarden({
-        beds(){
-            const out=[];
-            for(const b of earth.beds.values())if(b.crop&&!b.dead&&b.covered&&earth.growth(b)>=.4&&!farm.fenced(b.x,b.z))out.push({x:b.x,z:b.z,crop:b.crop});
-            return out;
-        },
-        eat:b=>earth.graze(b.x,b.z)
-    });
+    wildlife.setGarden(farmGarden(earth,farm));
     const canvas=renderer.domElement;
     function fieldPoint(e){
         const r=canvas.getBoundingClientRect();
