@@ -17,15 +17,15 @@ async function fixture(stage,base,options={}){
     const state={home:{room:'riverside',x:6,z:10},kids:{[id]:{stage,base,traits:['active']}}};
     const handlers={};
     const client={
-        channel:()=>({subscribe:noop,send:noop,presenceState:()=>({[host]:[{room:'riverside'}]}),
+        channel:()=>({subscribe:noop,send:options.send||noop,presenceState:()=>({[host]:[{room:'riverside'}]}),
             on:(type,{event},cb)=>{handlers[event]=cb;}}),
-        rpc:async()=>({}),
+        rpc:options.rpc||(async()=>({data:1})),
         from:table=>({select:()=>({data:table==='family_members'?members:[],in:()=>({data:[]}),
             eq:()=>({maybeSingle:()=>({data:{id:1,kids:state}})})})})
     };
     const scene=new THREE.Scene(),steps=[];
     let actor,loading,pose,root,reset=0;
-    const c=vm.createContext({window:{},URLSearchParams,location:{search:''},setInterval:noop,
+    const c=vm.createContext({window:{},walkFeedback:noop,URLSearchParams,location:{search:''},setInterval:noop,
         addEventListener:noop,dispatchEvent:noop,CustomEvent:class{},
         document:{createElement:element,head:element(),body:element()},
         loadForestActor:(...args)=>loading=context.loadForestActor(...args).then(a=>{
@@ -41,7 +41,7 @@ async function fixture(stage,base,options={}){
         }
     });
     vm.runInContext('Math.random=()=>.5',c);
-    vm.runInContext(familySource,c);
+    vm.runInContext(familySource.replace('const api={','const api={makeKid,save,get raw(){return data},get dirty(){return dirty},'),c);
     const family=c.createFamily(THREE,scene,{floor,client,me,player:()=>options.parent||{x:40,z:40},collision:options.collision});
     await new Promise(resolve=>setImmediate(resolve));
     // Дорогою до школи дитину за руку не водять, тому поруч із батьками вона просто вдома.
@@ -53,7 +53,7 @@ async function fixture(stage,base,options={}){
     assert.ok(holder);
     const run=(frames,dt=1/30)=>{for(let i=0;i<frames;i++)family.update(dt);};
     const remote=(x,z,lying)=>handlers.m({payload:{from:host,t:'pos',kids:[{id,x,z,lying,anim:'walk',yaw:0}]}});
-    return {family,actor,holder,root,steps,run,remote,sync:handlers.sync,get pose(){return pose;},get reset(){return reset;}};
+    return {c,handlers,family,actor,holder,root,steps,run,remote,sync:handlers.sync,get pose(){return pose;},get reset(){return reset;}};
 }
 
 // Sample actual shoe vertices before the holder leaves the origin. The slope
@@ -211,4 +211,97 @@ test('A child approaches the free hand, turns with the parent and steps in front
     assert.ok(Math.abs(pos.z-parent.z)<.09&&Math.abs(pos.x-parent.x+.38)<.09);
     g.family.kidHome(id);
     assert.equal(g.family.companion(),null);
+});
+
+test('Розворот за руку веде дитину навколо дорослого',async()=>{
+    const parent={x:6,z:10,yaw:0};
+    const g=await fixture('child','lina',{parent});
+    g.run(1);g.family.socialTargets()[0].act('walk');g.run(75);
+    parent.yaw=Math.PI;
+    let gap=Infinity;
+    for(let i=0;i<100;i++){
+        g.run(1);const p=g.holder.position;
+        gap=Math.min(gap,Math.hypot(p.x-parent.x,p.z-parent.z));
+    }
+    assert.ok(gap>.43,'gap '+gap);
+    assert.ok(g.holder.position.x<5.55);
+});
+
+test('Зачинений прохід не переносить дитину крізь стіну, після відкриття шлях відновлюється',async()=>{
+    let locked=true;
+    const collision={add:noop,free:()=>true,route:(a,b,x,z)=>[{x,z}],move:(a,b,x,z)=>({x,z:locked?Math.min(z,11):z})};
+    const g=await fixture('child','mark',{collision});
+    g.family.sendKid(id,{x:6,z:20,label:"school"});
+    g.run(210);
+    assert.ok(g.holder.position.z<=11,g.holder.position.z);
+    locked=false;g.run(250);
+    assert.ok(g.family.kids()[0].inside);
+});
+
+const flush=()=>new Promise(resolve=>setImmediate(resolve));
+test('Two parents: feed, walk, one owner of the trip and shared school record',async()=>{
+    const parent={x:6,z:10};
+    const peer=await fixture('child','mark',{parent});
+    peer.sync();
+    const lead=await fixture('child','mark',{parent,send:({payload})=>{
+        if(payload.t==='state')peer.handlers.m({payload:{...payload,from:host}});
+    }});
+    vm.runInContext('Math.random=()=>.123456789',lead.c);
+    const kid=lead.family.makeKid({sex:'f',stage:'child',name:'Оля',adopted:true,ready:{base:'lina',trait:'active'}});
+    const act=act=>lead.handlers.m({payload:{t:'act',from:host,kid:kid.id,act}});
+    act('feed');assert.equal(kid.needs.food,100);
+    const before=kid.skills.nature;act('walk');assert.ok(kid.skills.nature>before);
+    assert.equal(peer.family.sendKid(id,{x:7,z:15,label:'school'}),false);
+    const r={state:'class',stamp:4,grades:[{s:'math',g:5},{s:'bad',g:9}]};
+    assert.equal(peer.family.saveSchool(id,r),false);
+    assert.equal(lead.family.saveSchool(id,r),true);
+    assert.equal(peer.family.raw.kids[id].school.grades.length,1);
+    assert.equal(lead.family.saveSchool(id,{...r,stamp:2}),false);
+});
+test('Family saves serialize and retry a rejected revision',async()=>{
+    const jobs=[];
+    const {family:f}=await fixture('child','mark',{parent:{x:6,z:10},rpc:name=>name==='save_family_kids'?new Promise(resolve=>jobs.push(resolve)):Promise.resolve({})});
+    f.saveSchool(id,{stamp:1,state:'going'});await flush();
+    f.saveSchool(id,{stamp:2,state:'class'});await flush();
+    assert.equal(jobs.length,1);
+    jobs[0]({data:1});await flush();assert.equal(jobs.length,2);
+    jobs[1]({data:-1});await flush();assert.equal(f.dirty,true);
+    const pending=f.save();await flush();jobs[2]({data:2});await pending;
+    assert.equal(f.dirty,false);assert.equal(f.raw.kids[id].school.state,'class');
+});
+
+test('Legacy appearance uses child face, original hair and retries a failed model',async()=>{
+    const g=await fixture('child','mark',{parent:{x:6,z:10}});
+    const {c,family,run}=g;
+    vm.runInContext(fs.readFileSync(require.resolve('../walk/family-kids.js'),'utf8'),c);
+    c.PersonLook={BASES:{lina:1.65},clean:o=>o};
+    const requests=[];
+    c.loadForestActor=(...args)=>{requests.push(args);return requests.length===1?Promise.reject(Error('offline')):new Promise(()=>{});};
+    family.raw.kids[id].base='lina';
+    run(1);await flush();run(2);
+    assert.equal(requests.length,1);
+    assert.ok(requests[0][3].shape.face_long<0);
+    assert.equal(requests[0][3].hairStyle,-1);
+    vm.runInContext('Date.now=()=>'+(Date.now()+6000),c);
+    run(1);assert.equal(requests.length,2);
+});
+
+test('Actual collision grid: school and home around a wall at 10 Hz',async()=>{
+    const collision=vm.runInNewContext(fs.readFileSync(require.resolve('../walk/collision.js'),'utf8')+';createCollision()');
+    collision.add((x0,z0,x1,z1,out)=>out.push({x:6,z:15,hw:1.6,hd:.12,rot:0}));
+    const g=await fixture('child','mark',{collision});
+    const travel=done=>{
+        for(let i=0;i<250&&!done();i++){
+            g.run(1,.1);
+            const {x,z}=g.holder.position;
+            assert.ok(Math.abs(z-15)>.12||Math.abs(x-6)>1.6);
+        }
+        assert.ok(done());
+    };
+    assert.ok(g.family.sendKid(id,{x:6,z:20,label:'school'}));
+    travel(()=>g.family.kids()[0].inside);
+    assert.ok(g.family.kidHome(id));
+    travel(()=>!g.family.kids()[0].busy);
+    assert.ok(Math.abs(g.holder.position.z-10)<.36);
+    assert.equal(g.holder.visible,true);
 });

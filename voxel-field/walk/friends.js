@@ -15,7 +15,9 @@
 //    microphone button and «Положить трубку». Guests without an account cannot do any of this.
 function createFriends({client,me,people}){
     // Ник — имя, его не переводят (ui/uk.js: «Лиса» не должна стать «Лисиця»).
-    const safe=text=>{const n=String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Игрок';globalThis.ukKeep?.(n);return n;};
+    const safe=text=>{const n=String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Игрок';const shown=globalThis.Safety?.shown(n)||n;globalThis.ukKeep?.(shown);return shown;};
+    // Друзья и звонки включает взрослый (safety.js).
+    const allowed=()=>!globalThis.Safety||globalThis.Safety.allowed();
     const okId=v=>typeof v==='string'&&/^[0-9a-f-]{36}$/.test(v);
     const friends=new Map();    // uid -> {nick,topic,ch,online}
     const requests=new Map();   // uid -> nick: asked to be my friend
@@ -54,7 +56,7 @@ function createFriends({client,me,people}){
                         }
                         f.nick=nick;
                     }else if(r.requester===me)asked.set(other,nick);
-                    else{if(loaded&&!requests.has(other))askedToast(nick);requests.set(other,nick);}
+                    else{if(loaded&&allowed()&&!requests.has(other))askedToast(nick);requests.set(other,nick);}
                 }
                 for(const [id,f] of friends)if(!keep.has(id)){client.removeChannel(f.ch);friends.delete(id);if(call?.with===id)endCall('');}
                 for(const r of bl||[])blocked.set(r.blocked,names.get(r.blocked)||'Игрок');
@@ -92,13 +94,14 @@ function createFriends({client,me,people}){
         return data;
     }
     async function ask(id,nick){
-        if(!okId(id)||id===me)return;
+        if(!okId(id)||id===me||!allowed())return;
         asked.set(id,safe(nick));paint();
         const r=await rpc('send_friend_request',{target:id});
         if(r&&said[r])toast(said[r]);
         load();
     }
     async function askByNick(nick){
+        if(!allowed())return;
         const {data,error}=await client.rpc('find_player',{p_nick:nick});
         if(error){toast('Нет связи с сервером. Попробуй ещё раз.');return;}
         const p=data?.[0];
@@ -106,13 +109,20 @@ function createFriends({client,me,people}){
         if(friends.has(p.id)){toast(`${safe(p.nick)} уже твой друг`);return;}
         ask(p.id,p.nick);
     }
-    async function answerRequest(id,yes){requests.delete(id);paint();if(yes)globalThis.Skills?.addXp('social',15);await rpc('answer_friend_request',{other:id,yes});load();}
+    async function answerRequest(id,yes){if(yes&&!allowed())return;requests.delete(id);paint();if(yes)globalThis.Skills?.addXp('social',15);await rpc('answer_friend_request',{other:id,yes});load();}
     async function unfriend(id){if(call?.with===id)hangUp();await rpc('remove_friend',{other:id});load();}
     async function block(id,nick){
         if(call?.with===id)hangUp();
         const f=friends.get(id);if(f){client.removeChannel(f.ch);friends.delete(id);}
         requests.delete(id);asked.delete(id);blocked.set(id,safe(nick));paint();
         await rpc('block_player',{other:id});toast(`${safe(nick)} заблокирован`);load();
+    }
+    // Жалоба: причина из списка уходит на сервер, игрок сразу блокируется.
+    async function report(id,nick){
+        if(!okId(id)||!globalThis.Safety)return;
+        const sent=await globalThis.Safety.report(id,safe(nick));
+        if(sent===null)return;
+        block(id,nick);
     }
     async function unblock(id){blocked.delete(id);paint();await rpc('unblock_player',{other:id});load();}
     addEventListener('pagehide',()=>{if(call)hangUp();});
@@ -141,9 +151,11 @@ function createFriends({client,me,people}){
         return pc;
     }
     async function ring(id){
-        if(call||!friends.has(id))return;
+        if(call||!friends.has(id)||!allowed())return;
         document.getElementById('life-menu')?.removeAttribute('open');
         if(!friends.get(id).online){toast('Друг сейчас не в игре');return;}
+        if(globalThis.Safety&&!await globalThis.Safety.remind())return;
+        if(call||!friends.has(id))return;
         call={with:id,nick:friends.get(id).nick,state:'calling',pc:null,mic:null,pending:[]};
         paintCall();
         try{call.mic=await microphone();}catch{endCall('Нет доступа к микрофону. Разреши его в браузере.');return;}
@@ -153,6 +165,8 @@ function createFriends({client,me,people}){
         beep('out');
     }
     async function answer(){
+        if(!call||call.state!=='ringing')return;
+        if(globalThis.Safety&&!await globalThis.Safety.remind()){if(call?.state==='ringing')declineCall();return;}
         if(!call||call.state!=='ringing')return;
         stopBeep();call.state='connecting';paintCall();
         try{call.mic=await microphone();}catch{toFriend(call.with,{t:'decline'});endCall('Нет доступа к микрофону. Разреши его в браузере.');return;}
@@ -173,6 +187,7 @@ function createFriends({client,me,people}){
     }
     async function voiceMail(m){
         if(m.t==='call'){
+            if(!allowed()){toFriend(m.from,{t:'decline'});return;}
             if(call){toFriend(m.from,{t:'busy'});return;}
             call={with:m.from,nick:friends.get(m.from).nick,state:'ringing',pc:null,mic:null,pending:[]};
             call.timer=setTimeout(()=>{if(call?.state==='ringing')endCall(`Пропущенный звонок от ${call.nick}`);},35000);
@@ -308,13 +323,14 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
     }
     let painted='';
     function paint(force){
-        const label='👥'+(requests.size||'');
+        const waiting=allowed()?requests.size:0;
+        const label='👥'+(waiting||'');
         if(openBtn.dataset.label!==label){
             openBtn.dataset.label=label;openBtn.replaceChildren(el('span',{className:'kid-emoji'},'👥'),el('span',{className:'word'},' Друзья'));openBtn.setAttribute('aria-label','Друзья');
-            if(requests.size)openBtn.append(el('b',{},String(requests.size)));
+            if(waiting)openBtn.append(el('b',{},String(waiting)));
         }
         if(!panel.open)return;
-        const sig=JSON.stringify([me,loaded,failed,[...openMore],[...requests],[...friends].map(([id,f])=>[id,f.nick,f.online]),people().map(p=>[p.uid,p.name]),[...asked.keys()],[...blocked.keys()],!!call,globalThis.Family?.sig]);
+        const sig=JSON.stringify([me,loaded,failed,[...openMore],[...requests],[...friends].map(([id,f])=>[id,f.nick,f.online]),people().map(p=>[p.uid,p.name]),[...asked.keys()],[...blocked.keys()],!!call,globalThis.Family?.sig,allowed()]);
         if(sig===painted&&force!==true)return;painted=sig;
         const close=btn('×',()=>panel.close());close.setAttribute('aria-label','Закрыть');
         const head=el('div',{className:'head'},el('h2',{},'Друзья'),close);
@@ -323,11 +339,17 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             panel.replaceChildren(head,el('p',{className:'note'},'🔑 → 👥 📞 Дружить и звонить можно только с аккаунтом.'),signIn);
             return;
         }
+        if(!allowed()){
+            // Пока взрослый не разрешил, друзей, заявок и звонков нет.
+            const grown=btn('🧑 Позвать взрослого',async()=>{if(await globalThis.Safety.askAdult()){await globalThis.Safety.remind(true);load();paint(true);}},'main','Взрослый включает друзей и звонки');
+            panel.replaceChildren(head,el('p',{className:'note'},'🔒 Друзей и звонки включает взрослый. Позови маму, папу или другого взрослого.'),grown,globalThis.Safety.links());
+            return;
+        }
         // 21.12 (T8): кнопки — значками (✓ ✕ 🚫 💔 🔓 📞), у каждого игрока — лицо его жителя.
-        const reqs=[...requests].map(([id,name])=>row(face(id,name),nickSpan(name),btn('✓',()=>answerRequest(id,true),'main','Принять'),btn('✕',()=>answerRequest(id,false),'','Нет'),btn('🚫',()=>block(id,name),'warn','Заблокировать')));
+        const reqs=[...requests].map(([id,name])=>row(face(id,name),nickSpan(name),btn('✓',()=>answerRequest(id,true),'main','Принять'),btn('✕',()=>answerRequest(id,false),'','Нет'),btn('🚫',()=>block(id,name),'warn','Заблокировать'),btn('⚠️',()=>report(id,name),'warn','Пожаловаться')));
         const fr=[...friends].sort((a,b)=>(b[1].online-a[1].online)||a[1].nick.localeCompare(b[1].nick)).map(([id,f])=>{
             const label=nickSpan(f.nick,el('i',{className:f.online?'on':''}));label.title=f.online?'В игре':'Не в игре';
-            const extra=()=>[btn('💔',()=>{openMore.delete(id);unfriend(id);},'','Удалить из друзей'),btn('🚫',()=>{openMore.delete(id);block(id,f.nick);},'warn','Заблокировать')];
+            const extra=()=>[btn('💔',()=>{openMore.delete(id);unfriend(id);},'','Удалить из друзей'),btn('🚫',()=>{openMore.delete(id);block(id,f.nick);},'warn','Заблокировать'),btn('⚠️',()=>{openMore.delete(id);report(id,f.nick);},'warn','Пожаловаться')];
             const more=btn('⋯',()=>{openMore.add(id);more.replaceWith(...extra());},'','Ещё');
             const callBtn=btn('📞',()=>{panel.close();ring(id);},'main','Позвонить');callBtn.disabled=!f.online||!!call;callBtn.dataset.act='call';
             return row(face(id,f.nick),label,callBtn,...(globalThis.Family?.friendButtons?.(id,f.nick)||[]),...(openMore.has(id)?extra():[more]));
@@ -339,7 +361,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             // Кто сам прислал заявку, уже стоит наверху в «Хотят дружить» — второй раз не показываем.
             if(p.uid&&(friends.has(p.uid)||blocked.has(p.uid)||asked.has(p.uid)||requests.has(p.uid)))continue;
             const name=safe(p.name);
-            near.push(okId(p.uid)?row(face(p.uid,name),nickSpan(name),btn('+',()=>ask(p.uid,name),'main plus','Дружить'),btn('🚫',()=>block(p.uid,name),'warn','Заблокировать'))
+            near.push(okId(p.uid)?row(face(p.uid,name),nickSpan(name),btn('+',()=>ask(p.uid,name),'main plus','Дружить'),btn('🚫',()=>block(p.uid,name),'warn','Заблокировать'),btn('⚠️',()=>report(p.uid,name),'warn','Пожаловаться'))
                 :row(face(null,name),nickSpan(name),el('em',{className:'empty',title:'Без аккаунта'},'👤✖')));
         }
         const byNick=el('form',{className:'by-nick'});
@@ -357,7 +379,8 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             ...(out.length?section('Ждут ответа',out,''):[]),
             ...section('Сейчас в игре',near,'Других игроков сейчас нет.'),
             ...(bl.length?section('Заблокированы',bl,''):[]),
-            el('p',{className:'note'},'🔒 Не говори свой адрес и телефон. Обижают — нажми 🚫.'));
+            el('p',{className:'note'},'🔒 Не говори свой адрес, школу и телефон. Обижают — нажми 🚫 или ⚠️ и расскажи взрослому.'),
+            ...(globalThis.Safety?[btn('🧑 Для взрослых: выключить друзей и звонки',async()=>{if(!await globalThis.Safety.askAdult())return;globalThis.Safety.revoke();if(call)hangUp();paint(true);},'','Взрослый выключает друзей и звонки'),globalThis.Safety.links()]:[]));
     }
     setInterval(()=>{if(panel.open)paint();},3000);
 

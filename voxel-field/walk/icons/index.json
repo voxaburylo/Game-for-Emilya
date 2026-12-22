@@ -1426,16 +1426,6 @@
    "name": "suv",
    "file": "icons/cars/suv.webp",
    "lum": 0.414
-  },
-  "canyon": {
-   "name": "canyon",
-   "file": "icons/cars/canyon.webp",
-   "lum": 0.449
-  },
-  "raptor": {
-   "name": "raptor",
-   "file": "icons/cars/raptor.webp",
-   "lum": 0.307
   }
  },
  "machines": {

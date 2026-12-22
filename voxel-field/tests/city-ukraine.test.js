@@ -6,7 +6,7 @@ test('Украинская улица: почта, поштоматы, оста�
     const {plan:P,field}=load();
     const ua=P.layout.items.filter(o=>o.id.startsWith('ua-'));
     for(const t of ['locker','busstop','kiosk','container','flagpole'])assert.ok(ua.some(o=>o.t===t),t);
-    assert.ok(P.buildings.some(b=>b.item.s==='post'),'Нова пошта');
+    assert.ok(P.buildings.some(b=>b.item.s==='post'&&b.name==='Пошта'),'Пошта');
     for(const o of ua){
         assert.ok(Math.abs(field.mapHeight(o.x,o.z)-P.level)<.05,o.t+' '+o.id);
         const here=P.liveAt(o.x,o.z,0);
