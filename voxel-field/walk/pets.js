@@ -769,6 +769,9 @@ ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</but
         list:()=>pets.map(p=>({id:p.id,name:p.name,kind:p.kind,x:p.x,z:p.z,sick:p.sick,lost:p.lost})),
         cure(id){const p=pets.find(q=>q.id===id);if(!p)return false;p.sick=false;p.bad=0;p.food=Math.max(p.food,60);p.energy=Math.max(p.energy,60);dirty=true;return true;},
         bringHome(id){const p=pets.find(q=>q.id===id);if(!p)return false;const s=homeSpot(p);p.lost=false;p.mode='home';p.x=s.x;p.z=s.z;p.path=null;p.goal=null;p.doing='look';p.until=0;dirty=true;return true;},
+        // Зоомагазин (biz-crew.js): лакомство питомцу и пакеты корма домой.
+        treat(id){const p=pets.find(q=>q.id===id);if(!p||p.lost)return false;p.food=clamp(p.food+45);p.love=clamp(p.love+5);p.heart=now()+3e3;dirty=true;return true;},
+        addFood(n){food+=n;dirty=true;save();},
         get food(){return food;},
     };
 

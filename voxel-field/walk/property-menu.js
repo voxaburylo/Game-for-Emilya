@@ -129,7 +129,8 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         body.append(tabs,grid);
         for(const key of keys){
             const s=catalog[key],p=book.read(key),net=p?p.sales-p.pay:0;
-            if(tab==='mine'?!p:tab==='business'?!s.team:s.team)continue;
+            const trade=s.team||s.kind==='shop';
+            if(tab==='mine'?!p:tab==='business'?!trade:trade)continue;
             if((s.model||s.addressId)&&!p&&!sites.apartment(key))continue;
             const tile=button(key,'prop-tile',()=>{id=key;go('asset');},
                 art(s.art),el('strong','',s.name),el('span',p?'prop-mine':'prop-price',p?(net?'В кассе '+coin(net):'Куплено'):coin(s.price)));
@@ -221,7 +222,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         const list=[];
         for(const key of keys){
             const p=book.read(key);
-            if(!p)continue;
+            if(!p||catalog[key].kind==='shop')continue;   // у улицы заведений кассы нет
             const s=catalog[key],c=p.current;
             if(c){sales+=c.sales;pay+=c.pay;}
             staff+=p.staff.length;cost+=PropertyBook.invested(s,p);
@@ -287,6 +288,12 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
             if(why)notify(why);else dismiss();
         },art('map_pin'),'Поехать'));
         body.append(location);
+        // Улица заведений: доход не капает, поэтому вместо кассы — что даёт своё заведение.
+        if(s.kind==='shop'){
+            body.append(hint(s.detail));
+            if(!p)purchase('buy',s.price,'Купить',()=>change('buy',null,'Куплено! Загляни внутрь: сегодня одна вещь бесплатно.'));
+            return;
+        }
         if(s.model||s.addressId){
             if(!target){
                 body.append(hint('Будинок зараз відсутній на карті.'));

@@ -1751,6 +1751,7 @@ ${bedLight('terrainPoint.y')}
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
     globalThis.ModelView?.attach(renderer,person);
+    globalThis.BizCrew?.meet(person);
     const resident=person.body;
     let snowUp=0;
     const poseShade=mobile?mobilePoseShade(THREE,person,sun):null;
