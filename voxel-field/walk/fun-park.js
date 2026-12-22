@@ -265,6 +265,7 @@ function createFunPark(kit){
         spin.add(p.mesh(showPaint),w.mesh(showWood),tentMesh=r.mesh(showRoof),s.mesh(steel));
     }
     const bulbGeo=mobile?new THREE.IcosahedronGeometry(.05,0):new THREE.SphereGeometry(.045,6,5),dummy=new THREE.Object3D();
+    if(mobile){const P=bulbGeo.attributes.position,N=bulbGeo.attributes.normal,n=new THREE.Vector3();for(let i=0;i<P.count;i++){n.fromBufferAttribute(P,i).normalize();N.setXYZ(i,n.x,n.y,n.z);}}   // гранёный шарик выглядит круглым
     function bulbSet(parent,sets){
         return sets.map((list,i)=>{
             const o=new THREE.InstancedMesh(bulbGeo,bulbs[i],Math.max(1,list.length));
@@ -526,7 +527,7 @@ function createFunPark(kit){
             dummy.scale.setScalar(1);o.castShadow=shadow;o.receiveShadow=true;o.computeBoundingSphere();G.add(o);
         });
     }
-    loadModel('city/fun/models.glb').then(scene=>{
+    loadModel('city/fun/models.glb?v=2').then(scene=>{
         if(gone)return;
         return ready(scene,()=>{
             const get=n=>{const o=scene.getObjectByName(n);return o.isMesh?o:o.children[0];};
@@ -954,8 +955,16 @@ function finishFunPark(kit,park){
         const a=acts();if(!a||run||a.busy)return;
         if((globalThis.walkEarth?.family?.coins??0)<treat){say('🪙 '+treat,'Не вистачає монет');return;}
         const l=local.cart,w=world(l.x,l.z);
+        treating=true;
         a.perform(winter?'drink':'eat',{label:names.cart,approach:{x:w.x,z:w.z},spot:{x:w.x,z:w.z,yaw:l.yaw+lotYaw+Math.PI,pose:'stand'},seconds:6,
             done(){if(globalThis.walkEarth?.pay?.(treat))globalThis.Mood?.happen?.('fun',1,'Смачно!');}});
+    }
+    // На плашке — то, что куплено, а не общее «Їсть» или «П'є воду».
+    let treating=false;
+    function nameTreat(){
+        if(!treating)return;
+        if(!acts()?.busy){treating=false;return;}
+        const label=document.querySelector('#act-status span');if(label&&label.textContent!==names.cart)label.textContent=names.cart;
     }
     let pinWait=0;
     function updatePins(dt,p){
@@ -1049,7 +1058,7 @@ function finishFunPark(kit,park){
     }
     function update(dt,p,{minute,night}={}){
         dt=Math.min(dt,.1);
-        release();move(dt);park.sway(S.time);lightsUp(dt,night);updatePeople(dt,p,minute);updatePins(dt,p);music(dt,p);updateGift(dt);
+        release();move(dt);park.sway(S.time);lightsUp(dt,night);updatePeople(dt,p,minute);updatePins(dt,p);nameTreat();music(dt,p);updateGift(dt);
         if(confetti){
             const c=confetti;c.t+=dt;
             c.bits.forEach((b,i)=>{b.vy-=5*dt;b.vx*=1-dt;b.vz*=1-dt;b.vy=Math.max(-1.3,b.vy);b.x+=b.vx*dt;b.y=Math.max(.05,b.y+b.vy*dt);b.z+=b.vz*dt;b.r+=dt*6;
