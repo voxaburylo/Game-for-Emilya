@@ -3327,6 +3327,7 @@ ${bedLight('terrainPoint.y')}
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p,!!guided||wayGuide.active);
         lockers.update(p,dt,tractor.driving||ride.riding||!!city.room||garden.building);
+        goalTrail?.setIndoors?.(!!city.room||!!city.homes?.active);
         if(wayGuide.active){
             wayGuide.update(p);
             // Камера один раз повернётся вдоль дороги: стрелки должны быть впереди.

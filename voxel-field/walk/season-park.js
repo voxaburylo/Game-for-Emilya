@@ -323,11 +323,15 @@ function seasonStars(day,count=8){
                 }
             }
         }else if(now==='spring'){
-            const mat=new THREE.MeshStandardMaterial({color:0x5c6a6e,roughness:.06,metalness:.25,transparent:true,opacity:.82,polygonOffset:true,polygonOffsetFactor:-2});
-            // Лужа: сверху видно дно, вдаль отражается небо.
-            mat.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>',`#include <opaque_fragment>
+            const mat=new THREE.MeshStandardMaterial({color:0x3f4636,roughness:.04,metalness:.2,transparent:true,opacity:.9,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+            // Лужа: сверху видно тёмное мокрое дно, вдаль отражается небо; край мягко уходит в траву,
+            // а не обрывается серым пятном (проверка 22.12: «плоские серые лужи»).
+            mat.onBeforeCompile=s=>{
+                s.vertexShader=s.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vPuddle;').replace('#include <begin_vertex>','#include <begin_vertex>\nvPuddle=position.xz;');
+                s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPuddle;').replace('#include <opaque_fragment>',`#include <opaque_fragment>
                 float glance=pow(1.-abs(dot(normalize(vViewPosition),normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz))),1.6);
-                gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.62,.78,.92)*clamp(dot(outgoingLight,vec3(3.2)),.15,1.),.25+.65*glance);`);};
+                gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.62,.78,.92)*clamp(dot(outgoingLight,vec3(3.2)),.15,1.),.18+.7*glance);
+                gl_FragColor.a*=smoothstep(1.18,.72,length(vPuddle));`);};
             for(const h of heaps){const s=new THREE.Shape();for(let i=0;i<20;i++){const a=i/20*6.2832,r=1+.16*Math.sin(a*3+h.u)+.1*Math.cos(a*5+h.v);s[i?'lineTo':'moveTo'](Math.cos(a)*r,Math.sin(a)*r);}
                 h.mesh=mesh(new THREE.ShapeGeometry(s).rotateX(-Math.PI/2),mat,h.u,.05,h.v);h.mesh.scale.setScalar(h.s);h.mesh.castShadow=false;}
         }else{
