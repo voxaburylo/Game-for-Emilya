@@ -96,3 +96,9 @@ body:has(#race-hud:not([hidden])) #hud-activity{top:calc(env(safe-area-inset-top
   #cup:has(.cup-cards) .cup-heading{margin:0 0 4px}
   #cup:has(.cup-cards) p{margin:4px 0}
 }
+/* Сбился с пути: большой знак разворота, без слов (22.12.2026). */
+#race-hud .rh-back{position:absolute;top:calc(100% + 14px);left:50%;width:92px;height:92px;margin-left:-46px;border-radius:50%;
+  background:#c8352b;border:5px solid #fff;box-sizing:border-box;box-shadow:0 6px 22px #0006;animation:rh-back .55s ease-in-out infinite alternate}
+#race-hud .rh-back svg{display:block;width:62px;height:62px;margin:10px}
+#race-hud .rh-back[hidden]{display:none}
+@keyframes rh-back{to{transform:scale(1.12)}}

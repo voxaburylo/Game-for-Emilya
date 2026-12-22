@@ -40,13 +40,17 @@ function raceSettle(state,target,dt,stiff=18){
 }
 // Скорость соперников на прямой, м/с. Менять темп гонки — только здесь.
 const raceBotSpeed={pad:8.2,dirt:10.6,asphalt:14.4};
-// Соперники едут по трём траекториям без жёстких контактов. Фиксированный шаг
-// независим от частоты кадров. На финише можно досчитать время отставших.
+// Соперники едут по трём траекториям. Фиксированный шаг независим от частоты кадров.
+// На финише можно досчитать время отставших. 22.12.2026 — не едут сквозь машины:
+//   bot.around=[{s,u,v}] — кто рядом (метры вдоль круга, смещение поперёк, скорость): объезжают
+//     медленного с той стороны, где больше места, а если места нет — тормозят за ним;
+//   bot.bump(dvx,dvz,spin) — толчок от движка физики (car-physics.js, rivals): теряют ход и сдвигаются;
+//   bot.ease — темп относительно игрока (raceEase), после финиша едут дальше круг остывания.
 function raceOpponent(t,i){
     const pad=t.kind==='pad',dirt=t.kind==='dirt',slot=i+1;
     const lane=(slot%2?-1:1)*(t.half||4)*.45;
     const bot={name:['Ліза','Данило','Софія'][i],id:'npc'+i,score:0,combo:0,
-        s:slot<2?-7:-14,v:0,angle:0,steer:0,step:0};
+        s:slot<2?-7:-14,v:0,angle:0,steer:0,step:0,u:pad?0:lane,offV:0,twist:0,twistV:0,ease:1,around:null,braking:false};
     // На арене медленный соперник едет по меньшей дуге. Одинаковая средняя
     // угловая скорость и разнос на треть круга исключают наезд на соседа.
     // Внешнюю полосу у стартового места оставляем игроку.
@@ -55,37 +59,97 @@ function raceOpponent(t,i){
     const phi=pad?(i+.5)*2*Math.PI/3:0;
     // Расчёт идёт шагами по 0,05 с, а экран рисует чаще. Показываем место между двумя
     // последними шагами, иначе машина две трети кадров стоит и потом прыгает.
-    let before={s:bot.s,angle:0,steer:0},part=1;
+    let before={s:bot.s,angle:0,steer:0,u:bot.u,twist:0},part=1;
     const mix=key=>before[key]+(bot[key]-before[key])*part;
     function pose(){
-        const s=mix('s'),angle=mix('angle'),steer=mix('steer');
+        const s=mix('s'),angle=mix('angle'),steer=mix('steer'),u=mix('u'),twist=mix('twist');
         if(pad){
-            const a=phi+s/radius;
-            return {x:t.x-radius*Math.cos(a),z:t.z+radius*Math.sin(a),yaw:a+angle,s,angle,steer};
+            const a=phi+s/radius,r=radius+u;
+            return {x:t.x-r*Math.cos(a),z:t.z+r*Math.sin(a),yaw:a+angle+twist,dir:a,s,angle,steer};
         }
-        const f=raceSmooth(0,30,s);
-        const p=racePoint(t,s,lane*(1-f)+f*((i-1)*1.85+.52*Math.sin(s*.08+i)));
-        p.yaw+=angle;
+        const p=racePoint(t,s,u);
+        p.dir=p.yaw;
+        // Перестраивается — нос чуть смотрит туда, куда едет.
+        p.yaw+=angle+twist-Math.atan2(bot.offV*part,Math.max(6,bot.v))*.8;
         return Object.assign(p,{s,angle,steer});
     }
+    // Своя полоса: со старта плавно на гоночную линию.
+    function track(s){
+        const f=raceSmooth(0,30,s);
+        return lane*(1-f)+f*([-1.85,1.85,0][i]+.52*Math.sin(s*.08+i));
+    }
+    // Крайнее положение центра машины поперёк дороги: колёса остаются на покрытии.
+    const lim=pad?Math.min(radius-3.4,t.r-1.6-radius):(t.half||4)-1.15;
+    const base=()=>pad?0:track(bot.s);
+    // Где машина (x,z) относительно этого соперника: ds вперёд по кругу, u поперёк.
+    bot.locate=(x,z,near)=>{
+        if(pad){
+            const a=Math.atan2(z-t.z,-(x-t.x)),d=a-phi-bot.s/radius;
+            return {ds:Math.atan2(Math.sin(d),Math.cos(d))*radius,u:Math.hypot(x-t.x,z-t.z)-radius};
+        }
+        if(!near)return null;
+        const d=near.s-bot.s,L=t.length;
+        return {ds:d-Math.round(d/L)*L,u:near.offset};
+    };
+    // Объезд. Возвращает {to: куда ехать поперёк дороги, top: предел скорости, lo, hi: не ближе к соседям}.
+    function avoid(){
+        // В заносе машина стоит боком и занимает больше места.
+        const wide=2.35+1.6*Math.abs(Math.sin(bot.angle));
+        let to=base(),top=Infinity,lo=-lim,hi=lim;
+        for(const o of bot.around||[]){
+            const ds=o.ds-(bot.s-o.at),lat=o.u-bot.u||(i-1)*.01,same=Math.abs(lat)<wide-.25;
+            if(Math.abs(ds)<3.9||Math.abs(ds)<4.6&&!same){
+                // Бок о бок: не прижимаемся.
+                if(lat>0)hi=Math.min(hi,o.u-wide+.1);else lo=Math.max(lo,o.u+wide-.1);
+                if(same&&ds>0)top=Math.min(top,Math.max(0,o.v-1.5));
+            }else if(ds>0&&ds<6+bot.v*1.1&&o.v<bot.v+.8){
+                if(Math.abs(o.u-to)<wide){
+                    // Медленный впереди: обходим там, где больше места.
+                    const left=o.u-wide,right=o.u+wide,okL=left>=-lim,okR=right<=lim;
+                    if(okL||okR)to=okL&&(!okR||bot.u<=o.u)?left:right;
+                }
+                if(same&&ds<5+Math.max(0,bot.v-o.v)*1.3)top=Math.min(top,Math.max(0,o.v+(ds-5)*1.3));
+            }
+        }
+        if(lo>hi){to=(lo+hi)/2;top=Math.min(top,bot.v-1);lo=hi=to;}   // зажали с двух сторон — отстаём
+        return {to:Math.max(lo,Math.min(hi,to)),top:Math.max(0,top),lo,hi};
+    }
+    // Толчок другой машины: dvx,dvz — изменение скорости (м/с), spin — вращение (рад/с).
+    bot.bump=(dvx,dvz,spin=0)=>{
+        const yaw=pose().dir,x=Math.sin(yaw),z=Math.cos(yaw);
+        bot.v=Math.max(0,Math.min(18,bot.v+dvx*x+dvz*z));
+        bot.offV=Math.max(-5,Math.min(5,bot.offV-dvx*z+dvz*x));
+        bot.twistV=Math.max(-2.5,Math.min(2.5,bot.twistV+spin));
+    };
     if(pad)bot.s=before.s=0;
     const dt=.05;
+    // seconds=Infinity — досчитать время отставшего без показа: никого вокруг, темп обычный.
     function advance(seconds){
-        const exact=Math.min(12000,Math.min(seconds,t.time||600)/dt+1e-6),target=Math.floor(exact);
-        while(bot.step<target&&!bot.ms){
+        const live=Number.isFinite(seconds);
+        if(!live){bot.around=null;bot.ease=1;}
+        const exact=Math.min(seconds,t.time||(live?Infinity:600))/dt+1e-6,target=Math.floor(exact);
+        while(bot.step<target&&(!bot.ms||live)){
             const time=++bot.step*dt;
-            before={s:bot.s,angle:bot.angle,steer:bot.steer};
+            before={s:bot.s,angle:bot.angle,steer:bot.steer,u:bot.u,twist:bot.twist};
             let bend=1;
             if(!pad){
                 const a=racePoint(t,bot.s),b=racePoint(t,bot.s+10);
                 bend=Math.sin(b.yaw-a.yaw);
             }
             const top=raceBotSpeed[pad?'pad':dirt?'dirt':'asphalt'];
-            const speed=top*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend));
+            const way=avoid();
+            const speed=Math.min(way.top,top*bot.ease*(bot.ms?.62:1)*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend)));
+            bot.braking=speed<bot.v-.55;
+            bot.offV+=Math.max(-.4,Math.min(.4,((way.to-bot.u)*6-bot.offV*4.9)*dt));
+            if(bot.offV>0&&bot.u+bot.offV*.35>way.hi||bot.offV<0&&bot.u+bot.offV*.35<way.lo)bot.offV*=.55;
+            bot.u+=bot.offV*dt;
+            if(Math.abs(bot.u)>lim){bot.u=Math.sign(bot.u)*lim;if(bot.offV*bot.u>0)bot.offV*=-.2;}
+            bot.twistV+=(-bot.twist*22-bot.twistV*7)*dt;bot.twist+=bot.twistV*dt;
             bot.v+=Math.max(-7*dt,Math.min(4.4*dt,speed-bot.v));
             bot.s+=dt*bot.v;bot.steer=.48*bend;
             const slip=t.time&&Math.abs(bend)>.24?.42+.19*Math.sin(time*1.8+i)-i*.055:0;
             bot.angle+=(Math.sign(bend)*slip-bot.angle)*.24;
+            if(bot.ms)continue;
             if(t.time){
                 raceSlide(bot,dt,bot.v,Math.abs(bot.angle),true);
                 if(time>=t.time)bot.ms=t.time*1000;
@@ -93,50 +157,90 @@ function raceOpponent(t,i){
         }
         part=bot.step?Math.min(1,exact-target):1;
     }
-    return Object.assign(bot,{pose,advance});
+    return Object.assign(bot,{t,pose,advance});
 }
-function raceFleet(T,root,ground,shadows){
-    const cars=[];
-    let loading=false,active=null;
-    function show(bots,seconds){
-        active=bots;
-        if(!bots){for(const v of shadows)v.setScalar(0);for(const c of cars)c.mesh.visible=false;return;}
-        if(!cars.length&&!loading&&T.GLTFLoader){
-            loading=true;
-            const got=g=>{
-                for(const [i,paint] of [0x255dd2,0xf9ae1b,0x36836c].entries()){
-                    const c={mesh:g.scene.clone(true),model:'hatchback',hw:1.025,hd:1.915,
-                        netTune:{paint,num:12+i,wing:true,race:1}};
-                    c.mesh.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
-                    globalThis.carGarage?.dress(c);
-                    c.rig??=carRig(T,c);
-                    c.mesh.visible=false;root.add(c.mesh);cars.push(c);
-                }
-                if(active)show(active,0);
-            };
-            const url='city/cars/hatchback.glb';
-            if(T.GLTFLoader.shared)T.GLTFLoader.shared(url).then(got,()=>{loading=false;});
-            else new T.GLTFLoader().load(url,got,undefined,()=>{loading=false;});
+// Гонка держится рядом с игроком: далеко убежавший соперник чуть сбавляет, отставший чуть прибавляет.
+// lead — на сколько метров соперник впереди игрока. Не больше −14% и +5% скорости.
+const raceEase=lead=>1-.14*raceSmooth(12,70,lead)+.05*raceSmooth(12,70,-lead);
+// Машины соперников: на грунте — Нивы на грязевых шинах, на асфальте — хэтчбеки на сликах.
+const raceBotCars={
+    dirt:{model:'niva',hw:.86,hd:1.86,tunes:[{paint:0x255dd2,tyre:2,lift:1,bull:true},{paint:0xc8741a,tyre:2,lift:1,rack:true},{paint:0x36836c,tyre:1,lift:1}]
+        .map((t,i)=>({...t,num:12+i,hp:62}))},   // hp — чуть забрызганы грязью
+    asphalt:{model:'hatchback',hw:1.025,hd:1.915,tunes:[0x255dd2,0xf9ae1b,0x36836c].map((paint,i)=>({paint,num:12+i,wing:true,race:1}))}
+};
+// me — игрок: {x,z,v (вдоль дороги),near (raceNear),metres (путь от старта)}.
+function raceFleet(T,root,ground,shadows,puffs=null){
+    const sets={},solid=[];
+    let active=null,current=null,dark=false;
+    function garage(kind){
+        if(sets[kind])return sets[kind];
+        const spec=raceBotCars[kind],cars=sets[kind]=[];
+        if(!T.GLTFLoader)return cars;
+        const got=g=>{
+            for(const tune of spec.tunes){
+                const c={mesh:g.scene.clone(true),model:spec.model,hw:spec.hw,hd:spec.hd,netTune:{...tune}};
+                c.mesh.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
+                globalThis.carGarage?.dress(c);
+                c.rig??=carRig(T,c);
+                for(const l of c.rig.lamps||[])l.bulb.material.color.setHex(l.end<0?0xff1710:0xfff6d2);
+                c.mesh.visible=false;root.add(c.mesh);cars.push(c);
+            }
+            if(active)show(active,0);
+        };
+        const url='city/cars/'+spec.model+'.glb',miss=()=>{delete sets[kind];};
+        if(T.GLTFLoader.shared)T.GLTFLoader.shared(url).then(got,miss);
+        else new T.GLTFLoader().load(url,got,undefined,miss);
+        return cars;
+    }
+    function look(bots,me){
+        for(const bot of bots){
+            bot.around=[];
+            if(me){
+                const q=bot.locate(me.x,me.z,me.near);
+                if(q)bot.around.push({...q,v:me.v,at:bot.s});
+                if(!bot.t.time)bot.ease=raceEase(bot.s-me.metres);
+            }
+            for(const o of bots)if(o!==bot){
+                const p=o.pose(),q=bot.locate(p.x,p.z,{s:o.s,offset:o.u});
+                if(q)bot.around.push({...q,v:o.v,at:bot.s});
+            }
         }
+    }
+    function show(bots,seconds,me=null){
+        active=bots;solid.length=0;
+        const kind=bots?.[0].t.kind==='dirt'?'dirt':'asphalt',cars=bots?garage(kind):null;
+        if(current&&current!==cars)for(const c of current)c.mesh.visible=false;
+        current=cars;
+        if(!bots){for(const v of shadows)v.setScalar(0);return;}
+        if(me){look(bots,me);dark=!!me.lights;}
         for(const [i,bot] of bots.entries()){
             bot.advance(seconds);
+            const p=bot.pose(),x=Math.sin(p.yaw),z=Math.cos(p.yaw),spec=raceBotCars[kind];
+            const dx=Math.sin(p.dir),dz=Math.cos(p.dir);
+            const rival={key:bot.id,x:p.x,z:p.z,yaw:p.yaw,vx:dx*bot.v-dz*bot.offV,vz:dz*bot.v+dx*bot.offV,hw:spec.hw,hd:spec.hd,
+                mass:globalThis.carSpecs?.[spec.model]?.mass,bump:bot.bump};
+            solid.push(rival);
             const c=cars[i];if(!c)continue;
-            c.mesh.visible=!bot.ms;
-            if(bot.ms){shadows[i].setScalar(0);continue;}
-            const p=bot.pose(),x=Math.sin(p.yaw),z=Math.cos(p.yaw);
+            c.mesh.visible=true;
             shadows[i].set(p.x,p.z,z,x);
             const front=ground(p.x+x*1.22,p.z+z*1.22),back=ground(p.x-x*1.22,p.z-z*1.22);
             const left=ground(p.x-z*.76,p.z+x*.76),right=ground(p.x+z*.76,p.z-x*.76);
             // Новый заезд начинается с чистой подвески.
             if(c.bot!==bot||seconds<c.time){c.bot=bot;c.ride={};c.time=seconds;}
+            const dt=seconds-c.time;
             const ride=raceSettle(c.ride,{y:(front+back+left+right)*.25+.06,
-                pitch:Math.atan2(back-front,2.44),roll:Math.atan2(right-left,1.52)+p.steer*.065},seconds-c.time);
+                pitch:Math.atan2(back-front,2.44),roll:Math.atan2(right-left,1.52)+p.steer*.065},dt);
             c.time=seconds;
-            c.mesh.position.set(p.x,ride.y.x,p.z);
+            c.mesh.position.set(p.x,ride.y.x,p.z);rival.y=ride.y.x;
             c.mesh.rotation.set(ride.pitch.x,p.yaw,ride.roll.x,'YXZ');
             for(const w of c.rig.wheels)w.pivot.rotation.set(p.s/w.radius,w.front?p.steer-p.angle:0,0,'YXZ');
+            for(const l of c.rig.lamps||[])l.bulb.visible=dark||l.end<0&&(bot.braking||bot.v<.5);
+            const dirt=kind==='dirt';
+            puffs?.wheels(bot.id,{x:p.x,z:p.z,yaw:p.yaw,v:bot.v,hw:spec.hw,hd:spec.hd,dt,kind:dirt?'dust':'smoke',
+                power:dirt?Math.min(1,bot.v/11):bot.v>4?Math.max(0,Math.abs(p.angle)-.16)*2.2:0});
         }
     }
+    show.solid=solid;
     return show;
 }
 function raceStandings(r,ms){

@@ -22,7 +22,7 @@ function racePlaces(list){
     return [...list].sort((a,b)=>score(b)-score(a)||(a.id<b.id?-1:a.id>b.id?1:0)).map((r,i)=>({...r,place:i+1}));
 }
 
-function createRaceNet({client,room,id,name,car,feedCar,now=()=>Date.now(),ui=true}={}){
+function createRaceNet({client,room,id,name,car,feedCar,rivalCar=null,now=()=>Date.now(),ui=true}={}){
     let track=null,channel=null,state='idle',ready=false,racers=[],grid=[],startAt=0,endBy=0,lastSend=0,lastTune=0,mine={lap:0,gate:0,frac:0};
     let heat=null,sequence=0,entered=0,starting=0;
     const lobby=new Map(),progress=new Map(),readyIds=new Set();
@@ -226,6 +226,8 @@ function createRaceNet({client,room,id,name,car,feedCar,now=()=>Date.now(),ui=tr
         ready(on=true){if(state==='lobby')setReady(!!on);},   // то же, что кнопка-флаг
         leave:close,update,
         get starting(){return starting?Math.max(0,Math.ceil((starting-now())/1000)):0;},
+        // Машины живых соперников на трассе (для столкновений, car-physics.js).
+        get cars(){return state==='racing'?racers.filter(pid=>pid!==id&&!progress.get(pid)?.gone).map(pid=>rivalCar?.(pid)).filter(Boolean):[];},
         get racing(){return state==='racing'||state==='countdown';},
         get state(){return state;},get racers(){return [...racers];},get lobby(){return seats();},
         get myPlace(){return racePlaces([...progress.values()]).find(r=>r.id===id)?.place;},
