@@ -172,3 +172,28 @@ test('Страница рынка в альбоме: 12 редких вещей,
     s.M.buyItem('chess_set',100);s.M.buyItem('jug_01',25);
     assert.deepEqual(seen,['market:chess_set'],'обычный кувшин в альбом не идёт');
 });
+
+// 22.12: рынок снимал свою группу с участка раньше, чем city-parts.js успевал её освободить,
+// и каждый приход в центр оставлял в видеокарте около 10 МБ.
+test('Герой ушёл с рынка: все сетки и картинки рынка освобождаются',()=>{
+    const {ctx}=setup(),three=require('../walk/three.min.js');
+    const THREE={...three,TextureLoader:class{load(){return new three.Texture();}}};
+    // Рисование надписей на холсте и значки на экране здесь не важны.
+    const any=()=>new Proxy(function(){},{get:(t,k)=>k===Symbol.toPrimitive?()=>0:any(),set:()=>true,apply:()=>any()});
+    ctx.THREE=THREE;ctx.Image=class{};ctx.document={createElement:()=>any(),createElementNS:()=>any(),querySelector:()=>null,getElementById:()=>null,body:any(),head:any()};
+    for(const f of ['venue-goods','city-parts'])vm.runInContext(read(f+'.js'),ctx,{filename:f+'.js'});
+    vm.runInContext(`CityParts.add('market',kit=>createCityMarket(kit.THREE,kit));globalThis.makeParts=createCityParts;`,ctx);
+    const scene=new THREE.Scene(),lot={x:92,z:84,w:26,d:18,r:Math.PI};
+    const parts=ctx.makeParts(THREE,{scene,mobile:true,shared:new Set(),lots:{market:lot},ground:()=>0});
+    parts.update(1,{x:92,z:84});
+    const own=new Set();
+    scene.traverse(o=>{
+        if(o.geometry)own.add(o.geometry);
+        for(const m of [o.material].flat())if(m){own.add(m);for(const v of Object.values(m))if(v?.isTexture)own.add(v);}
+    });
+    assert.ok(own.size>20,'рынок построен: '+own.size);
+    const left=new Set(own);for(const x of own)x.addEventListener('dispose',()=>left.delete(x));
+    parts.update(1,{x:400,z:84});
+    assert.equal(scene.children.length,0);
+    assert.deepEqual([...left].map(x=>x.type||x.name||'картинка'),[]);
+});
