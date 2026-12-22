@@ -44,7 +44,8 @@ async function fixture(stage,base,options={}){
     vm.runInContext(familySource,c);
     const family=c.createFamily(THREE,scene,{floor,client,me,player:()=>options.parent||{x:40,z:40},collision:options.collision});
     await new Promise(resolve=>setImmediate(resolve));
-    if(stage!=='baby')assert.ok(family.sendKid(id,{x:6,z:20}));
+    // Дорогою до школи дитину за руку не водять, тому поруч із батьками вона просто вдома.
+    if(stage!=='baby'&&!options.parent)assert.ok(family.sendKid(id,{x:6,z:20}));
     if(options.parent)family.useSocialMenu();
     family.update(1/30);
     await loading;
