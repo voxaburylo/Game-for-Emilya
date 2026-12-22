@@ -26,6 +26,8 @@
         hint.hidden=true;
     }
     document.getElementById('pad')?.addEventListener('pointerdown',walked,{passive:true});
+    // Коснулся игры — подсказка своё сделала. Новая подсказка на это касание появится после него.
+    document.getElementById('scene')?.addEventListener?.('pointerdown',walked,{passive:true,capture:true});
     const moveKeys=new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
     addEventListener('keydown',e=>{
         if(!moveKeys.has(e.code)||e.target?.closest?.('input,textarea,select,[contenteditable]'))return;

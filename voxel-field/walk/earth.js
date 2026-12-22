@@ -2854,7 +2854,17 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function cancelPreview(){
         if(awaitingBuild||roomMove||roomRemoval||wallLine||selection)cancel();
     }
+    // Стройка и грядки есть только на своей долине. Вдали от неё режим не включаем вовсе:
+    // раньше поверх игры оставались ряды кнопок, а каждое касание повторяло одну и ту же подсказку.
+    function tooFar(){
+        if(!world.frontier)return false;
+        const p=position(),r=25;
+        return ![[0,0],[r,0],[-r,0],[0,r],[0,-r],[r,r],[r,-r],[-r,r],[-r,-r]].some(([dx,dz])=>world.frontier.home(p.x+dx,p.z+dz));
+    }
     function selectMode(value){
+        if(value!=='walk'&&value!=='axe'&&tooFar()){
+            selectMode('walk');message('Строить и сажать можно на своём участке.');return false;
+        }
         // У старой лейки не должно оставаться перехода к следующей грядке:
         // этот переход прервал бы уже начатую стройку.
         globalThis.objectActs?.cancelWater?.();
@@ -2864,7 +2874,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         targetHeight=null;brushControls.hidden=value!=='level-land';
         updateCornerButton();
         cancelArea.hidden=value==='walk'||tools.includes(value);
-        cancelArea.textContent=value==='level-land'?'Готово':value==='axe'?'Убрать топор':'Отменить выделение';
+        // Круглый значок ✕ внизу справа. Слова остаются в подписи для экранного диктора.
+        cancelArea.title=value==='level-land'?'Готово':value==='axe'?'Убрать топор':'Отменить выделение';
+        cancelArea.setAttribute('aria-label',cancelArea.title);
         design.setAttribute('aria-pressed',String(tools.includes(value)));
         menu.hidden=true;design.setAttribute('aria-expanded','false');
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
@@ -2878,8 +2890,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
     function updateCornerButton(){
-        // в стройке рамку тянут пальцем: кнопка словами «За углами» детям непонятна (R1)
-        cornerButton.hidden=tools.includes(mode)||mode==='walk'||mode==='level-land'||singleCell;
+        // Рамку тянут пальцем или касаются двух углов: и то и другое работает без кнопки словами,
+        // а на телефоне она стояла под кнопками камеры.
+        cornerButton.hidden=true;
         cornerButton.setAttribute('aria-pressed',String(byCorners));
     }
     cornerButton.onclick=()=>{
@@ -3045,7 +3058,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(id==='rod'){
             selectMode('walk');message('Коснись воды рядом с берегом, чтобы забросить удочку.');return;
         }
-        selectMode(id==='spade'?'dig':'axe');
+        if(selectMode(id==='spade'?'dig':'axe')===false)return;
         singleCell=id==='axe'||earth.level()<2;updateCornerButton();
         message(id==='axe'?'Коснись дерева, которое хочешь срубить.':singleCell?'Коснись клетки, которую нужно вскопать.':'Коснись клетки или протяни до противоположного угла.');
     }
@@ -3166,7 +3179,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(action==='level-land'){selectMode(action);return;}
         if(seed){
             if(globalThis.WorldWeather?.winter)return;
-            selectMode(seed);singleCell=earth.level()<3;updateCornerButton();
+            if(selectMode(seed)===false)return;
+            singleCell=earth.level()<3;updateCornerButton();
             message(singleCell?'Коснись пустой грядки для посева.':'Коснись пустой грядки или выдели участок для посева.');
         }
     };
@@ -3902,7 +3916,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(tool==='dig'&&!earth.family.tools.spade)return;
         const required=tool==='dig'?2:gardenCrops[tool]?3:1;
         if(earth.level()<required){message('Доступно с уровня '+required+'.');return;}
-        selectMode(tool);byCorners=true;updateCornerButton();
+        if(selectMode(tool)===false)return;
+        byCorners=true;updateCornerButton();
         areaFocus=at?{x:Math.round(at.x),z:Math.round(at.z)}:null;
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }

@@ -45,13 +45,25 @@ test('меню, свёрнутая вкладка и чтение с клави�
         time=end;
     }
     vm.runInNewContext(source,ctx);
-    advance(1000);menu=true;advance(12000);
+    advance(500);menu=true;advance(12000);
     assert.equal(hint.hidden,false,'меню открыто');
     menu=false;document.hidden=true;advance(12000);
     document.hidden=false;visible=false;advance(12000);
     visible=true;focused=true;advance(12000);
-    focused=false;advance(3000);
+    focused=false;advance(1500);
     assert.equal(hint.hidden,false,'ещё есть время дочитать');
     advance(1000);assert.equal(hint.hidden,true);
     assert.equal(task,null);
+});
+
+test('опытному игроку уроки не показываются, обычные сообщения — показываются, нажатие убирает',()=>{
+    let check,click;
+    const hint={hidden:false,textContent:'Протяни палец по участку.',addEventListener:(t,fn)=>{if(t==='click')click=fn;}};
+    const ctx={document:{getElementById:id=>id==='hint'?hint:id==='level'?{textContent:'Рів. 35'}:null,querySelector:()=>null,body:{classList:{contains:()=>false}}},
+        localStorage:{getItem:()=>null,setItem(){}},MutationObserver:class{constructor(fn){check=fn;}observe(){}},setTimeout:()=>0,clearTimeout(){}};
+    vm.runInNewContext(source,ctx);
+    assert.equal(hint.hidden,true,'урок');
+    hint.textContent='Не хватает монет.';hint.hidden=false;check();
+    assert.equal(hint.hidden,false);
+    click();assert.equal(hint.hidden,true);
 });

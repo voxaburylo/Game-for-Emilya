@@ -956,13 +956,14 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
  border:3px solid #fff;background:#d8892b;box-shadow:0 6px 18px #0005;display:grid;place-items:center;padding:0;animation:garage-pulse 1.6s infinite}
 #garage-key svg{width:44px;height:44px}
 @keyframes garage-pulse{50%{transform:scale(1.08)}}
-#garage-hp{position:fixed;z-index:90;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 150px);display:flex;gap:6px;align-items:center;
+#garage-hp{position:fixed;z-index:90;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 64px);display:flex;gap:6px;align-items:center;
  background:#14271ddb;border-radius:14px;padding:6px 9px;pointer-events:none}
 #garage-hp svg{width:24px;height:24px}#garage-hp i{display:block;width:84px;height:12px;border-radius:7px;background:#ffffff33;overflow:hidden}
 #garage-hp b{display:block;height:100%;border-radius:7px;transition:width .4s,background .4s}
 #garage-ui{position:fixed;z-index:95;left:50%;transform:translateX(-50%);bottom:0;width:min(100vw,760px);box-sizing:border-box;background:#fbfaf5f7;
  border-radius:22px 22px 0 0;box-shadow:0 -8px 28px #0004;padding:10px 12px max(12px,env(safe-area-inset-bottom));font:700 15px system-ui;color:#24302a}
 #garage-ui[hidden],#garage-key[hidden],#garage-hp[hidden]{display:none}
+body:has(#race-hud:not([hidden])) #garage-hp{top:calc(max(10px,env(safe-area-inset-top)) + 134px)}
 #garage-ui .gu-springs{display:flex;gap:6px;flex-basis:100%;max-width:368px}
 #garage-ui .gu-springs button{flex:1;min-height:52px;padding:3px;border-radius:12px;background:white;border:2px solid #dfe3d6;font-size:14px;display:grid;place-items:center}
 #garage-ui .gu-springs button svg{width:42px;height:42px}
@@ -1278,7 +1279,7 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         const here=seated&&Math.abs(c.v)<.4&&inGarage(c);
         dash.querySelector('#garage-key').hidden=open||!here;
         const bar=dash.querySelector('#garage-hp');
-        bar.hidden=!seated||open||!!c.farm;
+        bar.hidden=!seated||open||!!c.farm||r.hp>=60;   // машина цела — полоска не занимает экран
         const fill=bar.querySelector('b');fill.style.width=r.hp+'%';fill.style.background=hpColor(r.hp);
         if(open&&(!here&&!working))show(false);
         if(!seated){current=null;dash.querySelector('#garage-key').hidden=true;bar.hidden=true;if(open)show(false);}
