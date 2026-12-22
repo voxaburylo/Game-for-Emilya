@@ -14,7 +14,7 @@ const earth=ctx.forestEarth(world,{district:true}),tracks=vm.runInContext('raceT
 let clock=0;
 const canvas=new Proxy({},{get:(o,k)=>o[k]||(()=>{})});
 const hud={children:[{},{},{},{}],style:{},querySelector(){return this;},getContext:()=>canvas};
-Object.assign(ctx,{performance:{now:()=>clock},document:{body:{append(){}},createElement:()=>hud},addEventListener(){}});
+Object.assign(ctx,{performance:{now:()=>clock},document:{body:{append(){}},createElement:()=>hud},addEventListener(){},dispatchEvent(){},CustomEvent:class{}});
 const ground=(x,z)=>field.height(x,z);
 async function run(id,hz){
     const before=earth.family.coins,scene=new T.Scene();

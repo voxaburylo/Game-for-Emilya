@@ -942,7 +942,9 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         return null;
     }
     function inGarage(c){
-        for(const o of garageItems())if(garageTools.has(o.id)&&o.obj?.visible&&Math.hypot(c.x-o.x,c.z-o.z)<5.5)return true;
+        // Общий бокс автодрома — только на самом подъёмнике: иначе ключ мелькал бы на трассе рядом.
+        if(liftUnder(c))return true;
+        for(const o of garageItems())if(!o.public&&garageTools.has(o.id)&&o.obj?.visible&&Math.hypot(c.x-o.x,c.z-o.z)<5.5)return true;
         for(const w of earth.walls.values())if(w.gate&&Math.hypot(c.x-(w.x+.5),c.z-w.z)<7)return true;
         return false;
     }
