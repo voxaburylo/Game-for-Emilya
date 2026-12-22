@@ -431,7 +431,7 @@ const CultureHouse=(()=>{
             const kids=people.filter(w=>w.role==='player'&&w.actor).map(w=>({x:w.x,z:w.z,moving:(time+w.seed)%6<1.4}));
             live.room?.balls.update(dt,[hero,...kids]);
             // Мелодия дня: один раз, как вошёл, потом изредка.
-            if(inHall&&!CultureGames.open&&(tune-=dt)<=0){tune=38;p.show.tune.forEach((f,i)=>GameAudio?.burst(f,f*.997,.42,.028,{type:'triangle',delay:i*.3,attack:.012}));}
+            if(inHall&&!CultureGames.open&&globalThis.GameAudio?.music!==false&&(tune-=dt)<=0){tune=38;p.show.tune.forEach((f,i)=>GameAudio?.burst(f,f*.997,.42,.028,{type:'triangle',delay:i*.3,attack:.012}));}
             const busy=CultureGames.open||!inHall||!!waiting||globalThis.objectActs?.acting;
             const done=CultureGames.load().done;
             for(const q of pins){

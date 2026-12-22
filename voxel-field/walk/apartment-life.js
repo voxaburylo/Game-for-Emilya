@@ -204,7 +204,8 @@ function createApartmentLife({earth,sites,book:property,travel,blocked,openAsset
         const r=active(),t=book.task();
         if(!r?.hall||t?.kind!=='cat'||t.have||t.floor!==r.floor||A.neighbours[t.who].block!==r.plan.block.id)return;
         const C=cat={here:true,x:-1.35,z:.7};
-        new T.GLTFLoader().loadAsync('models/pet-cat.glb').then(g=>{
+        // Кот соседа пушистый, как на его значке (models/shop-pets/kitten.glb), а не сфинкс игрока.
+        new T.GLTFLoader().loadAsync('models/shop-pets/kitten.glb').then(g=>{
             if(cat!==C||active()!==r)return;
             const o=g.scene;C.mixer=new T.AnimationMixer(o);
             const clip=g.animations.find(c=>/sit/i.test(c.name))||g.animations.find(c=>/idle/i.test(c.name))||g.animations[0];
