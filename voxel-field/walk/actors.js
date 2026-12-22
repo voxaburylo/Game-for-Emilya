@@ -69,7 +69,16 @@ const ResidentMotions=(()=>{
         return clip;
     }
     // Для верхних клипов делаем ещё и сидячий вариант «Sit»+имя: ноги и таз из Sit_Chair_Idle.
-    async function clips(idle,sit){
+    // У жителей с одним телом исходные движения общие, значит, и эти наборы общие.
+    const sets=new WeakMap();
+    function clips(idle,sit){
+        if(!idle)return build(idle,sit);
+        if(!sets.has(idle)){
+            const set=build(idle,sit);sets.set(idle,set);set.catch(()=>sets.delete(idle));
+        }
+        return sets.get(idle);
+    }
+    async function build(idle,sit){
         const list=await load(),out=[];
         const make=(c,base,name)=>{
             const clip=fitGesture(c).clone();
@@ -191,7 +200,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     const detail=type==='resident'&&typeof ResidentLOD!=='undefined'&&ResidentLOD.load(alternate?'elina-rumi':model);
     if(!girl&&!elina&&type==='resident'&&look&&look.base===model&&typeof Person!=='undefined'){
         try{
-            person=await Person.create(model);await PersonLook.apply(person,look);
+            person=await Person.create(model,look,{only:[...Object.keys(look.shape||{}),...shapes]});await PersonLook.apply(person,look);
             person.holder.scale.setScalar(1);person.root.traverse(o=>{if(o.isMesh)o.castShadow=true;});
             scene=person.root;animations=[...person.clips.values()];height*=PersonLook.ratio(look);
         }catch(e){console.warn('look',e);person=null;}

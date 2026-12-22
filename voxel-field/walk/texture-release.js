@@ -96,25 +96,25 @@
     }
     // Where to take the packed picture from if it is ever needed again.
     let address='';
-    const making=new WeakMap();
     function source(buffer,url){
         if(url&&!/^(blob|data):/.test(url))return ()=>fetch(url).then(r=>{if(!r.ok)throw new Error('ktx2 '+r.status);return r.arrayBuffer();});
         const blob=new Blob([buffer]);
         return ()=>blob.arrayBuffer();
     }
+    const unpacking=new WeakMap();
     // Same as the loader's own load(), but the address reaches _createTexture.
     THREE.KTX2Loader.prototype.load=function(url,onLoad,onProgress,onError){
         const file=new THREE.FileLoader(this.manager);
         file.setPath(this.path);file.setCrossOrigin(this.crossOrigin);
         file.setResponseType('arraybuffer');file.setWithCredentials(this.withCredentials);
         file.load(url,buffer=>{
-            // Two requests for one file at once get the same buffer, and the first one hands it
-            // to a worker: the second must wait for that texture instead of sending it again.
-            let made=making.get(buffer);
+            // Two requests for one file at the same time get the same buffer, and it can
+            // be handed to a worker only once.
+            let made=unpacking.get(buffer);
             if(!made){
                 address=(this.path||'')+url;
                 try{made=this._createTexture(buffer);}finally{address='';}
-                making.set(buffer,made);
+                unpacking.set(buffer,made);
             }
             made.then(texture=>onLoad?onLoad(texture):null).catch(onError);
         },onProgress,onError);
@@ -173,6 +173,14 @@
         const image=texture.image;
         if(image&&image.data){stats.shapes+=image.data.byteLength;image.data=null;}
     }
-    THREE.TextureRelease={watch,sample,shrink,grow,small:g=>!!g.small,is:g=>!!(g&&g.packed),
+    // Before showing a picture that nobody has shown for a while: its levels are back.
+    async function ready(texture){
+        const g=groups.get(texture.mipmaps&&texture.mipmaps[0]);
+        if(!g)return;
+        if(g.small)return grow(g);          // far-memory.js left only its small levels
+        if(!g.freed)return;
+        restore(g);await g.restoring;
+    }
+    THREE.TextureRelease={watch,ready,sample,shrink,grow,small:g=>!!g.small,is:g=>!!(g&&g.packed),
         group:t=>groups.get(t.mipmaps&&t.mipmaps[0]),onSmallUpload:null,stats:()=>({...stats})};
 })();

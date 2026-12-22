@@ -11,10 +11,11 @@ context.Assets={need:async path=>path};
 context.document.createElement=()=>({getContext:()=>({
     drawImage(){},getImageData:()=>({data:[142,100,85,255]})
 })});
-const Person=vm.runInContext(fs.readFileSync(require.resolve('../walk/person.js'),'utf8')+'\nPerson',context);
+const fresh=()=>vm.runInContext('(()=>{'+fs.readFileSync(require.resolve('../walk/person.js'),'utf8')+'\nreturn Person;})()',context);
 
 for(const mobile of [true,false]){
     test((mobile?'Телефон':'ПК')+' — новый житель не меняет картинку уже загруженного героя',async()=>{
+        const Person=fresh();
         context.mobileGraphics=()=>mobile;
         const source=new T.Source(picture),load=T.GLTFLoader.prototype.loadAsync;
         const maps=new Set();
