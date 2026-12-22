@@ -9,14 +9,14 @@
 const clinicPrice=10;          // приём у врача
 const clinicKeepCoins=30;      // последние 30 ₵ не трогаем (правило экономики)
 const ailments={
-    cold:{label:'Насморк',emoji:'🤧',say:'Апчхи! Кажется, я простудился.',
-        doctor:'Доктор послушал, как ты дышишь, и дал тёплый чай с мёдом и витамины.',tip:'Совет врача: одевайся по погоде и мой руки после улицы.'},
-    tired:{label:'Усталость',emoji:'🥱',say:'Что-то я совсем устал…',
-        doctor:'Доктор посмотрел и сказал: ничего страшного, просто нужен отдых. Ты посидел в тихой комнате и выпил воды.',tip:'Совет врача: ложись спать вовремя и делай перерывы.'},
-    scrape:{label:'Ссадина',emoji:'🩹',say:'Ой! Споткнулся и поцарапал коленку.',
-        doctor:'Медсестра аккуратно промыла царапину и наклеила пластырь. Уже не больно!',tip:'Совет врача: в лесу смотри под ноги и ходи по тропинкам.'},
-    bite:{label:'Укус крокодила',emoji:'🐊',say:'Ай! Меня укусил крокодил! Нужен врач.',
-        doctor:'Доктор промыл укус, наложил повязку и сделал укол. Скоро заживёт!',tip:'Совет врача: не заходи в воду, где плавает крокодил.'},
+    cold:{label:'Нежить',emoji:'🤧',say:'Апчхи! Схоже, у мене нежить.',
+        doctor:'Лікар послухав, як ти дихаєш, і дав теплого чаю. Тобі вже краще!',tip:'Одягайся за погодою та мий руки після прогулянки.'},
+    tired:{label:'Втома',emoji:'🥱',say:'Час відпочити.',
+        doctor:'Ти відпочив у тихій кімнаті та попив води.',tip:'Лягай спати вчасно й роби перерви під час гри.'},
+    scrape:{label:'Подряпина',emoji:'🩹',say:'Треба подбати про коліно.',
+        doctor:'Медсестра промила подряпину й наклеїла пластир.',tip:'У лісі дивись під ноги й ходи стежками.'},
+    bite:{label:'Потрібна допомога',emoji:'🩹',say:'Поклич дорослого й лікаря.',
+        doctor:'Лікар обробив ранку й наклав пов’язку. Ти в безпеці.',tip:'Тримайся подалі від води, де є крокодил.'},
 };
 
 const Wellbeing=(()=>{
@@ -47,7 +47,11 @@ const Wellbeing=(()=>{
             return was;
         },
         checkup(){s.guard=s.play+25*60;save();},
-        tick(seconds){s.play+=seconds;if(Math.floor(s.play)%15===0)save();},
+        tick(seconds){
+            const before=Math.floor(s.play/15);
+            s.play+=seconds;
+            if(Math.floor(s.play/15)>before)save();
+        },
         roll(){if(s.play<s.nextRoll)return false;s.nextRoll=s.play+(8+Math.random()*7)*60;save();return true;},
         on(f){subs.add(f);return()=>subs.delete(f);},
         info:ailments,
@@ -151,10 +155,10 @@ function clinicVisits({services,city,earth,health,pets,shift,react,message,playe
             const a=ailments[v.kind];
             health.cure('doctor');
             title='Ты здоров!';
-            text=a.doctor+(amount?' Оплачено ₵ '+amount+'.':' Приём бесплатный.');
+            text=a.doctor+(amount?' Сплачено ₵ '+amount+'.':' Прийом безкоштовний.');
         }
         react?.('smile');
-        show(v,title,text,[['Спасибо!',cancel,true],['Выйти на улицу',()=>{cancel();move(v.room.plan.exit);}]]);
+        show(v,title,text,[['Спасибо!',cancel,true,'heart'],['Выйти на улицу',()=>{cancel();move(v.room.plan.exit);},false,'door']]);
     }
     function action(room,station='counter'){
         if(visit){cancel();return;}
@@ -234,7 +238,7 @@ function createClinic(services,{city,earth,message,react,player,move}){
 #health-badge{position:fixed;z-index:3;left:var(--inset-l,max(10px,env(safe-area-inset-left)));top:calc(var(--top,max(10px,env(safe-area-inset-top))) + 58px);
  display:flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:7px 13px 7px 9px;min-height:40px;background:#fff4d6;color:#5a3d12;
  font:800 14px var(--ui-font,system-ui);box-shadow:0 3px 12px #0002;animation:hb-pulse 2.4s ease-in-out infinite}
-#health-badge b{font-size:20px;line-height:1}
+#health-badge b{font-size:30px;line-height:1}
 @keyframes hb-pulse{50%{transform:scale(1.05)}}
 @media (max-width:700px){#health-badge{top:calc(var(--top,max(10px,env(safe-area-inset-top))) + 96px)}}
 #health-badge[hidden],body:has(#build-bar:not([hidden])) #health-badge,body.city-dev #health-badge{display:none}`;
@@ -242,25 +246,28 @@ function createClinic(services,{city,earth,message,react,player,move}){
     const badge=document.createElement('button');badge.type='button';badge.id='health-badge';badge.hidden=true;document.body.append(badge);
     function paint(){
         badge.hidden=!W.unwell;
-        if(W.unwell)badge.innerHTML=`<b>${W.emoji}</b>${W.label}`;
+        if(W.unwell){
+            badge.innerHTML=`<b aria-hidden="true">${W.emoji}</b>${W.label} · 🩺`;
+            badge.setAttribute('aria-label',W.label+'. Як отримати допомогу');
+        }
     }
     W.on(paint);paint();
     badge.onclick=()=>ask();
 
     function hospitals(){return (city.doors||[]).filter(d=>d.b.s==='hospital');}
     function ask(){
-        if(!W.unwell)return;
+        if(!W.unwell||services.panel)return;
         if(city.room?.plan.clinic){
             if(!visits.active)visits.action(city.room);
             return;
         }
         const A=ailments[W.state];
         services.show(A.emoji+' '+A.label,'Ничего страшного! Врачи помогут. Что сделаем?',[
-            ['🏥 Пойти в больницу',()=>{services.close();
-                message(hospitals().length?'Больница в городе: белое здание с красным крестом. Подойди к двери и нажми «Войти».':'В городе пока нет больницы. Вызови скорую через телефон.');},true],
-            ['🚑 Вызвать скорую (бесплатно)',()=>{services.close();callAmbulance();}],
-            ...(W.state==='tired'?[['😴 Отдохнуть дома',()=>{services.close();message('Иди домой и поспи — отдых лучше всего помогает от усталости. Можно и к врачу.');}]]:[]),
-            ['Позже',()=>services.close()],
+            ['До лікарні',()=>{services.close();
+                message(hospitals().length?'Больница в городе: белое здание с красным крестом. Подойди к двери и нажми «Войти».':'В городе пока нет больницы. Вызови скорую через телефон.');},true,'🏥'],
+            ['Швидка · 103',()=>{services.close();callAmbulance();},false,'ambulance'],
+            ...(W.state==='tired'?[['Відпочити вдома',()=>{services.close();message('Иди домой и поспи — отдых лучше всего помогает от усталости. Можно и к врачу.');},false,'sleep']]:[]),
+            ['Пізніше',()=>services.close(),false,'🕓'],
         ]);
     }
 
@@ -279,7 +286,7 @@ function createClinic(services,{city,earth,message,react,player,move}){
             const A=ailments[W.state];
             services.progress('🚑 Скорая приехала','Врач скорой помощи осматривает тебя…',2.5,()=>{
                 W.cure('ambulance');react?.('smile');
-                services.show('🚑 Готово!',A.doctor.replace('Доктор','Врач скорой'),[['Спасибо, доктор! 👋',()=>{services.close();done();},true]],`<p class="svc-tip">${A.tip}</p>`);
+                services.show('💚 Тобі краще!',A.doctor,[['Спасибо, доктор! 👋',()=>{services.close();done();},true]],`<p class="svc-tip">${A.tip}</p>`);
             });
         });
     }
@@ -296,13 +303,14 @@ function createClinic(services,{city,earth,message,react,player,move}){
 
     // ---------- work: a shift as the doctor's helper (3 patients, ₵ 36) ----------
 
+    // Зображення і дія завжди перемішуються разом.
     const patients=[
-        ['У Ани насморк и она чихает. Что ей дать?',['Тёплый чай с мёдом','Мороженое','Пластырь'],'Тёплое питьё помогает при простуде.'],
-        ['Мальчик упал с велосипеда и поцарапал коленку.',['Промыть и наклеить пластырь','Намазать вареньем','Ничего не делать'],'Ранку промывают и закрывают пластырем.'],
-        ['Дедушка очень устал после огорода.',['Отдохнуть и попить воды','Бегать по лестнице','Пить газировку'],'Усталость лечат отдыхом и водой.'],
-        ['Котёнок чихает и плохо ест.',['Показать ветеринару','Дать конфету','Искупать в холодной воде'],'Зверей лечит ветеринар.'],
-        ['Девочка обожглась о горячую кружку, чуть-чуть покраснело.',['Подержать под прохладной водой','Помазать маслом','Подуть и забыть'],'Небольшой ожог охлаждают прохладной водой.'],
-        ['Тётя не может уснуть, болит голова от шума.',['Тихая комната и отдых','Громкая музыка','Ещё кофе'],'Голове нужен покой и тишина.'],
+        ['🤧 У Ані нежить. Що їй дати?', [['Теплий чай','🍵'],['Морозиво','🍦'],['Пластир','🩹']], '🍵 Тепле пиття допомагає при застуді.'],
+        ['🚲 Хлопчик подряпав коліно.', [['Промити й наклеїти пластир','🩹'],['Змастити варенням','🍓'],['Нічого не робити','🤷']], '🩹 Ранку промивають і закривають пластирем.'],
+        ['🥱 Дідусь утомився на городі.', [['Відпочити та попити води','water'],['Побігати','🏃'],['Випити газованого','🥤']], '💧 Відпочинок і вода допомагають від утоми.'],
+        ['🐈 Кошеня чхає і мало їсть.', [['До ветеринара','🩺'],['Дати цукерку','🍬'],['Скупати','🛁']], '🐾 Тварин лікує ветеринар.'],
+        ['♨️ Дівчинка обпекла руку об гарячу чашку.', [['Під прохолодну воду','🚰'],['Змастити олією','🧈'],['Подмухати','💨']], '🚰 Поклич дорослого. Опік охолоджують прохолодною проточною водою.'],
+        ['😴 Через шум важко заснути.', [['Спокій і відпочинок','sleep'],['Гучна музика','music'],['Ще кави','☕']], '💤 Для сну потрібна тиша.'],
     ];
     function shift(finish=()=>services.close()){
         const order=[...patients].sort(()=>Math.random()-.5).slice(0,3);let i=0,good=0,paid=false;
@@ -321,11 +329,11 @@ function createClinic(services,{city,earth,message,react,player,move}){
             }
             const patient=i,[q,opts,why]=order[i];const right=opts[0];
             const shuffled=[...opts].sort(()=>Math.random()-.5);
-            services.show(`👩‍⚕️ Пациент ${i+1} из ${order.length}`,q,shuffled.map(o=>[o,()=>{
+            services.show(`🩺 ${i+1} / ${order.length}`,q,shuffled.map(o=>[o[0],()=>{
                 if(patient!==i)return;
-                i++;if(o===right){good++;services.show('✅ Правильно!',why,[['Следующий пациент',next,true]]);}
-                else services.show('🙂 Почти!','Доктор мягко поправляет: «'+right+'». '+why,[['Понятно, дальше',next,true]]);
-            }]));
+                i++;if(o===right){good++;services.show('✅ Правильно!',why,[['Далі',next,true,'➡️']]);}
+                else services.show('🙂 Почти!',why,[['Далі',next,true,'➡️']]);
+            },false,o[1]]));
         };
         next();
     }
@@ -443,7 +451,7 @@ function createClinic(services,{city,earth,message,react,player,move}){
         if(W.unwell&&!city.room?.plan.clinic){
             const now=performance.now()/1000;
             if(now-lastSay>(lastSay?75:2)){lastSay=now;
-                message(ailments[W.state].say+(now-lastHint>200?' Нажми на значок '+W.emoji+' слева вверху.':''));if(now-lastHint>200)lastHint=now;
+                message(ailments[W.state].say+(now-lastHint>200?' Натисни на портрет героя, потім на '+W.emoji+'.':''));if(now-lastHint>200)lastHint=now;
                 react?.('sad');
             }
         }

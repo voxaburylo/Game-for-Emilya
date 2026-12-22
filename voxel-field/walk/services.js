@@ -7,9 +7,9 @@
 // останавливаются в нескольких метрах от героя и ездят только по вызову).
 
 const serviceKinds={
-    ambulance:{label:'Скорая',came:'приехала',phone:'103',emoji:'🚑',station:'hospital',body:0xf4f4f0,stripe:'#d8342b',light:[0x2f7bff,0xff3b30],text:'СКОРАЯ',cab:'van'},
-    police:{label:'Полиция',came:'приехала',phone:'102',emoji:'🚓',station:'police',body:0xf2f3f5,stripe:'#1f4e8c',light:[0x2f7bff,0x2f7bff],text:'ПОЛИЦИЯ',cab:'car'},
-    fire:{label:'Пожарные',came:'приехали',phone:'101',emoji:'🚒',station:'fire',body:0xb3261e,stripe:'#f2efe8',light:[0x2f7bff,0xff3b30],text:'ПОЖАРНАЯ',cab:'truck'},
+    ambulance:{label:'Швидка',came:'приїхала',phone:'103',emoji:'🚑',station:'hospital',body:0xf4f4f0,stripe:'#d8342b',light:[0x2f7bff,0xff3b30],text:'ШВИДКА',cab:'van'},
+    police:{label:'Поліція',came:'приїхала',phone:'102',emoji:'🚓',station:'police',body:0xf2f3f5,stripe:'#1f4e8c',light:[0x2f7bff,0x2f7bff],text:'ПОЛІЦІЯ',cab:'car'},
+    fire:{label:'Пожежники',came:'приїхали',phone:'101',emoji:'🚒',station:'fire',body:0xb3261e,stripe:'#f2efe8',light:[0x2f7bff,0xff3b30],text:'ПОЖЕЖНА',cab:'truck'},
 };
 
 // ---------- окно внутри здания службы картинками (пожарная часть, полиция, больница) ----------
@@ -152,11 +152,11 @@ function serviceRoadGraph(){
     const put=(x,z,y)=>{const i=nodes.length;nodes.push({x,z,y});links.push([]);const k=Math.floor(x/C)+','+Math.floor(z/C);(cell.get(k)||cell.set(k,[]).get(k)).push(i);return i;};
     const join=(a,b)=>{const d=Math.hypot(nodes[a].x-nodes[b].x,nodes[a].z-nodes[b].z);links[a].push([b,d]);links[b].push([a,d]);};
     const lines=[...cityPlan.roads.map(r=>r.samples),...(cityPlan.live?.roads||[]).filter(r=>r.kind!=='path').map(r=>r.samples)];
-    const firsts=[];
+
     for(const s of lines){
         let prev=-1;
-        for(const p of s){const i=put(p.x,p.z,p.bridge?p.y:null);if(prev>=0)join(prev,i);else firsts.push(i);prev=i;}
-        if(prev>=0)firsts.push(prev);
+        for(const p of s){const i=put(p.x,p.z,p.bridge?p.y:null);if(prev>=0)join(prev,i);prev=i;}
+
     }
     // Roads that meet or cross: link samples closer than 3 m (different roads only matter, extra links are harmless).
     for(const [k,list] of cell){
@@ -170,21 +170,29 @@ function serviceRoadGraph(){
         for(let i=0;i<nodes.length;i++){const d=Math.hypot(nodes[i].x-x,nodes[i].z-z);if(d<bd){bd=d;best=i;}}
         return {i:best,d:bd};
     }
-    function route(a,b){
+    function route(a,b,stop){
         const dist=new Float64Array(nodes.length).fill(Infinity),from=new Int32Array(nodes.length).fill(-1),done=new Uint8Array(nodes.length);
         dist[a]=0;const open=[a];
         while(open.length){
             let bi=0;for(let k=1;k<open.length;k++)if(dist[open[k]]<dist[open[bi]])bi=k;
-            const i=open.splice(bi,1)[0];if(done[i])continue;done[i]=1;if(i===b)break;
+            const i=open.splice(bi,1)[0];if(done[i])continue;done[i]=1;if(i===b&&(!stop||stop(nodes[i])))break;
             for(const [j,d] of links[i])if(dist[i]+d<dist[j]){dist[j]=dist[i]+d;from[j]=i;open.push(j);}
         }
-        if(!Number.isFinite(dist[b]))return null;
+        // На відокремленій дорозі обираємо найближчу до виклику точку своєї мережі.
+        if(!Number.isFinite(dist[b])||stop&&!stop(nodes[b])){
+            const target=nodes[b];let best=Infinity;b=-1;
+            for(let i=0;i<nodes.length;i++)if(done[i]){
+                const d=Math.hypot(nodes[i].x-target.x,nodes[i].z-target.z);
+                if(d<best&&(!stop||stop(nodes[i]))){best=d;b=i;}
+            }
+            if(b<0)return null;
+        }
         const out=[];for(let i=b;i>=0;i=from[i])out.push(nodes[i]);return out.reverse();
     }
     return {nodes,nearest,route};
 }
 
-function createServices(THREE,scene,{city,earth,ground,message,react}){
+function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,message,react}){
     const listeners={arrive:{},call:{}};
     let graph=null,graphRev=-1;
     const roadGraph=()=>{const rev=cityPlan?.revision??0;if(!graph||graphRev!==rev){graph=serviceRoadGraph();graphRev=rev;}return graph;};
@@ -199,25 +207,22 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
         if(d)return {x:d.x+d.ox*4.5,z:d.z+d.oz*4.5,door:d};
         const S=cityPlan.street;return {x:S.x1,z:S.z,door:null};
     }
-    function line(a,b,out){
-        const n=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)));
-        for(let k=1;k<=n;k++)out.push({x:a.x+(b.x-a.x)*k/n,z:a.z+(b.z-a.z)*k/n,y:null});
-    }
-    function plan(from,to){
-        const G=roadGraph(),out=[{x:from.x,z:from.z,y:null}];
-        if(G&&G.nodes.length){
-            const a=G.nearest(from.x,from.z),b=G.nearest(to.x,to.z);
-            // Only use the roads when they really help (the hero may stand right next to the station).
-            const direct=Math.hypot(to.x-from.x,to.z-from.z);
-            if(a.i>=0&&b.i>=0&&a.d+b.d<direct){
-                const r=G.route(a.i,b.i);
-                if(r){line(out[out.length-1],r[0],out);out.push(...r.map(n=>({...n})));}
-            }
-        }
-        line(out[out.length-1],to,out);
-        // Distances along the way.
-        let s=0;out[0].s=0;for(let i=1;i<out.length;i++){s+=Math.hypot(out[i].x-out[i-1].x,out[i].z-out[i-1].z);out[i].s=s;}
-        return out;
+    function plan(from,to,stop){
+        const G=roadGraph();
+        if(!G?.nodes.length)return null;
+        const a=G.nearest(from.x,from.z),b=G.nearest(to.x,to.z);
+        const clear=q=>q.y==null&&Math.hypot(q.x-to.x,q.z-to.z)>=stop;
+        const road=G.route(a.i,b.i,clear);
+        if(!road)return null;
+        // Далі працівник іде пішки. Не змінюємо вузли спільного графа.
+        // Для виклику посеред вулиці зупиняємося з боку під’їзду.
+        const near=road.findIndex(q=>Math.hypot(q.x-to.x,q.z-to.z)<stop);
+        if(near>0&&clear(road[near-1]))road.length=near;
+        let s=0;
+        return road.map((p,i)=>{
+            if(i)s+=Math.hypot(p.x-road[i-1].x,p.z-road[i-1].z);
+            return {...p,s};
+        });
     }
     function heightAt(q){
         if(q.y!=null)return q.y;
@@ -231,37 +236,38 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
         return {x:a.x+(b.x-a.x)*t,z:a.z+(b.z-a.z)*t,y:heightAt(a)+(heightAt(b)-heightAt(a))*t};
     }
 
-    // Call a service to where the hero stands. onArrive(done) runs when the car stops; call done() to send it home.
-    // Люди выходят из машины и помогают (services-crew.js).
-    const crew=typeof createServiceCrew==='function'?createServiceCrew(THREE,scene,{heightAt:q=>heightAt(q)}):null;
-    // Машина, которая уже приехала и стоит без окна (окно закрыли, герой ушёл),
-    // не должна навсегда занимать вызов: отправляем её домой.
-    function stale(T){return T.phase==='stay'&&!dlg.open&&T.t>2;}
+    const crew=typeof createServiceCrew==='function'?createServiceCrew(THREE,scene,{
+        heightAt:q=>floor?floor(q.x,q.z):heightAt(q),collision,wet
+    }):null;
     function sendBack(T){
-        if(trip!==T||T.phase==='back')return;
+        if(trip!==T||T.leaving)return;
         crew?.leave();T.leaving=true;
     }
+    function retire(T){
+        scene.remove(T.v.group);
+        // Колеса ділять матеріали, боковини — геометрію. Вони належать тільки цій машині.
+        const resources=new Set();
+        T.v.group.traverse(o=>{
+            if(o.geometry)resources.add(o.geometry);
+            if(o.material)resources.add(o.material);
+            if(o.material?.map)resources.add(o.material.map);
+        });
+        resources.forEach(resource=>resource.dispose());
+        trip=null;
+    }
     function call(kind,p,onArrive,target){
-        if(trip&&stale(trip)){
-            const T=trip;scene.remove(T.v.group);T.v.group.traverse(o=>{o.geometry?.dispose?.();});trip=null;crew?.leave();
-        }
-        if(trip){message(serviceKinds[trip.kind].emoji+' Машина уже в пути. Подожди немного.');return false;}
-        crew?.load(kind);
-        // Пожарные едут к огню, остальные — к герою.
+        if(trip){message(serviceKinds[trip.kind].emoji+' Виклик уже прийнято. Зачекай трішки.');return false;}
         const dest=target||p,home=homeSpot(kind,dest);
-        // Stop a few metres short of the hero, never on top of them.
-        const dx=home.x-dest.x,dz=home.z-dest.z,d=Math.hypot(dx,dz)||1,stop=Math.min(target?6:5,d*.5);
-        let path=plan(home,{x:dest.x+dx/d*stop,z:dest.z+dz/d*stop});
-        // Cut the last metres short when the road passes close to the hero.
-        const near=path.findIndex(q=>Math.hypot(q.x-dest.x,q.z-dest.z)<(target?6.5:5.5));
-        if(near>0&&near<path.length-1)path=path.slice(0,near+1);
+        const path=plan(home,dest,kind==='fire'?6:5);
+        if(!path){message('Підійди ближче до дороги й зателефонуй ще раз.');return false;}
+        crew?.load(kind);
         const v=buildServiceVehicle(THREE,kind);scene.add(v.group);
         const total=path[path.length-1].s;
         // Arrive within ~6–25 seconds whatever the distance: children should not wait long.
         const speed=Math.max(11,total/22);
         trip={kind,v,path,s:0,speed,phase:'go',onArrive,t:0,home,hero:p,target:target||p};
         const K=serviceKinds[kind];
-        message(K.emoji+' '+K.label+' ('+K.phone+') '+(kind==='fire'?'уже едут':'уже едет')+' к тебе!');
+        message(K.emoji+' '+K.label+' ('+K.phone+') '+(kind==='fire'?'вже їдуть':'вже їде')+' до тебе!');
         place(0);siren.start(kind);
         return true;
     }
@@ -275,37 +281,52 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
         const g=T.v.group;
         if(Math.hypot(ahead.x-behind.x,ahead.z-behind.z)>.05){
             let dy=yaw-g.rotation.y;dy=Math.atan2(Math.sin(dy),Math.cos(dy));
-            g.rotation.y+=dt?dy*Math.min(1,dt*6):dy;
+            if(T.phase!=='stay')g.rotation.y+=dt?dy*Math.min(1,dt*6):dy;
         }
         g.position.set(a.x,a.y+.02,a.z);
-        g.rotation.x=-Math.atan2(ahead.y-behind.y,Math.hypot(ahead.x-behind.x,ahead.z-behind.z))*.8*dir;
+        g.rotation.x=-Math.atan2(ahead.y-behind.y,Math.hypot(ahead.x-behind.x,ahead.z-behind.z))*.8;
         for(const w of T.v.wheels)w.rotation.x+=(T.phase==='stay'?0:T.speed*dt/.45)*dir;
     }
     function update(dt){
         crew?.update(dt,trip?.hero);
         if(!trip)return;
         const T=trip;T.t+=dt;
-        const blink=Math.floor(T.t*5)%2;
-        T.v.lamps.forEach((l,i)=>{l.visible=(i===blink)||T.phase==='stay'&&Math.floor(T.t*2)%2===0;});
+        const blink=Math.floor(T.t*2)%2;
+        T.v.lamps.forEach((l,i)=>{l.visible=T.phase==='stay'||i===blink;});
         const total=T.path[T.path.length-1].s;
         if(T.phase==='go'){
             // Slow down for the last metres.
             const left=total-T.s,v=Math.min(T.speed,Math.max(2.2,left*1.4));
             T.s+=v*dt;
-            if(T.s>=total){T.s=total;T.phase='stay';T.t=0;siren.stop();message(serviceKinds[T.kind].emoji+' '+serviceKinds[T.kind].label+' '+serviceKinds[T.kind].came+'!');
-                const help=()=>{if(trip!==T||T.helped)return;T.helped=true;T.onArrive?.(()=>sendBack(T));};
-                T.waitCrew=!!crew;
-                if(crew)crew.arrive(T.kind,T.v.group,T.target).then(c=>{if(!c)help();});else help();}
+            if(T.s>=total){
+                T.s=total;T.phase='stay';T.t=0;place(dt);siren.stop();
+                message(serviceKinds[T.kind].emoji+' '+serviceKinds[T.kind].label+' '+serviceKinds[T.kind].came+'!');
+                T.fallback=!crew;
+                if(crew){
+                    T.loading=true;
+                    const current=()=>trip===T&&!T.leaving;
+                    crew.arrive(T.kind,T.v.group,T.target,current).then(c=>{
+                        if(current()){T.loading=false;T.fallback=!c;}
+                    }).catch(()=>{if(current())sendBack(T);});
+                }
+                return;
+            }
         }else if(T.phase==='stay'){
-            // Помогать начинают, когда человек из машины подошёл (или через 10 с).
-            if(T.waitCrew&&!T.helped&&(crew.ready||T.t>10))T.onArrive&&!T.helped&&(T.helped=true,T.onArrive(()=>sendBack(T)));
-            // Ушёл далеко или окно закрыли: машина не ждёт вечно.
-            const far=T.hero&&Math.hypot(T.hero.x-T.v.group.position.x,T.hero.z-T.v.group.position.z)>40;
-            if(T.helped&&!T.leaving&&(far||(!dlg.open&&T.t>40)))sendBack(T);
+            // Не замінюємо відкритий діалог і не лікуємо на відстані за таймером.
+            if((crew?.blocked||T.loading&&T.t>30)&&!T.leaving){
+                message('👣 Вийди на вільне місце та зателефонуй ще раз.');
+                sendBack(T);
+            }
+            if(!T.helped&&!T.leaving&&!dlg.open&&(T.fallback||crew?.ready)){
+                T.helped=true;T.t=0;
+                const done=()=>sendBack(T);
+                if(T.onArrive)T.onArrive(done);else done();
+            }
+            if(T.helped&&!dlg.open&&T.t>8)sendBack(T);
             if(T.leaving&&(crew?.away??true)){T.phase='back';T.t=0;T.s=total;}
         }else if(T.phase==='back'){
             T.s-=Math.min(T.speed,2+T.t*4)*dt;
-            if(T.s<=0){scene.remove(T.v.group);T.v.group.traverse(o=>{o.geometry?.dispose?.();});trip=null;return;}
+            if(T.s<=0){retire(T);return;}
         }
         place(dt);
     }
@@ -319,10 +340,10 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
             const bus=globalThis.GameAudio;
             if(!bus?.wake())return;
             const [lo,hi]=kind==='police'?[620,820]:kind==='fire'?[435,585]:[560,760];
-            const interval=kind==='police'?.38:.65;
+            const interval=kind==='police'?.58:.72;
             let up=true;
             const step=()=>{
-                bus.burst(up?lo:hi,up?hi:lo,interval*1.25,.059,{type:'triangle',attack:interval*.29});
+                bus.burst(up?lo:hi,up?hi:lo,interval*1.25,.027,{type:'triangle',attack:interval*.29});
                 up=!up;
             };
             step();timer=setInterval(step,interval*1000);timeout=setTimeout(stop,9000);
@@ -330,7 +351,7 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
         return {start,stop};
     })();
 
-    // ---------- the phone: «Экстренные службы» ----------
+    // ---------- the phone: «Екстрені служби» ----------
     const css=document.createElement('style');css.textContent=`
 #sos-phone{display:grid;gap:8px;margin:0 18px 12px}
 #sos-phone h3{margin:2px 0 0;font:800 15px var(--ui-font,system-ui)}
@@ -343,12 +364,17 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
 .svc-dlg h2{margin:0 0 8px;font-size:20px}.svc-dlg p{margin:0 0 12px;font-size:15px;line-height:1.4}
 .svc-dlg .svc-acts{display:grid;gap:8px}
 .svc-dlg button{border:0;border-radius:999px;padding:11px 18px;min-height:46px;background:var(--ui-paper-2,#f3efe2);color:var(--ui-ink,#22362b);font:800 15px var(--ui-font,system-ui)}
+.svc-picture{display:inline-grid;place-items:center;font-size:42px;line-height:1.2;vertical-align:middle}
+.svc-picture img{width:58px;height:58px;object-fit:contain}
+.svc-dlg .svc-acts.svc-tiles:has(.svc-picture){grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.svc-dlg .svc-tiles button:has(.svc-picture){min-height:116px;padding:8px 4px;font-size:14px;overflow-wrap:anywhere;border-radius:16px}
+.svc-dlg .svc-acts.svc-tiles:has(button:nth-child(4)){grid-template-columns:repeat(2,minmax(0,1fr))}
 .svc-dlg button.go{background:var(--ui-primary,#2f7a52);color:#fff}
 .svc-dlg .svc-tip{background:#fff4d6;border-radius:12px;padding:9px 11px;font-size:14px}
 .svc-bar{height:10px;border-radius:99px;background:#e6e1d2;overflow:hidden;margin:4px 0 12px}.svc-bar i{display:block;height:100%;width:0;background:var(--ui-primary,#2f7a52);transition:width .2s linear}`;
     document.head.append(css);
     const sos=document.createElement('section');sos.id='sos-phone';
-    sos.innerHTML=`<h3>Экстренные службы</h3><div class="sos-row">${Object.entries(serviceKinds).map(([k,K])=>`<button type="button" data-k="${k}"><b>${K.emoji}</b>${K.label}<small>${K.phone}</small></button>`).join('')}</div><p>Звони, если кому-то нужна помощь. Машина приедет к тебе.</p>`;
+    sos.innerHTML=`<h3>Екстрені служби</h3><div class="sos-row">${Object.entries(serviceKinds).map(([k,K])=>`<button type="button" data-k="${k}"><b>${K.emoji}</b>${K.label}<small>${K.phone}</small></button>`).join('')}</div><p>Потрібна допомога? Вибери машину й зачекай у безпечному місці.</p>`;
     const phone=document.getElementById('sale-phone');
     if(phone){const h=phone.querySelector('header');h?h.after(sos):phone.prepend(sos);const t=phone.querySelector('#phone-title');if(t)t.textContent='Телефон';}
     sos.onclick=e=>{
@@ -364,7 +390,18 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
     function show(title,text,actions=[],extra=''){
         dlg.innerHTML=`<h2>${title}</h2><p>${text}</p>${extra}<div class="svc-acts"></div>`;
         const box=dlg.querySelector('.svc-acts');
-        for(const [label,fn,go] of actions){const b=document.createElement('button');b.type='button';b.textContent=label;if(go)b.className='go';b.onclick=()=>fn(b);box.append(b);}
+        if(actions.length>1&&actions.every(a=>a[3]))box.className+=' svc-tiles';
+        for(const [label,fn,go,art] of actions){
+            const b=document.createElement('button');b.type='button';
+            if(art){
+                const icon=document.createElement('span');icon.className='svc-picture';icon.setAttribute('aria-hidden','true');
+                if(/^[a-z_]+$/.test(art)){
+                    const img=document.createElement('img');img.src='../ui/toys/'+art+'.webp';img.alt='';icon.append(img);
+                }else icon.textContent=art;
+                b.append(icon);
+            }
+            b.append(label);if(go)b.className='go';b.onclick=()=>fn(b);box.append(b);
+        }
         if(!dlg.open)dlg.showModal();
         return dlg;
     }
@@ -373,7 +410,12 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
     function progress(title,text,seconds,done){
         show(title,text,[],'<div class="svc-bar"><i></i></div>');
         const bar=dlg.querySelector('.svc-bar i'),t0=performance.now();
-        const tick=()=>{const k=Math.min(1,(performance.now()-t0)/(seconds*1000));bar.style.width=(k*100)+'%';if(k<1&&dlg.open)requestAnimationFrame(tick);else done();};
+        const tick=()=>{
+            if(!dlg.open||dlg.querySelector('.svc-bar i')!==bar)return;
+            const k=Math.min(1,(performance.now()-t0)/(seconds*1000));
+            bar.style.width=(k*100)+'%';
+            if(k<1)requestAnimationFrame(tick);else done();
+        };
         requestAnimationFrame(tick);
     }
 
