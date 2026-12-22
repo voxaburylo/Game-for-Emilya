@@ -2913,6 +2913,7 @@ ${bedLight('terrainPoint.y')}
         input.release();keys.clear();spaceHeld=false;
         sceneTouched.cancel();motionState.stop();
     }
+    if(typeof guardGhostTap==='function')guardGhostTap(canvas);   // ghost-tap.js: click того же касания не жмёт в новом окне
     for(const type of ['pointerup','pointercancel'])canvas.addEventListener(type,()=>{
         if(freeCam&&!cityDev.active&&Math.abs(pinchTwist)>.2)yawGoal=squareYaw(yaw);
         pinchTwist=0;
