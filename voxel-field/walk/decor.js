@@ -24,6 +24,7 @@ function createDecor(THREE,{earth,cottage,menu,closeCatalog,message}){
         const b=document.createElement('button');b.type='button';b.dataset.open='fl-'+g;b.innerHTML=`<img src="decor/thumb-${firstOf(decorFloors,g)}.jpg" alt=""><span>${t}</span>`;floors.append(b);
         page('fl-'+g,t,'floors',Object.entries(decorFloors).filter(([,v])=>v.group===g).map(([id,v])=>card(`data-tool="${decorFloorId(id)}"`,'decor/thumb-'+id+'.jpg',v.name)).join(''));
     }
+    globalThis.labelBuildTools?.({querySelectorAll:q=>[...menu.querySelectorAll('[data-page^="fl-"] '+q)]});
     const tintCard=document.createElement('button');tintCard.type='button';tintCard.dataset.decorFloor='1';
     const swatch='data:image/svg+xml,'+encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 56">${['#f3c1c8','#f1d77c','#bfe0cc','#b7d3ea','#c4b6df','#e8907c'].map((c,i)=>`<circle cx="${14+(i%3)*22}" cy="${16+Math.floor(i/3)*24}" r="10" fill="${c}" stroke="#fff" stroke-width="2"/>`).join('')}</svg>`);
     tintCard.innerHTML=`<img src="${swatch}" alt=""><span>Покрасить пол</span>`;
@@ -90,23 +91,39 @@ body:has(#build-bar:not([hidden])) #decor-bar{bottom:calc(max(8px,env(safe-area-
     }
     // Repainting is cheap: 1 ₵ per wall section or floor block, 2 ₵ for wallpaper and tiles.
     // Picking another colour right away for the same spot is free.
-    function apply(target,recolor){
-        if(!recolor){
-            const units=target.kind==='wall'?target.sides.length:target.cells.length;
-            const cost=units*(target.kind==='wall'&&decorWalls[target.cover]?.group!=='paint'?2:1);
-            if(!earth.pay(cost)){last=null;message('Нужно ₵ '+cost+', не хватает ₵ '+Math.max(0,cost-earth.family.coins)+'.');return;}
-            target.cost=cost;
-        }
-        if(target.kind==='wall'){
-            for(const [key,side] of target.sides){
-                const w=earth.walls.get(key);if(!w)continue;
-                w.cover={...(w.cover||{}),[side]:{id:target.cover,tint:tint==='#ffffff'?undefined:tint}};
+    // 22.12.2026: платим только за то, что меняется, и пишем в общую историю стройки:
+    // раньше «Отменить» после обоев сносил стены комнаты.
+    const shade=()=>tint==='#ffffff'?undefined:tint;
+    const look=(target,i)=>target.kind==='wall'?earth.walls.get(target.sides[i][0])?.cover?.[target.sides[i][1]]:earth.foundationAt(target.cells[i].x,target.cells[i].z)?.floorTint;
+    function lay(target,values){
+        values.forEach((value,i)=>{
+            if(target.kind==='wall'){
+                const [key,side]=target.sides[i],w=earth.walls.get(key);if(!w)return;
+                const cover={...(w.cover||{})};if(value)cover[side]=value;else delete cover[side];
+                if(Object.keys(cover).length)w.cover=cover;else delete w.cover;
+            }else{
+                const {x,z}=target.cells[i],c=earth.foundationAt(x,z);if(!c)return;
+                if(value)c.floorTint=value;else delete c.floorTint;
             }
-            cottage.refreshWalls();earth.save();
-        }else{
-            for(const c of target.cells){if(tint==='#ffffff')delete c.floorTint;else c.floorTint=tint;}
-            earth.touch();
-        }
+        });
+        if(target.kind==='wall')cottage.refreshWalls();
+    }
+    function apply(target,recolor){
+        const list=target.kind==='wall'?target.sides:target.cells,before=list.map((_,i)=>look(target,i));
+        const next=list.map(()=>target.kind==='wall'?{id:target.cover,tint:shade()}:shade());
+        const same=(a,b)=>a===b||!!a&&!!b&&a.id===b.id&&a.tint===b.tint;
+        if(!target.after)recolor=false;   // за это место ещё не платили
+        if(!recolor){
+            const units=next.filter((v,i)=>!same(v,before[i])).length;
+            if(!units){message('Здесь уже так.');return;}
+            const cost=units*(target.kind==='wall'&&decorWalls[target.cover]?.group!=='paint'?2:1);
+            if(!(earth.payBuild||earth.pay)(cost)){last=null;message(earth.buildShort?.(cost)?earth.buildReason(cost):'Нужно ₵ '+cost+', не хватает ₵ '+Math.max(0,cost-earth.family.coins)+'.');return;}
+            target.after=next;target.cost=cost;
+            earth.rememberParts?.([{hook:redo=>{last=null;lay(target,redo?target.after:before);}}],cost,target.kind==='wall'?'decorWall':'decorFloor');
+        }else target.after=next;
+        lay(target,next);
+        if(target.kind==='wall')earth.save();else earth.touch();
+        globalThis.syncBuildBar?.();
         if(!recolor)message((target.kind==='wall'?'Готово! Можно сразу выбрать другой цвет внизу или коснуться другой стены.':'Пол покрашен. Можно выбрать другой цвет.')+' · ₵ '+target.cost);
     }
     function tap(ray){

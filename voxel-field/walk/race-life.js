@@ -108,7 +108,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
         model('city/cars/'+d.model+'.glb').then(src=>{
             const c={mesh:shadows(src.clone(true)),model:d.model,hw:d.hw,hd:d.hd,netTune:{...d.tune}};
             try{globalThis.carGarage?.dress?.(c);}catch(e){console.warn('race-life dress',e);}
-            if(typeof carRig==='function')c.rig=carRig(T,c);
+            if(typeof carRig==='function')c.rig??=carRig(T,c);   // dress уже собрал колёса; второй раз список вышел бы пустым
             c.mesh.name='race-life-'+d.track;root.add(c.mesh);d.car=c;
         }).catch(e=>{console.warn('race-life car',e);setTimeout(()=>{d.loading=false;},30000);});
     }
@@ -202,7 +202,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
         model('city/cars/suv.glb').then(src=>{
             const b=raceLifeBays[0],c={mesh:shadows(src.clone(true)),model:'suv',hw:1.12,hd:2.16,netTune:{paint:0x2e4f6e}};
             try{globalThis.carGarage?.dress?.(c);}catch{}
-            if(typeof carRig==='function')c.rig=carRig(T,c);
+            if(typeof carRig==='function')c.rig??=carRig(T,c);
             const flip=typeof carSpec==='function'&&carSpec(c).flip?Math.PI:0;
             c.mesh.position.set(b.x,y0,b.z);c.mesh.rotation.y=P.yaw+Math.PI+flip;   // носом внутрь, между стойками подъёмникаroot.add(c.mesh);
             c.solid={x:b.x,z:b.z,hw:c.hw,hd:c.hd,rot:P.yaw,tag:'race-pit'};

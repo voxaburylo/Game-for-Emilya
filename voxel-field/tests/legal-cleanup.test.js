@@ -34,14 +34,15 @@ test('Убранных моделей нет ни на диске, ни в ко�
     }
     assert.deepEqual(left,[]);
     const thumbs=JSON.parse(read('walk/garage-thumbs/index.json')),icons=JSON.parse(read('walk/icons/index.json'));
-    assert.deepEqual(Object.keys(thumbs).sort(),['Hybrid','farm-jcb','farm-tipper','farm-tractor','hatchback','niva','suv']);
+    assert.deepEqual(Object.keys(thumbs).sort(),['Hybrid','coupe','farm-jcb','farm-tipper','farm-tractor','hatchback','muscle','niva','supercar','suv','zhiguli']);
     assert.deepEqual(Object.keys(icons.cars).filter(k=>!exists(icons.cars[k].file)),[]);
 });
 
 test('Старое сохранение с купленным пикапом: на его месте стоит замена, новые игроки убранных мест не видят',()=>{
     const ctx=context('car-physics.js','street-cars.js','net-cars.js');
-    const lot=cars=>vm.runInContext('(cars=>offroadSpecs().filter(s=>offroadLive(s,cars)).map(s=>s.key+":"+s.model))',ctx)(cars);
-    // Новый игрок: на площадке только вездеход.
+    // Четыре легковые CC BY 4.0 (new-cars.test.js) продаются всем и здесь не мешают.
+    const lot=cars=>vm.runInContext('(cars=>offroadSpecs().filter(s=>offroadLive(s,cars)&&!/[3-6]$/.test(s.key)).map(s=>s.key+":"+s.model))',ctx)(cars);
+    // Новый игрок: убранных мест на площадке нет.
     assert.deepEqual([...lot({})],['offroad-0:niva']);
     assert.deepEqual([...lot(undefined)],['offroad-0:niva']);
     // Старое сохранение: оба пикапа куплены (earth.js хранит только место и тюнинг, без названия модели).
@@ -54,9 +55,9 @@ test('Старое сохранение с купленным пикапом: н
         assert.ok(names[s.model]&&physics[s.model]&&thumbs[s.model],'машина '+s.model+' описана не везде');
         assert.deepEqual([s.hw,s.hd],[...sizes[s.model]],'размер кузова '+s.key);
     }
-    assert.deepEqual([...specs].filter(s=>!s.retired).map(s=>s.key),['offroad-0']);
+    assert.deepEqual([...specs].filter(s=>!s.retired).map(s=>s.key),['offroad-0','offroad-3','offroad-4','offroad-5','offroad-6']);
     // Сохранение по-прежнему принимает все три места площадки.
-    assert.ok(read('walk/earth.js').includes('offroad-[0-2]'));
+    assert.ok(read('walk/earth.js').includes('offroad-[0-6]'));
     // Кнопок покупки убранных мест нет.
     const html=read('walk/index.html');
     assert.ok(html.includes('data-shop="offroad-0"')&&!/data-shop="offroad-[12]"/.test(html));
@@ -67,7 +68,7 @@ test('Машина друга по сети: старый номер модел�
     const [models,sizes]=vm.runInContext('[netCarModels,netCarSize]',ctx);
     // Номер модели в сообщении — место в списке: первые четыре места менять нельзя.
     assert.deepEqual([...models].slice(0,4),['hatchback','Hybrid','suv','niva']);
-    assert.equal(models.length,6);
+    assert.deepEqual([...models].slice(6),['zhiguli','muscle','coupe','supercar']);
     const unpack=vm.runInContext('unpackNetCar',ctx),pack=vm.runInContext('packNetCar',ctx);
     for(const [i,want] of [[4,'niva'],[5,'suv']]){
         const car=unpack([i,0,0,0,0,0,0,1000,0,0,0]);
@@ -75,7 +76,7 @@ test('Машина друга по сети: старый номер модел�
         assert.ok(sizes[car.model]&&exists('city/cars/'+car.model+'.glb'));
     }
     // Сами убранные номера больше не отправляем.
-    for(const m of new Set(models))assert.ok(pack({model:m,x:0,y:0,z:0})[0]<4,m);
+    for(const m of new Set(models))assert.ok(pack({model:m,x:0,y:0,z:0})[0]!==4&&pack({model:m,x:0,y:0,z:0})[0]!==5,m);
     assert.equal(pack({model:'raptor',x:0,y:0,z:0}),undefined);
 });
 
@@ -137,5 +138,5 @@ test('В надписях игры нет названий марок и ком�
         ['Останови экскаватор и заверши выгрузку.','Зупини екскаватор і заверши вивантаження.'],['ПОШТОМАТ','ПОШТОМАТ'],['МАРКЕТ «КОШИК»','МАРКЕТ «КОШИК»']])
         assert.equal(ctx.ukTr(ru),uk,ru);
     const names=vm.runInContext('streetSpecs',context('street-cars.js'));
-    assert.deepEqual(Object.values(names).map(v=>v[0]),['Хэтчбек','Гибрид','Внедорожник','Вездеход']);
+    assert.deepEqual(Object.values(names).map(v=>v[0]),['Хэтчбек','Гибрид','Внедорожник','Вездеход','Семёрка','Маслкар','Спорткупе','Суперкар']);
 });

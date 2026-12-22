@@ -60,7 +60,7 @@ function setArt(k){
         '<path d="M14 45c8-3 18-3 30-1" stroke="#222" stroke-width="1.6" fill="none" stroke-dasharray="3 2"/></svg>';
 }
 // Силуэт своей машины в её цвете (вкладка «Машины»).
-const defaultPaint={hatchback:0x22252a,Hybrid:0xd9dadc,suv:0x6d7f8c,niva:0xb3ad92};
+const defaultPaint={hatchback:0x22252a,Hybrid:0xd9dadc,suv:0x6d7f8c,niva:0xb3ad92,zhiguli:0xb9b3a4,muscle:0xb84a16,coupe:0x145c43,supercar:0xd9a400};
 function carArt(model,paint){
     const col='#'+(paint??defaultPaint[model]??0x888888).toString(16).padStart(6,'0');
     const body={
@@ -68,6 +68,10 @@ function carArt(model,paint){
         Hybrid:'M3 33c0-4 3-6 7-6h4l8-8h11l9 8h3c2 0 4 2 4 4v5H3Z',
         suv:'M4 33v-6c0-2 2-4 4-4h3l4-8h22l5 8c3 0 4 2 4 4v6H4Z',
         niva:'M6 33v-6c0-2 1-3 3-3h3l4-8h18l3 8h3c2 0 3 2 3 3v6H6Z',
+        zhiguli:'M4 33v-5c0-2 1-3 3-3h7l5-8h14l4 8h6c2 0 3 2 3 3v5H4Z',
+        muscle:'M2 33v-5c0-2 2-4 5-4h12l6-6h9l8 6h3c2 0 3 2 3 4v5H2Z',
+        coupe:'M3 33c0-5 3-7 9-8l7-7h11l11 7c5 1 6 3 6 8H3Z',
+        supercar:'M2 33c0-5 5-6 13-9l6-4h9l9 5c7 1 8 3 8 8H2Z',
     }[model]||'M5 33c0-4 3-7 7-7h3l6-8h13l7 8c3 0 5 2 5 5v5H5Z';
     const big=['suv','niva'].includes(model),r=big?6:5;
     return `<svg viewBox="0 0 50 48"><path d="${body}" fill="${col}" stroke="#0006" stroke-width="1"/><path d="M${big?17:19} ${big?23:26}l${big?3:4}-${big?6:6}h9l${big?3:4} ${big?6:6}Z" fill="#cfe3ee" opacity=".9"/>`+
@@ -76,23 +80,29 @@ function carArt(model,paint){
 const flagSvg=setArt('ring').replace(/<path d="M5 31[^]*$/,'</svg>');
 function modelOf(key){
     // offroad-1 и offroad-2 — места убранных пикапов: у купивших там стоит замена (street-cars.js offroadSpecs).
-    const m=/^offroad-(\d)$/.exec(key);if(m)return ['niva','suv','niva'][+m[1]]||'niva';
+    const m=/^offroad-(\d)$/.exec(key);if(m)return ['niva','suv','niva','zhiguli','muscle','coupe','supercar'][+m[1]]||'niva';
     if(key.startsWith('urban-east'))return 'Hybrid';
     const i=+key.slice(-1);return i===2?'Hybrid':i===3?'suv':'hatchback';
 }
 
 // ---------- что уже куплено ----------
 // r.own: ['tyre:2','lift:-1','kit:snork','wing:1','race:1','light:2','num:7', …] — поставить снова бесплатно.
+// Уровни: купил третий мотор — второй и первый уже твои. Поставил слабее — вернуть сильный можно бесплатно.
+const levels=['light','engine','brake','drive'];
 function owns(r,what){
     if(!what||!r)return false;
     const [k,v]=what.split(':');
     if((k==='race'||k==='light'||k==='tyre'||k==='lift')&&(v==='0'||v==='-'))return true;
     const own=r.own||[];
-    if(k==='light')return own.some(s=>s.startsWith('light:')&&+s.slice(6)>=+v);
+    if(levels.includes(k))return own.some(s=>s.startsWith(k+':')&&+s.slice(k.length+1)>=+v);
     return own.includes(k+':'+v);
 }
-function remember(r){
+function remember(r,c){
     const own=new Set(r.own||[]);
+    if(r.engine)own.add('engine:'+r.engine);
+    if(r.brake)own.add('brake:'+r.brake);
+    // Заводской полный привод внедорожника тоже свой: снял — вернул бесплатно.
+    if(r.drive!==undefined)own.add('drive:'+Math.max(r.drive,c&&carSpec(c).awd?1:0));
     if(r.tyre)own.add('tyre:'+r.tyre);
     if(r.lift)own.add('lift:'+r.lift);
     if(r.race)own.add('race:'+r.race);
@@ -113,13 +123,15 @@ function plan(r,c,set,prices){
     else{add('tyre:'+s.tyre,s.tyre?prices.tyre[s.tyre]:0,x=>{delete x.race;if(s.tyre)x.tyre=s.tyre;else delete x.tyre;});}
     add('lift:'+s.lift,s.lift?prices.lift[s.lift]:0,x=>{if(s.lift)x.lift=s.lift;else delete x.lift;});
     add('light:'+s.light,bal().light[s.light]||0,x=>{if(s.light)x.light=s.light;else delete x.light;});
-    if(s.wing)add('wing:1',prices.wing,x=>{x.wing=true;});else out.push(x=>{delete x.wing;});
+    // Крыло и обвес набора встают на место прежней детали, как при покупке по одной: иначе оплаченное не видно.
+    const seat=(x,k)=>globalThis.CarStyle?.yield?.(x,k,c.model);
+    if(s.wing)add('wing:1',prices.wing,x=>{if(x.airfoil){x.own=[...new Set([...(x.own||[]),'airfoil:'+x.airfoil])];delete x.airfoil;}x.wing=true;seat(x,'wing');});else out.push(x=>{delete x.wing;});
     for(const [k,on] of Object.entries(s.kit))
-        if(on)add('kit:'+k,prices[k],x=>{x[k]=true;});else out.push(x=>{delete x[k];});
+        if(on)add('kit:'+k,prices[k],x=>{x[k]=true;seat(x,k);});else out.push(x=>{delete x[k];});
     if(s.drive){
         // Привод — доплата до уровня выше, как во вкладке «Привод».
         const def=carSpec(c).awd?1:0,now=r.drive??def;
-        if(now<s.drive){cost+=prices.drive[s.drive]-prices.drive[now];out.push(x=>{x.drive=s.drive;});}
+        if(now<s.drive){if(!owns(r,'drive:'+s.drive))cost+=prices.drive[s.drive]-prices.drive[now];out.push(x=>{x.drive=s.drive;});}
     }
     return {cost,apply:x=>out.forEach(f=>f(x))};
 }
@@ -186,7 +198,7 @@ const sep='<i style="width:2px;align-self:stretch;background:#dfe3d6;margin:0 4p
 const plugin={
     owns,
     handles:k=>['set','race','light','num','car'].includes(k),
-    dress(c,look,r){if(!c.farm){remember(r);numberDecals(c,look,r);}},
+    dress(c,look,r){if(!c.farm){remember(r,c);numberDecals(c,look,r);}},
     tabs:{
         sets:{icon:flagSvg,pic:'set-ring',name:'Наборы',render(body,g){
             body.innerHTML=Object.keys(sets).map(k=>{const p=plan(g.r,g.car,k,g.prices);return g.big(g.pic('set-'+k,setArt(k)),wearing(g.r,k),p.cost,'set:'+k);}).join('');
