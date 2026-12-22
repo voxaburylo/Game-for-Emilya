@@ -520,7 +520,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
     serve.className='pic';serve.replaceChildren(servePic);
     exit.className='pic';exit.setAttribute('aria-label','Выйти');exit.title='Выйти';
     exit.innerHTML='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 34H8V6h10"/><path d="M17 20h18M29 13l7 7-7 7"/></svg>';
-    const servePics={shop:'market',cafe:'dish',bakery:'../../walk/icons/food/bread',hospital:'heart',police:'police',post:'mail',office:'chat'};
+    const servePics={shop:'market',cafe:'dish',bakery:'../../walk/icons/food/croissant',hospital:'heart',police:'police',post:'mail',office:'chat'};
     dialog.querySelector('button').onclick=()=>dialog.close();
     function menu(message=''){
         const {s,name}=active.item,id=hero(),selling=s==='shop',family=earth.family;
@@ -559,7 +559,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         }else if(s==='post'){
             // The post office hands out the same letters job as the notice board.
             const mail=globalThis.walkOddJobs,n=typeof oddJobLetters==='number'?oddJobLetters:6;
-            row('Разнести письма','✉ × '+n,'+'+(typeof oddJobPay==='number'?oddJobPay:40),
+            row('Разнести письма','✉ × '+n,'+'+(typeof oddJobPay==='number'?oddJobPay:30),
                 !mail||mail.active,()=>{if(!mail.take())return false;dialog.close();return true;},'Письма в сумке');
         }else if(s==='office'){
             // В офисе берут работу: профессии, письма и свой бизнес — картинками.

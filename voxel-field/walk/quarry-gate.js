@@ -17,7 +17,7 @@ body:has(dialog[open],#life-menu[open],#goals-panel:not([hidden]),#hero-panel:no
 #q-offer button[hidden]{display:none!important}`;
     document.head.append(style);
     const enter=document.createElement('button'),modal=document.createElement('dialog');
-    enter.hidden=true;enter.id='q-enter';modal.id='q-offer';
+    enter.hidden=true;enter.id='q-enter';enter.className='main';modal.id='q-offer';
     modal.innerHTML='<img alt="" src="icons/machines/jcb.webp"><small></small><h2></h2><b></b><p></p><button data-buy><img alt="" src="icons/machines/jcb.webp"><span></span><b></b></button><footer><button data-start><img alt="" src="../ui/toys/spade.webp"><span></span></button><button>Назад</button></footer>';
     document.body.append(enter,modal);
     const signs=[];
@@ -93,7 +93,7 @@ body:has(dialog[open],#life-menu[open],#goals-panel:not([hidden]),#hero-panel:no
             if(d<36)near=site;
         });
         enter.hidden=!near||driving;
-        if(near)WorldPins.set(enter,{img:'icons/machines/jcb.webp',label:near.name,soft:true,at:{x:near.x,y:ground(near.x,near.z)+2,z:near.z}});
+        if(near)WorldPins.set(enter,{img:'icons/machines/jcb.webp',label:near.name,soft:true,at:{x:p.x,y:p.y+2.9,z:p.z}});   // над героем: виден, даже если карьер за спиной
     }
     function receipt(sum){
         if(!sum)return;

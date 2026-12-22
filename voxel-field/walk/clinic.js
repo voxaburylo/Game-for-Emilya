@@ -222,7 +222,7 @@ function createClinic(services,{city,earth,message,react,player,move}){
 
     // ---------- the badge on screen ----------
     const css=document.createElement('style');css.textContent=`
-.svc-acts.svc-tiles{grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
+.svc-acts.svc-tiles{grid-auto-rows:1fr;grid-template-columns:repeat(auto-fit,minmax(120px,1fr))}
 .svc-tiles button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;min-height:140px;padding:10px 6px;text-align:center}
 .svc-tiles button .clinic-patient{width:78px;height:78px;margin:0}
 .svc-tiles button img[src*="toys/"]{border-radius:0;object-fit:contain}

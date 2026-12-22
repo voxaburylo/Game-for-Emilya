@@ -78,7 +78,7 @@ test('Бизнес и аренда окупаются меньше чем за 2
 test('Подработки платят по prices.js',()=>{
     const {ctx}=setup();
     for(const f of ['odd-jobs','litter'])vm.runInContext(fs.readFileSync(path.join(WALK,f+'.js'),'utf8'),ctx,{filename:f+'.js'});
-    assert.equal(vm.runInContext('oddJobPay',ctx),40);
+    assert.equal(vm.runInContext('oddJobPay',ctx),30);
     assert.equal(vm.runInContext('litterJobPay',ctx),30);
     assert.equal(vm.runInContext('gardenContract.pay',ctx),48);
 });

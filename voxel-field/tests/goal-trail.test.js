@@ -59,7 +59,7 @@ test('«Разнести письма»: указатель ведёт к каж
     assert.deepEqual([target.x,target.z],[20,1.6],'потом к кафе');
     jobs.update({x:20,z:1.6});
     assert.equal(target,null,'после последнего письма указатель пропал');
-    assert.equal(coins.paid,40);
+    assert.equal(coins.paid,30);
     jobs.update({x:5,z:5});
     assert.equal(target,null);
 });
@@ -104,7 +104,7 @@ test('Письма: шесть ближних дверей по коротком
     assert.match(note.textContent,/1 \/ 6/);
     jobs.update({x:30,z:1.6});jobs.update({x:40,z:1.6});
     button.onclick();
-    assert.equal(paid,20,'три письма из шести — половина оплаты');assert.ok(!jobs.active);
+    assert.equal(paid,15,'три письма из шести — половина оплаты');assert.ok(!jobs.active);
     button.onclick();assert.ok(jobs.active&&aimed,'камера повернётся к первой двери');
     assert.equal(JSON.parse(store['riverside.walk.oddjobs.v1']).left.length,6);
 });

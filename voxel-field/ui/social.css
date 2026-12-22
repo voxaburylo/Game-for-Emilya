@@ -1,10 +1,11 @@
 /* Conversation is anchored to the bottom to leave both faces in view. */
 html body #life-hud #life-menu:not(.preferences)>.kid-grid>#menu-company{
-    grid-column:1/-1;order:7;min-height:54px!important;display:flex!important;
-    align-items:center;justify-content:center;gap:10px;padding:5px!important;
+    order:7;min-height:96px!important;display:flex!important;flex-direction:column;
+    align-items:center;justify-content:center;gap:5px;padding:5px 3px!important;
     color:var(--ui-primary-dark)!important;background:#e3f3e5!important;border:1px solid #badbc7!important;
-    box-shadow:0 2px #badbc7!important;font:850 17px/1.1 var(--ui-font)!important;border-radius:16px!important
+    box-shadow:0 2px #badbc7!important;font:800 12.5px/1.15 var(--ui-font)!important;text-align:center;border-radius:16px!important
 }
+#menu-company img{width:52px!important;height:52px!important}
 #menu-company img,#chat-pin img{width:42px;height:42px;filter:var(--toy-lift);pointer-events:none}
 #chat-pin{
     position:fixed;inset:0 auto auto 0;z-index:4;border:1px solid #fff;padding:0;

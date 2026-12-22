@@ -4,7 +4,7 @@
 // последнее письмо сразу получает монеты. Сколько писем осталось, видно цифрой на конверте
 // над нужной дверью. Можно передумать: за разнесённые письма заплатят по доле.
 // Так даже с пустым кошельком всегда можно заработать на лопату, удочку или топор.
-const oddJobPay=globalThis.GameBalance?.jobs?.letters??40;
+const oddJobPay=globalThis.GameBalance?.jobs?.letters??30;
 const oddJobLetters=6;
 
 // Какие двери взять: от игрока к ближайшей, потом от неё к следующей — короткий обход без беготни
@@ -27,7 +27,7 @@ function createOddJobs(city,earth,{message,react,trail=null,aim=null}){
     const doors=city.doors||[];
     let job=null;
     try{job=JSON.parse(localStorage.getItem(storage)||'null');}catch{}
-    if(!job||!Array.isArray(job.left)||job.left.some(i=>!doors[i]))job=null;
+    if(!job||!Array.isArray(job.left)||!job.left.length||job.left.some(i=>!doors[i]))job=null;
     // Старое задание «обойди весь город»: оставляем шесть писем, а разнесённые засчитаны.
     if(job&&job.left.length>oddJobLetters)job.left.length=oddJobLetters;
     if(job&&!(Number.isSafeInteger(job.total)&&job.total>=job.left.length))job.total=job.left.length;
@@ -87,7 +87,9 @@ function createOddJobs(city,earth,{message,react,trail=null,aim=null}){
     function cancel(){
         const pay=Math.floor(oddJobPay*(job.total-job.left.length)/job.total);
         if(pay&&!earth.pay(-pay))return;
-        job=null;save();render();ring.visible=arrow.visible=false;trail?.hide();
+        // Пустая сумка с пометкой: задание «Разнеси письма» засчитывается, только когда разнесены все.
+        job=null;try{localStorage.setItem(storage,JSON.stringify({cancelled:true,left:[]}));}catch{}
+        render();ring.visible=arrow.visible=false;trail?.hide();
         message('Письма вернулись на почту.'+(pay?' Заработано ₵ '+pay+'.':''));
     }
     render();

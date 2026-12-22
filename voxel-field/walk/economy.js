@@ -309,6 +309,7 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
 #economy-panel .eco-dream small{display:block;color:#6a6f63;font-size:12px}
 #economy-panel .eco-piggy{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 #economy-panel .eco-piggy>img{width:84px;height:84px;object-fit:contain}
+#economy-panel .eco-sum{font-size:30px;font-weight:900}
 #economy-panel .eco-night{display:inline-flex;align-items:center;gap:6px;margin-left:auto;padding:6px 12px;border-radius:999px;background:#e9f5e1;font-size:17px}
 #economy-panel .eco-night.off{opacity:.45;filter:grayscale(1)}
 #economy-panel .eco-night img{width:32px;height:32px;object-fit:contain}
@@ -441,7 +442,7 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         const grows='Каждый новый день копилка прибавляет '+Math.round(economyRules.piggyRate*100)+'%. '+(growth>0?'Завтра будет +'+coin(growth)+'.':'Положи хотя бы ₵ 34, чтобы она росла.');
         const night=el('span',{className:'eco-night'+(growth>0?'':' off'),title:grows},picture('sleep'),el('b',{textContent:'+'+coin(growth)}));
         night.setAttribute('role','img');night.setAttribute('aria-label',grows);
-        const box=el('div',{className:'eco-piggy'},picture('piggy'),el('b',{className:'eco-big',textContent:coin(state.piggy)}),night);
+        const box=el('div',{className:'eco-piggy'},picture('piggy'),el('b',{className:'eco-sum',textContent:coin(state.piggy)}),night);
         box.setAttribute('role','group');box.setAttribute('aria-label','В копилке');
         kids.push(box);
         const pig=el('div',{className:'eco-pig'}),half=Math.floor(family.coins/2);
