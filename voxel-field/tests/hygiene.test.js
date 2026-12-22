@@ -41,7 +41,7 @@ test('Если долго терпеть, случается «авария»: �
     const {m,lines,events,advance,earth}=play();
     m.happen('fun',1);
     const joyBefore=m.joy;
-    advance(72*12-4);
+    advance(72*36-4);
     assert.equal(m.hygiene.soiled,null,'пока ещё терпит');
     assert.equal(m.hygiene.urgent,true);
     advance(8);
@@ -60,16 +60,15 @@ test('Если долго терпеть, случается «авария»: �
     earth.saveNeeds('resident');
 });
 
-test('Руки не отмывают аварию, а душ и ванна отмывают',()=>{
+test('Раковина, душ и ванна убирают запах «аварии», прерванное мытьё — нет',()=>{
     const data=new Map([['riverside.walk.needs.v1.resident',JSON.stringify({toilet:80,clean:0,soiled:'pee',elapsed:0,meal:0})]]);
-    const {m,act,lines}=play('resident',data);
+    const {m,act}=play('resident',data);
     assert.equal(m.hygiene.soiled,'pee','загрузка сохраняет аварию');
-    act('wash',true);
-    assert.equal(m.hygiene.soiled,'pee');
-    assert.equal(m.needs.clean,0);
-    assert.ok(lines.includes('Нужен душ!'));
     act('shower',false);
     assert.equal(m.hygiene.soiled,'pee','прерванный душ не считается');
+    act('wash',true);
+    assert.equal(m.hygiene.soiled,null);
+    assert.equal(m.needs.clean,50,'раковина отмывает наполовину');
     act('bath',true);
     assert.equal(m.hygiene.soiled,null);
     assert.equal(m.hygiene.smelly,false);
@@ -80,7 +79,7 @@ test('Давно не мылся — пахнет, но без аварии; т�
     const data=new Map([['riverside.walk.needs.v1.resident',JSON.stringify({toilet:5,clean:13,elapsed:0,meal:0})]]);
     const {m,act,advance,events}=play('resident',data);
     assert.equal(m.hygiene.smelly,false);
-    advance(30);
+    advance(90);
     assert.equal(m.hygiene.smelly,true,'чистота ниже 12 — пахнет');
     assert.equal(m.hygiene.soiled,null);
     act('toilet',true);

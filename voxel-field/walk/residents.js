@@ -19,7 +19,7 @@ const ResidentChoice=(()=>{
             const portrait=localStorage.getItem('riverside.look.portrait');
             if(portrait)return portrait;
             // Из аккаунта внешность может прийти без снимка из редактора.
-            if(id==='elina'&&look.costume==='rumi')return new URL('elina-rumi-portrait.jpg?v=people6',base).href;
+            if(id==='elina'&&look.costume==='rumi')return new URL('elina-rumi-portrait.jpg?v=people7',base).href;
         }catch{}
         return null;
     }

@@ -35,7 +35,7 @@ function cityRoomLook(o){
         shop:{top:0xffffff,low:'plain',lowColor:0xd9dee0,line:0x2f8a45,accent:0x2f8a45,floorMat:0x3b4043,window:'blind',cloth:0xf4f4f0,lamp:'tube',front:'white'},
         police:{top:0xfbfbf6,low:'plain',lowColor:0x8fa6b8,line:0x2a4a78,accent:0x24508c,floorMat:0x30363c,window:'slats',cloth:0xe4e6e6,lamp:'tube',front:'white'},
         office:{top:0xffffff,low:'plain',lowColor:0xd5d8d6,line:0x8a9094,accent:0x3f6a8a,floorMat:0x3b4043,window:'slats',cloth:0xeceeee,lamp:'tube',front:'oak'},
-        post:{top:0xffffff,low:'plain',lowColor:0xdcdedf,line:0xc8202a,accent:0xc8202a,floorMat:0x3b4043,window:'blind',cloth:0xf4f4f0,lamp:'tube',front:'white'},
+        post:{top:0xffffff,low:'plain',lowColor:0xdcdedf,line:0x1f7a8c,accent:0x1f7a8c,floorMat:0x3b4043,window:'blind',cloth:0xf4f4f0,lamp:'tube',front:'white'},
         culture:{top:0xf6ecd8}   // свои стены и мебель — в culture-house.js
     }[o.s]||globalThis.BizRooms?.looks[o.s];
     if(o.s!=='shop')return base;
@@ -205,7 +205,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
         for(const u of [-1,1])for(const v of [-1,1])bar(0x59636b,u*(long/2-.02),a.h/2,v*(D/2-.02),.04,a.h,.04);
         for(let i=0;i<levels;i++){
             const y=.12+i*step;
-            bar(0xaeb5b9,0,y,0,long,.03,D);bar(i%2?0xc8202a:0x59636b,0,y,D/2,long,.055,.014);
+            bar(0xaeb5b9,0,y,0,long,.03,D);bar(i%2?0x1f7a8c:0x59636b,0,y,D/2,long,.055,.014);
             const [cx,cz]=at(0,0);parcels(b,cx,y+.015,cz,long-.08,D,seed+i*2,turn);
         }
     }
@@ -648,7 +648,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
             else if(a.model==='office_chair')officeChair(b,a,-turn,s==='police'?0x24344a:0x3d4a50);
             else if(a.model==='files')files(b,st,a,0,look.accent);
             else if(a.model==='cupboard')cupboard(b,st,a,0,Math.sign(a.x),s);
-            else if(a.model==='lockers')lockers(b,a,0,s==='post'?0xc8202a:0x5f7486,s==='post'?3:Math.max(2,Math.round(a.w/.38)),s==='post'?6:1);
+            else if(a.model==='lockers')lockers(b,a,0,s==='post'?0x1f7a8c:0x5f7486,s==='post'?3:Math.max(2,Math.round(a.w/.38)),s==='post'?6:1);
             else if(a.model==='fridge')fridge(b,st,g,a,0,right?'drinks':'dairy',right?'signDry':'signDairy',look.accent);
             else if(a.model==='waiting')waiting(b,st,a,look.accent);
             else if(a.model==='stock_pile')pile(b,st,a,s,i);

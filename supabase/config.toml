@@ -1,3 +1,7 @@
 # Recovery begins before sign-in. All private actions verify the user's JWT in account-access.
 [functions.account-access]
 verify_jwt = false
+
+# The function checks the caller's JWT and password itself.
+[functions.delete-account]
+verify_jwt = false

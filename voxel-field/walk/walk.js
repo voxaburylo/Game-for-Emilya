@@ -44,9 +44,9 @@ function geometry(buffer) {
 
 // Input is a direction plus stick pressure; velocity is in metres per second.
 function residentMotion(){
-    let vx=0,vz=0,travel=0,released=0;
-    function stop(){vx=vz=travel=released=0;}
-    function update(dx,dz,remaining,depth,dt,slopeAt){
+    let vx=0,vz=0,travel=0,released=0,boost=0;
+    function stop(){vx=vz=travel=released=boost=0;}
+    function update(dx,dz,remaining,depth,dt,slopeAt,sprint=false){
         const length=Math.hypot(dx,dz),pressure=Math.min(1,length);
         const swim=clamp((depth-.68)/.57,0,1),waterDrag=1+.72*Math.min(.8,Math.max(0,depth));
         const ride=globalThis.walkRide?.gait?.();
@@ -58,7 +58,7 @@ function residentMotion(){
         }
         const ux=dx/(length||1),uz=dz/(length||1);
         function targetSpeed(time){
-            const dry=walk+(run-walk)*effort*clamp((time-.28)/.85,0,1);
+            const dry=walk+(run-walk+2.15*boost)*effort*clamp((time-.28)/.85,0,1);
             return pressure*(dry/waterDrag*(1-swim)+2.55*swim);
         }
         if(pressure<.04)travel=0;
@@ -72,6 +72,8 @@ function residentMotion(){
             const n=Math.max(1,Math.ceil(dt*120-1e-7)),h=dt/n;
             let sumX=0,sumZ=0;
             for(let i=0;i<n;i++){
+                // Быстрый бег набирает и сбрасывает ход плавно (sprint.js).
+                boost=clamp(boost+(sprint?h/.6:-h/.45),0,1);
                 const wanted=moving?targetSpeed(travel+h*.5):0;
                 if(moving)travel+=h;
                 const speed=Math.hypot(vx,vz),along=vx*ux+vz*uz;
@@ -163,11 +165,11 @@ function bindWalkKeys(keys,onMove,onInterrupt,blocked=()=>false){
 }
 
 function bindWalkStick(onStart,onStop){
-    const axes={right:0,forward:0,release,cancel:release,get active(){return pointer!==null;}};
-    let pointer=null,kind='',centerX=0,centerY=0,radius=1;
+    const axes={right:0,forward:0,sprint:false,release,cancel:release,get active(){return pointer!==null;}};
+    let pointer=null,kind='',centerX=0,centerY=0,radius=1,edge=1;
     function rest(cancel=true){
         const moving=axes.right!==0||axes.forward!==0;
-        axes.right=axes.forward=0;stick.style.transform='';
+        axes.right=axes.forward=0;axes.sprint=false;stick.style.transform='';
         if(moving)onStop(cancel);
     }
     function move(e){
@@ -179,7 +181,10 @@ function bindWalkStick(onStart,onStop){
         if(pressure<.04){rest();return;}
         if(!axes.right&&!axes.forward)onStart();
         axes.right=x/distance*pressure;axes.forward=y/distance*pressure;
-        stick.style.transform='translate('+axes.right*radius+'px,'+(-axes.forward*radius)+'px)';
+        // Палец ушёл далеко за край круга: быстрый бег. Обратный порог ближе, чтобы палец не дрожал на границе.
+        axes.sprint=distance*radius>edge*(axes.sprint?1.12:1.35);
+        const reach=axes.sprint?edge*.92:radius;
+        stick.style.transform='translate('+axes.right*reach+'px,'+(-axes.forward*reach)+'px)';
     }
     function release(cancel=true){
         if(pointer===null)return;
@@ -196,6 +201,7 @@ function bindWalkStick(onStart,onStop){
         const r=pad.getBoundingClientRect();
         centerX=r.left+r.width/2;centerY=r.top+r.height/2;
         radius=Math.max(1,(Math.min(r.width,r.height)-stick.offsetWidth)/2);
+        edge=Math.max(radius,Math.min(r.width,r.height)/2);
         // A system gesture can retire the pointer before this callback runs.
         // Only claim it once capture succeeds.
         try{pad.setPointerCapture(e.pointerId);}catch{return;}
@@ -494,7 +500,7 @@ async function mapWalk(world,earth,poses) {
     const heroMotion=elina?new Image():motion;
     if(elina){
         const look=PersonLook.mine();
-        heroMotion.src=look?.base==='elina'&&look.costume==='rumi'?'models/elina-rumi-map.webp':'models/elina-map.webp';
+        heroMotion.src=look?.base==='elina'&&look.costume==='rumi'?'models/elina-rumi-map.webp?v=2':'models/elina-map.webp';
     }
     loadingStep(68,'Завантажуємо карту…');
     const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode(),elina&&heroMotion.decode()]);
@@ -1064,7 +1070,7 @@ async function play() {
     const wildFloor={value:null};
     // One surface for streamed tiles and district estates. With the old slope
     // cutoff (.29) even the steep sides of the 49 m summit (.24) were lawn.
-    const wildGroundShader=()=>`
+    const wildGroundShader=(quarry=false)=>`
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
             // Sample the grain at metre and ridge scales. All masks stay in world
             // space when a chunk changes detail or the resident crosses a seam.
@@ -1075,6 +1081,7 @@ async function play() {
             float cliff=smoothstep(.105,.27,incline);
             float exposure=cliff*.27+upland*.57+relief;
             float stone=smoothstep(.34,.82,exposure);
+            ${quarry?'stone=max(stone,smoothstep(1.,1.12,digMask));':''}
             float heath=smoothstep(.14,.58,exposure);
             vec3 lowland=meadowMean*mix(vec3(.57,.84,.93),vec3(1.08,1.03,.76),smoothstep(-.21,.18,region+.46*pocket));
             lowland=mix(lowland,vec3(.169,.218,.094),upland*.72);
@@ -1277,12 +1284,12 @@ ${paint.bedShader}
             onSurge:({x,z})=>waves.disturb(x,z,elapsed,.17),
             onBite:({x,z,dir})=>{
                 // Импульс по ходу броска, даже если нос прошёл чуть дальше героя.
-                crocKnock.x=Math.cos(dir)*4;crocKnock.z=Math.sin(dir)*4;crocKnock.t=.35;
+                crocKnock.x=Math.cos(dir)*2.4;crocKnock.z=Math.sin(dir)*2.4;crocKnock.t=.28;
                 waves.disturb(x,z,elapsed,.3);
                 flash();
                 globalThis.Wellbeing?.sick('bite',true);
                 person.react?.('open');globalThis.AnimLayers?.emote('sad');
-                try{navigator.vibrate?.(180);}catch{}
+                try{navigator.vibrate?.(45);}catch{}
             }});
     })():null;
     globalThis.walkCrocodile=crocodile;
@@ -1317,10 +1324,12 @@ ${paint.bedShader}
             #include <beginnormal_vertex>
             riverXZ=(modelMatrix*vec4(position,1.)).xz;
             surfaceWind=length(airAt(riverXZ));
-            float elevation=riverWave(riverXZ);
+            // На сухій кромці сітки frontier хвиля має згаснути за 12 см.
+            float rawElevation=riverWave(riverXZ);
+            float elevation=rawElevation*(1.-smoothstep(0.,.12,-riverBed));
             waterColumn=riverBed+elevation;
-            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-elevation)/.13;
-            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-elevation)/.13;
+            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-rawElevation)/.13;
+            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-rawElevation)/.13;
             objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
         `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
         shader.uniforms.sunView=sunView;
@@ -1372,7 +1381,7 @@ ${paint.bedShader}
             float closeWater=1.-smoothstep(9.,28.,length(vViewPosition));
             float lens=min(abs(ripple.z+.37*ripple.x),abs(ripple.y-.43*ripple.x+.06));
             float caustic=(1.-smoothstep(.004,.052,lens))*smoothstep(.05,.29,abs(ripple.z)+abs(ripple.y));
-            float waveDepth=waterColumn+.068*ripple.x+.032*ripple.z;
+            float waveDepth=waterColumn+(.068*ripple.x+.032*ripple.z)*smoothstep(0.,.14,waterColumn);
             float lace=1.-smoothstep(.006,.036,abs(waveDepth-.073));
             float foam=lace*smoothstep(.08,.32,abs(ripple.y)+.12*gust)*closeWater;
             outgoingLight+=vec3(.012,.106,.092)*shallow*sunlit;
@@ -1646,15 +1655,22 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
-${wildGroundShader()}
+${wildGroundShader(true)}
             groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
             vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
-            diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
+            // Карьер (quarry-ground.js): внизу не речной песок, а щебень и каменная пыль.
+            float pit=step(300.,soilXZ.x)*step(12.,soilXZ.y)*step(soilXZ.x,480.)*step(soilXZ.y,160.);
+            diffuseColor.rgb=mix(riverSand(groundColor,soilXZ,shore),groundColor,pit*smoothstep(.4,.9,digMask));
 ${paint.lawnShader}
-            float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6));
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.198,.102,.047)*(1.+weathering*.55),bare);
+            float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6))*(1.-smoothstep(1.,2.,digMask));
+            vec3 bareColor=vec3(.198,.102,.047)*(1.+weathering*.55);
+            if(pit>.5&&bare>.01){
+                float chips=texture2D(soilDetail,soilXZ*.61).r-.5,dust=texture2D(soilDetail,soilXZ*.017+.2).r-.5;
+                bareColor=mix(vec3(.205,.182,.148),vec3(.292,.270,.232),smoothstep(-.2,.2,dust+weathering*.5))*(1.+chips*.42+weathering*.3);
+            }
+            diffuseColor.rgb=mix(diffuseColor.rgb,bareColor,bare);
             float turf=green*(1.-bare)*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
 ${groundDetailShader('terrainPoint.y','turf')}
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
@@ -1699,6 +1715,7 @@ ${bedLight('terrainPoint.y')}
             lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z,true)*3);
             if(lawn<=0)return 0;
         }
+        if(typeof pitClear==='function'&&pitClear(x,z))return 0;
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
         if(typeof townBuildClear==='function'&&townBuildClear(x,z))return 0;
@@ -2188,7 +2205,7 @@ ${bedLight('terrainPoint.y')}
         loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
         look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
         names:ResidentChoice.names,uniform:()=>careers.uniform,
-        self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:selfAnim,rate:selfRate,model:chosen})});
+        self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:sprint.winded&&selfAnim==='idle'?'winded':selfAnim,rate:selfRate,model:chosen})});
     globalThis.walkFriendIds=()=>net.friendIds;   // object-acts.js: в доме друга можно всё, кроме перестановки
     // Семьи и дети (family.js): дети живут у кроватки, ходят по дому и сами выбирают, чем заняться.
     const family=typeof createFamily==='function'?createFamily(THREE,scene,{dine:acts.dine,earth,floor,collision,heights,
@@ -2263,7 +2280,7 @@ ${bedLight('terrainPoint.y')}
             target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);
         }});
     // Покупка земли у дома и участки под бизнес (land.js).
-    const estate=createLand(THREE,scene,{earth,ground,world,guide,message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    const estate=createLand(THREE,scene,{earth,ground,world,guide:(...a)=>guideNow(...a),message:t=>{hint.textContent=t;hint.hidden=!t;}});
     globalThis.walkEstate=estate;   // для проверки
     const properties=createPropertySites(THREE,scene,{earth,ground,collision,city,plan:cityPlan,position:()=>resident.position});
     const atlas=createWorldAtlas({...mapSources(earth,properties.sites),estate,shops:landRules.shops,
@@ -2271,6 +2288,13 @@ ${bedLight('terrainPoint.y')}
     const districtMap=createDistrictMap({atlas,quarries:gate,field:world.frontier,free:(x,z)=>collision.free(x,z),
         plants:world.plants.filter(([, ,type])=>type.startsWith('forest_')||type==='wild_rock'),position:()=>resident.position,people:()=>net.people||[],friendIds:()=>net.friendIds,
         // Где стоят своя машина и трактор (кто бросил машину и забыл где — видно на карте).
+        guide:o=>{
+            // «Липовая аллея» и 🏠 — к своему участку, как и при переходе.
+            const h=o.home&&homestead.spawn();
+            wayGuide.go(h?{...o,x:h.x,z:h.z}:o);
+            if(!tractor.driving&&!autos.active)wayTurn=true;
+        },
+        routeLine:()=>wayGuide.line(resident.position),
         vehicles:()=>{
             const out=Object.values(earth.family.cars||{}).filter(c=>Number.isFinite(c.x)).map(c=>({name:'🚗',x:c.x,z:c.z,vehicle:true}));
             const t=globalThis.walkTractor;
@@ -2293,6 +2317,18 @@ ${bedLight('terrainPoint.y')}
     // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
     const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
     const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY,{collision}):null;
+    // Дорога к месту, выбранному на карте (way-guide.js): по дорогам и мостам, пешком и за рулём.
+    let wayTurn=false;
+    const wayView=new THREE.Vector3();
+    const wayGuide=createWayGuide({trail:goalTrail,view:()=>camera.getWorldDirection(wayView),
+        roads:createRoadWay({wet:(x,z)=>floor(x,z)<riverLevel+.04,lines:()=>[...(cityPlan.roads||[]),...(cityPlan.live?.roads||[])].map(r=>r.samples)
+            .concat([typeof raceSpur==='object'?raceSpur.line:null]).filter(Array.isArray)}),
+        wheels:()=>tractor.driving||autos.active,
+        hidden:()=>!!city.room||city.busy||garden.building||freeCam||!!globalThis.FishingGame?.open_||!!globalThis.RaceTrack?.active,
+        ended:()=>{questTarget=null;}});
+    globalThis.walkWay=wayGuide;   // для проверки
+    // Ребёнок сам нажал «показать дорогу» к другому месту: прежняя дорога с карты уступает.
+    const guideNow=(...a)=>{wayGuide.stop();guide(...a);};
     // A chosen destination temporarily replaces the automatic town hint.
     let guided=null;
     // Камера один раз плавно повернётся к цели: стрелки должны быть впереди, а не за спиной.
@@ -2300,10 +2336,10 @@ ${bedLight('terrainPoint.y')}
     function guide(spot,picture,radius){
         if(!goalTrail)return;
         // Без места — снять свой указатель (мешок уже сдан в другую урну).
-        if(!spot){if(guided&&(!picture||guided.picture===picture)){guided=null;goalTrail.hide();}return;}
+        if(!spot){if(guided&&(!picture||guided.picture===picture)){guided=null;if(!wayGuide.active)goalTrail.hide();}return;}
         guided={spot,picture,radius};
         questTarget=null;
-        goalTrail.show(spot,{picture});
+        if(!wayGuide.active)goalTrail.show(spot,{picture});
     }
     function updateGuide(p){
         const {spot,picture,radius}=guided;
@@ -2369,7 +2405,7 @@ ${bedLight('terrainPoint.y')}
     // Нажали в «Задачах» на «показать дорогу» (quests.js) или закончились монеты (economy.js).
     addEventListener('quest-guide',e=>{
         const spot=questSpot(e.detail?.count);
-        if(spot)guide({x:spot.x,z:spot.z},spot.picture,3);
+        if(spot)guideNow({x:spot.x,z:spot.z},spot.picture,3);
     });
     globalThis.questSpot=questSpot;
     // Стрелки сами появляются у новичка («Новый житель») и в городе («Зайди в магазин / в кафе»).
@@ -2469,6 +2505,13 @@ ${bedLight('terrainPoint.y')}
             damage.stakes=estate?.knock?.(x,z,r,dx,dz,contact);
             return damage;
         }});
+    // Большой карьер: комнаты двора — здесь, остальное — часть города 'quarry' (quarry-world.js).
+    const quarryRooms=createQuarryRooms(THREE,scene,{city});
+    collision.add((x0,z0,x1,z1,out)=>{
+        if(x1<296||x0>470||z1<20||z0>150)return;
+        for(const s of quarryRooms.solids)if(x0<s.x+s.hw&&x1>s.x-s.hw&&z0<s.z+s.hd&&z1>s.z-s.hd)out.push(s);
+        for(const m of CityParts.quarryMovers||[])if(m.on&&x0<m.x+4&&x1>m.x-4&&z0<m.z+4&&z1>m.z-4)out.push(m);
+    });
     tractor.camera=camera;   // значки «сесть/выйти» висят у самой машины
     tractor.walkTo=(x,z)=>{fishing.interrupt();const spot=target=new THREE.Vector3(x,ground(x,z),z);return ()=>target===spot;};
     tractor.onExit=spot=>{
@@ -2497,7 +2540,7 @@ ${bedLight('terrainPoint.y')}
         if(e.pointerId===centerPointer){centerPointer=null;centerDrive.click();}
     };
     document.body.append(centerDrive);
-    const careers=createProfessionPanel({earth,city,tractor,services,person,guide,stop:()=>{stopInput();target=null;},
+    const careers=createProfessionPanel({earth,city,tractor,services,person,guide:guideNow,stop:()=>{stopInput();target=null;},
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     const propertyMenu=createPropertyMenu({earth,estate,homestead,sites:properties,quarries:gate,
         pickHome:()=>homePicker.show(),rest:()=>globalThis.Mood?.sleep(),
@@ -2517,10 +2560,12 @@ ${bedLight('terrainPoint.y')}
     const moved=(p,x,z)=>Math.abs(p.x-x)>1e-4||Math.abs(p.z-z)>1e-4;
     wildlife.setObstacles({
         traffic:tractor.animalHazard,
+        felled:earth.felled,
         // Где люди живут: 2 — город (улицы, площади, дома), 1 — двор (занятый участок или
         // рядом с фундаментом), 0 — дикая природа. Дикие звери туда не ходят (wildlife.js).
         settled(x,z){
             if(typeof cityPlan!=='undefined'&&cityPlan.town?.(x,z))return 2;
+            if(typeof pitClear==='function'&&pitClear(x,z,8))return 2;   // карьер: там ездят самосвалы
             // T5: автодром — тоже место людей. Медведь и волки не гуляют у трасс и проката (дети пугались,
             // а на гонке в зверя можно было въехать).
             if(typeof raceWildFree==='function'&&raceWildFree(x,z))return 2;
@@ -2536,7 +2581,7 @@ ${bedLight('terrainPoint.y')}
                 const px=k<0?x:x+Math.cos(k*Math.PI/4)*r,pz=k<0?z:z+Math.sin(k*Math.PI/4)*r;
                 if(earth.foundationAt(px,pz))return true;
             }
-            return !collision.free(x,z,r*.8);
+            return !collision.free(x,z,r);
         },
         cross(x0,z0,x1,z1){
             return moved(earth.wallMove(x0,z0,x1,z1),x1,z1)||moved(farm.blockMove(x0,z0,x1,z1),x1,z1)||moved(estate.blockMove(x0,z0,x1,z1),x1,z1);
@@ -2548,7 +2593,7 @@ ${bedLight('terrainPoint.y')}
             return {x:a.x+Math.sin(a.yaw)*h*.15,y:(a.y??floor(a.x,a.z))+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
         }});
     // Кормушка для лесных зверей (wild-feeder.js) и рюкзак: звери, которые доверяют, приходят за угощением.
-    const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
+    const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,collision,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
     wildlife.setPantry(id=>earth.quantity(id));
     // Косули приходят к грядкам без забора (wildlife.js): только с подросшим урожаем.
     wildlife.setGarden({
@@ -2981,7 +3026,7 @@ ${bedLight('terrainPoint.y')}
     // грузятся чуть позже, чтобы не задерживать старт игры.
     const creatureModels=createCreatureModels(THREE,scene,{mobile,camera,prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     setTimeout(()=>['sparrow','pigeon','crow','butterfly'].forEach(k=>creatureModels.load(k)),2500);
-    const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,models:creatureModels,
+    const birds=createBirds(THREE,scene,{ground,riverLevel,waterHeight:waves.height,earth,mobile,treeMeshes,models:creatureModels,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
     globalThis.walkBirds=birds;   // для проверки
     // Альбом находок (album.js): зверь или птица рядом с жителем — картинка стала цветной.
@@ -3048,7 +3093,7 @@ ${bedLight('terrainPoint.y')}
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     // Парки, рынок и новые улицы (city-parts.js) строятся, когда житель подходит: им нужны люди, часы и погода.
-    city.parts?.provide({scene,camera,guide,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
+    city.parts?.provide({scene,camera,guide:guideNow,tractor,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
         time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
@@ -3109,6 +3154,7 @@ ${bedLight('terrainPoint.y')}
         e.preventDefault();wantJump();
     });
     const fatigue=createFatigueRest(person);
+    const sprint=createSprint(),winded=createWindedPose(person),sprintRing=createSprintRing(pad);
     const stepStyle={tired:0,softness:0};
     const doorContact=createDoorContact(THREE,person,collision);
     globalThis.walkBody=body;
@@ -3144,6 +3190,11 @@ ${bedLight('terrainPoint.y')}
         const p=resident.position;
         if(f||h){if(!acts.paused&&!ride.riding&&!tractor.driving&&!ride.boarding.state)acts.clearQueue();clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
         if(city.busy)target=city.goal;
+        // Быстрый бег и отдышка (sprint.js). Пока герой переводит дух, направление ждёт, цель не теряется.
+        sprint.update(dt,{want:input.sprint||keys.has('ShiftLeft')||keys.has('ShiftRight'),moving:!!(f||h),speed:strideSpeed,energy:globalThis.Mood?.energy,
+            able:!editing&&!city.busy&&!acts.resting&&!acts.acting&&!acts.busy&&!ride.riding&&!ride.boarding.state&&!tractor.driving&&!autos.active&&
+                !fishing.cast&&!garden.action&&!body.climbing&&!globalThis.IceSkates?.on&&riverLevel-floor(p.x,p.z)<.45});
+        sprintRing(sprint,input);
         // За рулём ввод идёт от кнопок машины и клавиатуры. Скрытый джойстик ходьбы не участвует.
         const driving=tractor.driving;
         if(driving||autos.active){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
@@ -3165,9 +3216,11 @@ ${bedLight('terrainPoint.y')}
             if(pts.length===1&&toWay<.035){dx=dz=0;target=null;motionState.stop();}
             else if(toWay>1e-6){dx/=toWay;dz/=toWay;}
         }else route.for=null;
+        if(sprint.stop){dx=dz=0;remaining=null;}
+        else if(sprint.hold<1&&remaining===null){dx*=sprint.hold;dz*=sprint.hold;}
         const manualRide=ride.riding&&remaining===null;
         const movement=motionState.update(dx,dz,remaining,riverLevel-floor(p.x,p.z),dt,manualRide&&!body.falling?
-            (x,z)=>floor(p.x+.5*x,p.z+.5*z)-floor(p.x-.5*x,p.z-.5*z):null);
+            (x,z)=>floor(p.x+.5*x,p.z+.5*z)-floor(p.x-.5*x,p.z-.5*z):null,sprint.boost);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
         if(!ride.riding&&!tractor.driving&&(speed>.01||stepStyle.softness)){
             const surface=ground(p.x,p.z);
@@ -3183,7 +3236,7 @@ ${bedLight('terrainPoint.y')}
             // В трясине и мокром песке ноги вязнут (bog.js mireFeet: чем глубже засосало, тем медленнее).
             const resistance=feet?(1-stepStyle.softness*.24-stepStyle.tired*.11)*mud.slow:1;
             const length=dt>0?Math.min(speed*step*clamp(traction,.36,1)*resistance,limit*dt)*body.pace:0;
-            const coasting=feet&&remaining===null&&!f&&!h;
+            const coasting=feet&&remaining===null&&(!f&&!h||sprint.stop);
             const steps=Math.max(1,Math.ceil(length/(coasting?.04:.16)));
             let bumped=null;
             for(let i=0;i<steps;i++){
@@ -3249,12 +3302,17 @@ ${bedLight('terrainPoint.y')}
         perf?.part(1);
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
-        oddJobs.update(p,!!guided);
+        oddJobs.update(p,!!guided||wayGuide.active);
         lockers.update(p,dt,tractor.driving||ride.riding||!!city.room||garden.building);
-        if(guided)updateGuide(p);
+        if(wayGuide.active){
+            wayGuide.update(p);
+            // Камера один раз повернётся вдоль дороги: стрелки должны быть впереди.
+            if(wayTurn){wayTurn=false;const line=wayGuide.line(p);if(line)aimAt=WayGuide.ahead(p,line.slice(1),9);}
+        }else if(guided)updateGuide(p);
         else if(!oddJobs.active&&goalTrail&&!globalThis.CityBuild?.lead(goalTrail,p))questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
+        quarryRooms.update(p,weather);
         noteOutdoors(p);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         perf?.part(2);
@@ -3328,7 +3386,7 @@ ${bedLight('terrainPoint.y')}
             (manualRide?movement.driving:!!target)&&measured>.015;
         person.life?.ride?.(ride.riding,resident.rotation.y,pace,pushing,ride.braking);
         const resting=fatigue.update(dt,globalThis.Mood?.energy,
-            !handsBusy&&!acts.busy&&!swimming&&!f&&!h&&!target&&!editing&&!social.open&&!ride.boarding.state&&
+            !handsBusy&&!acts.busy&&!swimming&&sprint.bend<.02&&!f&&!h&&!target&&!editing&&!social.open&&!ride.boarding.state&&
             measured<.05&&!litter.picking&&!berries.picking&&!mushrooms.picking);
         if(work){
             work.entryYaw??=resident.rotation.y;
@@ -3358,6 +3416,7 @@ ${bedLight('terrainPoint.y')}
             const transfer=ride.boarding.state;
             stepStyle.supportSide=transfer?.leaving?transfer.side:0;
             gait.update(dt,measured,stepStyle);
+            if(!body.falling)winded.update(dt,sprint.bend,sprint.heave);
         }
         if(!onFoot)gait.reset();
         wetSteps(p,onFoot&&!editing&&!body.falling&&!ride.riding&&!autos.active&&!driving);

@@ -17,7 +17,7 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
         metal:lambert({color:0x8d9399}),
         white:lambert({color:0xe9ebe8}),
         dark:lambert({color:0x2b3036}),
-        red:lambert({color:0xc8202a}),
+        post:lambert({color:0x1f7a8c}),   // выдуманная почта: бирюзовый, как у отделения (city.js styles.post)
         green:lambert({color:0x2f6b3a}),
         glass:new THREE.MeshPhongMaterial({color:0x7d97a3,specular:0xbcd2dc,shininess:80,transparent:true,opacity:.35,depthWrite:false}),
         flag:lambert({side:THREE.DoubleSide,map:canvasTex(4,64,(g,w,h)=>{g.fillStyle='#0057b7';g.fillRect(0,0,w,h/2);g.fillStyle='#ffd500';g.fillRect(0,h/2,w,h/2);})}),
@@ -43,10 +43,10 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
     // ---------- street things (instanced by city.js like benches and lamps) ----------
     function lockerFront(){
         return canvasTex(512,384,(g,W,H)=>{
-            g.fillStyle='#c8202a';g.fillRect(0,0,W,H);
+            g.fillStyle='#1f7a8c';g.fillRect(0,0,W,H);
             g.fillStyle='#fff';g.font='800 34px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';
-            g.fillText('НОВА ПОШТА',W/2,26);
-            // Doors of the parcel cells: three sizes, as on the real lockers.
+            g.fillText('ПОШТОМАТ',W/2,26);
+            // Doors of the parcel cells: three sizes.
             const cols=[[14,104],[124,104],[306,96],[408,90]],rows=[[56,58],[118,58],[180,90],[274,96]];
             for(const [x,w] of cols)for(const [y,h] of rows){
                 g.fillStyle='#d9dcdf';g.fillRect(x,y,w-6,h-6);g.strokeStyle='#9aa1a8';g.lineWidth=2;g.strokeRect(x,y,w-6,h-6);
@@ -54,7 +54,7 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
             }
             // The screen with a parcel on it and a card reader.
             g.fillStyle='#1e2a33';g.fillRect(234,62,64,84);g.fillStyle='#7fd0ff';g.fillRect(240,68,52,62);
-            g.fillStyle='#c8202a';g.fillRect(252,82,28,28);g.strokeStyle='#fff';g.lineWidth=3;g.strokeRect(252,82,28,28);g.beginPath();g.moveTo(252,96);g.lineTo(280,96);g.stroke();
+            g.fillStyle='#b98a4e';g.fillRect(252,82,28,28);g.strokeStyle='#fff';g.lineWidth=3;g.strokeRect(252,82,28,28);g.beginPath();g.moveTo(252,96);g.lineTo(280,96);g.stroke();
             g.fillStyle='#30363c';g.fillRect(244,160,44,26);
         });
     }
@@ -62,7 +62,7 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
         const body=merger().box(2.4,1.95,.62,0,.05+1.95/2,0).box(2.5,.1,.7,0,2.05,.02);
         const feet=merger().box(2.3,.05,.55,0,.025,0);
         const front=new THREE.PlaneGeometry(2.36,1.77);front.translate(0,.05+1.95/2-.04,.312);
-        return [part(body,mat.red),part(feet,mat.dark),{geometry:front,material:lambert({map:lockerFront()}),matrix:new THREE.Matrix4()}];
+        return [part(body,mat.post),part(feet,mat.dark),{geometry:front,material:lambert({map:lockerFront()}),matrix:new THREE.Matrix4()}];
     }
     function stopSign(){
         return canvasTex(128,160,(g,W,H)=>{
