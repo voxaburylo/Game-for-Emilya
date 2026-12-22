@@ -1570,5 +1570,57 @@
    "file": "icons/wild/amanita-no.webp",
    "lum": 0.705
   }
+ },
+ "park": {
+  "mulled": {
+   "name": "mulled",
+   "file": "icons/park/mulled.webp",
+   "lum": 0.417
+  },
+  "cocoa": {
+   "name": "cocoa",
+   "file": "icons/park/cocoa.webp",
+   "lum": 0.722
+  },
+  "tea": {
+   "name": "tea",
+   "file": "icons/park/tea.webp",
+   "lum": 0.763
+  },
+  "juice": {
+   "name": "juice",
+   "file": "icons/park/juice.webp",
+   "lum": 0.689
+  },
+  "lemonade": {
+   "name": "lemonade",
+   "file": "icons/park/lemonade.webp",
+   "lum": 0.788
+  },
+  "gingerbread": {
+   "name": "gingerbread",
+   "file": "icons/park/gingerbread.webp",
+   "lum": 0.551
+  },
+  "icecream": {
+   "name": "icecream",
+   "file": "icons/park/icecream.webp",
+   "lum": 0.69
+  },
+  "bun": {
+   "name": "bun",
+   "file": "icons/park/bun.webp",
+   "lum": 0.526
+  },
+  "skate": {
+   "name": "skate",
+   "file": "icons/park/skate.webp",
+   "lum": 0.864
+  },
+  "roller": {
+   "name": "roller",
+   "file": "icons/park/roller.webp",
+   "lum": 0.488
+  }
  }
 }

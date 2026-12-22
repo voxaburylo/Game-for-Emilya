@@ -179,3 +179,8 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 - city/inside/goods.glb — food_apple_01, food_pears_asian_01, food_lime_01, food_kiwi_01, lemon, yellow_onion, food_pomegranate_01, bananas, long_life_food, plastic_bottle_gallon, all_purpose_cleaner, bleach_bottle, multi_cleaner_bottle, multi_cleaner_5_litre, cardboard_box_01, plastic_crate_02, jug_01, pot_enamel_01, wooden_bowl_02, binder_notebook, clipboard, stationery_supplies, office_notepads, vintage_stapler, vintage_electric_kettle, korean_fire_extinguisher_01, security_camera_01, WetFloorSign_01, medical_box, wheelchair_01, potted_plant_04, potted_plant_02, football, rubber_duck_toy, plastic_container, throw_pillows_01, croissant, hamburger_buns, carrot_cake, strawberry_chocolate_cake, tea_set_01.
 - city/inside/floor-tile.webp — large_floor_tiles_02; linoleum.webp — linoleum_brown; wall-tile.webp — long_white_tiles.
 - city/inside/prints.webp — упаковки, плакаты и вывески нарисованы для игры (`tools/venue-prints.html`), значки — [Noto Color Emoji](https://github.com/googlefonts/noto-emoji), SIL Open Font License 1.1.
+
+## Парк по сезонам (22.12.2026)
+Poly Haven, лицензия CC0 (https://polyhaven.com/license):
+- park/goods.glb — CoffeeCart_01 (кофейная тележка) и barrel_stove (печка-бочка), упрощены, KTX2 (`tools/season-park-goods.mjs`).
+- Площадка, бортики, домик, коньки и ролики построены в `walk/season-park.js`; картинки `icons/park/*.webp` сняты с моделей из `tools/icon-studio/park.js`.
