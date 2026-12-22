@@ -110,6 +110,8 @@ function createCollision(){
         for(let i=1;i<=n;i++){const t=i/n;if(hits(shapes,ax+(bx-ax)*t,az+(bz-az)*t,r))return false;}
         return true;
     }
+    // Нет ли между двумя точками стены дома (мебель не считается).
+    const noWall=(ax,az,bx,bz)=>clearLine(gather(Math.min(ax,bx)-1,Math.min(az,bz)-1,Math.max(ax,bx)+1,Math.max(az,bz)+1).filter(s=>s.wall),ax,az,bx,bz,.05);
     // У маршрута всегда есть конечная точка. При касании препятствия
     // подходим к нему с текущей стороны, не целимся внутрь него.
     function route(fromX,fromZ,toX,toZ,r=BODY){
@@ -193,5 +195,5 @@ function createCollision(){
         }
         return out;
     }
-    return {add,gather,move,slip,free,clearReach,clearInteraction,route,body:BODY,shapes:gather};
+    return {add,gather,move,slip,free,clearReach,clearInteraction,noWall,route,body:BODY,shapes:gather};
 }
