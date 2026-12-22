@@ -22,3 +22,14 @@ by Ddiaz Design (https://sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0 (http://cr
 Non-commercial use only; this changed version is shared under the same licence.
 Changed for this game: parts regrouped, scaled to a 3.33 m wheelbase, heavily simplified, interior textures removed,
 textures in KTX2, materials made less metallic, default paint changed.
+
+zhiguli.glb — "Lada 2107" (https://sketchfab.com/3d-models/lada-2107-55bd23c141284e758e4eacc01df14037)
+by Aslan_ (https://sketchfab.com/Aslan_), CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
+Changed for this game: turned to face +Z, scaled to a 2.42 m wheelbase, driver door separated, maker's badge and
+lettering removed, wheels and small parts simplified, materials merged, textures packed into KTX2, default paint changed.
+
+muscle.glb — "Muscle Coupe", coupe.glb — "Rear-Engine Sports Coupe", supercar.glb — "Mid-Engine Supercar"
+by vinish.dev (https://vinish.dev/free-3d-models/realistic-cars), CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Changed for this game: driver door cut out, simplified from 130,000-140,000 to under 60,000 triangles, hidden suspension
+removed, brake discs replaced, materials merged into vertex colours, textures in KTX2, number plate text removed,
+wheels lightened, materials made less metallic, default paint changed.

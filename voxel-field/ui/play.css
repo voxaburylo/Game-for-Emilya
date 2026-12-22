@@ -279,6 +279,10 @@ html body [data-art=kid-blade]{--sheet:url(../walk/icons/machines/blade.webp)}
 html body [data-art=kid-car-niva]{--sheet:url(../walk/icons/cars/niva.webp)}
 html body [data-art=kid-car-canyon]{--sheet:url(../walk/icons/cars/canyon.webp)}
 html body [data-art=kid-car-raptor]{--sheet:url(../walk/icons/cars/raptor.webp)}
+html body [data-art=kid-car-zhiguli]{--sheet:url(../walk/icons/cars/zhiguli.webp)}
+html body [data-art=kid-car-muscle]{--sheet:url(../walk/icons/cars/muscle.webp)}
+html body [data-art=kid-car-coupe]{--sheet:url(../walk/icons/cars/coupe.webp)}
+html body [data-art=kid-car-supercar]{--sheet:url(../walk/icons/cars/supercar.webp)}
 html body :is([data-art=kid-blade],[data-art^=kid-car-]){--grid:contain;--col:50%;--row:50%}
 html body #landscape-menu [data-shop] small.owned{color:#2f7a52;font-weight:900}
 html body :is([data-shelf-tab=angling],[data-art=fishing-rod],[data-picture=rod_shop]){--sheet:url(toys/rod_shop.webp);--grid:contain;--col:50%;--row:50%}

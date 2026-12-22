@@ -1,7 +1,8 @@
 // carSpec из car-physics.js (в браузере он загружен раньше); в тестах без него — запасной вариант.
 var carSpec=globalThis.carSpec||(c=>c?.model==='suv'?{flip:1,awd:1,eye:1.52,load:.75}:{eye:1.19});
 // Vehicle heading uses local +Z. The SUV was exported facing -Z.
-const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['Внедорожник',490],niva:['Нива',420],canyon:['GMC Canyon',780],raptor:['Raptor',950]};
+const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['Внедорожник',490],niva:['Нива',420],canyon:['GMC Canyon',780],raptor:['Raptor',950],
+    zhiguli:['Семёрка',260],muscle:['Маслкар',680],coupe:['Спорткупе',840],supercar:['Суперкар',990]};
 function carPoint(c,x,z,yaw=c.rot+(carSpec(c).flip?Math.PI:0)){
     return {x:c.x+x*Math.cos(yaw)+z*Math.sin(yaw),z:c.z-x*Math.sin(yaw)+z*Math.cos(yaw)};
 }
@@ -72,7 +73,10 @@ function carRig(T,c){
     for(const side of [-1,1])for(const end of [-1,1]){
         const bulb=new T.Mesh(new T.SphereGeometry(.085,10,6),new T.MeshBasicMaterial());
         bulb.position.set(side*(spec.lampX||.69)*sign,spec.lampY||(sign<0?.86:.65),sign*end*(c.hd-.08));
-        bulb.scale.set(1.6,.7,1.5);mesh.add(bulb);bulb.visible=false;
+        bulb.scale.set(1.6,.7,1.5);
+        const own=spec.lamps?.[end>0?0:1];
+        if(own){bulb.position.set(side*own[0],own[1],own[2]);bulb.scale.set(1,.5,.6);}
+        mesh.add(bulb);bulb.visible=false;
         lamps.push({side,end,bulb});
     }
     const beam=new T.SpotLight(0xffefcb,3,24,.56,.55,1);
@@ -272,11 +276,16 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         if(rutClock>.4){rutClock=0;tyres.commit();}
         if(!distance&&!gas&&Math.abs(c.v)<.05&&rutClock===0)tyres.save();
     }
-    // Площадка внедорожников рядом с «Сельхозтехникой» (tractor.js, x -25): Нива и Raptor.
+    // Площадка внедорожников рядом с «Сельхозтехникой» (tractor.js, x -25): Нива, Raptor, Canyon,
+    // во втором ряду (x -35) Маслкар и Спорткупе, за дорогой (x -40) Семёрка и Суперкар. Ключи «offroad-N» — по порядку покупки, не по типу.
     // Модели грузятся, когда житель подходит ближе 90 м; потом машины — обычные машины города.
     const offroad=[{key:'offroad-0',model:'niva',x:-25,z:-3,rot:Math.PI/2,hw:.86,hd:1.86},
                    {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98},
-                   {key:'offroad-2',model:'canyon',x:-27,z:-17.8,rot:Math.PI/2,hw:1.0,hd:2.72}];
+                   {key:'offroad-2',model:'canyon',x:-27,z:-17.8,rot:Math.PI/2,hw:1.0,hd:2.72},
+                   {key:'offroad-3',model:'zhiguli',x:-40,z:3.4,rot:Math.PI/2,hw:.82,hd:2.07},
+                   {key:'offroad-4',model:'muscle',x:-35,z:-7.4,rot:Math.PI/2,hw:.98,hd:2.43},
+                   {key:'offroad-5',model:'coupe',x:-35,z:-11.8,rot:Math.PI/2,hw:1.0,hd:2.17},
+                   {key:'offroad-6',model:'supercar',x:-40,z:7.6,rot:Math.PI/2,hw:1.0,hd:2.22}];
     let offroadLoading=false,rentLoading=false;
     // T5: купить внедорожник из «Предметы → Транспорт» (раньше — только подойдя к машине на площадке).
     // Машина остаётся стоять на площадке у «Сельхозтехники»; окно то же — фото, цена, ✕/✓.
@@ -315,6 +324,13 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             garage()?.dress(s);
         },e=>console.warn('прокат: машина не загрузилась',s.model,e));
     }
+    // Площадка на пригорке: машина стоит по склону, иначе передние колёса висят над травой.
+    function settle(m,s){
+        const h=(x,z)=>{const a=carPoint(s,x,z);return ground(a.x,a.z);},z=s.hd*.6,x=s.hw*.8;
+        const front=(h(x,z)+h(-x,z))/2,rear=(h(x,-z)+h(-x,-z))/2,left=(h(x,z)+h(x,-z))/2,right=(h(-x,z)+h(-x,-z))/2;
+        m.position.set(s.x,(front+rear)/2+.02,s.z);
+        m.rotation.order='YXZ';m.rotation.set(Math.atan2(rear-front,2*z),s.rot,Math.atan2(left-right,2*x));
+    }
     function offroadLot(force){
         if(offroadLoading||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
         const far=offroad.every(s=>{const saved=earth.family?.cars?.[s.key];return Math.hypot(p.x-(saved?.x??s.x),p.z-(saved?.z??s.z))>90;});
@@ -327,7 +343,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             carModel(loader,s.model,asset=>{
                 const m=asset.scene;
                 m.traverse(o=>{if(o.isMesh){o.castShadow=!o.material.transparent;o.receiveShadow=true;}});
-                m.position.set(s.x,ground(s.x,s.z)+.02,s.z);m.rotation.y=s.rot;
+                settle(m,s);
                 s.mesh=m;city.root.add(m);
                 city.addCar(s);
                 garage()?.dress(s);
