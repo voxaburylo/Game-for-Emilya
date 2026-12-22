@@ -349,7 +349,8 @@ function careerVest(T,person,id){
         g.setAttribute('skinIndex',skinIndex.clone());g.setAttribute('skinWeight',skinWeight.clone());
         g.setAttribute('uv',new T.BufferAttribute(uv,2));
         if(geo.morphAttributes.position){
-            g.morphAttributes.position=geo.morphAttributes.position.map(a=>a.clone());
+            // Те же вершины — те же формы: копия занимала бы память второй раз.
+            g.morphAttributes.position=geo.morphAttributes.position;
             g.morphTargetsRelative=geo.morphTargetsRelative;
         }
         const vest=new T.SkinnedMesh(g,fabric);
