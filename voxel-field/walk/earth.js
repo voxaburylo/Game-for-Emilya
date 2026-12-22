@@ -240,7 +240,7 @@ function forestEarth(world,{district=false,job=null}={}){
             try{saved=JSON.parse(localStorage.getItem(clockKey(hero)));}catch{}
             const read=(v,initial,max=100)=>Number.isFinite(v)?clamp(v,0,max):initial;
             clocks.set(hero,{
-                elapsed:saved&&saved.meal===family.mealTime[hero]?read(saved.elapsed,0,1800):0,
+                elapsed:saved&&saved.meal===family.mealTime[hero]?read(saved.elapsed,0,6000):0,
                 toilet:read(saved?.toilet,72),clean:read(saved?.clean,84),
                 soiled:saved?.soiled==='pee'||saved?.soiled==='poo'?saved.soiled:null
             });
@@ -250,9 +250,13 @@ function forestEarth(world,{district=false,job=null}={}){
     function saveNeeds(hero){
         try{localStorage.setItem(clockKey(hero),JSON.stringify({...needs(hero),meal:family.mealTime[hero]}));}catch{}
     }
+    // Единица сытости уходит за минуту игры: от полной до «хочу есть» 70 минут.
     function satiety(hero){
-        return Math.max(0,family.satiety[hero]-Math.floor(needs(hero).elapsed/18));
+        return Math.max(0,family.satiety[hero]-Math.floor(needs(hero).elapsed/60));
     }
+    // Любой перекус поднимает хотя бы до 50: поел — и минут двадцать есть не просит,
+    // даже если был очень голоден и съел одну морковку.
+    const fed=(before,gain)=>Math.min(100,Math.max(50,before+gain));
     function nutrition(id){
         if(!Object.hasOwn(foodStock,id))return 0;
         if(Object.hasOwn(fishStock,id))return 5;
@@ -430,7 +434,7 @@ function forestEarth(world,{district=false,job=null}={}){
         const before=stack[id],balance=family.coins,full=family.satiety[hero],time=family.mealTime[hero];
         stack[id]+=raw?1:-1;
         if(action==='eat'){
-            family.satiety[hero]=Math.min(100,satiety(hero)+nutrition(id));
+            family.satiety[hero]=fed(satiety(hero),nutrition(id));
             family.mealTime[hero]=Math.max(time+1,Date.now());
         }
         const price=action==='sell'?(localPrice??salePrice(id)):0;
@@ -693,7 +697,7 @@ function forestEarth(world,{district=false,job=null}={}){
         const beforeDepot=family.depot;
         for(const [id,n] of Object.entries(meal.used||{}))adjustStock(id,-n);
         const previous=family.satiety[hero],time=family.mealTime[hero];
-        family.satiety[hero]=Math.min(100,now+meal.gain);
+        family.satiety[hero]=fed(now,meal.gain);
         family.mealTime[hero]=Math.max(time+1,Date.now());
         if(pay(meal.price)){
             needs(hero).elapsed=0;

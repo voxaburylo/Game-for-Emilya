@@ -8,7 +8,7 @@ const read=file=>fs.readFileSync(path.join(__dirname,'../walk',file));
 const noop=()=>{};
 const context=vm.createContext({
     THREE,console,URL,Blob,TextDecoder,Uint8Array,Uint16Array,Int8Array,Int16Array,Int32Array,Uint32Array,Float32Array,ArrayBuffer,
-    fetch:async file=>new Response(read(file)),
+    fetch:async file=>new Response(read(file.split('?')[0])),
     addEventListener:noop,clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
     document:{
         head:{append:noop},body:{append:noop},addEventListener:noop,querySelectorAll:()=>[],
