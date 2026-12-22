@@ -3,7 +3,8 @@
 //  1. «Новый житель» — сюжетная цепочка для новичка;
 //  2. приключения — девять коротких цепочек (лес, грибы, лошадь, ферма, город, дом, своё дело, кошелёк, друзья),
 //     они идут одновременно, каждая своим шагом;
-//  3. три задания дня и сундук, награда растёт за дни подряд;
+//  3. три задания дня и сундук: каждый открытый сундук — шаг по дорожке из семи, в конце подарок для дома.
+//     Пропущенные дни ничего не отнимают (22.12.2026);
 //  4. долгие цели со ступенями 🥉🥈🥇.
 // Файл только наблюдает за игрой (рюкзак, монеты, стройка, мебель, ферма, земля, звери,
 // город, район) и не меняет её правил. Свои данные хранит отдельно от сохранения участка.
@@ -12,7 +13,7 @@ const questBedIds=['GothicBed_01','old_bed_frame','vintage_day_bed'];
 
 // Все награды в одном месте: их легко поменять.
 const questRewards=Object.freeze({
-    chest:{coins:30,xp:20,perDayCoins:10,perDayXp:5,maxDays:7},   // сундук дня и прибавка за серию
+    chest:{coins:30,xp:20,steps:7},   // сундук дня: поровну каждый день, седьмой вместо монет дарит вещь
     tiers:[{name:'🥉',coins:25,xp:20},{name:'🥈',coins:75,xp:50},{name:'🥇',coins:200,xp:120}],
     chainDone:{coins:60,xp:50}                                     // бонус за всю цепочку приключения
 });
@@ -125,21 +126,25 @@ const questGoldGifts={harvest:'gallinera_table',fisher:'fancy_picture_frame_01',
 // Ежедневные: каждый день три разных из этого списка. need зависит от дня.
 // requires — без чего задание не выпадает.
 const dailyPool=[
-    {id:'sellVeg',title:n=>'Продай '+n+' '+questWord(n,'овощ','овоща','овощей'),count:'soldVeg',needs:[5,8,10]},
-    {id:'pick',title:n=>'Собери '+n+' '+questWord(n,'урожай','урожая','урожаев'),count:'picked',needs:[4,6,8]},
-    {id:'fish',title:n=>'Поймай '+n+' '+questWord(n,'рыбу','рыбы','рыб'),count:'caught',needs:[2,3,5],requires:'rod'},
-    {id:'cook',title:n=>'Приготовь '+n+' '+questWord(n,'блюдо','блюда','блюд'),count:'cooked',needs:[2,3],requires:'rod'},
-    {id:'dig',title:n=>'Вскопай '+n+' '+questWord(n,'клетку','клетки','клеток'),count:'dug',needs:[4,6,8]},
-    {id:'sow',title:n=>'Посади '+n+' '+questWord(n,'растение','растения','растений'),count:'sown',needs:[4,6,8]},
-    {id:'job',title:()=>'Выполни подработку в саду',count:'jobs',needs:[1]},
-    {id:'travel',title:n=>n>1?'Побывай в '+n+' других районах':'Сходи в другой район',count:'travels',needs:[1,2]},
-    {id:'sellFish',title:n=>'Продай '+n+' '+questWord(n,'рыбу','рыбы','рыб'),count:'soldFish',needs:[2,3],requires:'rod'},
-    {id:'berries',title:n=>'Собери '+n+' черники',count:'got:bilberry',needs:[5,10,15]},
-    {id:'mushrooms',title:n=>'Собери '+n+' '+questWord(n,'гриб','гриба','грибов')+' на Грибной горе',count:'mushrooms',needs:[4,6,8]},
-    {id:'eggs',title:n=>'Собери '+n+' '+questWord(n,'яйцо','яйца','яиц'),count:'got:egg',needs:[3,6],requires:'coop'},
-    {id:'letters',title:()=>'Разнеси письма в городе',count:'letters',needs:[1]},
-    {id:'chop',title:n=>'Сруби '+n+' '+questWord(n,'дерево','дерева','деревьев'),count:'felled',needs:[2,3],requires:'axe'},
-    {id:'shopVisit',title:n=>n>1?'Зайди в '+n+' здания города':'Зайди в любое здание города',count:'insideVisits',needs:[1,2]}
+    {id:'sellVeg',title:n=>'Продай '+n+' '+questWord(n,'овощ','овоща','овощей'),count:'soldVeg',needs:[5,8,10],pic:'../ui/toys/market.webp',open:'phone',sell:true},
+    {id:'pick',title:n=>'Собери '+n+' '+questWord(n,'урожай','урожая','урожаев'),count:'picked',needs:[4,6,8],pic:'icons/garden/harvest.webp',open:'garden'},
+    {id:'fish',title:n=>'Поймай '+n+' '+questWord(n,'рыбу','рыбы','рыб'),count:'caught',needs:[2,3,5],requires:'rod',pic:'../ui/toys/fish.webp',open:'home'},
+    {id:'cook',title:n=>'Приготовь '+n+' '+questWord(n,'блюдо','блюда','блюд'),count:'cooked',needs:[2,3],requires:'rod',pic:'../ui/toys/dish.webp',open:'bag'},
+    {id:'dig',title:n=>'Вскопай '+n+' '+questWord(n,'клетку','клетки','клеток'),count:'dug',needs:[4,6,8],requires:'dig',pic:'icons/garden/dug.webp',open:'garden'},
+    {id:'sow',title:n=>'Посади '+n+' '+questWord(n,'растение','растения','растений'),count:'sown',needs:[4,6,8],pic:'../ui/toys/seeds.webp',open:'garden'},
+    {id:'job',title:()=>'Выполни подработку в саду',count:'jobs',needs:[1],pic:'../ui/toys/spade.webp',open:'work'},
+    {id:'travel',title:n=>n>1?'Побывай в '+n+' других районах':'Сходи в другой район',count:'travels',needs:[1,2],pic:'../ui/toys/map_pin.webp',open:'map'},
+    {id:'sellFish',title:n=>'Продай '+n+' '+questWord(n,'рыбу','рыбы','рыб'),count:'soldFish',needs:[2,3],requires:'rod',pic:'models/catch-carp.webp',open:'phone',sell:true},
+    {id:'berries',title:n=>'Собери '+n+' черники',count:'got:bilberry',needs:[5,10,15],pic:'models/harvest-bilberry.png',open:'map'},
+    {id:'mushrooms',title:n=>'Собери '+n+' '+questWord(n,'гриб','гриба','грибов')+' на Грибной горе',count:'mushrooms',needs:[4,6,8],pic:'icons/wild/porcini.webp',open:'map'},
+    {id:'eggs',title:n=>'Собери '+n+' '+questWord(n,'яйцо','яйца','яиц'),count:'got:egg',needs:[3,6],requires:'coop',pic:'../ui/toys/egg.webp',open:'home'},
+    {id:'letters',title:()=>'Разнеси письма в городе',count:'letters',needs:[1],pic:'../ui/toys/mail.webp',open:'map'},
+    {id:'chop',title:n=>'Сруби '+n+' '+questWord(n,'дерево','дерева','деревьев'),count:'felled',needs:[2,3],requires:'axe',pic:'../ui/toys/axe.webp',open:'tools'},
+    {id:'shopVisit',title:n=>n>1?'Зайди в '+n+' здания города':'Зайди в любое здание города',count:'insideVisits',needs:[1,2],pic:'../ui/toys/bag.webp',open:'map'},
+    // Только зимой: зимний праздник у дома (winter-fest.js).
+    {id:'snowman',title:()=>'Слепи снеговика',count:'snowmen',needs:[1],requires:'fest',pic:'icons/pics/snowman.webp',open:'fest'},
+    {id:'firTree',title:()=>'Наряди ёлку',count:'firTrees',needs:[1],requires:'fest',pic:'icons/album/fir-tree.webp',open:'fest'},
+    {id:'iceFish',title:n=>'Поймай '+n+' '+questWord(n,'рыбу','рыбы','рыб')+' в лунке',count:'iceFish',needs:[2,3],requires:'fest',pic:'icons/pics/fish.webp',open:'fest'}
 ];
 // В приключениях засчитывается всё, что уже сделано: дважды строить и кормить не просим.
 for(const chain of questChains)for(const step of chain.steps)step.own=true;
@@ -154,7 +159,24 @@ function questWord(n,one,few,many){
 function questDay(date=new Date()){
     return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
 }
-function questDaysBetween(a,b){return Math.round((new Date(b+'T12:00')-new Date(a+'T12:00'))/864e5);}
+// Шаг дорожки сундука (0–6) из старой серии дней: никто не начинает с начала.
+function questPath(state){
+    const p=state.path;
+    if(p&&Number.isInteger(p.step)&&p.step>=0&&p.step<questRewards.chest.steps)return {step:p.step,laps:Math.max(0,p.laps|0)};
+    const max=questRewards.chest.steps,days=Math.min(max,Math.max(0,state.streak?.days|0));
+    return {step:days?(state.daily?.opened?days%max:days-1):0,laps:0};
+}
+// Три разных задания. Вчерашние не повторяются, пока хватает других.
+function pickDailies(pool,yesterday,random){
+    const fresh=pool.filter(t=>!yesterday.includes(t.id));
+    const from=[fresh,pool.filter(t=>yesterday.includes(t.id))],tasks=[];
+    for(const list of from)while(tasks.length<3&&list.length){
+        const t=list.splice(Math.floor(random()*list.length),1)[0];
+        if(tasks.some(x=>x.count===t.count))continue;
+        tasks.push({id:t.id,count:t.count,need:t.needs[Math.floor(random()*t.needs.length)]});
+    }
+    return tasks;
+}
 // Одинаковый «случайный» выбор на весь день, даже если перезагрузить страницу.
 function questRandom(seed){
     let h=2166136261;for(const c of seed)h=Math.imul(h^c.charCodeAt(0),16777619);
@@ -188,7 +210,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     try{state=JSON.parse(localStorage.getItem(questStorage)||'null');}catch{state=null;}
     if(!state||typeof state!=='object')state={};
     state.counts={caught:0,cooked:0,ate:0,sold:0,soldVeg:0,soldFish:0,jobs:0,travels:0,slept:0,
-        logsGot:0,logsSold:0,feeds:0,saved:0,bills:0,piggyGrew:0,dreams:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,amanitaSeen:0,...state.counts};
+        logsGot:0,logsSold:0,feeds:0,saved:0,bills:0,piggyGrew:0,dreams:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,amanitaSeen:0,snowmen:0,firTrees:0,iceFish:0,...state.counts};
     state.got={...state.got};state.soldItems={...state.soldItems};
     state.story={step:0,base:null,...state.story};
     if(!Array.isArray(state.story.early))state.story.early=[];
@@ -198,7 +220,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     state.visited=Array.isArray(state.visited)?state.visited:[];
     state.insides=Array.isArray(state.insides)?state.insides:[];
     state.goldGifts=Array.isArray(state.goldGifts)?state.goldGifts:[];
-    state.streak={day:null,days:0,...state.streak};
+    state.path=questPath(state);delete state.streak;
     function save(){try{localStorage.setItem(questStorage,JSON.stringify(state));}catch{}}
     const read=key=>{try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}};
 
@@ -307,7 +329,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
 
     function give(coins,xp,gift){
         family.coins+=coins;family.xp+=xp;ignoreCoins+=coins;
-        let note='+₵ '+coins+' · +'+xp+' опыта';
+        let note=(coins?'+₵ '+coins+' · ':'')+'+'+xp+' опыта';
         if(gift==='rod'){
             if(!family.tools.rod){family.tools.rod=true;note+=' · подарок: удочка!';}
             else {family.coins+=16;ignoreCoins+=16;note+=' · подарок: ₵ 16';}
@@ -421,30 +443,28 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         const today=questDay();
         if(state.daily?.day===today)return;
         const random=questRandom('daily:'+today);
-        const has={rod:family.tools.rod,axe:family.tools.axe,coop:counter('coops')>0};
-        const pool=availableDailies(has);
-        const tasks=[];
-        while(tasks.length<3&&pool.length){
-            const t=pool.splice(Math.floor(random()*pool.length),1)[0];
-            if(tasks.some(x=>dailySpec(x).count===t.count))continue;
-            const need=t.needs[Math.floor(random()*t.needs.length)];
-            tasks.push({id:t.id,need,base:counter(t.count)});
-        }
-        // Серия: сколько дней подряд игрок заходил. Пропуск дня — серия с начала.
-        const gap=state.streak.day?questDaysBetween(state.streak.day,today):null;
-        state.streak.days=gap===1?state.streak.days+1:gap===0?state.streak.days:1;
-        state.streak.day=today;
+        const has={rod:family.tools.rod,axe:family.tools.axe,coop:counter('coops')>0,
+            dig:earth.canDig?.(8)??true,   // есть лопата, место для грядок и не зима
+            // Праздник стоит в 3D-мире у дома, на простой карте его нет.
+            fest:!!globalThis.WorldWeather?.winter&&location.hash!=='#map'};
+        const yesterday=(state.daily?.tasks||[]).map(t=>t.id);
+        const tasks=pickDailies(availableDailies(has),yesterday,random).map(t=>({id:t.id,need:t.need,base:counter(t.count)}));
         state.daily={day:today,tasks,opened:false};save();
     }
+    function pathGift(){return typeof chestGifts==='undefined'?null:chestGifts[state.path.laps%chestGifts.length];}
     function chestReward(){
-        const r=questRewards.chest,d=Math.min(state.streak.days,r.maxDays);
-        return {coins:r.coins+r.perDayCoins*(d-1),xp:r.xp+r.perDayXp*(d-1)};
+        const r=questRewards.chest,step=state.path.step;
+        const gift=step===r.steps-1?pathGift():null;
+        return {coins:gift?0:r.coins,xp:r.xp,gift};
     }
     function dailyDone(t){const spec=dailySpec(t);return !spec||progress(spec.count,t.base,t.need)>=t.need;}
     function openChest(){
         if(state.daily.opened||!state.daily.tasks.every(dailyDone))return;
-        const r=chestReward();state.daily.opened=true;save();
-        celebrate('Сундук открыт!',give(r.coins,r.xp)+(state.streak.days>1?' · серия '+state.streak.days+' '+questWord(state.streak.days,'день','дня','дней'):''),true);
+        const r=chestReward(),max=questRewards.chest.steps;state.daily.opened=true;
+        state.path.step=(state.path.step+1)%max;if(!state.path.step)state.path.laps++;
+        if(r.gift)globalThis.WalkGifts?.add(r.gift);
+        save();
+        celebrate('Сундук открыт!',give(r.coins,r.xp)+(r.gift?' · подарок для дома!':''),true);
         render(true);
     }
 
@@ -468,6 +488,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     // а не отдельная кнопка в окне задач.
     addEventListener('walk:act',e=>{const d=e.detail||{};if(d.act==='sleep'&&d.phase==='end'&&(d.completed||d.seconds>=5)){state.counts.slept++;save();}});
     addEventListener('mushroom',e=>{if(e.detail?.kind==='amanita'){state.counts.amanitaSeen++;save();}});
+    // Зимний праздник (winter-fest.js): снеговик, ёлка, рыба из лунки.
+    addEventListener('winter-fest',e=>{const k={snowman:'snowmen',tree:'firTrees',catch:'iceFish'}[e.detail?.type];if(k){state.counts[k]++;save();}});
+    addEventListener('walk-gifts',()=>{lastKey='';});
     // События кошелька (economy.js).
     addEventListener('economy',e=>{
         const k={'saved':'saved','bill-paid':'bills','piggy-grew':'piggyGrew','dream-done':'dreams'}[e.detail?.type];
@@ -497,19 +520,47 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
 @media (prefers-reduced-motion:reduce){.quest-coin-fly{animation:none}.quest-coin-bump{animation:none}}
 .quest-bar{display:block;width:100%;height:8px;accent-color:#4f8a43}
 .quest-box button{margin-top:8px;padding:7px 12px;border-radius:10px;border:1px solid #52745a;background:#dae7d6;color:#293e31;font:inherit;cursor:pointer}
+.quest-daily{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+#goals-panel .quest-daily li{display:block}
+#goals-panel .quest-daily button{width:100%;height:100%;margin:0;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:5px;border:2px solid #d6dccd;border-radius:16px;background:#fff!important;color:#293e31!important;box-shadow:0 2px 6px #0002}
+#goals-panel .quest-daily button.done{background:#e3f3d9!important;border-color:#7fbf62}
+.qd-pic{position:relative;display:block;width:72px;height:72px}
+.qd-pic>img{width:100%;height:100%;object-fit:contain}
+.qd-pic .qd-sell{position:absolute;right:-8px;bottom:-4px;width:32px;height:32px}
+.qd-pic b{position:absolute;right:-8px;top:-4px;width:28px;height:28px;border-radius:50%;background:#2f7a52;color:#fff;font:900 18px/28px system-ui;text-align:center}
+.qd-count{display:flex;justify-content:center;gap:4px;min-height:12px;width:100%}
+.qd-count i{width:12px;height:12px;border-radius:50%;background:#e3e6da;box-shadow:inset 0 0 0 1px #b9c1ae}
+.qd-count i.on{background:#4f9a43;box-shadow:none}
+.qd-count progress{width:80%;height:10px;accent-color:#4f9a43}
+.quest-daily small{font-size:11.5px;line-height:1.2;color:#526455;text-align:center}
+.quest-chest-row{display:flex;gap:10px;align-items:center;margin-top:12px}
+#goals-panel .quest-chest{position:relative;flex:none;width:92px;height:92px;margin:0;padding:4px;display:grid;place-items:center;border:3px solid #d6dccd;border-radius:20px;background:#fff!important;opacity:1}
+.quest-chest>img{width:66px;height:66px;object-fit:contain}
+.quest-chest:disabled>img{filter:saturate(.45)}
+.quest-chest>span{position:absolute;bottom:2px;display:flex;align-items:center;gap:2px;padding:1px 7px;border-radius:999px;background:#fff8e1;font:800 13px system-ui;color:#7a5a1d}
+.quest-chest>span img{width:16px;height:16px}
+.quest-chest>b{position:absolute;right:-6px;top:-6px;width:28px;height:28px;border-radius:50%;background:#2f7a52;color:#fff;font:900 18px/28px system-ui;text-align:center}
+#goals-panel .quest-chest.ready{border-color:#f2b417;background:#fff6d8!important;box-shadow:0 0 0 4px #f2b41755}
+.quest-chest.ready>img{animation:quest-wiggle 1.2s ease-in-out infinite}
+.quest-path{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:3px}
+.quest-path span{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;background:#eceee6;border:2px solid transparent}
+.quest-path img{width:18px;height:18px;object-fit:contain;filter:grayscale(1);opacity:.4}
+.quest-path .on{background:#dff0d4;border-color:#7fbf62}
+.quest-path .now{border-color:#f2b417;background:#fff6d8}
+.quest-path .on img,.quest-path .now img,.quest-path .gift img{filter:none;opacity:1}
+.quest-path .gift{width:46px;height:46px;border-radius:16px;background:#fff6d8}
+.quest-path .gift img{width:38px;height:38px}
+.quest-gifts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.quest-gifts:empty{display:none}
+#goals-panel .quest-gifts button{position:relative;margin:0;padding:4px;width:76px;height:76px;border:3px solid #f2b417;border-radius:18px;background:#fff6d8!important}
+.quest-gifts img{width:100%;height:100%;object-fit:contain}
+.quest-gifts i{position:absolute;right:-8px;top:-10px;font-style:normal;font-size:24px}
+@media (prefers-reduced-motion:reduce){.quest-chest.ready>img{animation:none}}
 .quest-box .quest-way{display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;font-weight:900;color:#2f7a52}
 .quest-way img{width:40px;height:40px;object-fit:contain}
 .quest-gift{display:flex;align-items:center;gap:10px;margin:8px 0;padding:8px 10px;border-radius:12px;background:#fff8e1}
 .quest-gift img{width:56px;height:56px;object-fit:contain;border-radius:10px;background:#fff}
 .quest-gift progress{flex:1;height:10px;accent-color:#c49a2c}
 .quest-gift b{white-space:nowrap}
-.quest-daily{list-style:none;margin:0;padding:0;display:grid;gap:7px}
-.quest-daily li{display:grid;grid-template-columns:22px 1fr auto;gap:6px;align-items:center;font-size:14px}
-.quest-daily li.done{color:#4f8a43}.quest-daily li.done span{text-decoration:line-through}
-.quest-chest{display:flex;gap:10px;align-items:center;margin-top:10px}
-.quest-chest i{font-style:normal;font-size:30px;line-height:1}
-.quest-chest.ready i{animation:quest-wiggle 1.2s ease-in-out infinite}
-.quest-chest p{margin:0;font-size:13px;color:#526455}
 .quest-chains{display:grid;gap:6px}
 .quest-chain{border:1px solid #dfe4d6;border-radius:10px;background:#fbfcf7}
 .quest-chain summary{list-style:none;display:grid;grid-template-columns:26px 1fr auto;gap:6px;align-items:center;padding:7px 9px;cursor:pointer;font-size:14px}
@@ -549,7 +600,7 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         partyAt=Date.now();
         walkNotice((big?'🎁 ':'⭐ ')+title,detail,big?4200:3200);
     }
-    function openHelp(kind){
+    function openHelp(kind,id){
         find('goals-close').click();
         if(kind==='map'){find('world-atlas').click();return;}
         if(kind==='home'){find('center').click();return;}
@@ -558,6 +609,7 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         if(kind==='work'){find('menu-professions').click();return;}
         if(kind==='bag'){if(openBag)openBag();else find('hero-toggle').click();return;}
         if(kind==='furniture'){globalThis.furnitureShop.open();return;}
+        if(kind==='fest'){globalThis.winterFest?.guide(id);return;}
         if(kind==='ladder'){BizLadder.open();return;}
         showPage(kind);
     }
@@ -572,6 +624,13 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
             return el('small',{textContent:'Доступно в режиме 3D'});
         if(step.open)return el('button',{type:'button',textContent:helpLabels[step.open],onclick:()=>openHelp(step.open)});
         return '';
+    }
+    // Коснулись задания дня: есть место в мире — ведём стрелками, иначе открываем нужное окно.
+    function dailyHelp(spec){
+        if(['map','garden','home'].includes(spec.open)&&location.hash!=='#map'&&globalThis.questSpot?.(spec.count)){
+            find('goals-close').click();dispatchEvent(new CustomEvent('quest-guide',{detail:{count:spec.count}}));return;
+        }
+        openHelp(spec.open,spec.id);
     }
     // «Показать дорогу»: стрелки на земле ведут к месту шага (questSpot в walk.js).
     function wayButton(step){
@@ -594,7 +653,7 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         const chains=questChains.map(c=>{const s=chainState(c),st=openStep(c.steps[s.step]);return {c,s,st,have:st?progress(st.count,s.base,st.need,st.own):0};});
         const goals=questGoals.map(g=>({g,n:counter(g.count),tier:state.goals[g.id]|0}));
         const key=JSON.stringify([state.story.step,have,state.daily.day,daily.map(d=>d.have),state.daily.opened,
-            state.streak.days,chains.map(x=>[x.s.step,x.have]),goals.map(x=>[x.n,x.tier]),state.levelGifts,earth.level()]);
+            state.path.step,globalThis.WalkGifts?.list(),chains.map(x=>[x.s.step,x.have]),goals.map(x=>[x.n,x.tier]),state.levelGifts,earth.level()]);
         if(!force&&key===lastKey)return;
         lastKey=key;
 
@@ -619,18 +678,43 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
                 el('p',{className:'quest-reward',textContent:reward(step)}),questPaused(step)?'':helpButton(step),questPaused(step)?'':wayButton(step));
         }else storyBox.hidden=true;
 
+        // Задания дня — картинками: что сделать и сколько. Касание ведёт туда, где это делают.
         const list=el('ul',{className:'quest-daily'});
         for(const d of daily){
-            const done=d.have>=d.t.need;
-            list.append(el('li',{className:done?'done':''},done?'✅':'⬜',el('span',{textContent:d.spec.title(d.t.need)}),el('small',{textContent:Math.min(d.have,d.t.need)+'/'+d.t.need})));
+            const need=d.t.need,have=Math.min(d.have,need),done=have>=need,title=d.spec.title(need);
+            const count=el('span',{className:'qd-count'});
+            if(need<=5)for(let i=0;i<need;i++)count.append(el('i',{className:i<have?'on':''}));
+            else count.append(el('progress',{max:need,value:have}));
+            const b=el('button',{type:'button',className:done?'done':'',title,onclick:()=>{if(!done)dailyHelp(d.spec);}},
+                el('span',{className:'qd-pic'},el('img',{src:d.spec.pic,alt:''}),d.spec.sell?el('img',{className:'qd-sell',src:'../ui/toys/coins.webp',alt:''}):'',
+                    done?el('b',{textContent:'✓'}):''),
+                count,el('small',{textContent:title}));
+            b.setAttribute('aria-label',title+' · '+have+'/'+need);
+            list.append(el('li',{},b));
         }
-        const r=chestReward(),chest=el('div',{className:'quest-chest'+(allDone&&!state.daily.opened?' ready':'')});
-        const streak=state.streak.days>1?' Серия: '+state.streak.days+' '+questWord(state.streak.days,'день','дня','дней')+' подряд.':'';
-        chest.append(el('i',{textContent:state.daily.opened?'📭':'🎁'}),
-            el('div',{},el('p',{textContent:state.daily.opened?'Сундук открыт. Новые задания — завтра утром.'+streak:
-                'Сундук: ₵ '+r.coins+' · '+r.xp+' опыта.'+streak+' Заходи каждый день — награда растёт.'}),
-                state.daily.opened?'':el('button',{type:'button',textContent:allDone?'Открыть сундук':'Выполни все три',disabled:!allDone,onclick:openChest})));
-        dailyBox.replaceChildren(el('h3',{},'Задания дня',el('small',{textContent:'новые каждое утро'})),list,chest);
+        // Дорожка сундука: семь кружков, в конце — подарок для дома.
+        const r=chestReward(),max=questRewards.chest.steps,opened=state.daily.opened,ready=allDone&&!opened;
+        const path=el('div',{className:'quest-path'});
+        // Сегодняшний сундук уже открыт и круг замкнулся — показываем его целиком, а не пустой.
+        const full=opened&&!state.path.step&&state.path.laps>0,at=full?max:state.path.step;
+        const prize=typeof chestGifts==='undefined'?null:chestGifts[(state.path.laps-(full?1:0))%chestGifts.length];
+        for(let i=0;i<max;i++){
+            const last=i===max-1&&prize;
+            path.append(el('span',{className:(i<at?'on':i===at&&!opened?'now':'')+(last?' gift':'')},
+                el('img',{src:last?'icons/furniture/'+prize+'.webp':'../ui/toys/coins.webp',alt:''})));
+        }
+        const chest=el('button',{type:'button',className:'quest-chest'+(ready?' ready':opened?' opened':''),disabled:!ready,onclick:openChest,
+            title:opened?'Сундук открыт. Новые задания — завтра утром.':ready?'Открыть сундук':'Выполни все три'},
+            el('img',{src:'../ui/toys/chest.webp',alt:''}),opened?el('b',{textContent:'✓'}):r.gift?'':el('span',{},el('img',{src:'../ui/toys/coins.webp',alt:''}),'+'+r.coins));
+        chest.setAttribute('aria-label',chest.title);
+        // Подарки, которые ещё не поставили: коснись — и вещь в руках.
+        const gifts=el('div',{className:'quest-gifts'});
+        if(location.hash!=='#map')for(const id of globalThis.WalkGifts?.list()||[]){
+            const g=el('button',{type:'button',title:'Поставить подарок',onclick:()=>{find('goals-close').click();find('center').click();globalThis.furnitureShop?.pickGift(id);}},
+                el('img',{src:WalkGifts.picture(id),alt:''}),el('i',{textContent:'🎁'}));
+            g.setAttribute('aria-label',g.title);gifts.append(g);
+        }
+        dailyBox.replaceChildren(el('h3',{},'Задания дня'),list,el('div',{className:'quest-chest-row'},chest,path),gifts);
 
         const rows=el('div',{className:'quest-chains'});
         for(const x of chains){
