@@ -37,3 +37,7 @@ test('дверь, доска и машина ставят круглый зна�
     assert.ok(html.indexOf('world-pins.js')<html.indexOf('city.js?'),'world-pins.js грузится раньше города');
     assert.ok(P.icons.wheel.includes('<svg')&&P.icons.door.includes('<svg'));
 });
+test('значок вещи не ложится на кнопки экрана',()=>{
+    const goals={left:10,right:155,top:660,bottom:730};
+    assert.deepEqual([...P.clearOf([{x:80,y:690},{x:200,y:300},{x:170,y:650}],[goals])],[1],'на кнопке и вплотную к ней — прячем');
+});

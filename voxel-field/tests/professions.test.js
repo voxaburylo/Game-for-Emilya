@@ -104,7 +104,7 @@ test('failure to persist after using garden produce or finishing rolls back the 
     f.step('doctor','pick0');f.fail(true);
     assert.ok(f.view('doctor').run('finish').error);
     assert.equal(f.family.coins,0);f.fail(false);f.reload();
-    f.step('doctor','finish');assert.equal(f.family.coins,12);
+    f.step('doctor','finish');assert.equal(f.family.coins,8);
     assert.equal(f.state.cook.job.n,1);
     assert.ok(f.view('doctor').run('finish').error);
 });
@@ -120,7 +120,7 @@ test('contract vehicles cannot teleport, impassable trees, fuel, roadside assist
     f.step('driver','fuel');assert.equal(f.state.driver.job.fees,3);
     f.step('driver','drive','arrived');
     assert.equal(f.state.driver.job.stage,'unload');
-    play(f,'driver');assert.equal(f.family.coins,42);
+    play(f,'driver');assert.equal(f.family.coins,25);
 });
 test('a shop reservation protects the last six items from kitchen orders',()=>{
     const f=fixture();
@@ -152,7 +152,7 @@ test('a large field can switch from a hand-driven tractor to a 3D pass, with sur
     const oven=f.view('cook');
     assert.ok(oven.run('heat').error);f.tick(3000);
     assert.equal(oven.run('heat').amount,0);
-    assert.equal(f.state.cook.job.bonus,4);
+    assert.equal(f.state.cook.job.bonus,2);
 });
 test('a failed payment cannot mutate the next attempt or the family budget',()=>{
     const f=fixture(),card=f.view('driver');
@@ -168,6 +168,6 @@ test('old game without careers, duplicate claim from stale tab, kitchen supplies
     f.step('doctor','pick0');
     const tab=f.view('doctor');
     f.reload();f.step('doctor','finish');assert.ok(tab.run('finish').error);
-    f.reload();assert.equal(f.family.coins,412);assert.equal(f.state.doctor.done,1);
+    f.reload();assert.equal(f.family.coins,408);assert.equal(f.state.doctor.done,1);
     assert.equal(f.family.harvest.carrot,2);
 });

@@ -37,6 +37,14 @@ body:has(dialog[open]) #hand-pad,body:has(dialog[open]) #cue{display:none}
 #info #stockroom:empty{margin:0}
 #info #inspect,#info #reset,#info #gate-view,#info #switch{font-size:14px;padding:6px 10px;border-radius:14px}
 #info #trips{padding:7px}
+#info .aux button{display:flex;flex-direction:column;align-items:center;gap:2px}
+#checkout button span{flex:1}
+#info .aux img{width:46px;height:46px;border-radius:9px}
+#routes .trip-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+#routes .trip-tiles button{display:flex;flex-direction:column;align-items:center;gap:5px;padding:9px 6px;line-height:1.25}
+#routes .trip-tiles button[hidden]{display:none}
+#routes .trip-tiles img{width:88px;height:74px;object-fit:contain;border-radius:11px}
+#routes .trip-tiles strong{font-size:18px;color:#ffe39a}
 #info .aux{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}
 #info #feedback,#checkout #save-error{color:#9d451a;font-weight:700}
 #checkout #keep{background:#e5ebdf;color:#204a38}

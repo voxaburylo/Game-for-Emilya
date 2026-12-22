@@ -275,6 +275,34 @@ const WorldWeather=(()=>{
         #include <emissivemap_fragment>
         totalEmissiveRadiance+=vec3(.85,.9,1.)*wxSpark*.9;`);
     }
+    // Снег на вещах, которые лежат под открытым небом (камни, пни, брёвна, мусор):
+    // белая шапка сверху с неровным краем, бока остаются как были.
+    function patchSnow(m){
+        if(!m||m.userData.snowCap)return m;
+        m.userData.snowCap=true;
+        const own=m.onBeforeCompile,key=m.customProgramCacheKey;
+        m.onBeforeCompile=function(shader,...args){
+            own?.call(this,shader,...args);
+            shader.uniforms.wxSnow=uniforms.wxSnow;
+            shader.vertexShader='varying vec3 wxAt;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+                {vec4 wxP=vec4(transformed,1.);
+                #ifdef USE_INSTANCING
+                wxP=instanceMatrix*wxP;
+                #endif
+                wxAt=(modelMatrix*wxP).xyz;}`);
+            shader.fragmentShader='uniform float wxSnow;varying vec3 wxAt;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+            if(wxSnow>.01){
+                float wxUp=dot(normal,viewMatrix[1].xyz);
+                float wxEdge=.5+.25*sin(wxAt.x*23.+sin(wxAt.z*17.)*1.7)+.25*sin(wxAt.z*29.+sin(wxAt.x*13.)*1.9);
+                float wxCap=smoothstep(.3,.62,wxUp+(wxEdge-.5)*.35)*min(1.,wxSnow*1.3);
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.84,.88,.94)*(.94+.08*wxEdge),wxCap);
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.77,.85),(1.-wxCap)*.16*wxSnow);   // иней на боках
+            }
+            #include <emissivemap_fragment>`);
+        };
+        m.customProgramCacheKey=function(){return (key?key.call(this):'')+'-snow-cap';};
+        return m;
+    }
     function patchGrass(shader){
         Object.assign(shader.uniforms,uniforms);
         shader.fragmentShader='uniform float wxSnow,wxWet;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
@@ -533,7 +561,7 @@ const WorldWeather=(()=>{
     }
     // Для TownLife (зонтики у горожан): идёт ли дождь в момент total.
     function raining(total){const w=at(total);return w.rain>.3;}
-    return {season,month:calendarMonth,winter,autumn,growingTime,winterTree,patchIce,at,daylight,plan,create,patchGround,liftOverSnow,patchGrass,raining,uniforms,day};
+    return {season,month:calendarMonth,winter,autumn,growingTime,winterTree,patchIce,at,daylight,plan,create,patchGround,patchSnow,liftOverSnow,patchGrass,raining,uniforms,day};
 })();
 globalThis.WorldWeather=WorldWeather;   // другие файлы спрашивают globalThis.WorldWeather
 if(typeof module!=='undefined')module.exports=WorldWeather;

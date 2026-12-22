@@ -4,114 +4,12 @@
 // его можно двигать в режиме разработчика. Здесь:
 //  • школьный двор у входа: флагшток с флагом школы и табличка с расписанием;
 //  • класс внутри (свой маленький 3D-вид в окне): парты, доска, учитель;
-//  • уроки для игрока: 6 предметов, 5 заданий, оценка и опыт навыков (skills.js);
+//  • уроки для игрока: 6 предметов, 5 заданий картинками (school-lessons.js), звёзды и опыт навыков (skills.js);
 //  • дети семьи (family.js) ходят в школу раз в день, получают оценки и домашку,
 //    с которой помогает родитель. Всё, что случилось, уходит событием 'riverside:school'
 //    в «мини-мозг» ребёнка.
 // Мебель класса — Poly Haven (CC0): SchoolDesk_01, SchoolChair_01, standing_chalkboard_01 и др.
-const SchoolLessons=(()=>{
-    const subjects=[
-        {id:'math',name:'Математика',icon:'🔢',skills:['trade'],text:'Счёт помогает торговать'},
-        {id:'reading',name:'Чтение',icon:'📖',skills:['social'],text:'Чтение помогает в общении'},
-        {id:'nature',name:'Природа',icon:'🌿',skills:['garden','animals'],text:'Для огорода и зверей'},
-        {id:'craft',name:'Труд',icon:'🔨',skills:['build','cooking'],text:'Для стройки и готовки'},
-        {id:'sport',name:'Физкультура',icon:'⚽',skills:['wood','fishing'],text:'Сила и ловкость: рубка и рыбалка'},
-        {id:'music',name:'Музыка',icon:'🎵',skills:['social'],text:'Песни делают друзей ближе'},
-    ];
-    const byId=Object.fromEntries(subjects.map(s=>[s.id,s]));
-    const rnd=n=>Math.floor(Math.random()*n);
-    const pick=a=>a[rnd(a.length)];
-    const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=rnd(i+1);[a[i],a[j]]=[a[j],a[i]];}return a;};
-    // Вопрос: {q, options:[...], answer:index}
-    const ask=(q,right,wrong)=>{const options=shuffle([right,...shuffle(wrong).slice(0,2)]);return {q,options,answer:options.indexOf(right)};};
-    function mathQ(){
-        const kind=rnd(4);let a,b,q,r;
-        if(kind===0){a=2+rnd(18);b=2+rnd(18);q=`${a} + ${b} = ?`;r=a+b;}
-        else if(kind===1){a=10+rnd(20);b=1+rnd(a-1);q=`${a} − ${b} = ?`;r=a-b;}
-        else if(kind===2){a=2+rnd(8);b=2+rnd(8);q=`${a} × ${b} = ?`;r=a*b;}
-        else{const n=2+rnd(5),c=3+rnd(6);q=`У тебя ${n} корзины, в каждой по ${c} ягод. Сколько всего ягод?`;r=n*c;}
-        const near=new Set();while(near.size<2){const d=r+(rnd(2)?1:-1)*(1+rnd(4));if(d!==r&&d>=0)near.add(d);}
-        return ask(q,String(r),[...near].map(String));
-    }
-    const reading=[
-        ['Яка літера пропущена: К_Т (домашня тварина)?','І',['А','У','О']],
-        ['Яка літера пропущена: Р_БА (живе в річці)?','И',['І','А','О']],
-        ['Сколько слогов в слове «МА-ЛИ-НА»?','3',['2','4','1']],
-        ['Сколько слогов в слове «КОТ»?','1',['2','3','0']],
-        ['Что противоположно слову «большой»?','маленький',['высокий','толстый','тёплый']],
-        ['Что противоположно слову «день»?','ночь',['утро','солнце','вечер']],
-        ['Какое слово лишнее?','морковь',['кошка','собака','лошадь']],
-        ['Какое слово лишнее?','стол',['яблоко','груша','слива']],
-        ['С какой буквы начинается слово «ШКОЛА»?','Ш',['С','Щ','Ж']],
-        ['Какое слово пишется с большой буквы?','Москва',['река','город','дорога']],
-        ['Найди слово-действие:','бежит',['красный','дом','быстро']],
-        ['Найди слово-признак:','зелёный',['трава','растёт','лес']],
-        ['Чем заканчивается предложение-вопрос?','?',['.','!',',']],
-        ['Яка літера є тільки в українській абетці?','Ї',['Ж','Ш','Б']],
-        ['Скільки літер у слові «ДІМ»?','3',['4','2','5']],
-        ['Что такое «библиотека»?','где берут книги',['где лечат','где пекут хлеб','где ловят рыбу']],
-    ];
-    const nature=[
-        ['Какая ягода растёт в лесу на низких кустиках?','черника',['арбуз','ананас','банан']],
-        ['Кто даёт яйца на ферме?','курица',['лошадь','корова','собака']],
-        ['У какого дерева белый ствол?','берёза',['сосна','ель','дуб']],
-        ['У какого дерева иголки вместо листьев?','ель',['берёза','дуб','липа']],
-        ['Что нужно растению, чтобы расти?','вода и свет',['темнота','соль','песок']],
-        ['Где живёт рыба?','в воде',['в дупле','в норе','в гнезде']],
-        ['Кто из зверей спит зимой в берлоге?','медведь',['лиса','олень','заяц']],
-        ['Из чего вырастает морковка?','из семечка',['из камня','из листа','из гриба']],
-        ['Что делают с грядкой перед посадкой?','вскапывают',['красят','сушат','моют']],
-        ['Чем питается олень?','травой и ветками',['рыбой','мясом','конфетами']],
-        ['Какое время года самое холодное?','зима',['лето','весна','осень']],
-        ['Что даёт дерево, кроме тени?','кислород',['молоко','шерсть','мёд']],
-        ['Как ласково приручить дикого зверя?','кормить и не пугать',['кричать','бегать за ним','бросать камни']],
-        ['Какой овощ растёт под землёй?','свёкла',['огурец','помидор','кабачок']],
-        ['Кто опыляет цветы?','пчёлы',['рыбы','кроты','медведи']],
-    ];
-    const craft=[
-        ['Чем забивают гвозди?','молотком',['ложкой','кистью','ножницами']],
-        ['Из чего пилят доски?','из брёвен',['из камня','из стекла','из песка']],
-        ['Чем копают грядку?','лопатой',['вилкой','расчёской','линейкой']],
-        ['Что надеть, когда пилишь или рубишь?','перчатки',['тапочки','шарф','бусы']],
-        ['Что сначала строят у дома?','фундамент',['крышу','трубу','окна']],
-        ['Чем измеряют длину доски?','рулеткой',['весами','часами','градусником']],
-        ['Перед едой нужно…','мыть руки',['бегать','спать','рисовать']],
-        ['Где варят суп?','в кастрюле',['в ведре','в шкафу','в корзине']],
-        ['Что нужно сделать с рыбой перед жаркой?','почистить',['покрасить','заморозить навсегда','закопать']],
-        ['Острый нож держат…','лезвием от себя',['лезвием к себе','за лезвие','над головой']],
-        ['Чем красят забор?','кистью',['вилкой','мячом','ложкой']],
-        ['Из чего делают крышу, чтобы не текла?','черепица',['бумага','ткань','листья']],
-    ];
-    const music=[
-        ['Сколько нот в музыке (до, ре, ми…)?','7',['5','10','3']],
-        ['У какого инструмента клавиши?','пианино',['барабан','скрипка','труба']],
-        ['На каком инструменте играют смычком?','скрипка',['гитара','барабан','флейта']],
-        ['Как называется песня без слов?','мелодия',['стих','сказка','загадка']],
-        ['Кто управляет оркестром?','дирижёр',['повар','водитель','садовник']],
-        ['Какая нота идёт после «до»?','ре',['ми','фа','си']],
-        ['Тихо по-итальянски в музыке —','пиано',['форте','аллегро','соло']],
-        ['Во что дуют, чтобы играть?','флейта',['барабан','арфа','гитара']],
-    ];
-    const lists={reading,nature,craft,music};
-    // Музыка: «какой звук выше?» — звучат две ноты.
-    function toneQ(){
-        const notes=[262,294,330,349,392,440,494,523];
-        let a=rnd(notes.length),b=rnd(notes.length);while(b===a)b=rnd(notes.length);
-        return {q:'Послушай две ноты. Какая выше?',options:['Первая','Вторая'],answer:notes[a]>notes[b]?0:1,tones:[notes[a],notes[b]]};
-    }
-    // Физкультура: мини-игра «попади в зелёную зону».
-    function sportQ(){return {q:'Нажми «Удар!», когда мяч в зелёной зоне',sport:true,zone:.25+Math.random()*.5,speed:.9+Math.random()*.6};}
-    function questions(subject,n=5){
-        if(subject==='math')return Array.from({length:n},mathQ);
-        if(subject==='sport')return Array.from({length:n},sportQ);
-        const list=shuffle(lists[subject]).slice(0,subject==='music'?n-2:n).map(([q,r,w])=>ask(q,r,w));
-        if(subject==='music'){list.splice(1,0,toneQ());list.splice(3,0,toneQ());}
-        return list;
-    }
-    const gradeOf=(right,total)=>{const k=right/total;return k>=.95?5:k>=.75?4:k>=.5?3:2;};
-    return {subjects,byId,questions,gradeOf,shuffle,pick};
-})();
-
+// Задания уроков — school-lessons.js.
 function createSchool(THREE,{root,ground,surface,mobile,find}){
     const L=SchoolLessons;
     const KEY='riverside.walk.school.v1';
@@ -125,6 +23,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
     const rot=(dx,dz,r)=>[dx*Math.cos(r)+dz*Math.sin(r),-dx*Math.sin(r)+dz*Math.cos(r)];
     const fire=(name,detail)=>{try{window.dispatchEvent(new CustomEvent(name,{detail}));}catch{}};
     const addXp=(subject,amount)=>{
+        if(!(amount>0))return;
         const S=L.byId[subject],each=Math.max(1,Math.round(amount/S.skills.length));
         for(const id of S.skills)try{globalThis.Skills?.addXp?.(id,each);}catch(e){console.warn('school xp',e);}
     };
@@ -222,7 +121,10 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         if(boardTex)boardTex.needsUpdate=true;
     }
     let view=null;   // {renderer,scene,camera,mixerActor,...}
-    async function openView(canvas){
+    function openView(){
+        // Холст каждый раз новый: у старого после закрытия потерян 3D-контекст,
+        // и второй вход в класс показывал белый экран.
+        const canvas=freshCanvas();
         const renderer=new THREE.WebGLRenderer({canvas,antialias:!mobile,powerPreference:'low-power'});
         enableLegacySkinning(THREE,renderer);
         renderer.setPixelRatio(Math.min(devicePixelRatio||1,mobile?1.5:2));
@@ -268,9 +170,9 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         const sun=new THREE.DirectionalLight(0xfff1dc,2.2);sun.position.set(9,6,1);sun.target.position.set(-1,0,0);scene.add(sun,sun.target);
         sun.castShadow=!mobile;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-6,right:6,top:5,bottom:-5,near:1,far:20});sun.shadow.bias=-.0005;
         for(const z of [-1.6,1.6]){const p=new THREE.PointLight(0xfff3df,6,9,1.6);p.position.set(0,H-.4,z);scene.add(p);}
-        view={renderer,scene,camera,actor:null,yaw:0,alive:true,canvas};
+        const mine=view={renderer,scene,camera,actor:null,yaw:0,alive:true,canvas};
         // Furniture (Poly Haven, CC0).
-        const put=async(id,x,z,ry=0,s=1)=>{const m=await model(id);if(!m||!view?.alive)return null;const c=m.clone(true);c.position.set(x,0,z);c.rotation.y=ry;c.scale.setScalar(s);scene.add(c);return c;};
+        const put=async(id,x,z,ry=0,s=1)=>{const m=await model(id);if(!m||!mine.alive)return null;const c=m.clone(true);c.position.set(x,0,z);c.rotation.y=ry;c.scale.setScalar(s);scene.add(c);return c;};
         const rows=[-.6,1.05,2.7],cols=[-2.6,0,2.6];
         const jobs=[];
         for(const z of rows)for(const x of cols){jobs.push(put('SchoolDesk_01',x,z,Math.PI),put('SchoolChair_01',x,z+.55,Math.PI));}
@@ -279,7 +181,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
             ...[-2.1,2.1].map(x=>put('modern_ceiling_lamp_01',x,-1.2).then(c=>{if(c){const h=new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;c.position.y=H-h;}})));
         // Одноклассники за партами (venue-crew.js): тянут руку, радуются, машут в ответ.
         if(globalThis.VenueCrew?.classroom)view.crew=VenueCrew.classroom(THREE,{scene,mobile});
-        teacher().then(a=>{if(!a||!view?.alive)return;a.body.position.set(-1.3,0,-2.75);a.body.rotation.y=Math.PI+.35;scene.add(a.body);view.actor=a;view.crew?.attachTeacher(a);});
+        teacher().then(a=>{if(!a||!mine.alive)return;a.body.position.set(-1.3,0,-2.75);a.body.rotation.y=Math.PI+.35;scene.add(a.body);mine.actor=a;mine.crew?.attachTeacher(a);});
         Promise.all(jobs).catch(()=>{});
         return view;
     }
@@ -291,8 +193,8 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         view.renderer.dispose();view.renderer.forceContextLoss?.();view=null;
     }
     let last=0;
-    function frame(t){
-        if(!view)return;requestAnimationFrame(frame);
+    function frame(mine,t){
+        if(view!==mine)return;requestAnimationFrame(t=>frame(mine,t));
         const dt=Math.min(.05,(t-last)/1000||0);last=t;
         const c=view.canvas,w=c.clientWidth|0,h=c.clientHeight|0;
         if(w&&h&&(c.width!==Math.floor(w*view.renderer.getPixelRatio())||c.height!==Math.floor(h*view.renderer.getPixelRatio()))){view.renderer.setSize(w,h,false);view.camera.aspect=w/h;view.camera.updateProjectionMatrix();}
@@ -307,6 +209,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
     }
 
     // ---------- the school window ----------
+    const pic=(id,cls='')=>`<img class="sc-pic ${cls}" src="icons/pics/${id}.webp" alt="">`;
     const css=document.createElement('style');css.textContent=`
 #school{border:0;padding:0;margin:0;width:100vw;height:100dvh;max-width:none;max-height:none;background:#1c2a22;color:var(--ui-ink,#22362b);overflow:hidden}
 #school::backdrop{background:#120d08}
@@ -317,34 +220,52 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
  background:var(--ui-paper,#fffbf2);border-radius:18px;box-shadow:0 6px 24px #0006;padding:12px 14px 14px}
 #school .sc-tabs{display:flex;gap:6px;margin-bottom:10px}
 #school .sc-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+#school .sc-top [data-exit]{padding:4px 10px;min-height:48px}
+#school .sc-pic{display:block;width:40px;height:40px;object-fit:contain}
 #school .sc-subj{display:flex;flex-direction:column;align-items:center;gap:2px;padding:10px 6px;min-height:84px;text-align:center}
-#school .sc-subj b{font-size:26px;line-height:1}#school .sc-subj small{font-weight:600;font-size:11px;color:var(--ui-muted,#5d6f62)}
+#school .sc-subj b{font-size:26px;line-height:1}#school .sc-subj small{font-weight:700;font-size:13px;color:var(--ui-muted,#5d6f62)}
 #school .sc-subj[disabled]{opacity:.55}
-#school .sc-q{font-size:18px;font-weight:800;margin:4px 0 10px;text-align:center}
-#school .sc-opts{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:8px}
-#school .sc-opts .ui-btn{min-height:52px;font-size:17px}
-#school .sc-ok{background:#d9f0de!important;border-color:#2f7a52!important}#school .sc-bad{background:#f8e4dc!important;border-color:#b5523f!important}
+#school .sc-q{font-size:16px;font-weight:700;margin:2px 0 8px;text-align:center;color:var(--ui-muted,#5d6f62)}
+#school .sc-show{display:flex;flex-wrap:wrap;gap:10px;justify-content:center;align-items:center;min-height:84px;margin:4px 0 12px}
+#school .sc-heap{display:flex;flex-wrap:wrap;justify-content:center;gap:4px;max-width:190px}
+#school .sc-heap.box{background:#f1e4c8;border:2px solid #c69b62;border-radius:14px;padding:6px;max-width:110px}
+#school .sc-heap .sc-pic{width:42px;height:42px}#school .sc-heap.one .sc-pic{width:84px;height:84px}
+#school .sc-heap span{position:relative}#school .sc-heap .gone{opacity:.38}
+#school .sc-heap .gone::after{content:'';position:absolute;inset:0;background:linear-gradient(to top right,transparent 45%,#c2452d 45% 55%,transparent 55%)}
+#school .sc-sign{font-size:38px;font-weight:900;line-height:1;color:var(--ui-primary,#2f7a52)}
+#school .sc-letter{font-size:64px;font-weight:900;line-height:1;letter-spacing:.02em}
+#school .sc-opts{display:grid;grid-template-columns:repeat(var(--n,3),1fr);gap:8px}
+#school .sc-opts .ui-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:92px;padding:6px 4px;font-size:17px}
+#school .sc-opts .sc-pic{width:60px;height:60px}#school .sc-opts .num{font-size:34px;font-weight:900;line-height:1}
+#school .sc-opts u{text-decoration:none;color:#c2452d}
+#school .sc-dots{display:flex;flex-wrap:wrap;gap:3px;justify-content:center;max-width:62px}#school .sc-dots i{width:8px;height:8px;border-radius:50%;background:var(--ui-gold,#e8a92e)}
+#school .sc-lit{outline:4px solid var(--ui-gold,#e8a92e);transform:scale(1.05)}
+#school .sc-ok{background:#d9f0de!important;border-color:#2f7a52!important}#school .sc-bad{opacity:.45}
 #school .sc-bar{position:relative;height:34px;border-radius:17px;background:#e7e2d2;overflow:hidden;margin:6px 0 12px}
 #school .sc-zone{position:absolute;top:0;bottom:0;background:#8fd19e}
 #school .sc-ball{position:absolute;top:3px;width:28px;height:28px;margin-left:-14px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff,#ddd 40%,#333 42%,#fff 46%);box-shadow:0 1px 3px #0005}
 #school .sc-prog{display:flex;gap:4px;justify-content:center;margin-bottom:6px}#school .sc-prog i{width:10px;height:10px;border-radius:50%;background:#e2dccb}
-#school .sc-prog i.ok{background:#2f7a52}#school .sc-prog i.bad{background:#b5523f}
-#school .sc-grade{font-size:54px;font-weight:900;text-align:center;line-height:1;margin:4px 0}
+#school .sc-prog i.ok{background:#2f7a52}#school .sc-prog i.bad{background:#d8b98a}
+#school .sc-stars{display:flex;justify-content:center;gap:6px;margin:4px 0 8px}#school .sc-stars .sc-pic{width:46px;height:46px}
+#school .sc-stars .off{filter:grayscale(1);opacity:.28}
+#school .sc-face{width:88px;height:88px;margin:0 auto}
+#school .sc-gain{display:flex;gap:8px;justify-content:center;align-items:center;font-weight:800;margin:0 0 10px}#school .sc-gain img{width:38px;height:38px;object-fit:contain}
 #school .sc-kid{border:1px solid var(--ui-line,#e2dccb);border-radius:14px;padding:10px 12px;margin-bottom:8px;background:#fff}
 #school .sc-kid h3{margin:0 0 4px;font-size:16px}#school .sc-kid p{margin:2px 0 8px;font-size:14px;color:var(--ui-muted,#5d6f62)}
 #school .sc-marks{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
 #school .sc-mark{display:inline-flex;gap:3px;align-items:center;padding:2px 8px;border-radius:999px;background:var(--ui-paper-2,#f3efe2);font-size:13px;font-weight:700}
-#school .sc-mark.g5{background:#d9f0de}#school .sc-mark.g2{background:#f8e4dc}
+#school .sc-mark.g5{background:#d9f0de}
+#school .sc-kid h3{display:flex;align-items:center;gap:8px}#school .sc-kid h3 .sc-pic{width:46px;height:46px}
+#school .sc-plan{display:flex;gap:10px;font-size:30px;margin:4px 0 8px;align-items:center}
+#school .sc-row .sc-pic{width:44px;height:44px}#school .sc-row .ui-btn{display:flex;align-items:center;gap:8px;font-size:17px;padding:6px 14px}
+#school .sc-heroes{display:flex;gap:10px;justify-content:center;margin:6px 0}#school .sc-heroes img{width:64px;height:64px;border-radius:50%;object-fit:cover}
 #school .sc-row{display:flex;gap:8px;flex-wrap:wrap}
-#school p.sc-note{font-size:14px;color:var(--ui-muted,#5d6f62);margin:4px 0 8px}
-#school-diary[hidden]{display:none!important}
-#school-diary{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 136px);z-index:6}
-body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([hidden])) #school-diary{display:none}`;
+#school p.sc-note{font-size:14px;color:var(--ui-muted,#5d6f62);margin:4px 0 8px}`;
     document.head.append(css);
     const dlg=document.createElement('dialog');dlg.id='school';dlg.setAttribute('aria-label','Школа');
-    dlg.innerHTML=`<canvas class="sc-view"></canvas><div class="sc-top"><h2>🏫 Школа · учитель Сергей Иванович</h2><button type="button" class="ui-btn" data-exit>🚪 Выйти</button></div><section class="sc-sheet"></section>`;
+    dlg.innerHTML=`<canvas class="sc-view"></canvas><div class="sc-top"><h2>🏫 Школа</h2><button type="button" class="ui-btn" data-exit aria-label="Выйти">${pic('door')}</button></div><section class="sc-sheet"></section>`;
     document.body.append(dlg);
-    const sheet=dlg.querySelector('.sc-sheet'),canvas=dlg.querySelector('canvas');
+    const sheet=dlg.querySelector('.sc-sheet');
     let onLeave=null,tab='lesson',quiz=null;
     function close(){
         stopSport();quiz=null;
@@ -353,11 +274,17 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
     }
     dlg.querySelector('[data-exit]').onclick=close;
     // Нажатие на ученика или учителя в классе: помашут и покажут картинку.
-    canvas.addEventListener('pointerup',e=>{
-        if(!view?.crew)return;
-        const r=canvas.getBoundingClientRect();
-        view.crew.tap({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},view.camera);
-    });
+    function freshCanvas(){
+        const old=dlg.querySelector('.sc-view'),canvas=document.createElement('canvas');
+        canvas.className='sc-view';
+        canvas.addEventListener('pointerup',e=>{
+            if(!view?.crew)return;
+            const r=canvas.getBoundingClientRect();
+            view.crew.tap({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},view.camera);
+        });
+        old.replaceWith(canvas);
+        return canvas;
+    }
     dlg.addEventListener('cancel',e=>{e.preventDefault();close();});
 
     // ---------- children (family.js) ----------
@@ -380,12 +307,12 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
         // Only the parent who looks after the children right now can send them (family.js).
         if(!sent){say(`${k.name} сейчас с другим родителем: пусть он отправит в школу.`);return;}
         r.day=today();r.state='going';r.until=Date.now()+90e3;save();
-        say(`🎒 ${k.name} идёт в школу.`);render();
+        say(`🎒 ${k.name} идёт в школу.`);if(dlg.open)render();
     }
     window.addEventListener('riverside:kid-arrived',e=>{
         const d=e.detail||{};if(d.label!=='school')return;
         const r=data.kids[d.childId];if(!r||r.state!=='going')return;
-        r.state='class';r.until=Date.now()+CLASS_MS;save();render();
+        r.state='class';r.until=Date.now()+CLASS_MS;save();if(dlg.open)render();
     });
     function finishDay(k,r){
         const marks=[];
@@ -401,7 +328,7 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
         const worst=marks.slice().sort((a,b)=>a.g-b.g)[0];
         r.hw={subject:worst.s,done:false};r.state='back';r.until=0;save();
         try{family()?.kidHome?.(k.id);}catch(e){console.warn('kidHome',e);}
-        say(`🏫 ${k.name} дома после школы: `+marks.map(m=>L.byId[m.s].icon+' '+m.g).join(', ')+'. Есть домашка!');
+        say(`🏫 ${k.name} идёт домой: `+marks.map(m=>L.byId[m.s].icon+stars(m.g)).join(' '));
         if(marks.some(m=>m.g===5))fire('riverside:joy',{kind:'school',text:'Пятёрка в школе!'});
     }
     let tick=0;
@@ -411,63 +338,69 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
         const now=Date.now(),list=kids();
         for(const k of list){
             const r=data.kids[k.id];if(!r)continue;
-            // Family.js has no word on arrival in time: the child is counted as in class anyway.
-            if(r.state==='going'&&now>r.until){r.state='class';r.until=now+CLASS_MS;save();}
+            // k.here — ребёнок сейчас живёт на экране, и до школы он идёт сам (family.js).
+            // Оценки только после того, как дошёл. Время решает, лишь когда смотреть некому.
+            if(r.state==='going'&&k.here){if(!k.away)family()?.sendKid?.(k.id,{x:spot.x,z:spot.z,label:'school'});}
+            else if(r.state==='going'&&now>r.until){r.state='class';r.until=now+CLASS_MS;save();}
+            else if(r.state==='class'&&k.here&&!k.inside&&now<=r.until)family()?.kidInside?.(k.id,{x:spot.x,z:spot.z});
             else if(r.state==='class'&&now>r.until)finishDay(k,r);
             else if(r.state==='back'&&!k.busy){r.state='home';save();}
         }
-        updateDiaryButton(list);
         if(dlg.open&&tab==='diary'&&!quiz)render();
     }
-    // A small button when a child can go to school or has homework.
-    const diaryBtn=document.createElement('button');diaryBtn.type='button';diaryBtn.id='school-diary';diaryBtn.className='ui-btn';diaryBtn.hidden=true;document.body.append(diaryBtn);
-    diaryBtn.onclick=()=>openDiary();
-    function updateDiaryButton(list){
-        let label='';
-        for(const k of list){if(!schoolAge(k))continue;const r=data.kids[k.id];
-            if(r?.hw&&!r.hw.done&&r.state==='home'){label=`✏️ Домашка: ${k.name}`;break;}
-            if((!r||r.day!==today())&&!k.busy){label=`🎒 ${k.name}: пора в школу`;}
-        }
-        if(diaryBtn.textContent!==label)diaryBtn.textContent=label;
-        const hide=!label||dlg.open;if(diaryBtn.hidden!==hide)diaryBtn.hidden=hide;
+    // Что ребёнку сейчас нужно для школы: 'go' — пора идти, 'homework' — помочь с домашкой.
+    // Кнопки на главном экране нет: family.js рисует значок над ребёнком и плитку в разговоре.
+    function todo(id){
+        const k=kids().find(k=>k.id===id);if(!k||!schoolAge(k)||k.away||k.inside)return null;
+        const r=data.kids[id];
+        if(r?.hw&&!r.hw.done&&r.state==='home')return 'homework';
+        return (!r||r.day!==today()&&r.state==='home')&&!k.busy?'go':null;
+    }
+    function help(id){
+        const what=todo(id),k=kids().find(k=>k.id===id);
+        if(what==='go')sendToSchool(k);
+        else if(what==='homework'){openDiary();startQuiz(data.kids[id].hw.subject,{who:'hw',kid:k});}
     }
 
     // ---------- rendering the sheet ----------
     function tabs(){
         return `<div class="sc-tabs"><button type="button" class="ui-chip" data-tab="lesson" aria-pressed="${tab==='lesson'}">📚 Урок</button><button type="button" class="ui-chip" data-tab="diary" aria-pressed="${tab==='diary'}">📒 Дневник</button></div>`;
     }
-    const mark=m=>`<span class="sc-mark g${m.g}">${L.byId[m.s]?.icon||''} ${m.g}</span>`;
+    // Оценка — звёздочки, без красных двоек: 5 — три звезды, 4 — две, 3 и ниже — одна.
+    const stars=g=>'⭐'.repeat(Math.max(1,g-2));
+    const mark=m=>`<span class="sc-mark g${m.g}">${L.byId[m.s]?.icon||''} ${stars(m.g)}</span>`;
     function render(){
         if(quiz)return;
         let html=tabs();
         if(tab==='lesson'){
-            html+=`<p class="sc-note">Выбери предмет. 5 заданий, потом оценка и опыт навыков.</p><div class="sc-grid">`+L.subjects.map(s=>{
+            html+=`<div class="sc-grid">`+L.subjects.map(s=>{
                 const wait=Math.max(0,(data.player.next[s.id]||0)-Date.now());
-                return `<button type="button" class="ui-btn sc-subj" data-subj="${s.id}" ${wait?'disabled':''}><b>${s.icon}</b>${s.name}<small>${wait?'через '+Math.ceil(wait/60e3)+' мин':esc(s.text)}</small></button>`;
+                return `<button type="button" class="ui-btn sc-subj" data-subj="${s.id}" ${wait?'disabled':''}><b>${s.icon}</b>${s.name}${wait?`<small>⏳ ${Math.ceil(wait/60e3)}</small>`:''}</button>`;
             }).join('')+`</div>`;
             const mine=data.player.grades.slice(-10);
-            if(mine.length)html+=`<p class="sc-note" style="margin-top:10px">Мои оценки:</p><div class="sc-marks">${mine.map(mark).join('')}</div>`;
+            if(mine.length)html+=`<div class="sc-marks" style="margin-top:10px">${mine.map(mark).join('')}</div>`;
         }else html+=diaryHtml();
         // Rebuilt every second while the diary is open: only touch the page when it changed.
         if(html!==render.last||!sheet.querySelector('.sc-tabs')){render.last=html;sheet.innerHTML=html;}
     }
     function diaryHtml(){
-        const list=kids().filter(schoolAge);
+        const all=kids(),list=all.filter(schoolAge);
         if(!list.length){
-            const small=kids().length;
-            return `<p class="sc-note">${small?'Малыши пока маленькие для школы. Когда ребёнок подрастёт, он сможет ходить сюда.':'В семье пока нет детей школьного возраста. Когда в семье появится ребёнок и подрастёт, он будет ходить сюда, а здесь будут его оценки и домашка.'}</p>`;
+            // У Эмилии и Аделины семьи нет: родителями бывают взрослые жители.
+            if(!family())return `<div class="sc-heroes">${['resident','lina','mark','ilya'].map(id=>`<img src="models/${id}-portrait.jpg?v=people6" alt="">`).join('')}</div><p class="sc-note" style="text-align:center">Дети есть у взрослых жителей. А ты пока сама ходишь на уроки!</p>`;
+            return `<div class="sc-heroes">${pic(all.length?'baby':'family')}${pic('backpack')}</div><p class="sc-note" style="text-align:center">${all.length?'Малыш подрастёт и пойдёт в школу.':'Когда в семье появится ребёнок, он будет ходить сюда.'}</p>`;
         }
         return list.map(k=>{
             const r=data.kids[k.id]||{grades:[],hw:null,day:'',state:'home'};
-            const st={home:'дома',going:'идёт в школу',class:'на уроках (ещё '+Math.max(1,Math.ceil((r.until-Date.now())/60e3))+' мин)',back:'идёт домой'}[r.state]||'дома';
-            const subjAvg=L.subjects.map(s=>{const g=r.grades.filter(m=>m.s===s.id);return g.length?`${s.icon} ${(g.reduce((a,m)=>a+m.g,0)/g.length).toFixed(1)}`:'';}).filter(Boolean).join(' · ');
+            const place={home:'house',going:'backpack',class:'school',back:'house'}[r.state]||'house';
+            const st={home:'дома',going:'идёт в школу',class:'на уроках · ⏳ '+Math.max(1,Math.ceil((r.until-Date.now())/60e3)),back:'идёт домой'}[r.state]||'дома';
             let btns='';
-            if(r.day!==today()&&r.state==='home')btns+=`<button type="button" class="ui-btn ui-btn--primary" data-send="${esc(k.id)}" ${k.busy?'disabled':''}>🎒 Отправить в школу</button>`;
-            else if(r.day===today()&&r.state==='home')btns+=`<span class="sc-note">Сегодня уже учился. Завтра снова в школу.</span>`;
-            if(r.hw&&!r.hw.done)btns+=`<button type="button" class="ui-btn" data-hw="${esc(k.id)}">✏️ Помочь с домашкой: ${L.byId[r.hw.subject].icon} ${L.byId[r.hw.subject].name}</button>`;
-            else if(r.hw?.done)btns+=`<span class="sc-note">✅ Домашка сделана: завтра будет оценка лучше.</span>`;
-            return `<div class="sc-kid"><h3>${esc(k.name)}</h3><p>Сейчас: ${st}. Сегодня по расписанию: ${daySubjects().map(s=>L.byId[s].icon+' '+L.byId[s].name).join(', ')}.</p>
-<div class="sc-marks">${r.grades.slice(-9).map(mark).join('')||'<span class="sc-note">Оценок пока нет</span>'}</div>${subjAvg?`<p>Средние: ${subjAvg}</p>`:''}<div class="sc-row">${btns}</div></div>`;
+            if(r.day!==today()&&r.state==='home')btns+=`<button type="button" class="ui-btn ui-btn--primary" data-send="${esc(k.id)}" ${k.busy?'disabled':''}>${pic('backpack')}В школу</button>`;
+            if(r.hw&&!r.hw.done)btns+=`<button type="button" class="ui-btn" data-hw="${esc(k.id)}">${pic('homework')}Домашка ${L.byId[r.hw.subject].icon}</button>`;
+            else if(r.hw?.done&&r.state==='home')btns+=`<span class="sc-note">✅ Домашка сделана</span>`;
+            return `<div class="sc-kid"><h3>${pic(place)}<span>${esc(k.name)} · ${st}</span></h3>
+<div class="sc-plan" title="Уроки сегодня" aria-label="Уроки сегодня: ${daySubjects().map(s=>L.byId[s].name).join(', ')}">${daySubjects().map(s=>`<span>${L.byId[s].icon}</span>`).join('')}</div>
+<div class="sc-marks">${r.grades.slice(-9).map(mark).join('')}</div><div class="sc-row">${btns}</div></div>`;
         }).join('');
     }
     sheet.addEventListener('click',e=>{
@@ -479,30 +412,45 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
         if(b.dataset.opt!=null){answer(+b.dataset.opt);return;}
         if(b.dataset.replay!=null){playTones(quiz.qs[quiz.i].tones);return;}
         if(b.dataset.kick!=null){kick();return;}
-        if(b.dataset.done!=null){quiz=null;render();if(!view)writeBoardIdle();else writeBoardIdle();return;}
+        if(b.dataset.done!=null){quiz=null;render();writeBoardIdle();return;}
+        if(b.dataset.again!=null){startQuiz(quiz.subject,quiz);return;}
     });
     const writeBoardIdle=()=>writeBoard('Добро пожаловать!',['Выбери урок внизу']);
 
     // ---------- a lesson: 5 tasks (or 3 for homework) ----------
     function startQuiz(subject,{who,kid}){
         const n=who==='hw'?3:5;
-        quiz={subject,who,kid,qs:L.questions(subject,n),i:0,right:0,res:[],locked:false};
+        // Три пятёрки подряд — задания чуть труднее.
+        const past=data.player.grades.filter(m=>m.s===subject).slice(-3);
+        const level=who==='me'&&past.length===3&&past.every(m=>m.g===5)?1:0;
+        quiz={subject,who,kid,qs:L.questions(subject,n,level),i:0,right:0,res:[],locked:false};
         showQ();
     }
     function showQ(){
         const Q=quiz.qs[quiz.i],S=L.byId[quiz.subject];
-        const title=quiz.who==='hw'?`${S.icon} Домашка: ${quiz.kid.name}`:`${S.icon} ${S.name}`;
         writeBoard(S.name,[Q.q]);
-        let body=`<div class="sc-prog">${quiz.qs.map((_,k)=>`<i class="${quiz.res[k]===true?'ok':quiz.res[k]===false?'bad':''}"></i>`).join('')}</div><div class="sc-note" style="text-align:center;margin:0">${esc(title)} · задание ${quiz.i+1} из ${quiz.qs.length}</div><div class="sc-q">${esc(Q.q)}</div>`;
+        let body=`<div class="sc-prog">${quiz.qs.map((_,k)=>`<i class="${quiz.res[k]===true?'ok':quiz.res[k]===false?'bad':''}"></i>`).join('')}</div><div class="sc-q">${quiz.kid?esc(quiz.kid.name)+' · ':''}${S.icon} ${esc(Q.q)}</div>`;
+        if(Q.show)body+=`<div class="sc-show">${Q.show.map(showPart).join('')}</div>`;
         if(Q.sport){
-            body+=`<div class="sc-bar"><div class="sc-zone" style="left:${(Q.zone-.1)*100}%;width:20%"></div><div class="sc-ball"></div></div><div class="sc-row" style="justify-content:center"><button type="button" class="ui-btn ui-btn--primary" data-kick style="min-width:160px;min-height:56px;font-size:19px">⚽ Удар!</button></div>`;
+            body+=`<div class="sc-bar"><div class="sc-zone" style="left:${(Q.zone-.1)*100}%;width:20%"></div><div class="sc-ball"></div></div><div class="sc-row" style="justify-content:center"><button type="button" class="ui-btn ui-btn--primary" data-kick aria-label="Удар" style="min-width:150px;justify-content:center">${pic('ball')}Удар!</button></div>`;
         }else{
-            body+=`<div class="sc-opts">${Q.options.map((o,k)=>`<button type="button" class="ui-btn" data-opt="${k}">${esc(o)}</button>`).join('')}</div>`;
-            if(Q.tones)body+=`<div class="sc-row" style="justify-content:center;margin-top:8px"><button type="button" class="ui-btn" data-replay>🔊 Послушать ещё раз</button></div>`;
+            body+=`<div class="sc-opts" style="--n:${Q.options.length}">${Q.options.map((o,k)=>`<button type="button" class="ui-btn" data-opt="${k}">${option(o)}</button>`).join('')}</div>`;
+            if(Q.tones)body+=`<div class="sc-row" style="justify-content:center;margin-top:8px"><button type="button" class="ui-btn" data-replay aria-label="Послушать ещё раз">${pic('ear')}${pic('retry')}</button></div>`;
         }
         sheet.innerHTML=body;
         if(Q.tones)setTimeout(()=>playTones(Q.tones),250);
         if(Q.sport)startSport(Q);
+    }
+    function showPart(x){
+        if(x.s)return `<span class="sc-sign">${esc(x.s)}</span>`;
+        if(x.big!=null)return `<span class="sc-letter" translate="no">${esc(x.big)}</span>`;
+        const n=x.n||1;
+        return `<span class="sc-heap ${n===1?'one':''} ${x.box?'box':''}">${Array.from({length:n},(_,i)=>`<span class="${i>=n-(x.x||0)?'gone':''}">${pic(x.p)}</span>`).join('')}</span>`;
+    }
+    function option(o){
+        if(o.n!=null)return `<span class="num">${o.n}</span><span class="sc-dots">${'<i></i>'.repeat(o.n)}</span>`;
+        const word=o.w?`<span translate="no"><u>${esc(o.w[0])}</u>${esc(o.w.slice(1))}</span>`:o.t?`<span class="num" translate="no">${esc(o.t)}</span>`:'';
+        return (o.p?pic(o.p):'')+word;
     }
     function answer(k){
         if(!quiz||quiz.locked)return;quiz.locked=true;
@@ -518,27 +466,30 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
         setTimeout(()=>{if(!quiz)return;quiz.i++;quiz.locked=false;if(quiz.i<quiz.qs.length)showQ();else finishQuiz();},ok?650:1300);
     }
     function finishQuiz(){
-        const q=quiz,S=L.byId[q.subject],g=L.gradeOf(q.right,q.qs.length);
-        let text='';
+        const q=quiz,S=L.byId[q.subject],n=q.qs.length,g=L.gradeOf(q.right,n),won=q.who==='me'?q.right>0:q.right>=2;
+        let gain='';
         if(q.who==='me'){
-            const xp=Math.round(15+15*q.right/q.qs.length);
-            addXp(q.subject,xp);
-            data.player.grades.push({s:q.subject,g,t:Date.now()});data.player.grades=data.player.grades.slice(-40);
-            data.player.next[q.subject]=Date.now()+LESSON_COOLDOWN;
-            text=`Правильно ${q.right} из ${q.qs.length}. Опыт навыков: +${xp} (${S.text.toLowerCase()}).`;
-            if(g>=4)fire('riverside:joy',{kind:'school',text:g===5?'Пятёрка!':'Хорошо поучился!'});
-        }else{
-            const r=kidRec(q.kid.id);
-            if(q.right>=2){r.hw.done=true;text=`${q.kid.name} всё понял! Завтра по предмету «${S.name}» оценка будет лучше.`;
-                fire('riverside:school',{childId:q.kid.id,subject:q.subject,grade:null,homeworkDone:true});
-                fire('riverside:joy',{kind:'social',text:'Сделали уроки вместе!'});
-                try{globalThis.Skills?.addXp?.('social',10);}catch{}
-            }else text=`Пока не получилось (правильно ${q.right} из ${q.qs.length}). Попробуйте ещё раз!`;
+            // Опыт только за верные ответы. Ничего не вышло — можно сразу попробовать снова.
+            if(won){
+                const xp=6*q.right;
+                addXp(q.subject,xp);
+                data.player.grades.push({s:q.subject,g,t:Date.now()});data.player.grades=data.player.grades.slice(-40);
+                data.player.next[q.subject]=Date.now()+LESSON_COOLDOWN;
+                // У «Торговли» значок — монеты, а «монеты +30» ребёнок понял бы как деньги.
+                gain=`<div class="sc-gain">${S.skills.map(id=>`<img src="${id!=='trade'&&globalThis.Skills?.art?.(id)||'../ui/toys/skills.webp'}" alt="">`).join('')}<span>+${xp}</span></div>`;
+                globalThis.Mood?.happen?.('lesson');
+            }
+            if(g>=4)fire('riverside:joy',{kind:'school',text:g===5?'Всё правильно!':'Хорошо поучился!'});
+        }else if(won){
+            const r=kidRec(q.kid.id);r.hw.done=true;
+            fire('riverside:school',{childId:q.kid.id,subject:q.subject,grade:null,homeworkDone:true});
+            fire('riverside:joy',{kind:'social',text:'Сделали уроки вместе!'});
+            try{globalThis.Skills?.addXp?.('social',10);}catch{}
         }
         save();
-        view?.crew?.grade(q.who==='me'?g:(q.right>=2?5:3));
-        writeBoard(q.who==='me'?'Оценка: '+g:'Молодцы!',[text]);
-        sheet.innerHTML=`<div class="sc-grade" style="color:${g>=4?'#2f7a52':g===3?'#b8862a':'#b5523f'}">${q.who==='me'?g:(q.right>=2?'✅':'🔁')}</div><p class="sc-q" style="font-size:16px">${esc(text)}</p><div class="sc-row" style="justify-content:center"><button type="button" class="ui-btn ui-btn--primary" data-done>Готово</button></div>`;
+        view?.crew?.grade(q.who==='me'?g:won?5:3);
+        writeBoard(won?'Молодцы!':'Попробуем ещё раз!',['★'.repeat(q.right)]);
+        sheet.innerHTML=`${pic(won?'happy':'hug','sc-face')}<div class="sc-stars" role="img" aria-label="Правильно ${q.right} из ${n}">${Array.from({length:n},(_,i)=>pic('star',i<q.right?'':'off')).join('')}</div>${gain}<div class="sc-row" style="justify-content:center">${won?'':`<button type="button" class="ui-btn ui-btn--primary" data-again aria-label="Ещё раз">${pic('retry')}</button>`}<button type="button" class="ui-btn ${won?'ui-btn--primary':''}" data-done aria-label="Готово"><span style="font-size:30px;line-height:1">✓</span></button></div>`;
     }
     // Sport: the ball runs across the bar, press when it is in the green zone.
     let sportRaf=0;
@@ -557,7 +508,10 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
     function playTones(tones){
         const bus=globalThis.GameAudio;
         if(!bus?.wake())return;
+        const Q=quiz?.qs[quiz.i];
         tones.forEach((f,k)=>{
+            // Кнопка светится, пока звучит её нота: понятно без слов, где «1», а где «2».
+            if(Q?.lit)for(const on of [true,false])setTimeout(()=>{if(quiz?.qs[quiz.i]===Q)sheet.querySelector(`[data-opt="${k}"]`)?.classList.toggle('sc-lit',on);},k*700+(on?0:600));
             bus.burst(f,f,.62,.122,{delay:k*.7,attack:.018});
             bus.burst(2*f,2*f,.36,.024,{delay:k*.7,attack:.012});
         });
@@ -565,15 +519,15 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
 
     // ---------- opening ----------
     function show(t){
-        tab=t;quiz=null;if(!dlg.open)dlg.showModal();diaryBtn.hidden=true;
-        if(!view){openView(canvas).then(()=>{last=performance.now();requestAnimationFrame(frame);});}
+        tab=t;quiz=null;if(!dlg.open)dlg.showModal();
+        if(!view){const mine=openView();last=performance.now();requestAnimationFrame(t=>frame(mine,t));}
         writeBoardIdle();render();
     }
     function enter(leave){onLeave=leave;show('lesson');}
     function openDiary(){onLeave=null;show('diary');}
     // Other parts of the game (family.js) can open the diary: School.openDiary().
     const api={enter,openDiary,relayout,update,get obstacles(){return obstacles;},get spot(){return spot;},
-        get data(){return data;},get view(){return view;},sendToSchool,daySubjects,subjects:L.subjects};
+        get data(){return data;},get view(){return view;},sendToSchool,todo,help,daySubjects,subjects:L.subjects};
     globalThis.School=api;
     return api;
 }

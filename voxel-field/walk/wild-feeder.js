@@ -9,8 +9,10 @@
 // и простые формы для моркови, капусты и прочего.
 
 if(typeof furnitureSpecial!=='undefined')furnitureSpecial.wild_feeder=60;
-// Что можно положить в кормушку: только растительная еда (рыбу и яйца — с руки).
-const feederFoods=['carrot','cabbage','lettuce','corn','wheat','apple','pear','bilberry','raspberry','strawberry','beet','potato'];
+// Что можно положить в кормушку. Овощи и ягоды — лошади, косулям, оленю и медведю,
+// рыба и яйца — лисе, волку, хаски и медведю.
+const feederFish=['fish','perch','roach','crucian','bream','carp','trout','pike','zander','salmon','catfish'];
+const feederFoods=['carrot','cabbage','lettuce','corn','wheat','apple','pear','bilberry','raspberry','strawberry','beet','potato','egg',...feederFish];
 const feederCapacity=12;
 
 (globalThis.furnitureBuilds||(globalThis.furnitureBuilds={})).wild_feeder=function(THREE,{wood}){
@@ -71,6 +73,18 @@ function createWildFeeder(THREE,{furniture,wildlife,earth,message,hero}){
     const save=()=>{try{localStorage.setItem(storage,JSON.stringify(stock));}catch{}};
     const keyOf=item=>Math.round(item.x*2)+','+Math.round(item.z*2);
     const items=()=>(furniture.items||[]).filter(o=>o.id==='wild_feeder'&&o.obj);
+    // Кормушку переставили — еда едет вместе с ней (запас записан по месту).
+    const places=new WeakMap();
+    function follow(){
+        for(const item of items()){
+            const k=keyOf(item),old=places.get(item);places.set(item,k);
+            if(!old||old===k||!stock[old])continue;
+            if(items().some(o=>o!==item&&keyOf(o)===old))continue;
+            const to=stock[k]||(stock[k]={});
+            for(const [id,n] of Object.entries(stock[old]))to[id]=(to[id]||0)+n;
+            delete stock[old];save();
+        }
+    }
     const label=id=>(typeof foodStock!=='undefined'&&foodStock[id]?.name)||id;
     const count=item=>Object.values(stock[keyOf(item)]||{}).reduce((a,b)=>a+b,0);
     const glb={};
@@ -80,6 +94,11 @@ function createWildFeeder(THREE,{furniture,wildlife,earth,message,hero}){
             s.scale.setScalar(k);const w=new THREE.Group();w.add(s);return w;}).catch(()=>null);
         return glb[name]||Promise.resolve(null);
     }
+    let fishGeo=null;
+    const fishMats={};
+    const fishMat=id=>fishMats[id]||(fishMats[id]=(()=>{
+        const t=new THREE.TextureLoader().load('models/catch-'+(id==='fish'?'roach':id)+'.webp');t.colorSpace=THREE.SRGBColorSpace;
+        return new THREE.MeshStandardMaterial({map:t,alphaTest:.4,side:THREE.DoubleSide,roughness:.5});})());
     const mats={};
     const mat=(c,r=.7)=>mats[c]||(mats[c]=new THREE.MeshStandardMaterial({color:c,roughness:r}));
     // Простые формы для того, у чего нет своей модели.
@@ -94,6 +113,12 @@ function createWildFeeder(THREE,{furniture,wildlife,earth,message,hero}){
             const m=new THREE.Mesh(new THREE.CylinderGeometry(.022,.018,.17,10),mat(0xe8c64a,.6));m.rotation.z=Math.PI/2;m.position.y=.022;g.add(m);
         }else if(id==='wheat'){
             for(let i=0;i<5;i++){const m=new THREE.Mesh(new THREE.CylinderGeometry(.004,.004,.24,3),mat(0xd8bd6e,.9));m.rotation.z=Math.PI/2;m.rotation.y=(i-2)*.12;m.position.y=.01+i*.004;g.add(m);}
+        }else if(id==='egg'){
+            const m=new THREE.Mesh(new THREE.SphereGeometry(.026,12,9),mat(0xf2e3cc,.6));m.scale.set(1,.95,1.3);m.position.y=.024;g.add(m);
+        }else if(feederFish.includes(id)){
+            // Рыба — снимок настоящей модели (как в рюкзаке), лежит в корыте.
+            const m=new THREE.Mesh(fishGeo||(fishGeo=new THREE.PlaneGeometry(.26,.26)),fishMat(id));
+            m.rotation.x=-1.1;m.position.y=.09;g.add(m);
         }else{
             // ягоды и прочее — горсточка
             const c={bilberry:0x2d3a6b,raspberry:0xb3263f,strawberry:0xc8282c,beet:0x6b1f35,potato:0xb08a55}[id]||0x8a6b3f;
@@ -121,7 +146,8 @@ function createWildFeeder(THREE,{furniture,wildlife,earth,message,hero}){
         const k=keyOf(item),s=stock[k]||(stock[k]={});
         n=Math.min(n,feederCapacity-count(item),earth.quantity(id));
         if(n<1)return message(count(item)>=feederCapacity?'Кормушка полная.':'Этой еды нет в рюкзаке.');
-        earth.family.harvest[id]-=n;
+        if(feederFish.includes(id))earth.family.fishUsed[id]=(earth.family.fishUsed[id]||0)+n;
+        else earth.family.harvest[id]-=n;
         earth.touch();
         s[id]=(s[id]||0)+n;save();show(item);
         message('В кормушке: '+label(id).toLowerCase()+' ×'+n+'. Звери, которые тебе хоть немного доверяют, придут поесть, когда проголодаются.');
@@ -136,15 +162,19 @@ function createWildFeeder(THREE,{furniture,wildlife,earth,message,hero}){
     // Меню кормушки: коснись её (object-acts.js показывает эти строки).
     (globalThis.objectActExtras||(globalThis.objectActExtras={})).wild_feeder=item=>{
         const out=[],n=count(item),s=stock[keyOf(item)]||{};
-        out.push({icon:'🌾',label:n?'В кормушке: '+Object.entries(s).map(([id,c])=>label(id).toLowerCase()+' '+c).join(', '):'Кормушка пустая',disabled:true,fn(){}});
+        out.push({icon:'🌾',food:n?globalThis.goodArt?.(Object.keys(s)[0]):undefined,label:n?'В кормушке: '+Object.entries(s).map(([id,c])=>label(id).toLowerCase()+' '+c).join(', '):'Кормушка пустая',disabled:true,fn(){}});
         const owned=feederFoods.filter(id=>earth.quantity(id)>0);
-        for(const id of owned.slice(0,4))out.push({icon:'➕',label:'Положить: '+label(id).toLowerCase()+' (есть '+earth.quantity(id)+')',disabled:n>=feederCapacity,fn:()=>put(item,id,3)});
-        if(!owned.length)out.push({icon:'🎒',label:'Нет еды для зверей: морковь, капуста, яблоки, ягоды…',disabled:true,fn(){}});
+        // Овощи и рыба вперемешку, чтобы в коротком меню хватило места и тем и другим.
+        const meat=id=>id==='egg'||feederFish.includes(id);
+        const mixed=list=>{const a=list.filter(id=>!meat(id)),b=list.filter(meat),r=[];while(a.length||b.length)r.push(...a.splice(0,1),...b.splice(0,1));return r;};
+        for(const id of mixed(owned).slice(0,6))out.push({icon:'➕',food:globalThis.goodArt?.(id),label:'Положить: '+label(id).toLowerCase()+' ×'+earth.quantity(id),disabled:n>=feederCapacity,fn:()=>put(item,id,3)});
+        if(!owned.length)out.push({icon:'🎒',label:'Нет еды для зверей: морковь, яблоки, ягоды, рыба…',disabled:true,fn(){}});
         return out;
     };
     let clock=0;
     return {update(dt){
         if((clock-=dt)>0)return;clock=1;
+        follow();
         for(const item of items())show(item);
     },count,items};
 }

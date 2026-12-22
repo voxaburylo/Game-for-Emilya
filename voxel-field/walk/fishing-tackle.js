@@ -60,14 +60,24 @@ const FishingTackle=(()=>{
         const item=(kind==='rod'?rods:kind==='reel'?reels:kind==='float'?floats:baits)[id];
         if(!item)return 'нет';
         if(kind!=='bait'&&owned(kind,id))return true;
+        // Блесну или живца не продаём, пока нет удочки, на которую они ставятся.
+        if(kind==='bait'&&!rodFor(id))return 'rod';
         if(item.price>0&&!earth?.pay?.(item.price))return 'монеты';
         if(kind==='rod'){state.rods.push(id);state.rod=id;}
         else if(kind==='reel'){state.reels.push(id);state.reel=id;}
         else if(kind==='float'){state.floats.push(id);state.float=id;}
-        else {state.baits[id]=(state.baits[id]||0)+item.pack;state.bait=id;}
+        else {state.baits[id]=(state.baits[id]||0)+item.pack;state.bait=id;state.rod=rodFor(id);}
         save();return true;
     }
-    function choose(kind,id){load();if(owned(kind,id)){state[kind]=id;save();return true;}return false;}
+    // Подходит ли наживка к удочке; какая из своих удочек для неё годится (та, что в руке, — первая).
+    function fits(bait,rod){const n=baits[bait]?.needs;return !n||!!rods[rod]?.[n];}
+    function rodFor(bait){load();return [state.rod,...state.rods].find(r=>fits(bait,r))||null;}
+    // Выбрали наживку не под эту удочку — берём в руки свою подходящую.
+    function choose(kind,id){
+        load();if(!owned(kind,id))return false;
+        if(kind==='bait'){const rod=rodFor(id);if(!rod)return false;state.rod=rod;}
+        state[kind]=id;save();return true;
+    }
     // Тратим ту наживку, что реально на крючке (на поплавочной удочке вместо блесны — червь и т.п.).
     function useBait(){
         load();const id=current().baitId,b=baits[id];
@@ -75,13 +85,12 @@ const FishingTackle=(()=>{
         if(!b.keep)state.baits[id]--;
         save();return true;
     }
-    function loseBait(){load();if(baits[state.bait]?.keep){state.baits[state.bait]=Math.max(0,(state.baits[state.bait]||0)-1);save();}}
+    function loseBait(){const id=current().baitId;if(baits[id]?.keep){state.baits[id]=Math.max(0,(state.baits[id]||0)-1);save();}}
     function current(){
         load();
         // Блесна только на спиннинг: на поплавочную ставим червя.
         let bait=state.bait;
-        const fits=b=>!baits[b]?.needs||(baits[b].needs==='lure'&&rods[state.rod].lure)||(baits[b].needs==='monster'&&rods[state.rod].monster);
-        if(!fits(bait))bait=Object.keys(state.baits).find(b=>state.baits[b]>0&&!baits[b].needs)||bait;
+        if(!fits(bait,state.rod))bait=Object.keys(state.baits).find(b=>state.baits[b]>0&&!baits[b].needs)||'worm';
         return {rod:rods[state.rod],reel:reels[state.reel],bait:baits[bait],rodId:state.rod,reelId:state.reel,baitId:bait,baitLeft:state.baits[bait]||0,float:floats[state.float]||floats.light,floatId:floats[state.float]?state.float:'light'};
     }
     // Рыба в ведре за сегодня (только те, что оставили себе).
@@ -330,5 +339,5 @@ const FishingTackle=(()=>{
     };
 
     const prefetch=()=>Promise.all(['rod.glb','float.glb','lure.glb'].map(fetchOnce));
-    return {rods,reels,baits,floats,load,save,owned,buy,choose,useBait,loseBait,current,record,makeRod,makeReel,makeFloat,makeLure,models,prefetch,addToday,get state(){return load();}};
+    return {rods,reels,baits,floats,load,save,owned,buy,choose,fits,rodFor,useBait,loseBait,current,record,makeRod,makeReel,makeFloat,makeLure,models,prefetch,addToday,get state(){return load();}};
 })();

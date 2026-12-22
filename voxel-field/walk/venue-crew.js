@@ -178,6 +178,8 @@ VenueCrew.shop=function(THREE,{inside,item:o,shared,mobile,serve}){
             return;
         }
         const s=c.stops[c.step];
+        // Стоит у полки, а герой встал прямо в него — отходит, не дожидаясь конца дела.
+        if(c.act&&c.act!=='pay'&&Math.hypot(body.position.x-hero.x,body.position.z-hero.z)<.4){c.act=null;c.step=Math.min(c.step+1,c.stops.length-1);}
         if(c.act){
             c.actT+=dt;
             if(s.face!==undefined)body.rotation.y=VenueCrewKit.turn(body.rotation.y,s.face,dt);
@@ -202,17 +204,19 @@ VenueCrew.shop=function(THREE,{inside,item:o,shared,mobile,serve}){
         }
         // Уступаем дорогу герою и другим покупателям: шаг в сторону, иначе ждём.
         const speed=.85,step=Math.min(d,speed*dt),px=body.position.x,pz=body.position.z;
-        const crowded=(nx,nz)=>Math.hypot(nx-hero.x,nz-hero.z)<Math.max(.6,Math.min(.62,Math.hypot(px-hero.x,pz-hero.z)))||
+        // Герой может оказаться вплотную (вошёл, когда покупатель стоял у полки) — тогда разрешаем любой шаг прочь.
+        const toHero=Math.hypot(px-hero.x,pz-hero.z);
+        const crowded=(nx,nz)=>{const gap=Math.hypot(nx-hero.x,nz-hero.z);return gap<.6&&gap<=toHero||
             Math.abs(nx)>(shelves?X-2.05:X-.75)||nz>Z-.3||nz<till+.5||
             people.some(p=>{
                 if(p===c||p.role!=='customer'||!p.actor.body.visible)return false;
                 const q=p.actor.body.position,gap=Math.hypot(nx-q.x,nz-q.z);
                 return gap<.55&&gap<Math.hypot(px-q.x,pz-q.z);
-            });
+            });};
         let mx=dx/d,mz=dz/d;
         if(crowded(px+mx*step,pz+mz*step)){
             const side=c.k%2?1:-1;
-            const ways=[[mx*.5+mz*side,mz*.5-mx*side],[mx*.5-mz*side,mz*.5+mx*side],[mz*side,-mx*side],[-mz*side,mx*side]];
+            const ways=[[mx*.5+mz*side,mz*.5-mx*side],[mx*.5-mz*side,mz*.5+mx*side],[mz*side,-mx*side],[-mz*side,mx*side],[px-hero.x||.01,pz-hero.z]];
             const way=ways.map(([a,b])=>{const l=Math.hypot(a,b);return [a/l,b/l];}).find(([a,b])=>!crowded(px+a*step,pz+b*step));
             if(!way){c.actor.play('idle',24,dt);return;}
             [mx,mz]=way;

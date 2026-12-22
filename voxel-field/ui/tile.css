@@ -16,7 +16,7 @@
 .ui-tile--s{--tile-w:78px;--tile-h:112px;--tile-pic:50px;font-size:11px}
 .ui-tile--l{--tile-w:120px;--tile-h:160px;--tile-pic:88px}
 
-.ui-tile-pic{position:relative;display:grid;place-items:center;width:100%;height:var(--tile-pic);flex:0 0 auto;
+.ui-tile-pic{position:relative;display:grid;grid-template:minmax(0,100%)/minmax(0,100%);place-items:center;width:100%;height:var(--tile-pic);flex:0 0 auto;
     border-radius:calc(var(--ui-radius-sm,12px) - 2px);overflow:hidden;background:#f7f4ee}
 .ui-tile-pic img{width:100%;height:100%;object-fit:contain;display:block}
 .ui-tile-pic--svg svg{width:80%;height:80%}

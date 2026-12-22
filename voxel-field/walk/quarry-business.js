@@ -3,8 +3,10 @@
 // Prices are in family coins. Material stays in integer millilitres up to the sale.
 function quarryPrices(site){
     const rock=site.id==='stone';
-    return {land:rock?90:60,bag:rock?6:4,clean:rock?84:60,packed:rock?106:76,
-        load:rock?128:94,prices:rock?[54,156,234,340,470]:[36,108,168,240,320]};
+    // Цены материала — GameBalance.quarry (prices.js); без него те же числа.
+    const sale=globalThis.GameBalance?.quarry?.[rock?'stone':'sand']||
+        (rock?{bag:3,hired:1,clean:40,packed:48,load:56}:{bag:2,hired:1,clean:28,packed:34,load:40});
+    return {...sale,land:rock?90:60,prices:rock?[54,156,234,340,470]:[36,108,168,240,320]};
 }
 function quarryDeed(earth,site){
     const k='pit_'+site.id;
@@ -57,7 +59,7 @@ function quarryBusiness(job,earth){
     const clean=()=>s.line[0]-s.line[1]-b.cleanSold;
     const packed=()=>s.line[1]-s.line[2]-b.packedSold;
     const stock=()=>[Math.floor(raw()/100000)-10*s.line[0],clean(),packed()];
-    const rates=()=>[b.owned?price.bag:price.bag/2,price.clean,price.packed];
+    const rates=()=>[b.owned?price.bag:price.hired,price.clean,price.packed];
     // One contract at a time. Players can always sell loose material instead.
     function order(){
         const i=b.orders%3;

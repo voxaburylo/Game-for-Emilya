@@ -145,16 +145,20 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         for(let i=0;i<pos.count;i++){const d=(2048*suv.getX(i)-930)**2+(2048*suv.getY(i)-529)**2;if(d<best){best=d;mi=i;}}
         const mouth=new THREE.Vector3().fromBufferAttribute(pos,mi);
         const scale=(eyeL.x-eyeR.x)/.060;
-        const base=skin.material;let img=base.map.image;
+        const base=skin.material,img=base.map.image;
         const skinAvg=average(img,.05,.05,.45,.45,true),hairAvg=average(img,.05,.55,.45,.95,false),clothAvg=average(img,.55,.05,.95,.45,false);
-        // Планшет и телефон: атлас 2048² занимает 22 МБ видеопамяти на каждого
-        // жителя. На маленьком экране 1024² выглядит так же, а места нужно в 4 раза меньше.
+        const material=makeMaterial(base,{eyeL,eyeR,mouth,scale});
+        let mobileAtlas=null;
+        // На телефоне и планшете оставляем 1024² для настраиваемого жителя.
         if(img.width>1024&&typeof mobileGraphics==='function'&&mobileGraphics()){
             const c=document.createElement('canvas');c.width=c.height=1024;
             c.getContext('2d').drawImage(img,0,0,1024,1024);
-            base.map.image=c;base.map.needsUpdate=true;img=c;
+            // GLTFLoader делит Source между жителями. Даже clone() помечает
+            // общий Source для загрузки. Передаём свой Source уже в copy().
+            mobileAtlas=new THREE.Texture().copy({...base.map,source:new THREE.Source(c),mipmaps:[]});
+            material.map=mobileAtlas;
         }
-        const material=makeMaterial(base,{eyeL,eyeR,mouth,scale});material.userData.u.uClothAvg.value=Math.max(.08,clothAvg.r*.3+clothAvg.g*.55+clothAvg.b*.15);
+        material.userData.u.uClothAvg.value=Math.max(.08,clothAvg.r*.3+clothAvg.g*.55+clothAvg.b*.15);
         for(const m of meshes)if(m.material===base||m.material.map?.image===img)m.material=material;
         const mixer=new THREE.AnimationMixer(scene);
         const clips=new Map(gltf.animations.map(c=>[c.name,c]));
@@ -245,7 +249,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
                 for(let t=0;t<list.length;t++){const s=src[t].array,o=bp[1]*3;list[t].array[i*3]=s[o];list[t].array[i*3+1]=s[o+1];list[t].array[i*3+2]=s[o+2];}
             }
             g.morphAttributes.position=list;g.morphTargetsRelative=true;mesh.updateMorphTargets();
-            if(mesh.material.map?.image===img)mesh.material=material;
+            if(mesh.material.map?.image===material.map.image)mesh.material=material;
             // В сменных частях тела нет COLOR_0. Общий материал жителя
             // умножает текстуру на цвет вершин, поэтому нужен белый множитель.
             if(mesh.material.vertexColors&&!g.hasAttribute('color')){
@@ -615,6 +619,7 @@ bool covers(vec3 p,vec4 g){
             // These are the editor's own cloned surfaces. Wardrobe textures
             // and cached accessory packs can be shared with the next person.
             const resources=new Set([material]);
+            if(mobileAtlas)resources.add(mobileAtlas);
             for(const m of meshes){
                 resources.add(m.geometry);resources.add(m.skeleton);resources.add(m.material);
             }

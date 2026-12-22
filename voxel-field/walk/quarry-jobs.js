@@ -129,7 +129,8 @@ function quarryJob(site){
     }
     function quoteSale(bags,value){
         const b=state.business;
-        return value-(b.prepaid?Math.round(b.advance*Math.min(b.prepaid,bags)/b.prepaid):0);
+        // Аванс старых смен мог быть больше нынешней цены: тогда 0, а не минус.
+        return Math.max(0,value-(b.prepaid?Math.round(b.advance*Math.min(b.prepaid,bags)/b.prepaid):0));
     }
     function credit(bags,pay){
         const b=state.business;

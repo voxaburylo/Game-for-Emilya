@@ -34,6 +34,8 @@ FishSpecies.sturgeon={name:'Осётр',kg:[25,90],len:.40,baits:{livebait:1},bi
 // Крокодил: самый большой монстр, тоже только на живца и особую удочку.
 FishSpecies.crocodile={name:'Крокодил',kg:[120,300],len:.55,baits:{livebait:1},bite:'take',power:.75,speed:.7,jump:0,when:{sunny:1.3,cloudy:1,rain:.8,morning:.9,evening:1.1},deep:1,sale:0,monster:true,reward:300,
     look:{back:[.3,.32,.22],side:[.45,.46,.35],belly:[.75,.72,.6],fins:[.35,.35,.28]}};
+// Ночью рыба ведёт себя как вечером, ночью под дождём — как в дождь.
+for(const s of Object.values(FishSpecies)){s.when.night=s.when.evening;s.when.wetnight=s.when.rain;}
 FishSpecies.length=(id,kg)=>FishSpecies[id].len*Math.cbrt(kg);
 // Какая рыба подойдёт на эту наживку в эту погоду (взвешенный случай). Редких больших чуть меньше.
 FishSpecies.roll=(bait,weather,rand=Math.random)=>{

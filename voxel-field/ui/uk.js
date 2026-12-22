@@ -39,7 +39,11 @@
     // Ники игроков — имена, их не переводят: «Лиса» не должна стать «Лисиця» (T8, 21.12).
     // net.js і friends.js кладуть сюди кожен нік; у рядку він тимчасово ховається за міткою.
     const KEEP=new Set();
-    globalThis.ukKeep=n=>{if(typeof n==='string'&&RU.test(n)&&!KEEP.has(n)&&KEEP.size<500){KEEP.add(n);cache.clear();}};
+    globalThis.ukKeep=n=>{
+        // Для приватних даних захищаємо вузол, не зберігаючи текст у глобальному словнику.
+        if(n?.nodeType===1){n.setAttribute('translate','no');return;}
+        if(typeof n==='string'&&RU.test(n)&&!KEEP.has(n)&&KEEP.size<500){KEEP.add(n);cache.clear();}
+    };
     function keepNicks(s,fn){
         if(!KEEP.size)return fn(s);
         const saved=[];let t=s;
@@ -49,9 +53,28 @@
         if(!saved.length)return fn(s);
         return fn(t).replace(/\uE000(\d+)\uE001/g,(_,i)=>saved[+i]);
     }
+    // Дані облікового запису не передаємо ані словнику, ані кешу.
+    // У повідомленні адміністратора пароль може містити будь-які знаки та пробіли.
+    function accountText(s){
+        const prefix='Пароль изменён. Ник: ';
+        if(s.startsWith(prefix))return D['Пароль изменён. Ник:']+' '+s.slice(prefix.length);
+        if(s.startsWith('Пароль змінено. Нік: '))return s;
+        if(s.startsWith('Теперь ник: '))return D['Теперь ник:']+s.slice('Теперь ник:'.length);
+        if(/^(?:Тепер нік:|Код для) /.test(s))return s;
+        // Підтвердження у вікні адміністратора можуть з'явитися ще до ukKeep().
+        const rename=s.match(/^(Сейчас: |Зараз: )(.+)(\. Пароль (?:останется прежним|залишиться той самий).*)$/u);
+        if(rename)return trPlain(rename[1])+rename[2]+trPlain(rename[3]);
+        const free=s.match(/^((?:Участок «.+» станет свободным, его сможет занять другой игрок|Все участки \(\d+\) станут свободными)\. )(.+)( при входе выберет новое место\.)$/u);
+        if(free)return trPlain(free[1])+free[2]+trPlain(free[3]);
+        if(s.endsWith(' під час входу вибере нове місце.'))return s;
+        const quoted=s.match(/^(✓ Я «|✨ Новый «|✨ Новий «|Такого ника нет\. Может, ты «|Такого ніка немає\. Може, ти «)(.*)(»\??)$/u);
+        if(quoted)return trPlain(quoted[1])+quoted[2]+quoted[3];
+    }
     function tr(s){
         if(typeof s!=='string'||!RU.test(s))return s;
         let r=cache.get(s);if(r!==undefined)return r;
+        const account=accountText(s);
+        if(account!==undefined)return account;
         if(KEEP.size&&[...KEEP].some(n=>s.includes(n))){r=keepNicks(s,trPlain);cache.set(s,r);return r;}
         r=trPlain(s);cache.set(s,r);return r;
     }
@@ -73,9 +96,11 @@
     function textNode(n){
         const v=n.nodeValue;if(!v||done.get(n)===v)return;
         const p=n.parentNode;if(p&&(SKIP.has(p.nodeName)||p.isContentEditable||p.closest?.('[translate="no"]')))return;
+        if(p?.matches?.('#account-access .aa-player strong, #account-access .aa-body > strong, #account-access [data-act="p"] .aa-option > span'))return;
         const t=tr(v);done.set(n,t);if(t!==v)n.nodeValue=t;
     }
     function attrs(el){
+        if(el.closest?.('[translate="no"]'))return;
         for(const a of ATTRS){const v=el.getAttribute?.(a);if(v&&RU.test(v)){const t=tr(v);if(t!==v)el.setAttribute(a,t);}}
         if(el.nodeName==='INPUT'&&/^(button|submit|reset)$/i.test(el.type)&&RU.test(el.value))el.value=tr(el.value);
     }
@@ -112,7 +137,7 @@
     // ---------- вікна браузера ----------
     for(const f of ['alert','confirm','prompt']){
         const orig=globalThis[f];if(typeof orig!=='function')continue;
-        globalThis[f]=function(msg,...rest){return orig.call(this,tr(msg),...rest.map(tr));};
+        globalThis[f]=function(msg,...rest){return orig.call(this,tr(msg),...rest);};
     }
     // ---------- голос ----------
     const U=globalThis.SpeechSynthesisUtterance;

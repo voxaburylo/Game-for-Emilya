@@ -59,7 +59,16 @@ function tradePortrait(id){
         '<path stroke="#412a28" stroke-width="4" stroke-linecap="round" d="M28 36v2M44 36v2"/><path d="M31 45Q36 50 41 45" stroke="#943e32" stroke-width="2.4" fill="none" stroke-linecap="round"/>'+hat[id]+'</svg>';
 }
 
-function createProfessionPanel({earth,city,tractor,services,person,stop,message}){
+function workVehicle(id,tractor){
+    const machine=id==='farmer'?'tractor':'tipper';
+    const fleet=tractor.state;
+    const loader=machine==='tipper'&&fleet.jcb?.owned;
+    const picture=machine==='tractor'?'tractor':'jcb';
+    return {owned:!!fleet[machine]?.owned,spot:loader?fleet.jcb:tractor.rules.dealer,
+        picture:'icons/machines/'+picture+'.webp',
+        label:loader?'Викликати самоскид із JCB':machine==='tractor'?'Купити трактор':'Купити JCB для самоскида'};
+}
+function createProfessionPanel({earth,city,tractor,services,person,stop,message,guide}){
     const game=Professions.create(earth),wear=careerUniform(THREE,person);
     const menu=document.querySelector('#life-menu'),launch=document.querySelector('#menu-professions');
     const box=document.createElement('dialog');
@@ -132,8 +141,12 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message}
         if(v.meter)html+='<div class="tr-heat"><i></i></div><div class="tr-time"></div>';
         if(v.grid&&v.scene==='road')html+='<small>Можно вернуться по своим следам. Заправка и ремонт доступны в пути.</small>';
         html+='<div class="tr-actions">'+v.buttons.map(b=>button(b.key,b.label,b.key==='finish'||v.buttons.length===1?'tr-main':'',b.disabled)).join('')+'</div>';
-        if(v.stage==='plough')html+=button('outside','🚜 Вспахать на своём тракторе','tr-soft');
-        if(id==='driver'&&v.stage==='road'&&destination(j))html+=button('outside','🚛 Довезти на самосвале в городе','tr-soft');
+        if(v.stage==='plough'||id==='driver'&&v.stage==='road'&&destination(j)){
+            const vehicle=workVehicle(id,tractor);
+            const label=vehicle.owned?(id==='farmer'?'🚜 Зорати своїм трактором':'🚛 Доставити самоскидом'):
+                '🔒 '+(id==='driver'?'🚛 → ':'')+'<img src="'+vehicle.picture+'" width="48" height="40" style="vertical-align:middle;object-fit:contain" alt=""> → '+vehicle.label;
+            html+=button('outside',label,'tr-soft');
+        }
         if(id==='doctor'&&v.stage==='receive'&&j.field&&!services.busy)html+=button('crew','🚑 Встретить бригаду в мире','tr-soft');
         if(j)html+=button('leave','Отменить заказ','tr-link');
         if(!j)html+='<small>За каждый выполненный заказ до 10-го уровня открывается новая способность.</small>';
@@ -221,6 +234,11 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message}
         return city.doors?.find(d=>d.b.s===(j.kind===0?'cafe':'shop'));
     }
     function roadWork(){
+        const vehicle=workVehicle(id,tractor);
+        if(!vehicle.owned){
+            close();guide(vehicle.spot,vehicle.picture,3);
+            message(vehicle.label);return;
+        }
         const j=current.r.job;
         driving={id,remaining:id==='farmer'?3:14,from:null};
         close();

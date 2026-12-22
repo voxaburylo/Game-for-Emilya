@@ -78,11 +78,21 @@
 .fg-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;padding:8px 14px 16px;overflow:auto}
 .fg-item{position:relative;border:2px solid #e2dccb;border-radius:18px;background:#fff;padding:8px 8px 10px;display:flex;flex-direction:column;align-items:center;gap:4px;color:#22362b}
 .fg-item.on{border-color:#2f7a52;box-shadow:0 0 0 3px #2f7a5233}
-.fg-item.lock{opacity:.45}
+.fg-item.lock>:not(.fg-need-rod){opacity:.45}
 .fg-item.shake{animation:fg-shake .1s linear 4}
 .fg-item img{width:110px;height:110px;object-fit:contain}
+.fg-item .fg-rod-fish{position:absolute;right:6px;top:56px;width:calc(64px*var(--s));height:calc(48px*var(--s));object-fit:contain;filter:drop-shadow(0 2px 3px #0004)}
+.fg-item .fg-need-rod{position:absolute;right:6px;top:6px;width:46px;height:46px;border-radius:12px;background:#f3efe2;padding:3px}
+.fg-item.mine{border-color:#9cc5a8;background:#f4faf5}
+.fg-item.mine .fg-price svg{color:#9cb8a5}
+.fg-item.poor .fg-price{color:#c43e1c}
+.fg-item.poor>img:first-child{filter:grayscale(.7);opacity:.6}
+.fg-item.need{outline:4px solid #e8a92e!important;outline-offset:1px;animation:fg-need .8s ease-in-out 4}
+@keyframes fg-need{50%{box-shadow:0 0 0 6px #e8a92e66}}
+.fg-coins.shake{animation:fg-shake .1s linear 8;color:#c43e1c;background:#ffe1d8;border-radius:14px}
 .fg-item-name{font-weight:900;font-size:15px}
 .fg-stats{display:flex;flex-direction:column;gap:4px;width:80%}
+.fg-stat{display:flex;align-items:center;gap:5px}.fg-stat svg{flex:0 0 20px;width:20px!important;height:20px!important}.fg-stat .fg-bar{flex:1}
 .fg-bar{display:block;height:6px;border-radius:3px;background:#e9e3d2;overflow:hidden}
 .fg-bar i{display:block;height:100%;background:linear-gradient(90deg,#2f7a52,#7bc28c)}
 .fg-price{display:flex;align-items:center;gap:3px;font-weight:900;font-size:16px;min-height:24px}
@@ -90,9 +100,10 @@
 .fg-count{color:#2f7a52;margin-right:6px}
 .fg-item.on .fg-price svg{color:#2f7a52}
 @media (max-width:520px){
-    .fg-shop-panel > header{gap:6px;padding:8px}
+    .fg-shop-panel > header{gap:6px;padding:8px;flex-wrap:nowrap}
+    .fg-tabs{min-width:0}.fg-tabs button{flex:0 1 auto;min-width:0}
     .fg-tabs{gap:4px}
-    .fg-tabs button{width:clamp(44px,14vw,58px);height:clamp(44px,14vw,58px)}
+    .fg-tabs button{width:clamp(44px,12.2vw,58px);height:clamp(44px,12.2vw,58px)}
     .fg-coins{font-size:16px}
     .fg-action{width:96px;height:96px}.fg-ring{width:114px!important;height:114px!important}
     .fg-btn{width:48px;height:48px}
@@ -126,11 +137,12 @@
 @keyframes fg-alert{to{box-shadow:0 0 0 14px #ff7a3c22,0 4px 12px #0006}}
 /* Рука-подсказка на большой кнопке */
 .fg-coach{position:absolute;right:calc(22px + env(safe-area-inset-right));bottom:calc(22px + env(safe-area-inset-bottom));width:120px;height:120px;z-index:4;pointer-events:none}
-.fg-hand{position:absolute;left:58px;top:56px;width:44px;height:44px;border-radius:50%;background:#fff;box-shadow:0 0 0 6px #ffffff55,0 4px 10px #0006}
+/* Рука стоит у нижнего угла кнопки и не закрывает рисунок на ней. */
+.fg-hand{position:absolute;left:80px;top:76px;width:52px;height:52px;background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2060%2060%22%3E%3Cpath%20d%3D%22M27%208a4%204%200%200%201%208%200v16l3-1a4%204%200%200%201%205%203l1%204a4%204%200%200%201%204%203l1%206c1%208-4%2014-12%2014h-3c-6%200-9-3-11-7l-6-11a3.5%203.5%200%200%201%206-4l4%205z%22%20fill%3D%22%23fff%22%20stroke%3D%22%2324322c%22%20stroke-width%3D%222.5%22%20stroke-linejoin%3D%22round%22/%3E%3C/svg%3E") center/contain no-repeat;filter:drop-shadow(0 3px 5px #0007)}
 .fg-coach[data-mode="tap"] .fg-hand{animation:fg-hand-tap .7s ease-in-out infinite}
 .fg-coach[data-mode="hold"] .fg-hand{animation:fg-hand-hold 1.6s ease-in-out infinite}
-@keyframes fg-hand-tap{50%{transform:scale(.6);opacity:.7}}
-@keyframes fg-hand-hold{0%{transform:scale(1)}20%,80%{transform:scale(.65);box-shadow:0 0 0 18px #ffffff33,0 4px 10px #0006}100%{transform:scale(1)}}
+@keyframes fg-hand-tap{50%{transform:translate(-6px,-6px) scale(.88)}}
+@keyframes fg-hand-hold{0%{transform:scale(1)}20%,80%{transform:translate(-4px,-4px) scale(.88)}100%{transform:scale(1)}}
 .fg-coach em{position:absolute;right:0;bottom:128px;white-space:nowrap;padding:6px 12px;border-radius:12px;background:#fffaf0f0;color:#20302a;font:800 15px Nunito,system-ui,sans-serif;font-style:normal;box-shadow:0 3px 10px #0004}
 /* Наживка, летящая на крючок */
 .fg-flybait{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;z-index:5;pointer-events:none;box-shadow:0 2px 6px #0006}

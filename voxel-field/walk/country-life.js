@@ -176,6 +176,16 @@ const CountryLife=(()=>{
             agenda:[[0,'bridge','Спит'],[560,'p105root','Бежит на рыбалку'],[601,'p105','Рыбачит','fish'],[780,'bridge','Обедает дома'],
                 [880,'p105root','Бежит на рыбалку'],[921,'p105','Рыбачит','fish'],[1150,'bridge','Идёт домой']]},
     ];
+    // Зимой река подо льдом: рыбаки не удят, а гуляют у реки и помогают на хуторе.
+    if(globalThis.WorldWeather?.winter){
+        const day={
+            petrovich:[[0,'bridge','Спит'],[420,'p45root','Идёт к реке'],[445,'p45','Смотрит на лёд'],[600,'lunch1','Идёт в гости к Степану'],
+                [745,'p45root','Гуляет у реки'],[960,'bridge','Идёт домой']],
+            mitya:[[0,'bridge','Спит'],[560,'p105root','Бежит к реке'],[601,'p105','Смотрит на лёд'],[690,'feed','Кормит кур','plant'],
+                [860,'p105root','Гуляет у реки'],[1000,'bridge','Идёт домой']]
+        };
+        for(const r of roles)if(day[r.id])r.agenda=day[r.id];
+    }
     const speeds={stepan:1.25,galya:1.15,petrovich:1.05,mitya:1.6};
     // Расписание считает общий мозг TownBrain (town-brain.js): места хутора и жители
     // записаны там под именами «country.…», как дворники и почтальон города.
@@ -240,7 +250,7 @@ const CountryLife=(()=>{
             if(t.kind){driving=true;Object.assign(p,{x:t.x,z:t.z,yaw:t.yaw});job='drive';}
             else job='repair';
         }
-        if(!walk&&e.anim==='fish'&&place.deck)p.deck=place.deck;
+        if(!walk&&place.deck)p.deck=place.deck;
         return {...p,walk,job,driving,action:walk?(['road','bridge','lane'].includes(e.where)||e.where.endsWith('root')?e.action:'Идёт'):e.action,
             hidden:!walk&&!!place.hidden,at:e,next,minute,where:e.where};
     }

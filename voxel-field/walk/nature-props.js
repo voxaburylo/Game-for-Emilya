@@ -126,6 +126,7 @@ function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,ap
             if(plant)material.color.setRGB(.92,.95,.9);   // в тон приглушённой зелени игры
             else if(kind==='rock')material.color.setRGB(.86,.88,.86);   // меньше рыжины, ближе к серым камням игры
             applyLight?.(material);
+            if(!plant)globalThis.WorldWeather?.patchSnow?.(material);   // зимой — шапка снега
             const geometry=o.geometry;geometry.computeBoundingBox();
             const capacity=kind==='flower'||kind==='herb'?(mobile?260:620):kind==='fern'?(mobile?90:200):(mobile?40:90);
             const mesh=new THREE.InstancedMesh(geometry,material,capacity);
