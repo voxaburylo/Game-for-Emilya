@@ -1916,7 +1916,7 @@ ${bedLight('terrainPoint.y')}
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):{tap:()=>false,update(){}};
     // Фруктовые деревья: посадить саженец, поливать, трясти (plant-life.js).
     const orchard=createOrchard(THREE,{scene,template:templates.get('forest_oak'),ground,earth,acts,collision,
-        bump:(x,z)=>treeBump.value.set(x,z,elapsed,.35),message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react,openMenu:acts.menuAt});
+        bump:(x,z)=>treeBump.value.set(x,z,elapsed,.35),message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react,openMenu:acts.menuAt,sightTarget,sightRoom});
     globalThis.orchard=orchard;
     // Уход за огородом в мире: засуха, сорняки, жуки, компост; объёмные значки над грядками (garden-care.js).
     const gardenCare=typeof createGardenCare==='function'?createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,mobile,
