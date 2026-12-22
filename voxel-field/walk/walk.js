@@ -1231,7 +1231,7 @@ ${paint.bedShader}
     // Physical contact with the forest: trunks and rocks are solid, bushes bend away
     // from the resident and slow them down, a bumped tree shakes its crown.
     const walker={value:new THREE.Vector3(0,-99,0)},treeBump={value:new THREE.Vector4(0,0,-100,0)};
-    const sightTarget={value:new THREE.Vector3()};
+    const sightTarget={value:new THREE.Vector3()},sightRoom={value:0};   // sightRoom: житель в комнате дома
     fieldWind.walker.value=walker.value;   // грядки и цветы у дома тоже пригибаются
     const solids=new Map(),brush=new Map(),cellOf=(x,z)=>Math.floor(x/4)+','+Math.floor(z/4);
     const trunkRadius={forest_oak:.42,forest_birch:.24,forest_pine:.32,forest_spruce:.36,wild_rock:.5};
@@ -1528,7 +1528,7 @@ ${paint.bedShader}
                     // целиком становится полупрозрачным (растр), а не с дыркой
                     // в кроне. Решение по стволу-отрезку, один раз на вершину.
                     const box=model.boundingBox,crown=.38*Math.max(box.max.x-box.min.x,box.max.z-box.min.z);
-                    shader.uniforms.sightTarget=sightTarget;
+                    shader.uniforms.sightTarget=sightTarget;shader.uniforms.sightRoom=sightRoom;
                     shader.vertexShader='uniform vec3 sightTarget;varying float treeFade;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
                         {
                             vec3 low=(modelViewMatrix*instanceMatrix*vec4(0.,${(box.min.y+(isTree?.6:.1)).toFixed(3)},0.,1.)).xyz;
@@ -1542,11 +1542,11 @@ ${paint.bedShader}
                             treeFade=(1.-smoothstep(.7*reach,1.25*reach,miss))*smoothstep(.4,1.6,behind);
                             treeFade=max(treeFade,1.-smoothstep(1.2,3.,depth));
                         }`);
-                    shader.fragmentShader='varying float treeFade;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+                    shader.fragmentShader='uniform float sightRoom;varying float treeFade;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
                         ${cut}
                         if(treeFade>.01){
                             float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-                            if(noise<treeFade*.74)discard;
+                            if(noise<treeFade*(.74+9.*sightRoom))discard;
                         }
                     `);
                 }
@@ -2633,6 +2633,10 @@ ${bedLight('terrainPoint.y')}
             const {ray:r,hit}=pointerRay(e);
             if(furniture.grab(r,hit?.point)){look={x:e.clientX,y:e.clientY,moved:0,furn:true};return;}
         }
+        // Обстановка городской квартиры (flat-decor.js): вещь едет за пальцем.
+        if(city.homes.active?.edit?.editing&&(e.pointerType!=='mouse'||e.button===0)&&city.homes.active.edit.grab(pointerRay(e).ray)){
+            look={x:e.clientX,y:e.clientY,moved:0,flat:city.homes.active.edit};return;
+        }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
         // Правая и средняя кнопки мыши только крутят камеру, меню у вещей не открывают.
@@ -2680,6 +2684,11 @@ ${bedLight('terrainPoint.y')}
             else panBy(dx,dy);
             return;
         }
+        if(look.flat){
+            look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;
+            if(look.moved>=7)look.flat.dragTo(pointerRay(e).ray);
+            return;
+        }
         if(look.farm){farm.move(fieldPoint(e));return;}
         if(look.furn){
             look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;
@@ -2707,6 +2716,7 @@ ${bedLight('terrainPoint.y')}
     function lookUp(e){
         if(!look)return;
         if(look.cam){look=null;return;}
+        if(look.flat){look.flat.release();look=null;return;}
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
         if(look.furn){
             const moved=look.moved;look=null;furniture.drop();
@@ -2741,6 +2751,7 @@ ${bedLight('terrainPoint.y')}
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
             const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
+            if(city.homes.active?.edit?.tap(ray)){look=null;return;}
             if(decor.tap(ray)){look=null;return;}
             const arranging=furnitureOpen();
             let wallBetween=false;
@@ -2748,6 +2759,7 @@ ${bedLight('terrainPoint.y')}
                 // Query surfaces first. A hidden chair must neither open a card nor start editing.
                 const limit=hit?.distance??Infinity;
                 const apartment=city.homes.hit(ray,limit+.05);
+                if(apartment?.item.act){apartment.item.act();look=null;return;}
                 if(apartment&&!apartment.item.present()){
                     propertyMenu.open(city.homes.active.key);return;
                 }
@@ -2838,6 +2850,7 @@ ${bedLight('terrainPoint.y')}
     }
     function lookCancel(){
         if(look?.furn)furniture.drop?.();
+        look?.flat?.release();
         if(look?.selection&&garden.selection===look.selection)garden.abort();
         look=null;
     }
@@ -3531,6 +3544,7 @@ ${bedLight('terrainPoint.y')}
         doorContact.finish();
         roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.
+        sightRoom.value=city.homes.active?1:0;   // в комнате дерево перед камерой не видно совсем
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
         if(!homePicker.focus()){
             // When zoomed out in the city editor, keep the focus point clear.
@@ -3578,7 +3592,7 @@ ${bedLight('terrainPoint.y')}
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish||skating?0:Math.min(9,measured),
             !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
-        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.homes.light||city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';

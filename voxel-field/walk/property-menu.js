@@ -132,6 +132,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
             const trade=s.team||s.kind==='shop';
             if(tab==='mine'?!p:tab==='business'?!trade:trade)continue;
             if((s.model||s.addressId)&&!p&&!sites.apartment(key))continue;
+            if(s.block&&!p)continue;   // свободные квартиры многоэтажек — одной плиткой дома ниже
             const tile=button(key,'prop-tile',()=>{id=key;go('asset');},
                 art(s.art),el('strong','',s.name),el('span',p?'prop-mine':'prop-price',p?(net?'В кассе '+coin(net):'Куплено'):coin(s.price)));
             if(!p&&s.team&&book.cityLock(key)){
@@ -145,6 +146,15 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
                 tile.setAttribute('aria-label',s.name+' · Залишилося продати '+(need-sold));
             }
             grid.append(tile);
+        }
+        // Многоэтажка — одна плитка: поехать к подъезду, а квартиру выбирают на этаже.
+        if(tab==='homes'&&life)for(const b of Apartments.blocks){
+            const free=Object.values(Apartments.flats).filter(f=>f.block===b.id&&!book.read(f.key));
+            if(!free.length||!sites.apartment(free[0].key))continue;
+            grid.append(button(b.id,'prop-tile',()=>{
+                const why=travel(sites.entrance(free[0].key));
+                if(why)notify(why);else dismiss();
+            },art('../walk/icons/flats/'+b.id+'.webp'),el('strong','',b.name),el('span','prop-price','від '+coin(Math.min(...free.map(f=>f.price))))));
         }
         if(tab!=='business'){
             const plots=estate.lots().home;
@@ -595,6 +605,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         }
     }
     function enterFlat(){
+        if(catalog[id].block){dismiss();life?.enterFlat(id);return;}
         if(blocked()||!sites.near(id)||book.read(id)?.letOut)return notify('Підійди до вільної квартири пішки.');
         const spawn=sites.homes.open(id,sites.apartment(id),book.read(id)?.repairs||0);
         if(!spawn)return notify('Немає місця для входу.');
@@ -603,6 +614,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         dismiss();
     }
     function leaveFlat(){
+        if(life?.room){if(dlg.open)dismiss();life.leave();return;}
         const room=sites.homes?.active;
         if(!room||blocked())return;
         const q=sites.entrance(room.key);
@@ -612,6 +624,10 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         sites.homes.close();exitFlat.hidden=true;
         if(dlg.open)dismiss();
     }
+    // Подъезды многоэтажек: лифт, двери, соседи, обстановка (apartment-life.js).
+    const life=typeof createApartmentLife==='function'&&globalThis.THREE&&sites.homes?.adopt?createApartmentLife({earth,sites,book,travel,
+        blocked:()=>blocked()||dlg.open||pending,openAsset:key=>open(key),tick:()=>globalThis.Economy.tick()}):null;
+    globalThis.apartmentLife=life;   // для проверки
     function drawVet(){
         title.textContent='🐾 Ветклініка «Лапка»';
         const pets=globalThis.Pets?.list()||[];
@@ -628,12 +644,13 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         }
     }
     function update(dt){
+        life?.update(dt);
         lastNearCheck+=dt;
         if(lastNearCheck<.2)return;
         lastNearCheck=0;
         const room=sites.homes?.active;
-        exitFlat.hidden=!room||blocked();
-        const key=blocked()?null:room?.key||(sites.vetNear?.()?'vet':keys.find(k=>sites.near(k)));
+        exitFlat.hidden=!room||room.hall||blocked();
+        const key=blocked()?null:room?(room.hall?null:room.key):(sites.vetNear?.()?'vet':keys.find(k=>!catalog[k].block&&sites.near(k)));
         if(key===near)return;
         near=key;local.hidden=!near;
         if(key==='vet')local.replaceChildren('🐾 Ветклініка');
