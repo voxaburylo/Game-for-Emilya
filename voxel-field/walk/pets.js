@@ -836,7 +836,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
 #pet-panel .tip{margin:8px 0 0;font-size:12px;color:var(--ui-muted,#5d6f62)}
 #pet-panel .tip:empty{display:none}
 @media(min-width:610px) and (max-height:600px){
- #pet-panel{width:min(700px,94vw);display:grid;grid-template-columns:1fr 1fr;gap:6px 12px}
+ #pet-panel{width:min(700px,94vw);display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 12px}
  #pet-panel h2{grid-column:1;grid-row:1}
  #pet-panel .who{grid-column:1;grid-row:2;margin:0}
  #pet-panel .bars{grid-column:2;grid-row:1/3;margin:0}
