@@ -462,21 +462,24 @@ const WorldWeather=(()=>{
 
         // ---------- фонари ----------
         let glowPoints=null,lampSig='';
+        const lampLight=globalThis.NightLamps?.create(THREE,{scene,camera,height,mobile});   // свет на земле, стенах и людях (night-lamps.js)
         const glowU={scale:{value:1},on:{value:0}};
         function buildLamps(){
-            const list=lamps();
-            const sig=list.length+':'+(list[0]?.x??'');
+            const list=lamps(),bright=list.filter(o=>!o.ownHalo);   // у фонарей в парках ореол свой
+            const sig=list.length+':'+list.reduce((a,o)=>(a*31+o.x*7+o.z)%1e9,0);
             if(sig===lampSig)return;
             lampSig=sig;
             if(glowPoints){scene.remove(glowPoints);glowPoints.geometry.dispose();glowPoints=null;}
-            if(!list.length)return;
+            if(!list.length){lampLight?.set([]);return;}
             const pos=new Float32Array(list.length*3);
             // Свет там, где у фонаря лампа: над дорогой у столба, внутри чугунного (city-real.js).
             list.forEach((o,i)=>{const h=o.head||{x:o.x,y:3.3,z:o.z};pos.set([h.x,height(o.x,o.z)+h.y,h.z],i*3);});
-            const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+            lampLight?.set(list.map((o,i)=>({x:pos[i*3],y:pos[i*3+1],z:pos[i*3+2],pole:!!o.pole})));
+            if(!bright.length)return;
+            const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(list.flatMap((o,i)=>o.ownHalo?[]:[...pos.subarray(i*3,i*3+3)])),3));
             glowPoints=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:glowU,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false,
-                vertexShader:`uniform float scale;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=scale*2.2/max(1.,-mv.z);}`,
-                fragmentShader:`uniform float on;void main(){float r=length(gl_PointCoord-.5)*2.;float a=on*(pow(max(0.,1.-r),2.)*.75+smoothstep(.22,.1,r)*.6);gl_FragColor=vec4(1.,.82,.52,a);}`}));
+                vertexShader:`uniform float scale;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=scale*2.8/max(1.,-mv.z);}`,
+                fragmentShader:`uniform float on;void main(){float r=length(gl_PointCoord-.5)*2.;float a=on*(pow(max(0.,1.-r),2.)*.75+smoothstep(.22,.1,r)*.6);gl_FragColor=vec4(mix(vec3(1.,.66,.32),vec3(1.,.9,.7),smoothstep(.3,.08,r)),a);}`}));
             glowPoints.frustumCulled=false;scene.add(glowPoints);
         }
 
@@ -509,11 +512,11 @@ const WorldWeather=(()=>{
             const dusk=Math.max(0,1-Math.abs(e)/.3)*(1-.6*show.cloud);   // рассвет и закат
             const night=1-light,cloud=show.cloud;
             // Солнце днём, луна ночью — один и тот же свет с той же стороны (тени не пересчитываются).
-            const moon=.32*(1-.7*cloud);
+            const moon=.46*(1-.6*cloud);
             sun.intensity=base.sun*light*(1-.72*cloud)+moon*night;
             sun.color.copy(base.sunColor).lerp(dawnColor,.55*dusk*light).lerp(moonColor,night);
-            if(probe)probe.intensity=base.probe*(.2+.8*light)*(1+.18*cloud*light);
-            if(hemi){hemi.intensity=base.hemi*(.35+.65*light);hemi.color.copy(base.hemiColor).lerp(moonColor,.6*night);}
+            if(probe)probe.intensity=base.probe*(.27+.73*light)*(1+.18*cloud*light);
+            if(hemi){hemi.intensity=base.hemi*(.45+.55*light);hemi.color.copy(base.hemiColor).lerp(moonColor,.6*night);}
             renderer.toneMappingExposure=base.exposure*(1+.35*night);
             if(scene.fog){
                 tmpColor.copy(base.fog).lerp(greyFog,.7*cloud).lerp(dawnFog,.45*dusk*light).lerp(nightFog,night);
@@ -549,6 +552,7 @@ const WorldWeather=(()=>{
             if((lampCheck-=dt)<=0){lampCheck=5;buildLamps();}
             glowU.on.value=smooth(.15,.75,night+.35*cloud);
             glowU.scale.value=h;
+            lampLight?.update(glowU.on.value,{indoors});
             if(glowPoints)glowPoints.visible=glowU.on.value>.01;
             // Следы: только пешком по снегу на улице. Пока идёт снег, их заметает быстрее.
             printU.now.value=state.total;

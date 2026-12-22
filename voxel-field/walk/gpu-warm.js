@@ -192,7 +192,11 @@ function prepareObject(renderer,scene,camera,object,timeoutMs=4000){
             if(t){
                 const img=t.image;
                 const ok=img&&(img.data!==undefined?!!img.data:Array.isArray(img)?img.length>0:(img.width||0)>0);
-                if(ok)busy=uploadPicture(renderer,t).finally(()=>{busy=null;});
+                const release=globalThis.THREE?.TextureRelease;
+                const empty=ok&&release?.blank?.(t,x=>renderer.properties.get(x).__webglTexture!==undefined);
+                // Сначала распаковать, потом отправить: иначе видеокарта получит пустую картинку, а за ней настоящую.
+                if(ok)busy=Promise.resolve(empty?release.ready(t):null).catch(()=>{})
+                    .then(()=>uploadPicture(renderer,t)).finally(()=>{busy=null;});
             }
             try{
                 for(const mat of pending){

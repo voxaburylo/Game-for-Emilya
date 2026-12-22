@@ -48,7 +48,9 @@ const furnitureKinds={
     tabletop:['Television_01','vintage_microwave','desk_lamp_arm_01','vintage_oil_lamp',
         // Вещи с городского рынка (market.js)
         'lambis_shell','Ukulele_01','concrete_cat_statue','dutch_ship_medium','carved_wooden_elephant','mantel_clock_01','bronze_whale_statue',
-        'chess_set','horse_statue_01','bronze_shark_statue','ceramic_vase_02','ceramic_vase_04','jug_01','brass_vase_02','wooden_lantern_01','tea_set_01','potted_plant_04'],
+        'chess_set','horse_statue_01','bronze_shark_statue','ceramic_vase_02','ceramic_vase_04','jug_01','brass_vase_02','wooden_lantern_01','tea_set_01','potted_plant_04',
+        // Букеты из цветочного (biz-crew.js)
+        'bouquet_tulips','bouquet_spring','bouquet_field'],
 };
 const furnitureOpenings={ // span in wall sections, opening from/to height above the floor
     door_oak_panel:{span:1,bottom:0,top:2.15},door_white_panel:{span:1,bottom:0,top:2.15},door_green_front:{span:1,bottom:0,top:2.15},
@@ -262,14 +264,16 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const rail=box(1.76,.05,.02,iron,.43,h+.12,.16);rail.userData.fixed=true;g.add(rail);for(const x of[-.25,.25])g.add(box(.03,.2,.012,iron,x,h+.03,.09));
         casing(g,w,h,paint(0xf4f2ee));return g;
     }
+    // Стекло окна: вечером home-windows.js зажигает за ним свет.
+    function pane(mesh){mesh.userData.pane=true;return mesh;}
     function windowClassic(frame,{w=.8,h=1.3,y=.85,cols=2,rows=3,shutters=null,arch=false}={}){
         const g=new THREE.Group(),f=.06,t=.08;
         g.add(box(w,f,t,frame,0,y+h-f/2,0),box(w,f*1.2,t,frame,0,y+f*.6,0),box(f,h,t,frame,-w/2+f/2,y+h/2,0),box(f,h,t,frame,w/2-f/2,y+h/2,0));
-        g.add(box(w-2*f,.05,t*.9,frame,0,y+h/2,0),box(w-2*f,h-2*f,.008,glass,0,y+h/2,0));
+        g.add(box(w-2*f,.05,t*.9,frame,0,y+h/2,0),pane(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0)));
         for(let i=1;i<cols;i++)g.add(box(.022,h-2*f,.03,frame,-w/2+f+i*(w-2*f)/cols,y+h/2,0));
         for(let j=1;j<rows*2;j++)if(j!==rows)g.add(box(w-2*f,.022,.03,frame,0,y+f+j*(h-2*f)/(rows*2),0));
         if(arch){const a=new THREE.Mesh(new THREE.TorusGeometry(w/2-f/2,f/2,8,32,Math.PI),frame);a.position.set(0,y+h,0);g.add(a);
-            const ag=new THREE.Mesh(new THREE.CircleGeometry(w/2-f,32,0,Math.PI),glass);ag.position.set(0,y+h,0);g.add(ag);
+            const ag=new THREE.Mesh(new THREE.CircleGeometry(w/2-f,32,0,Math.PI),glass);ag.position.set(0,y+h,0);g.add(pane(ag));
             // the wall above an arched window stays closed: fill the corners
             const fill=paint(0xe9e3d8,.9);for(const s of[-1,1])g.add(box(.001,.001,.001,fill,s,0,0));}
         if(shutters)for(const s of[-1,1]){const sh=new THREE.Group(),sw=w/2;
@@ -280,7 +284,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function pictureWindow(frame){
         const g=new THREE.Group(),w=1.8,h=1.6,y=.55,f=.06,t=.08;
         g.add(box(w,f,t,frame,0,y+h-f/2,0),box(w,f,t,frame,0,y+f/2,0),box(f,h,t,frame,-w/2+f/2,y+h/2,0),box(f,h,t,frame,w/2-f/2,y+h/2,0),box(f,h,t,frame,0,y+h/2,0));
-        g.add(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0));casing(g,w,h,paint(0xf4f2ee),y,true);return g;
+        g.add(pane(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0)));casing(g,w,h,paint(0xf4f2ee),y,true);return g;
     }
     function glassDoor(frame,{w=.8,h=2.05}={}){
         const g=new THREE.Group(),f=.07,t=.05;
@@ -995,6 +999,7 @@ body.furn-drag canvas{cursor:grabbing}
         if(railingIds.includes(id))return 12;
         const it=catalog.find(c=>c.id===id);
         if(it?.market)return 0;   // уже куплено на городском рынке (market.js)
+        if(it?.shop)return globalThis.WalkGifts?.has(id)?0:14;   // букет из цветочного: купленный ставится бесплатно
         return it?furniturePrices[typeOf(it)]??40:40;
     }
     // While a door or window is being placed, the wall already gets its hole, so the
@@ -1092,6 +1097,7 @@ body.furn-drag canvas{cursor:grabbing}
     async function begin(id,from=null,copy=null,riders=null,gift=false){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
+        if(info.shop&&!from&&globalThis.WalkGifts?.has(id))gift=true;
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from,riders,gift:from?from.gift:gift||undefined};
         if(copy)Object.assign(item,{rot:copy.rot,userRot:copy.rot,manual:copy.manual,flip:copy.flip});
         const price=from||gift?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
@@ -1659,7 +1665,7 @@ body.furn-drag canvas{cursor:grabbing}
     function roomsOf(it){return it.rooms||[it.cat];}
     function byOrder(a,b){return (a.order??1e9)-(b.order??1e9);}
     // Вещи одного раздела (комнаты, «Свет», «Декор», «Питомцы»…) по порядку.
-    function inSection(sec){return catalog.filter(c=>!(c.cat in build)&&roomsOf(c).includes(sec)&&(!c.market||globalThis.CityMarket?.owned(c.id))).sort(byOrder);}
+    function inSection(sec){return catalog.filter(c=>!(c.cat in build)&&roomsOf(c).includes(sec)&&(!c.market||globalThis.CityMarket?.owned(c.id))&&(!c.shop||globalThis.WalkGifts?.has(c.id))).sort(byOrder);}
     const shelf=document.createElement('div');shelf.id='furn-shelf';shelf.hidden=true;
     document.body.append(shelf);
     let shopping=false;

@@ -112,7 +112,7 @@ const BizCrew=(()=>{
                 const n=done.length*3;
                 for(let i=0;i<n;i++){
                     const a=i*2.4,r=.022*Math.sqrt(i),f=BizRooms.thing(THREE,done[i%done.length],.46);
-                    f.position.set(Math.cos(a)*r,0,Math.sin(a)*r);f.rotation.set(Math.sin(a)*r*5,a,-Math.cos(a)*r*5,'YXZ');product.add(f);
+                    f.position.set(Math.cos(a)*r,0,Math.sin(a)*r);f.rotation.set(Math.sin(a)*r*5,a,-Math.cos(a)*r*5,'XZY');product.add(f);
                 }
                 if(done.length===3)BizRooms.wrap(details,product);
             }
@@ -269,10 +269,13 @@ const BizCrew=(()=>{
                 }).filter(Boolean);
             },
             florist(){
+                // Букет остаётся у ребёнка: ложится в подарки (gifts.js) и ставится дома в вазе.
                 return [['tulipRed',['tulipRed','tulipRed','tulipRed']],['tulipYellow',['tulipYellow','tulipPink','tulip']],['narcissus',['narcissus','anemone2','narcissus']]].map(([pic,mix])=>
                     tile(icon('bouquet-'+pic),'Букет',S.prices.bouquet,()=>{
-                        joy('Какой красивый букет!');
+                        const id=S.bouquets[pic];if(!globalThis.WalkGifts?.add)return false;
+                        WalkGifts.add(id);joy('Какой красивый букет!');
                         if(!job){build(mix);after(12,()=>{if(!job)wipe();});}
+                        after(.1,()=>takeHome(id));
                     }));
             },
             toys(){
@@ -282,14 +285,18 @@ const BizCrew=(()=>{
             },
             pets(){
                 const mine=globalThis.Pets;
-                return [tile('../ui/toys/food.webp','Корм для питомца',15,()=>{if(!mine?.addFood)return false;mine.addFood(5);}),
-                    ...(mine?.list?.()||[]).map(p=>tile('../ui/toys/'+(p.kind==='cat'?'cat':'dog')+'.webp',p.name,S.prices.treat,()=>mine.treat(p.id)))];
+                const own=mine?.list?.()||[],friends=mine?.adopt&&own.length<mine.max?Object.entries(mine.prices):[];
+                // Сначала сами зверята: купленный идёт за героем, как из телефона (pets.js).
+                return [...friends.map(([kind,n])=>({img:icon('friend-'+kind),label:kind==='cat'?'Кошка':'Собака',price:n,coins:coins(),fn:()=>{K.closeCard();mine.adopt(kind);}})),
+                    ...(own.length?[tile('../ui/toys/food.webp','Корм для питомца',15,()=>{if(!mine?.addFood)return false;mine.addFood(5);})]:[]),
+                    ...own.map(p=>tile('../ui/toys/'+(p.kind==='cat'?'cat':'dog')+'.webp',p.name,S.prices.treat,()=>mine.treat(p.id)))];
             },
             barber(){
                 const l=heroLook();if(!l)return null;
-                const wear=change=>tile(null,'',S.prices.cut,()=>{sitDown(change);});
-                return [...(l.base==='elina'?[]:S.cuts.map(h=>({...wear({hairStyle:h}),...face('barber',0,h),selected:l.hairStyle===h}))),
-                    ...S.dyes.map(c=>({...wear({hairColor:c}),...face('barber',1,c),selected:l.hairColor===c}))];
+                // То, что уже на голове, отмечено и монет не берёт.
+                const wear=(change,on)=>on?{label:'',selected:true,fn:()=>{}}:tile(null,'',S.prices.cut,()=>{sitDown(change);});
+                return [...(l.base==='elina'?[]:S.cuts.map(h=>({...wear({hairStyle:h},l.hairStyle===h),...face('barber',0,h)}))),
+                    ...S.dyes.map(c=>({...wear({hairColor:c},l.hairColor===c),...face('barber',1,c)}))];
             }
         };
         // Все игрушки: собранные яркие, остальные серые — видно, за чем вернуться завтра.
@@ -297,6 +304,12 @@ const BizCrew=(()=>{
             const have=S.read().toys;css();
             const c=K.showCard(icon('shop-toys'),'Моя коллекция',S.toys.map(id=>({img:icon(id),label:names[id],owned:!!have[id],fn:()=>{}})),buy);
             [...c.querySelectorAll('.ui-tile')].forEach((b,i)=>b.classList.toggle('biz-new',!have[S.toys[i]]));
+        }
+        // Куда деть букет, видно по картинке: ваза с домиком — поставить дома сейчас. Крестик — потом, букет подождёт.
+        function takeHome(id){
+            if(!globalThis.furnitureShop?.pickGift)return;
+            css();K.showCard(WalkGifts.picture(id),'Букет твой!',[{img:'../ui/toys/house.webp',label:'Поставить дома',fn:()=>{
+                K.closeCard();document.getElementById('center')?.click();furnitureShop.pickGift(id);}}]);
         }
         // Герой садится в левое кресло и встаёт с новой причёской.
         function sitDown(change){
@@ -315,7 +328,10 @@ const BizCrew=(()=>{
         function main(){
             css();
             const mine=owned(style),spec=S.catalog[style],busy=chair&&!visitor?.waiting,paid=S.left()>0,list=[];
-            if(style!=='barber'||heroLook())list.push({img:icon({candy:'berrycake',toys:'gift',pets:'feed-bone',florist:'bouquet-tulipRed',barber:'scissors'}[style]),label:'Купить',fn:buy});
+            // Причёску меняют герою, собранному в редакторе. Остальным вместо ножниц — зеркало: оно ведёт в редактор.
+            if(style==='barber'&&!heroLook()){
+                if(globalThis.walkHero?.model!=='girl'&&globalThis.openWardrobe)list.push({img:icon('hair-6'),label:'Моя внешность',fn:()=>{K.closeCard();openWardrobe();}});
+            }else list.push({img:icon({candy:'berrycake',toys:'gift',pets:'feed-bone',florist:'bouquet-tulipRed',barber:'scissors'}[style]),label:'Купить',fn:buy});
             list.push({svg:HAND,label:'Помочь',locked:busy,earn:paid&&!busy?S.pay(mine):0,fn:()=>{K.closeCard();help();}});
             if(property())list.push({img:icon('shop-'+style),label:mine?'Моё заведение':'Купить заведение',owned:mine,price:mine?0:spec.price,coins:coins(),fn:()=>{
                 if(mine)return;
