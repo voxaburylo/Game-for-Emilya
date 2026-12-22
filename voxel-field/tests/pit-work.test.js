@@ -44,6 +44,22 @@ test('Ковш погрузчика: набрал, поднял, высыпал 
     assert.ok(P(3.9).bucket<-.4&&P(3.9).full);
     const dump=P(10.6);assert.ok(dump.side>.95&&dump.arm>.95&&dump.drive>.95&&dump.bucket>1&&!dump.full);
 });
+test('Экскаватор: круг замкнут, ковш не уходит под землю и высыпает над кучей',()=>{
+    const P=ctx.pitExcavatorPose,E=get('pitExcavator'),a=P(0),b=P(E.time);
+    for(const k of ['side','boom','stick','bucket'])assert.ok(Math.abs(a[k]-b[k])<.03,k);
+    let last=a;
+    for(let t=0;t<=E.time;t+=.05){
+        const k=P(t),low=Math.min(ctx.pitBucketAt(k.boom,k.stick,k.bucket)[1],ctx.pitBucketAt(k.boom,k.stick,k.bucket,E.heel)[1]);
+        assert.ok(low>-.05,t.toFixed(1)+' под землёй '+low.toFixed(2));
+        for(const j of ['boom','stick','bucket'])assert.ok(Math.abs(k[j]-last[j])<.1,j+' рывок у '+t.toFixed(1));
+        if(k.side>.1&&k.side<.9)assert.ok(low>.7,'поворот с ковшом у земли '+t.toFixed(1)+' '+low.toFixed(2));
+        last=k;
+    }
+    const d=P(10.6),[reach,h]=ctx.pitBucketAt(d.boom,d.stick,d.bucket,E.bucket),G=Q.excavator,yaw=Math.atan2(Q.loader.pile[0]-G.x,Q.loader.pile[1]-G.z);
+    assert.ok(d.side>.98);
+    const x=G.x+Math.sin(yaw)*reach*E.scale,z=G.z+Math.cos(yaw)*reach*E.scale;
+    assert.ok(Math.hypot(x-Q.loader.pile[0],z-Q.loader.pile[1])<3,'мимо кучи');assert.ok(h>2.6,h);
+});
 test('Рейс игрока: погрузка, весы, выгрузка, снова вниз',()=>{
     const d=ctx.pitDriver({capacity:4}),rig={...Q.load,speed:0,volume:0,driving:false};
     assert.equal(d.update(rig,.1).event,'sit');

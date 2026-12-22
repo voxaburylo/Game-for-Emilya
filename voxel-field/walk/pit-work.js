@@ -2,6 +2,7 @@
 // Большой карьер: логика без THREE (её проверяют tests/pit-work.test.js).
 //   pitRoute()        — круг самосвала: погрузка → подъём → весы → задним ходом к куче → обратно вниз
 //   pitLoaderPose(t)  — что делает погрузчик в секунду t одного черпка
+//   pitExcavatorPose(t) — экскаватор Hitachi: копает у стены, поворачивает кабину, сыплет в кучу
 //   pitJobs           — пять разных работ для игрока, картинки и цены
 //   pitDriver(...)    — рейс игрока: погрузка, весы, выгрузка
 // Числа мест — quarryPlan (quarry-ground.js), цены — GameBalance.pit (prices.js).
@@ -74,6 +75,32 @@ function pitLoaderPose(t){
         bucket:-.55*(S(2.6,4)-S(9.6,10.4))+1.15*(S(9.6,10.4)-S(10.9,11.8)),   // <0 подобран, >0 высыпает
         full:t>3&&t<10.2,pour:t>9.9&&t<11
     };
+}
+// Экскаватор: 17 секунд на ковш. Точки суставов сняты с модели (excavator.glb), метры модели:
+// вперёд от оси поворота и вверх от земли. Ноль всех углов — ковш стоит на земле.
+const pitExcavator=Object.freeze({time:17,scale:.9,boom:Object.freeze([.66,2.663]),stick:Object.freeze([5.844,4.847]),bucket:Object.freeze([6.499,2.122]),
+    edge:Object.freeze([5.31,.23]),heel:Object.freeze([6.98,.08])});
+// Где окажется точка ковша при таких углах: [вперёд, вверх].
+function pitBucketAt(boom,stick,bucket,point=pitExcavator.edge){
+    let [d,h]=point;
+    for(const [joint,a] of [['bucket',bucket],['stick',stick],['boom',boom]]){
+        const [pd,ph]=pitExcavator[joint],c=Math.cos(a),s=Math.sin(a),x=d-pd,y=h-ph;
+        d=pd+x*c+y*s;h=ph-x*s+y*c;
+    }
+    return [d,h];
+}
+function pitExcavatorPose(t){
+    const S=(a,b)=>{const k=Math.max(0,Math.min(1,(t-a)/(b-a)));return k*k*(3-2*k);};
+    const stick=-.42+.67*S(1.6,4.8)-.42*S(8.4,10.4)-.25*S(12.4,15.4);
+    const bucket=-.35+.95*S(2.2,5.2)-1.55*S(9.8,11)+.6*S(12.6,14.6);
+    // Во время копки стрела держит низ ковша у самой земли, потом поднимает его над кучей.
+    let lo=-.6,hi=.6;
+    for(let i=0;i<22;i++){
+        const m=(lo+hi)/2,low=Math.min(pitBucketAt(m,stick,bucket)[1],pitBucketAt(m,stick,bucket,pitExcavator.heel)[1]);
+        if(low>.04)lo=m;else hi=m;
+    }
+    const up=S(4.6,7.4)-S(13.2,16.6),ready=S(0,1.6)*(1-S(4.6,5));
+    return {side:S(6.4,9.4)-S(11.8,15),boom:lo+(-.24-lo)*up-.05*(1-ready)*(1-up),stick,bucket,full:t>3.4&&t<10.6};
 }
 // Рейс игрока. rig: {x,z,speed,volume,driving}. Возвращает цель и что случилось.
 function pitDriver({capacity=4}={}){

@@ -82,6 +82,16 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     const works=quarryWorks(T,plant,line,(x,z,w,d)=>boxes.push({x:Q.works.x-x,z:Q.works.z-z,hw:w/2,hd:d/2,rot:0}));
     // Весы на карте проезжие: их платформа не препятствие, а столбики по краям остаются.
     let station=1,step=0;
+    // Ночью под прожекторами светлые круги на земле: картинка вместо ламп, материалы города не пересобираются.
+    const pools=new T.Group();{
+        const c=document.createElement('canvas');c.width=c.height=128;
+        const g=c.getContext('2d'),r=g.createRadialGradient(64,64,4,64,64,64);
+        r.addColorStop(0,'rgba(255,226,168,.62)');r.addColorStop(.45,'rgba(255,214,150,.26)');r.addColorStop(1,'rgba(255,200,130,0)');g.fillStyle=r;g.fillRect(0,0,128,128);
+        const map=new T.CanvasTexture(c);map.colorSpace=T.SRGBColorSpace;
+        const mat=new T.MeshBasicMaterial({map,transparent:true,depthWrite:false,blending:T.AdditiveBlending,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
+        for(const x of [326.6,339.4]){const m=new T.Mesh(new T.PlaneGeometry(17,17).rotateX(-Math.PI/2),mat);m.position.set(x,floor(x,70)+.09,70);m.renderOrder=3;pools.add(m);}
+        pools.visible=false;root.add(pools);
+    }
 
     // ---------- кучи камня и щебня ----------
     const gravel=texture('models/ground-gravel.webp',3),rough=texture('models/ground-gravel.webp',1.3),stone=texture('models/ground-gravel.webp',1.2);
@@ -272,6 +282,45 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         Object.assign(yard,{x:324,z:88,yaw:[Math.atan2(Q.raw.x-324,Q.raw.z-88),Math.atan2(322-324,71-88)],reach:[2.2,10.2],rate:.55,box:mover(1.35,3.6),yard:true});
         for(const d of [pit,yard]){diggers.push(d);root.add(d.g);poseDigger(d,0);}
     }).catch(e=>console.warn('Кар’єр',e));
+    // Экскаватор: скан настоящей машины, разрезан по суставам. Гидроцилиндры тянутся за рычагами.
+    const hoe={g:null,t:0,box:mover(1.6,2.1)};
+    load(dir+'excavator.glb').then(async g=>{
+        await kit.prepare?.(g.scene);if(!alive)return;
+        const E=Q.excavator,m=g.scene,n=k=>m.getObjectByName(k);
+        hoe.g=new T.Group();hoe.g.name='excavator';hoe.g.add(m);m.scale.setScalar(pitExcavator.scale);
+        m.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
+        for(const k of ['tracks','house','boom','stick','bucket','ram','ram2'])hoe[k]=n(k);
+        // Концы цилиндров: верх рукояти и тяга ковша, в осях той части, за которую держатся.
+        hoe.links=[[hoe.ram,hoe.stick,new T.Vector3(0,.93,-.13)],[hoe.ram2,hoe.bucket,new T.Vector3(0,.09,.6)]]
+            .map(([ram,to,end])=>{const a=to.localToWorld(end.clone()),d=ram.parent.worldToLocal(a).sub(ram.position);return {ram,to,end,angle:Math.atan2(d.y,d.z),length:Math.hypot(d.y,d.z)};});
+        const load=new T.Mesh(new T.SphereGeometry(1,12,7),rubbleMaterial);load.scale.set(.62,.42,.5);load.position.set(0,-1.35,-.35);hoe.bucket.add(load);hoe.load=load;load.castShadow=true;
+        hoe.g.position.set(E.x,floor(E.x,E.z)-.03,E.z);
+        hoe.yaw=[Math.PI,Math.atan2(px-E.x,pz-E.z)];hoe.tracks.rotation.y=E.yaw;
+        Object.assign(hoe.box,{x:E.x,z:E.z,rot:E.yaw});
+        root.add(hoe.g);poseHoe();
+    }).catch(e=>console.warn('Кар’єр',e));
+    function poseHoe(){
+        const k=pitExcavatorPose(hoe.t);
+        let turn=hoe.yaw[1]-hoe.yaw[0];turn=Math.atan2(Math.sin(turn),Math.cos(turn));
+        hoe.house.rotation.y=hoe.yaw[0]+turn*k.side;
+        hoe.boom.rotation.x=k.boom;hoe.stick.rotation.x=k.stick;hoe.bucket.rotation.x=k.bucket;hoe.load.visible=k.full;
+        hoe.g.updateMatrixWorld(true);
+        for(const l of hoe.links){
+            const d=l.ram.parent.worldToLocal(l.to.localToWorld(X.copy(l.end))).sub(l.ram.position);
+            l.ram.rotation.x=l.angle-Math.atan2(d.y,d.z);
+        }
+    }
+    function digWall(dt,p){
+        if(!hoe.g)return;
+        const here=Math.hypot(p.x-Q.excavator.x,p.z-Q.excavator.z);
+        hoe.g.visible=hoe.box.on=here<(mobile?80:130);
+        // Человек пешком рядом со стрелой: машинист ждёт.
+        if(!hoe.g.visible||!working&&hoe.t===0||here<8.5&&!kit.tractor?.driving)return;
+        const before=hoe.t;hoe.t+=dt;if(hoe.t>=pitExcavator.time)hoe.t=0;
+        poseHoe();
+        if(before<3&&hoe.t>=3){hoe.bucket.getWorldPosition(X);dust(X.x,floor(X.x,X.z)+.3,X.z,3,1.4,1.7,.4);if(here<45)boom(90,40,.6,.09,{type:'noise'});}
+        if(before<10.2&&hoe.t>=10.2){hoe.bucket.getWorldPosition(X);dust(X.x,X.y-1.6,X.z,4,1.5,1.7,.2);if(here<45)boom(150,60,.6,.12,{type:'noise'});}
+    }
     function poseDigger(d,dt){
         const k=pitLoaderPose(d.t);
         let turn=d.yaw[1]-d.yaw[0];turn=Math.atan2(Math.sin(turn),Math.cos(turn));
@@ -297,7 +346,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         const here=Math.hypot(p.x-d.x,p.z-d.z),visible=here<(mobile?72:120);
         d.g.visible=visible;
         const target=d.yard?{add(){rawFill=Math.max(.35,rawFill-.08);if(station)works.run(1);}}:customer();
-        if(!working||!target&&d.t===0||d.hold){d.box.on=visible;return;}
+        if((!working||!target)&&d.t===0||d.hold){d.box.on=visible;return;}   // начатый ковш доводит до конца
         if(d.t===0&&!d.yard)d.yaw[1]=Math.atan2(target.x-d.x,target.z-d.z);
         // Рядом человек пешком: погрузчик ждёт, пока он отойдёт.
         const g=d.g.position,near=Math.hypot(p.x-g.x,p.z-g.z)<4.6&&!kit.tractor?.driving;
@@ -657,7 +706,7 @@ body:has(dialog[open]) .pit-chip{display:none}`;
         const yardGap=Math.hypot(p.x-Q.raw.x,p.z-Q.raw.z);
         plant.visible=yardGap<(mobile?85:140);
         // Дробилка, лента и бункер по очереди; сломанная лента стоит и дымит.
-        line.state.lights=night>.35;
+        line.state.lights=pools.visible=night>.35;
         if(!broken&&(mend+=dt)>210)broken=true;
         if(working&&(step+=dt)>3.2){step=0;station=station%3+1;if(!(broken&&station===2))works.run(station);}
         works.update(dt);
@@ -665,6 +714,7 @@ body:has(dialog[open]) .pit-chip{display:none}`;
         if(working&&!broken&&yardGap<40&&Math.random()<dt*1.6)dust(322,floor(322,71)+3.6,71,1,1.3,1.5,.5,.28);
         raw.scale.y+=(rawFill-raw.scale.y)*Math.min(1,dt*2);
         for(const d of diggers)dig(d,dt,p);
+        digWall(dt,p);
         drive(dt,p);driftDust(dt);fly(dt);giveBack(dt);
         if(job){
             ({truck:truckJob,dig:digJob,blast:blastJob,fix:fixJob,sort(){}})[job.id](dt,p);
@@ -686,5 +736,5 @@ body:has(dialog[open]) .pit-chip{display:none}`;
             for(const f of undo)f();
         },
         // для проверки
-        test:{truck,diggers,begin,board,finish,explode,get job(){return job;},set broken(v){broken=v;},get broken(){return broken;}}};
+        test:{truck,diggers,hoe,poseHoe,begin,board,finish,explode,get job(){return job;},set broken(v){broken=v;},get broken(){return broken;}}};
 });

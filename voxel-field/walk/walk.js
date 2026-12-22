@@ -2512,6 +2512,7 @@ ${bedLight('terrainPoint.y')}
         // рядом с фундаментом), 0 — дикая природа. Дикие звери туда не ходят (wildlife.js).
         settled(x,z){
             if(typeof cityPlan!=='undefined'&&cityPlan.town?.(x,z))return 2;
+            if(typeof pitClear==='function'&&pitClear(x,z,8))return 2;   // карьер: там ездят самосвалы
             // T5: автодром — тоже место людей. Медведь и волки не гуляют у трасс и проката (дети пугались,
             // а на гонке в зверя можно было въехать).
             if(typeof raceArea!=='undefined'&&x>raceArea.x0-raceArea.edge&&x<raceArea.x1+raceArea.edge&&z>raceArea.z0-raceArea.edge&&z<raceArea.z1+raceArea.edge)return 2;
