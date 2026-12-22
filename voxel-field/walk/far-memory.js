@@ -9,7 +9,7 @@
 //    распаковывается на подходе (texture-release.js). Даже после телепорта вещь не чёрная.
 // Программы (шейдеры) не трогаем: их сборка и есть долгие замирания.
 // localStorage 'far-memory' = 'off' выключает.
-function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>performance.now()}={}){
+function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>performance.now(),veil=()=>{}}={}){
     const release=THREE.TextureRelease;
     const slots=['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','alphaMap','bumpMap','lightMap',
         'displacementMap','specularMap','specularColorMap','specularIntensityMap','clearcoatMap','clearcoatNormalMap',
@@ -17,7 +17,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
     const LEAD=45,GAP=40,EDGE=12;                 // метры: запас подхода, разрыв туда-обратно, край камеры
     const records=new WeakMap(),spheres=new WeakMap(),places=new WeakMap(),custom=new WeakMap();
     const at=new THREE.Vector3(),stats={shrunk:0,textures:0,geometries:0,returned:0,pinned:0};
-    let stack=[],seen=[],cycle=0,player=null,limit=null,queue=[],growing=0,last=0,started=0,lead=LEAD,stopped=false;
+    let stack=[],seen=[],cycle=0,player=null,limit=null,queue=[],growing=0,last=0,started=0,lead=LEAD,hurry=0,arriving=0,looked=false,stopped=false;
 
     // Шар вокруг вещи. Свой boundingSphere мы вещи не оставляем: игра может потом поменять сетку.
     function sphereOf(o){
@@ -113,6 +113,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
     function decide(r){
         const packed=release?.is?.(r.key),geometry=r.key.isBufferGeometry;
         const near=packed?limit.fog+lead:limit.sight,out=packed?Math.max(limit.fog+LEAD+GAP,near+15):near+EDGE;
+        r.near=near;
         if(r.pinned&&cycle-r.last>200)r.pinned=false;
         if(r.d<near||r.pinned){
             r.far=0;
@@ -145,6 +146,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
         }
         r.out=true;
     }
+    const closeBy=new Set();                      // видимое вокруг героя, что возвращается прямо сейчас
     const put=t=>{if(!inCard(t)&&ready(t))try{renderer.initTexture(t);}catch{}};
     // jpg и webp браузер распаковывает 20–60 мс; decode() делает это в фоне, а не в кадре.
     async function upload(r){
@@ -155,18 +157,28 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
     }
     function bringBack(r){
         r.queued=false;
-        if(!r.out)return;
+        // Пока ждала очереди, герой мог уехать: возвращать её уже незачем.
+        if(!r.out||r.d>=r.near)return;
         r.out=false;stats.returned++;
-        growing++;
-        (release?.is?.(r.key)?release.grow(r.key):Promise.resolve()).then(()=>upload(r)).catch(()=>{r.out=true;r.wait=now()+3000;}).finally(()=>{growing--;});
+        growing++;if(r.d<limit.fog)closeBy.add(r);
+        (release?.is?.(r.key)?release.grow(r.key):Promise.resolve()).then(()=>upload(r)).catch(()=>{r.out=true;r.wait=now()+3000;}).finally(()=>{growing--;closeBy.delete(r);});
     }
     function update(p){
         if(stopped)return;
         const before=last;last=now();
-        // Возврат: до двух картинок за кадр, распаковок одновременно не больше четырёх (они в фоне).
-        for(let i=0;i<2&&queue.length&&growing<4;i++)bringBack(queue.shift());
+        // Мгновенный перенос (карта, «Домой», в гости): обход начинаем заново и проходим сразу весь,
+        // чтобы первыми вернулось то, что стоит у самого героя, а не то, что ждало с прошлого места.
+        const jumped=player&&Math.hypot(p.x-player.x,p.z-player.z)>40;
+        if(jumped){
+            for(const r of queue)r.queued=false;
+            queue=[];stack=[];seen=[];hurry=last+8000;arriving=last;looked=false;
+        }
+        // Возврат: распаковка идёт в фоне. После переноса видимое возвращаем в восемь потоков,
+        // а то, что за дымкой, не спеша, чтобы не дёргать кадры.
+        const rush=last<hurry,close=rush&&queue[0]?.d<limit.fog,most=rush?(close?8:2):4;
+        for(let i=0;i<(close?8:2)&&queue.length&&growing<most;i++)bringBack(queue.shift());
         // При редких кадрах работы за кадр чуть больше, чтобы круг не растягивался на минуту.
-        const end=last+Math.max(budget,Math.min(10,(last-before)*.05));
+        const end=last+(jumped?40:0)+Math.max(budget,Math.min(10,(last-before)*.05));
         if(!stack.length&&!seen.length){
             // На машине возвращаем раньше: запас растёт со скоростью (телепорт за скорость не считаем).
             const step=player?Math.hypot(p.x-player.x,p.z-player.z):0,time=(last-started)/1000;
@@ -178,6 +190,17 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
             stack.push(scene);
         }
         let n=0;
+        scan(n,end);
+        // Пока видимое вокруг ещё мелкое, экран закрыт лёгкой дымкой: размытых вещей ребёнок не увидит.
+        // Не дольше 2,5 с, даже если сеть медленная. Пока место не осмотрено, экран не трогаем:
+        // если всё уже на месте, дымка не должна мигнуть.
+        if(arriving&&(looked||=!stack.length&&!seen.length)){
+            const wait=closeBy.size||queue.some(r=>r.d<limit.fog);
+            if(!wait||last-arriving>2500)arriving=0;
+            veil(!!arriving);
+        }
+    }
+    function scan(n,end){
         while(stack.length){
             const o=stack.pop();
             for(const c of o.children)stack.push(c);
