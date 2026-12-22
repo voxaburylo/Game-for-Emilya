@@ -108,7 +108,7 @@ function startQuarry(){
     marks.count=count;scene.add(marks);
     const find=id=>document.getElementById(id),info=find('info'),cue=find('cue');
     const keys=new Set(),work=find('work');
-    let note='',expires=0;
+    let note='',expires=0,pressed='';
     canvas.addEventListener('webglcontextlost',e=>{
         e.preventDefault();earth.save();globalThis.walkDiagnostics?.loss();cue.textContent='Восстанавливаем графику…';
     });
@@ -173,24 +173,34 @@ function startQuarry(){
     addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Space')hands.held=false;});addEventListener('blur',()=>keys.clear());
     const key=(k,a)=>Number(keys.has('Key'+k)||keys.has('Arrow'+a));
     function hud(){
-        let text;
+        let text,pic='',press='';
         const blade=fleet?.blade,lip=blade?.lip,item=business.next();
-        if(performance.now()<expires)text=note;
-        else if(hand)text=shift.cue();
+        if(performance.now()<expires){text=note;pic='flag';}
+        else if(hand){text=shift.cue();pic=text[0]==='↑'?'wallet':text.includes('бонус')?'coins':'spade';}
         else if(!fleet.objects.jcb.userData.ready){
             text=performance.now()-loadingSince<25000?'Завантажуємо JCB…':'JCB не завантажився. Онови сторінку або візьми лопату.';
-        }else if(car.z<-13&&Math.abs(car.x)<5)text='Виїзд під зеленою аркою ↑';
-        else if(blade.pouring)text='Розвантаження…';
+        }else if(car.z<-13&&Math.abs(car.x)<5){text='Виїзд під зеленою аркою ↑';pic='house';}
+        else if(blade.pouring){text='Розвантаження…';pic='loader';}
         else if(blade.carry>.001&&blade.level<0){
+            pic='loader';if(lip&&job.dock(lip.x,lip.z))press='dump';
             if(lip&&job.dock(lip.x,lip.z))text=keyboard?'G · Розвантажити':'Висип вантаж на решітку';
             else if(business.b.stage>=2)text=stone?'Синя решітка — дробарка, зелена — склад':'Синя решітка — мийка, зелена — склад';
             else text='Здай назад до зеленої решітки';
-        }else if(blade.level>=0)text=(keyboard?'W · ':'')+'Рухайся вперед до схилу';
-        else if(item&&business.b.cash>=item.cost)text='↑ '+item.name+' · відкрий касу';
-        else if(job.available(1))text=stone?'Відкрий касу для сортування':'Відкрий касу для промивання';
-        else if(business.rawML()>=100000||business.stock().some(n=>n))text='↑ Відкрий касу для продажу';
-        else text=keyboard?'«Набрати» і W · Кермо A / D':'Натисни «Набрати» й дай газ';
-        if(cue.textContent!==text)cue.textContent=text;
+        }else if(blade.level>=0){text=(keyboard?'W · ':'')+'Рухайся вперед до схилу';pic='loader';}
+        else if(item&&business.b.cash>=item.cost){text='↑ '+item.name+' · відкрий касу';pic=item.pic;press='order';}
+        else if(job.available(1)){text=stone?'Відкрий касу для сортування':'Відкрий касу для промивання';pic='wallet';press='order';}
+        else if(business.rawML()>=100000||business.stock().some(n=>n)){text='↑ Відкрий касу для продажу';pic='coins';press='order';}
+        else{text=keyboard?'«Набрати» і W · Кермо A / D':'Натисни «Набрати» й дай газ';pic='loader';press='collect';}
+        // Рисунок слева и пульс на кнопке, которую надо нажать, понятны без чтения.
+        if(cue.textContent!==text||cue.dataset.pic!==pic){
+            cue.dataset.pic=pic;cue.textContent=text;
+            if(pic){const img=new Image();img.alt='';img.src='../ui/toys/'+pic+'.webp';cue.prepend(img);}
+        }
+        if(pressed!==press){
+            pressed=press;
+            for(const [name,sel] of [['dump','#blade-lever .dump'],['collect','#front-collect'],['order','#order']])
+                document.querySelector(sel)?.classList.toggle('cue',press===name);
+        }
     }
     // Объект выбирается коротким касанием на стоянке или из карточки заказа.
     const stations=[

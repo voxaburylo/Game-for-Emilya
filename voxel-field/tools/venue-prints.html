@@ -1,0 +1,48 @@
+<meta charset=utf8><style>*{box-sizing:border-box;margin:0}body{width:2048px;height:2048px;position:relative;background:#ddd;font-family:'DejaVu Sans','Liberation Sans',Arial,sans-serif;overflow:hidden}
+.c{position:absolute;overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center}
+b{display:block;font-weight:800;line-height:1.05}</style><body><script>
+const add=(x,y,w,h,bg,html,st='')=>{const d=document.createElement('div');d.className='c';d.style.cssText=`left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:${bg};${st}`;d.innerHTML=html;document.body.append(d);};
+const T=(t,s,c='#fff',x='')=>`<b style="font-family:'DejaVu Sans','Noto Color Emoji';font-size:${s}px;color:${c};${x}">${t}</b>`,E=(e,s,x='')=>`<div style="font-family:'Noto Color Emoji';font-size:${s}px;line-height:1.15;${x}">${e}</div>`;
+// 32 упаковки 128×192
+const packs=[['МОЛОКО','🐄','#f4f8ff','#1c5fae'],['КЕФІР','🥛','#e8f7ea','#2b8a4b'],['СИР','🧀','#ffe9a8','#a06a10'],['МАСЛО','🧈','#fff4c2','#c2912a'],['ГРЕЧКА','🌾','#7a4a2a','#fff'],['РИС','🍚','#f2efe6','#c23a2e'],['БОРОШНО','🌾','#efe3c8','#8a5a2a'],['ЦУКОР','🍬','#e8f0fa','#2f6fb5'],
+['ЧАЙ','🍵','#2f6b3a','#ffe9a8'],['КАВА','☕️','#4a2b1c','#f2c979'],['ПЕЧИВО','🍪','#e8a23a','#5a2c10'],['ВАФЛІ','🧇','#c94b3a','#ffe9c0'],['МАКАРОНИ','🍝','#2d5fa8','#ffe070'],['ВІВСЯНКА','🥣','#d8b070','#5a3a1a'],['СІК','🍎','#d8402f','#fff'],['СІК','🍊','#f08a24','#fff'],
+['ШОКОЛАД','🍫','#5a2a2a','#f5cf8a'],['ЧІПСИ','🥔','#f0c020','#b32a1a'],['КОРМ','🐈','#7a4aa0','#fff'],['КОРМ','🐶','#d05a20','#fff'],['ПОРОШОК','🫧','#2a86c8','#fff'],['МИЛО','🧼','#f5c8d8','#b0406a'],['СЕРВЕТКИ','🧻','#e6f2f4','#3a7a8a'],['ПАСТА','🪥','#e8f6ff','#2a6ac0'],
+['ЛЯЛЬКА','👧','#f7a8cc','#a02a68'],['КУБИКИ','🧩','#4ab0a0','#fff'],['ФАРБИ','🎨','#f4f0ff','#6a3ab0'],['МАШИНКА','🚗','#2a5ac0','#ffe040'],['ВЕДМЕДИК','🧸','#f0d8b0','#7a4a20'],['М\'ЯЧ','⚽','#5ab04a','#fff'],['ЛАМПА','💡','#f5e04a','#404040'],['СВІЧКИ','🕯️','#7a3a5a','#ffe0b0']];
+packs.forEach(([t,e,bg,c],i)=>add(i%16*128,(i>>4)*192,128,192,bg,`<div style="position:absolute;left:0;right:0;top:0;height:16px;background:${c};opacity:.85"></div>`+T(t,t.length>8?16:t.length>6?19:t.length>5?22:27,c)+E(e,72,'margin:6px 0')+`<div style="position:absolute;left:0;right:0;bottom:0;height:22px;background:${c};opacity:.85"></div>`));
+// этикетки бутылок 128×128
+[['ВОДА','💧','#cfe8fa','#1a5aa0'],['СІК','🍇','#5a2a7a','#fff'],['ЛИМОНАД','🍋','#ffe45a','#3a7a20'],['КОМПОТ','🍒','#c02a3a','#fff'],['ОЛІЯ','🌻','#ffd23a','#7a4a00'],['МОЛОКО','🐄','#fff','#1c5fae'],['ЙОГУРТ','🍓','#ffd8e4','#c02a5a'],['КВАС','🍞','#8a5420','#ffe6b0']].forEach(([t,e,bg,c],i)=>add(i*128,384,128,128,bg,T(t,t.length>6?17:t.length>5?19:26,c)+E(e,56)));
+// экраны 256×128
+add(1024,384,256,128,'#1f5fa0',`<div style="display:grid;grid-template-columns:repeat(8,1fr);gap:5px;padding:10px;width:100%">${'<i style="height:20px;background:#fff;opacity:.85;border-radius:3px"></i>'.repeat(32)}</div>`);
+add(1280,384,256,128,'#eef2f6',`<div style="width:100%;height:18px;background:#2b5a90;position:absolute;top:0"></div>`+[0,1,2,3,4].map(i=>`<i style="position:absolute;left:14px;top:${30+i*18}px;height:9px;width:${200-i*27%90}px;background:#9aa8b8"></i>`).join(''));
+add(1536,384,256,128,'#0e2c22',T('125 ₴',46,'#7dffb0'));
+add(1792,384,256,128,'#202a34',`<svg width=256 height=128>${[0,1,2,3].map(i=>`<rect x="${4+i%2*126}" y="${4+(i>>1)*62}" width="122" height="58" fill="${['#5a6a6a','#6a7460','#4a5a6a','#70685a'][i]}"/><rect x="${20+i%2*126}" y="${30+(i>>1)*62}" width="60" height="26" fill="#8a9090"/><path d="M${4+i%2*126} ${62+(i>>1)*62}l122 -14v14z" fill="#3a4444"/>`).join('')}</svg>`);
+// плакаты 256×384
+const P=(i,bg,h,st)=>add(i%8*256,512+(i>>3)*384,256,384,bg,h,'padding:10px;border:6px solid #fff;'+(st||''));
+P(0,'#1c4f94',T('ДЗВОНИ',34)+['🚒 101','🚓 102','🚑 103'].map(t=>T(t,50,'#ffe04a','margin-top:18px')).join(''));
+P(1,'#eaf3fb','<div style="background:#222;border-radius:20px;padding:8px 14px;margin-bottom:8px"><i style="display:block;width:58px;height:58px;border-radius:50%;background:#e23a2a;margin:5px"></i><i style="display:block;width:58px;height:58px;border-radius:50%;background:#f2c22a;margin:5px"></i><i style="display:block;width:58px;height:58px;border-radius:50%;background:#35b050;margin:5px"></i></div>'+E('🚶‍♀️🚸',52)+T('ПЕРЕХОДЬ НА ЗЕЛЕНЕ',20,'#1c4f94'));
+P(2,'#fff',T('БЕЗПЕКА',30,'#c0302a')+E('🚲⛑️',72)+E('🚗💺',72)+E('🔥🚫',72));
+P(3,'#2a7a4a',T('ПЛАН ЕВАКУАЦІЇ',21)+'<svg width=214 height=250 viewBox="0 0 214 250" style="background:#fff;margin-top:12px"><path d="M12 12H202V238H12ZM12 90H80M130 90H202M80 12V60M130 160V238M12 160H70" fill="none" stroke="#333" stroke-width="5"/><path d="M45 45V75H105V225" fill="none" stroke="#2a9a4a" stroke-width="9" stroke-dasharray="14 7"/><path d="M90 212L105 238L120 212Z" fill="#2a9a4a"/><circle cx="45" cy="42" r="8" fill="#d03a2a"/></svg>');
+P(4,'#fff6e2',E('🥐',120)+T('СВІЖА ВИПІЧКА',27,'#8a4a1a')+E('🥖🍞',64));
+P(5,'#3a2418',E('☕️',130)+T('КАВА',50,'#f2c979')+E('🍰🧁',60));
+P(6,'#e8f5e4',E('🍎🥕',84)+E('🍋🍅',84)+T('ВІТАМІНИ',30,'#2a7a3a'));
+P(7,'#e33a2e',T('АКЦІЯ',52,'#ffe23a')+E('🛒',120)+T('−20%',62));
+P(8,'#fff',T('Я ♥ ЗУБИ',32,'#2a7ac0')+E('🦷',118)+E('🪥🍏',64));
+P(9,'#dff3f5',T('МИЙ РУКИ',32,'#1a7a80')+E('🧼',100)+E('🙌💧',74));
+P(10,'#fff',E('👩‍⚕️',120)+T('ЩЕПЛЕННЯ',28,'#1a7a80')+E('💉💪',64));
+P(11,'#fff3dc',E('🐶🐈',86)+E('🐰🦜',86)+T('ВЕТЕРИНАР',26,'#a0561e'));
+P(12,'#f6f6f2',T('ГРУДЕНЬ',30,'#c0302a')+`<div style="display:grid;grid-template-columns:repeat(7,1fr);gap:4px;font-size:18px;margin-top:14px;width:100%">${'<i></i>'+Array.from({length:31},(_,i)=>`<i style="font-style:normal;color:${(i+1)%7>4?'#c0302a':'#333'}">${i+1}</i>`).join('')}</div>`+E('❄️🎄',66,'margin-top:12px'));
+P(13,'#cfe3f2',T('НАШЕ МІСТО',26,'#1c4f94')+'<svg width=214 height=270 viewBox="0 0 214 270" style="background:#dbe8c8;margin-top:8px"><path d="M0 200C60 170 100 260 214 210" stroke="#6ab0e0" stroke-width="22" fill="none"/><path d="M0 70H214M70 0V270M150 0V270M0 140H214" stroke="#fff" stroke-width="11"/><g fill="#c98a6a"><rect x="12" y="14" width="40" height="38"/><rect x="88" y="14" width="44" height="38"/><rect x="168" y="86" width="34" height="38"/><rect x="88" y="88" width="42" height="34"/></g><g fill="#7ab060"><rect x="10" y="86" width="44" height="38"/><rect x="168" y="14" width="34" height="38"/></g><circle cx="110" cy="104" r="11" fill="#e03a2a"/></svg>');
+P(14,'#1f5f8a','<svg width=214 height=190 viewBox="0 0 214 190"><rect width=214 height=95 fill="#8cc4ea"/><rect y=95 width=214 height=95 fill="#e8c63a"/><circle cx=165 cy=38 r=20 fill="#fff3a0"/>'+[20,60,100,140,180].map(x=>`<circle cx="${x}" cy="128" r="13" fill="#7a4a1a"/><circle cx="${x}" cy="128" r="21" fill="none" stroke="#ffb400" stroke-width="10"/>`).join('')+'</svg>'+T('УКРАЇНА',38,'#fff','margin-top:16px'));
+P(15,'#fff',T('ПОСИЛКА',34,'#c8202a')+E('📦',110)+E('🚚💨',78)+T('ЗАВТРА ВДОМА',20,'#444'));
+// стенды 512×384
+const W=(i,bg,h)=>add(i*512,1280,512,384,bg,h,'border:10px solid #b98a50;');
+const note=(x,y,w,h,c,t,r)=>`<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:${c};transform:rotate(${r}deg);display:grid;place-items:center;font-size:${Math.min(w,h)*.55}px;box-shadow:1px 2px 3px #0005">${t}</div>`;
+W(0,'#c79a62',note(24,24,120,150,'#fff','🚓',-2)+note(164,34,130,110,'#dcecfa','🚸',2)+note(320,22,140,170,'#fff','🗺️',1)+note(40,200,150,120,'#fff7c8','🐕',2)+note(214,168,90,120,'#fff','📋',-3)+note(330,216,130,110,'#ffe0dc','🔑',-1));
+W(1,'#fdfdfb','<svg width=492 height=364><g stroke-width=5 fill="none"><path d="M40 300L130 230L220 250L310 150L420 80" stroke="#d0402a"/><path d="M40 40V320H460" stroke="#333"/></g><g fill="#3a7ac0"><rect x="70" y="250" width="34" height="68"/><rect x="150" y="210" width="34" height="108"/><rect x="230" y="190" width="34" height="128"/></g><g><rect x="300" y="200" width="66" height="66" fill="#ffe45a"/><rect x="384" y="220" width="66" height="66" fill="#ffb0c8"/><rect x="340" y="24" width="66" height="60" fill="#a8e6a0"/></g></svg>');
+W(2,'#fff',`<div style="position:absolute;top:0;left:0;right:0;height:64px;background:#c8202a"></div>`+T('📦 ТАРИФИ',36,'#fff','position:absolute;top:10px')+[['✉️','30 ₴'],['📦','60 ₴'],['🛋️','200 ₴']].map(([e,p],i)=>`<div style="position:absolute;top:${84+i*92}px;left:50px;right:50px;display:flex;justify-content:space-between;align-items:center;border-bottom:3px solid #ddd">${E(e,62)}${T(p,48,'#333')}</div>`).join(''));
+W(3,'#22302c',T('☕️ МЕНЮ',40,'#ffe0a0','margin-bottom:8px')+[['☕️','35 ₴'],['🍰','60 ₴'],['🥐','40 ₴'],['🍲','85 ₴'],['🥗','70 ₴'],['🍳','65 ₴']].map(([e,p])=>`<span style="display:inline-block">${e} ${p}</span>`).reduce((a,s,i)=>a+(i%2?s+'</div>':'<div style="font:700 40px sans-serif;color:#fff;display:flex;gap:44px;line-height:1.75">'+s),''));
+// вывески отделов 512×128
+[['#2f8a45','🥕 ОВОЧІ 🍎'],['#2a78c0','🥛 МОЛОЧНЕ 🧀'],['#d0702a','🌾 БАКАЛІЯ 🍝'],['#c8202a','🛒 КАСА 💳'],['#6a3ab0','🧸 ІГРАШКИ 🎨'],['#1a8a90','🧼 ДЛЯ ДОМУ 🧻'],['#c8202a','📦 ПОСИЛКИ ✉️'],['#8a5020','🥖 ХЛІБ 🥐']].forEach(([bg,t],i)=>add(i%4*512,1664+(i>>2)*128,512,128,bg,T(t,45)));
+// ценники 16×128×64 и 32 цвета
+for(let i=0;i<16;i++)add(i*128,1920,128,64,'#e8e8e4',`<div style="background:${i%4==1?'#ffe03a':'#fff'};width:104px;height:50px;display:grid;place-items:center">${T([24,35,18,52,40,29,75,16,33,48,27,64,12,38,45,21][i]+' ₴',25,i%4==1?'#c0202a':'#222')}</div>`);
+</script>

@@ -5,7 +5,7 @@
 // the wall, blue address plates («вул. Центральна, 5»), satellite dishes and the national flag on
 // the public buildings. In the street: the post office's parcel locker, a bus shelter, a coffee
 // kiosk, the green waste containers and a flag pole. All of it is batched: one draw call per part.
-function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P}){
+function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
     const tau=Math.PI*2;
     const lambert=o=>{const m=new THREE.MeshLambertMaterial(o);shared.add(m);return m;};
     const canvasTex=(w,h,draw)=>{
@@ -99,26 +99,56 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P}){
             g.fillStyle='#f3e3c3';g.font='800 66px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('КАВА',320,68);
         });
     }
-    // A small street kiosk (a «МАФ»): a steel box with a serving window, a sign and an awning.
-    function kiosk(){
-        const W=2.6,D=2,H=2.6,body=merger(),trim=merger(),glass=merger();
-        body.box(W,H,D,0,H/2,0);
-        trim.box(W+.1,.12,D+.1,0,H+.06,0).box(W+.06,.12,D+.06,0,.06,0).box(1.5,.06,.4,.2,1.05,D/2+.2);
-        glass.add(new THREE.PlaneGeometry(1.4,.9),.2,1.6,D/2+.01);
-        const sign=new THREE.PlaneGeometry(W-.1,.62);sign.translate(0,H-.36,D/2+.02);
-        const awning=merger().box(W,.05,.7,0,2.08,D/2+.33,0,.32);
-        return [part(body,lambert({color:0xe6e1d4})),part(trim,mat.dark),
-            {geometry:sign,material:lambert({map:kioskFront()}),matrix:new THREE.Matrix4()},
-            part(awning,lambert({map:canvasTex(128,16,(g)=>{for(let i=0;i<8;i++){g.fillStyle=i%2?'#f6efe2':'#2f6f4f';g.fillRect(i*16,0,16,16);}})})),
-            {geometry:glass.geometry(),material:mat.glass,matrix:new THREE.Matrix4()}];
+    // What stands behind the kiosk's window: a lit shelf with cups and packets, the coffee machine.
+    function kioskInside(){
+        return canvasTex(256,160,(g,W,H)=>{
+            const light=g.createLinearGradient(0,0,0,H);light.addColorStop(0,'#fff1cf');light.addColorStop(1,'#8a6a48');
+            g.fillStyle=light;g.fillRect(0,0,W,H);
+            const colors=['#b5482f','#e8dcc2','#3f6f58','#d9a23c','#6a4a35','#c9c4b8'];
+            for(let row=0;row<2;row++){
+                g.fillStyle='#5a4330';g.fillRect(0,46+row*42,W,5);
+                for(let i=0;i<15;i++){const h=16+(i*7+row*5)%14;g.fillStyle=colors[(i*5+row*2)%6];g.fillRect(6+i*16.5,46+row*42-h,12,h);}
+            }
+            g.fillStyle='#3a3d40';g.fillRect(150,96,74,52);g.fillStyle='#9aa0a4';g.fillRect(158,102,58,16);g.fillStyle='#1b1d1f';g.fillRect(172,122,30,20);
+            g.fillStyle='#f4efe4';for(let i=0;i<6;i++)g.fillRect(24+i*18,126,12,22);
+        });
     }
-    // The green 1.1 m³ waste container on four wheels, with a dark lid.
+    // A small street kiosk (a «МАФ»): profiled metal walls, a lit window with a counter under a
+    // short awning, a side door, and the sign on the roof edge where nothing covers it.
+    function kiosk(){
+        const W=2.6,D=2,H=2.5,F=D/2,body=merger(),trim=merger(),metal=merger();
+        const wall=(w,h,x,y,z,ry)=>{const g=new THREE.PlaneGeometry(w,h),uv=g.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*w/1.6,uv.getY(i)*h/1.6);body.add(g,x,y,z,ry);};
+        for(const [w,ry,x,z] of [[W,0,0,F],[W,Math.PI,0,-F],[D,Math.PI/2,W/2,0],[D,-Math.PI/2,-W/2,0]])wall(w,H,x,H/2,z,ry);
+        trim.box(W+.16,.1,D+.16,0,H+.05,0).box(W+.06,.16,D+.06,0,.08,0);
+        for(const x of [-W/2,W/2])for(const z of [-F,F])trim.box(.07,H,.07,x,H/2,z);
+        // Window frame, the counter shelf and the door with its handle.
+        for(const x of [-.95,.05,1.05])metal.box(.06,1.12,.07,x,1.6,F+.02);
+        for(const y of [1.04,2.16])metal.box(2.06,.06,.07,.05,y,F+.02);
+        metal.box(2.1,.05,.36,.05,1.0,F+.17);
+        trim.box(.03,1.95,.8,W/2+.015,1.05,-.25);metal.box(.04,.03,.14,W/2+.04,1.05,.04);
+        const view=new THREE.PlaneGeometry(2,1.1);view.translate(.05,1.6,F+.012);
+        const sign=new THREE.PlaneGeometry(W-.1,.6);sign.translate(0,H+.42,F+.075);
+        trim.box(W-.04,.66,.12,0,H+.42,F+.01);
+        const awning=merger().box(2.2,.035,.62,.05,2.27,F+.3,0,.24);
+        return [part(body,lambert({map:tex?.('roof/box_profile_metal_sheet_grey.webp')||null,color:0x8f9a94})),part(trim,mat.dark),part(metal,mat.white),
+            {geometry:view,material:lambert({map:kioskInside(),emissive:0x6b5636}),matrix:new THREE.Matrix4()},
+            {geometry:sign,material:lambert({map:kioskFront()}),matrix:new THREE.Matrix4()},
+            part(awning,lambert({color:0x2f6f4f}))];
+    }
+    // The green 1.1 m³ waste container: a tapered steel tub with stamped ribs, side lift pins,
+    // two lids and four wheels. Paint: Poly Haven green_metal_rust (CC0).
     function container(){
-        const body=merger().box(1.26,.95,1.02,0,.66,0).box(1.32,.08,1.08,0,1.17,-.02,0,-.05);
-        const lid=merger().box(1.3,.06,1.06,0,1.2,0,0,-.05);
-        const wheels=merger();
-        for(const x of [-.5,.5])for(const z of [-.38,.38])wheels.tube(.09,.06,x,.09,z,0,0,Math.PI/2,8).box(.05,.14,.05,x,.22,z);
-        return [part(body,mat.green),part(lid,lambert({color:0x24292d})),part(wheels,mat.dark)];
+        const body=merger(),lid=merger(),wheels=merger();
+        const tub=new THREE.BoxGeometry(1.3,.92,1.04),p=tub.attributes.position;
+        for(let i=0;i<p.count;i++)if(p.getY(i)<0){p.setX(i,p.getX(i)*.88);p.setZ(i,p.getZ(i)*.8);}
+        tub.computeVertexNormals();body.add(tub,0,.66,0).box(1.36,.07,1.1,0,1.12,0);
+        for(const s of [-1,1]){
+            for(const x of [-.42,-.14,.14,.42])body.box(.07,.74,.05,x,.68,s*.475,0,s*.1);
+            body.tube(.035,.14,s*.72,.98,0,0,0,Math.PI/2,8);
+            lid.box(.64,.045,1.08,s*.33,1.19,0,0,-.04);lid.box(.3,.03,.04,s*.33,1.225,.44);
+        }
+        for(const x of [-.46,.46])for(const z of [-.34,.34])wheels.tube(.09,.06,x,.09,z,0,0,Math.PI/2,10).box(.05,.14,.05,x,.2,z);
+        return [part(body,lambert({map:tex?.('city/green-metal.webp')||null,color:0xe6eadf})),part(lid,lambert({color:0x3a4a3d})),part(wheels,mat.dark)];
     }
     // A tall pole with the flag of Ukraine.
     function flagpole(){
@@ -142,6 +172,8 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P}){
         kiosk:{stand:kiosk,solid:{hw:1.32,hd:1.02,rot:true}},
         container:{stand:container,solid:{hw:.66,hd:.54,rot:true}},
         flagpole:{stand:flagpole,solid:{r:.1}},
+        // Poly Haven covered_car (CC0): the neighbour's car under a tarpaulin.
+        coveredcar:{url:'city/ua/covered-car.glb',stand:()=>[],solid:{hw:.95,hd:2.2,rot:true}},
         chair:{url:'city/ua/chair.glb',stand:()=>[],solid:{r:.28}},
         chalkboard:{url:'city/ua/chalkboard.glb',stand:()=>[],solid:{r:.3}},
         // Poly Haven water_manhole_cover, utility_box_01/02 (CC0): flat covers in the street, grey boxes by the walls.

@@ -404,7 +404,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         }
     }
 
-    let motorTimer=0,cycleClock=0,lastWork=null,contact=-1,airTime=0;
+    let motorTimer=0,cycleClock=0,lastWork=null,contact=-1,airTime=0,rideBump=0;
     function garden(job){
         if(job!==lastWork){lastWork=job;contact=-1;}
         if(!job||!fx)return;
@@ -474,6 +474,13 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             }
             airTime=0;
         }
+        // Врезался на велосипеде: глухой удар и дребезг.
+        const bump=ride?globalThis.walkRide?.shake||0:0;
+        if(bump>rideBump+.1){
+            fx?.burst(150,62,.2,.16*bump);
+            fx?.burst(1500,420,.16,.09*bump,{type:'noise'});
+        }
+        rideBump=bump;
         if(ride&&pace>.3&&!airborne){
             cycleClock+=dt*pace;
             if(cycleClock>.49){

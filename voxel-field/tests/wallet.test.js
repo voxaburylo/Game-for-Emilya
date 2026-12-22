@@ -168,3 +168,18 @@ test('Копилка: своя у каждого аккаунта, перево�
     assert.ok(await b.attach(earthWith(420),'B'));
     assert.equal(shownB.piggy,0);
 });
+
+test('22.12.2026: кошелёк не отвечал минуту — потом всё равно сверился и не потерял заработанное',async()=>{
+    const srv=fakeServer(),store=device();srv.as('A');
+    await createWallet({rpc:srv.rpc,store:device(),timers}).attach(earthWith(800),'A');
+    srv.online=false;let tries=0;const earth=earthWith(300);
+    const slow={...timers,setTimeout:fn=>{if(++tries===12){earth.family.coins+=40;srv.online=true;}setImmediate(fn);}};
+    const w=createWallet({rpc:srv.rpc,store,timers:slow});
+    assert.equal(await w.attach(earth,'A'),true);
+    assert.ok(tries>=12);assert.equal(earth.family.coins,840);
+});
+test('22.12.2026: заснувшая вкладка больше ничего не отправляет',async()=>{
+    const srv=fakeServer();srv.as('A');const earth=earthWith(500),w=createWallet({rpc:srv.rpc,store:device(),timers});
+    await w.attach(earth,'A');w.stop();earth.family.coins+=100;
+    assert.equal(await w.sync(),false);assert.equal(srv.wallets.get('A').coins,500);
+});

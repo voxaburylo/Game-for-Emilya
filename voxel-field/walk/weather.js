@@ -471,7 +471,8 @@ const WorldWeather=(()=>{
             if(glowPoints){scene.remove(glowPoints);glowPoints.geometry.dispose();glowPoints=null;}
             if(!list.length)return;
             const pos=new Float32Array(list.length*3);
-            list.forEach((o,i)=>{const r=o.r||0;pos.set([o.x+Math.sin(r)*.95,height(o.x,o.z)+4.12,o.z+Math.cos(r)*.95],i*3);});
+            // Свет там, где у фонаря лампа: над дорогой у столба, внутри чугунного (city-real.js).
+            list.forEach((o,i)=>{const h=o.head||{x:o.x,y:3.3,z:o.z};pos.set([h.x,height(o.x,o.z)+h.y,h.z],i*3);});
             const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(pos,3));
             glowPoints=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:glowU,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false,
                 vertexShader:`uniform float scale;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=scale*2.2/max(1.,-mv.z);}`,

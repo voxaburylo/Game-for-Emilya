@@ -66,7 +66,7 @@ const TownLife=(()=>{
         line('fireGate',['riverTurn',18,12.4],['trail',17,24],['slope',15,35],['bank',11.3,44],
             ['shore',11.9,54],['shore2',13,69],['deck',pier?.x0??12.1,pier?.z??75],['pier',pier?.end.x??6.6,pier?.z??75]);
         const homes=[['stone','stone'],['flowers','flowers'],['brick','brick'],['tiled','tile'],['red','red'],
-            ['twin','twin'],['asia-row','asia'],['twin','arch',1]];
+            ['twin','twin'],['arcade','asia'],['twin','arch',1]];
         const stops=[];
         function facade(o,side,front){
             const d=plan.dims(o).d/2+front,a=o.r||0;

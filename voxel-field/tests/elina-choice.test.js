@@ -18,7 +18,7 @@ function page(localStorage,meta,sessionStorage=storage()){
     const menu=element('div'),updates=[];
     const document={currentScript:{src:'https://game.invalid/walk/residents.js'},createElement:element,
         head:element('head'),body:element('body'),getElementById:()=>null,querySelector:s=>s==='#life-menu .life-card'?menu:null};
-    const ctx=vm.createContext({document,URL,URLSearchParams,localStorage,sessionStorage,location:{search:'',reload(){}},setTimeout:fn=>fn()});
+    const ctx=vm.createContext({document,URL,URLSearchParams,localStorage,sessionStorage,location:{search:'',reload(){}},navigator:{},setTimeout:(fn,ms)=>{if(!(ms>=800))fn();}});
     run(ctx,'person-look.js');
     run(ctx,'residents.js');
     if(meta){

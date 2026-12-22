@@ -962,3 +962,50 @@ test('При старте в вязкой колее вращение нарас
     assert.ok(tyre.scrub>first*2);
     assert.equal(step(0),0);
 });
+
+const loaded={tractor:{owned:true,x:0,z:0,yaw:0},trailer:{owned:true,hitched:true,x:0,z:-3.9,yaw:0}};
+const bend=m=>{const a=m.box.yaw-m.box.trailer.yaw;return Math.abs(Math.atan2(Math.sin(a),Math.cos(a)));};
+test('Задний ход с прицепом: с повёрнутым рулём и сразу после поворота прицеп не складывается',async()=>{
+    for(const right of [-1,1]){
+        const m=await fleet(()=>10,loaded);
+        m.put(0,0,0);m.enter();assert.ok(m.hitched);
+        const step=(forward,right,sec)=>{for(let i=0;i<sec*20;i++)m.update(.05,null,{forward,right});};
+        step(-1,right,6);
+        assert.ok(m.speed<-1,'едет, а не упёрся: '+m.speed);
+        assert.ok(bend(m)>.2&&bend(m)<1.1,'угол сцепки '+bend(m));
+        // Руль вправо — прицеп уходит вправо по ходу взгляда вперёд (−X при курсе 0).
+        assert.equal(Math.sign(m.box.trailer.x),-right);
+        // Поехал вперёд с поворотом, потом просто назад: прицеп сам выравнивается.
+        step(1,right,3);step(0,0,2);step(-1,0,6);
+        assert.ok(m.speed<-1);assert.ok(bend(m)<.12,'после поворота '+bend(m));
+    }
+});
+test('Застрял на рыхлой земле: пониженная включается сама, на ровном выключается',async()=>{
+    let mud=true;
+    const soil={wheelSoftness:()=>mud?1:.1,rutAt:()=>mud?.3:0,rut:()=>mud?.3:0,rutCommit:()=>false,landscapeAt:noop,bedAt:noop,save:noop};
+    const m=await fleet(()=>10,{},soil);
+    m.put(0,0,0);m.enter();
+    const step=(forward,sec)=>{for(let i=0;i<sec*20;i++)m.update(.05,null,{forward,right:0});};
+    step(1,3);assert.equal(m.grip.lowGear,true);
+    mud=false;step(1,5);assert.equal(m.grip.lowGear,false);
+    assert.ok(m.speed>3);
+});
+test('Прицепить на ходу: трактор сам тормозит и сцепляется',async()=>{
+    const keys={},m=await fleet(()=>10,{},undefined,keys);
+    m.put(0,0,0);m.enter();
+    Object.assign(m.state.trailer,{x:0,z:-2.1-1.8125-.45,yaw:0});
+    for(let i=0;i<4;i++)m.update(.05,null,{forward:1,right:0});
+    assert.ok(m.speed>0&&!m.hitched);
+    keys.keydown({code:'KeyT',target:{},preventDefault:noop,stopImmediatePropagation:noop});
+    for(let i=0;i<30;i++)m.update(.05,null,{forward:0,right:0});
+    assert.ok(m.hitched);
+});
+test('Груз лежит внутри бортов прицепа',async()=>{
+    const m=await fleet(()=>10,{trailer:{owned:true},load:Array.from({length:20},()=>0)},undefined,{},
+        {litter:{model:(k,done)=>done(Object.assign(new THREE.Object3D(),{name:'bag'}))}});
+    const bags=[];m.objects.trailer.traverse(o=>{if(o.name==='bag')bags.push(o.parent.position);});
+    assert.equal(bags.length,20);
+    // Мешок шириной до 0,5 м, кузов 1,28 × 2,17 м с серединой z −0,504.
+    for(const p of bags)assert.ok(Math.abs(p.x)<=.45&&Math.abs(p.z+.504)<=.85,p.x+' '+p.z);
+    assert.ok(Math.abs(bags[0].x)<.1);
+});

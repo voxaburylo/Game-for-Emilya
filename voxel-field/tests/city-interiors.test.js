@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {load,WALK}=require('../tools/harness');
 const {ctx,plan}=load();
-for(const file of ['city-details','city-interiors','city-venues','collision']){
+for(const file of ['city-details','venue-goods','city-interiors','city-venues','collision']){
     vm.runInContext(fs.readFileSync(path.join(WALK,file+'.js'),'utf8'),ctx);
 }
 const venues=plan.layout.items.filter(o=>ctx.cityVenuePlan(o,plan));
@@ -58,12 +58,13 @@ test('Декор закреплён на своих стенах, повторн
     };
     ctx.document={createElement:()=>({getContext:()=>drawing})};
     const merger=()=>({
-        add(){},mesh(mat,parent){
+        add(){return this;},box(){return this;},mesh(mat,parent){
             const m=new THREE.Mesh(new THREE.PlaneGeometry(),mat);
             parent.add(m);return m;
         }
     });
-    const interiors=ctx.createCityInteriors(THREE,{details,tex:()=>new THREE.Texture(),merger,shared});
+    const tex=()=>new THREE.Texture(),goods=ctx.createVenueGoods(THREE,{tex,shared,mobile:true});
+    const interiors=ctx.createCityInteriors(THREE,{details,tex,merger,shared,mobile:true,goods});
     for(const o of venues){
         function visit(){
             const inside=new THREE.Group(),room=ctx.cityVenuePlan(o,plan);
@@ -86,7 +87,6 @@ test('Декор закреплён на своих стенах, повторн
         visit();
         assert.equal(shared.size,count);
     }
-    for(const crop of ['Томаты','Груши','Тыквы','Яблоки','Баклажаны','Перцы'])assert.ok(labels.includes(crop),crop);
     assert.equal(labels.filter(t=>t==='Пирог').length,2);
     assert.equal(labels.filter(t=>t.includes('17')).length,2);
 });
