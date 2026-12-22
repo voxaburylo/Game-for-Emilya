@@ -224,7 +224,10 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
     }
     const lambert=o=>new THREE.MeshLambertMaterial(o);
     const mats={oak:lambert({map:tex('decor/oak_wood_planks.jpg')}),dark:lambert({map:tex('decor/dark_wooden_planks.jpg'),color:0xc9a684}),
-        cloth:lambert({map:tex('market/canvas.jpg'),side:THREE.DoubleSide}),rug:lambert({map:tex('market/canvas.jpg'),color:0x8c2f35})};
+        cloth:lambert({map:tex('market/canvas.jpg'),side:THREE.DoubleSide}),
+        // Ковёр и кайма лежат почти вровень с плиткой: сдвиг глубины, чтобы издалека она их не закрывала.
+        rug:lambert({map:tex('market/canvas.jpg'),color:0x8c2f35,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-12}),
+        edge:lambert({map:tex('market/canvas.jpg'),polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-20})};
     const e=new THREE.Euler(),q=new THREE.Quaternion(),v=new THREE.Vector3(),k1=new THREE.Vector3(1,1,1);
     const matrix=(x,y,z,ry=0,rx=0,rz=0,s=1)=>new THREE.Matrix4().compose(v.set(x,y,z),q.setFromEuler(e.set(rx,ry,rz,'YXZ')),k1.set(s,s,s));
     // Склейка простых форм в одну сетку. Текстура лежит по метрам, а не растянута на доску.
@@ -478,7 +481,7 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
         // Светлая кайма ковра.
         const edge=gather();
         for(const z of [-1.5,1.5])edge.box(4.1,.004,.1,G.x,.068,G.z+z);for(const x of [-2,2])edge.box(.1,.004,3.1,G.x+x,.068,G.z);
-        edge.mesh(mats.cloth,false);
+        edge.mesh(mats.edge,false);
     }
     const show=new THREE.Group();show.position.set(G.x,.84,G.z);show.name='market-rare';group.add(show);
     ready.push(new Promise(done=>{
