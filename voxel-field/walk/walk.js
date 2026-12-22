@@ -2541,6 +2541,13 @@ ${bedLight('terrainPoint.y')}
         const p=resident.position;p.set(spot.x,floor(spot.x,spot.z),spot.z);
         resident.rotation.set(0,resident.rotation.y,0);body.reset();motionState.stop();target=null;
     };
+    // Мебель дома рисуется пачками (furniture-batch.js): та же картинка, в разы меньше команд рисования.
+    // ?batch=0 — рисовать по-старому (для сравнения).
+    const furnitureBatch=typeof createFurnitureBatch==='function'&&new URLSearchParams(location.search).get('batch')!=='0'?
+        createFurnitureBatch(THREE,scene,scene.getObjectByName('furniture'),{
+            prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
+            programs:()=>renderer.info.programs?.length??0}):null;
+    globalThis.furnitureBatch=furnitureBatch;
     globalThis.walkTractor=tractor;globalThis.walkLitter=litter;globalThis.walkWildlife=wildlife;   // для проверки
     let driveCamHold=0,armView=0,armSide=0,trailerView=0;const armFocus=new THREE.Vector3();
     // Оставляем выбранный боковой ракурс на стоянке и при работе стрелой.
