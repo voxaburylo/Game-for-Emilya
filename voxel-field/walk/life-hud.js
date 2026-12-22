@@ -571,6 +571,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             }
             pantry.className=bagGroup===null?'bag-groups':'';
             if(!hasSales)sales.textContent='Пока нечего продать.';
+            const saleInfo=find('sale-info');if(saleInfo)saleInfo.hidden=!hasSales;   // «выбери, что продать» — только когда есть что
         }
         if(!selected||satietyChanged||detail.hidden||find('food-name').textContent!==stockItems[selected].name||
             find('food-count').textContent!==(globalThis.ukTr||String)('В запасе: '+earth.quantity(selected)))renderDetail();

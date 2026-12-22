@@ -435,10 +435,10 @@ const CultureHouse=(()=>{
             const busy=CultureGames.open||!inHall||!!waiting||globalThis.objectActs?.acting;
             const done=CultureGames.load().done;
             for(const q of pins){
-                const near=!busy&&Math.hypot(q.x-u,q.z-v)<(q.id==='board'?4.5:7.5);q.el.hidden=!near;
+                const near=!busy&&Math.hypot(q.x-u,q.z-v)<(q.id==='board'?4.5:13);q.el.hidden=!near;   // от двери видны все занятия
                 if(!near||!globalThis.WorldPins)continue;
                 const at=inside.localToWorld(head.set(q.x,q.y,q.z));
-                WorldPins.set(q.el,{img:q.id==='board'?p.show.icon:q.id==='stage'?p.show.icon:CultureGames.icons[q.id],label:CultureGames.names[q.id]||'Афиша',badge:done[q.id]?'✓':'',soft:true,at:{x:at.x,y:at.y,z:at.z}});
+                WorldPins.set(q.el,{img:q.id==='board'?p.show.icon:q.id==='stage'?p.show.icon:CultureGames.icons[q.id],label:CultureGames.names[q.id]||'Афиша',badge:done[q.id]?'✓':'',soft:true,room:true,at:{x:at.x,y:at.y,z:at.z}});
             }
         }
         function pick(caster,limit=Infinity){

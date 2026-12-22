@@ -2505,6 +2505,13 @@ ${bedLight('terrainPoint.y')}
         guide:(q,pic,r)=>{aimAt=q;guide(q,pic,r);},stop(){target=null;stopInput();},
         blocked:()=>!!(acts.busy||acts.queued||garden.enabled||garden.building||garden.action||freeCam||
             ride.riding||ride.boarding.state||tractor.driving||autos.active||fishing.cast||social.open||body.falling||body.climbing),
+        // Рыба или лисички для костра: дорога к мосткам (зимой к лунке) или к Грибной горе.
+        forage(kind){
+            const winter=!!globalThis.WorldWeather?.winter,near=list=>nearestTo(list);
+            const spot=kind==='fish'?(winter?winterFest?.spots?.iceFish:questSpot('caught')):
+                winter?null:near(mushrooms.spots.filter(s=>s.on&&s.kind==='chanterelle'))||questSpot('mushrooms');
+            return spot&&(()=>{wayGuide.go({x:spot.x,z:spot.z,icon:kind==='fish'?'🐟':'🍄'});wayTurn=true;});
+        },
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):null;
     const input=bindWalkStick(()=>{
         if(look)look.cameraOnly=true;
