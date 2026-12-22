@@ -796,7 +796,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     function kitchen(item,x=innerWidth/2,y=innerHeight/2){
         if(!['stove','microwave'].includes(groupOf(item.id)))return;
-        if(!kitchenReady(item)){message('Проверь прибор и почини его перед готовкой.');return;}
+        if(!kitchenReady(item)){globalThis.GameAudio?.cue?.('error');message('Проверь прибор и почини его перед готовкой.');return;}
         const microwave=groupOf(item.id)==='microwave';
         const dishes=Object.entries(kitchenRecipes).map(([id,recipe])=>{
             const seconds=microwave?Math.ceil(recipe.seconds*.65):recipe.seconds;
@@ -804,7 +804,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             const parts=Object.entries(recipe.ingredients).map(([key,n])=>foodStock[key].name+' '+earth.quantity(key)+'/'+n);
             return {label:recipe.name,dish:id,recipe,locked,art:recipe.art,detail:parts.join(' · '),seconds,disabled:locked||!earth.canCook(id)&&!occupied()&&!pending.length,
                 fn:()=>schedule(recipe.name,()=>{
-                    if(!earth.canCook(id)){message('Бракує продуктів.');return;}
+                    if(!earth.canCook(id)){globalThis.GameAudio?.cue?.('error');message('Бракує продуктів.');return;}
                     const fridge=microwave?null:nearestOf('fridge',item,8);
                     const start=()=>{
                         if(!kitchenReady(item)||!earth.canCook(id))return message('Перевір продукти й плиту');
@@ -812,8 +812,10 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                         go('cook',item,{spot,approach:standIn(item,.48),seconds,recipe,stage:fridge?1:0,prop:microwave?null:'pan',
                             done:()=>{
                             if(!kitchenReady(item)||!earth.cook(id,hero())){
+                                globalThis.GameAudio?.cue?.('error');
                                 message('Перевір продукти й плиту.');return;
                             }
+                            globalThis.GameAudio?.cue?.('item');
                             globalThis.Appliances?.cooked?.(item);
                             if(nearestOf('table',item,12))act.dinner=id;
                             else walkNotice(recipe.name,'У рюкзаку');
@@ -1043,6 +1045,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // the whole game froze for a moment each time a TV was switched.
     const tvLights=new Map(),tvLight=new THREE.PointLight(0x9fc4ff,0,4,1.6);
     scene?.add(tvLight);
+    // Спільне точкове світло. Біля вогню телевізора немає, а ще одне
+    // джерело вимагало б перекомпіляції всіх матеріалів світу.
+    function fireLight(position,power){
+        tvLight.position.copy(position);tvLight.color.set(0xff993f);tvLight.intensity=power;
+    }
     function toggleTv(item){
         if(tvOn.has(item)){tvOn.delete(item);tvLights.delete(item);if(!tvLights.size)tvLight.intensity=0;return;}
         tvOn.add(item);
@@ -1617,7 +1624,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         cancel(true);
         const spot=o.spot;if(!spot)return;
         plan={kind,item,...o,spot,owner:hero?.()};
-        if(item?.obj&&groupOf(item.id)&&!homePlan(plan)){
+        if(item?.obj&&(groupOf(item.id)||o.outdoorSeat)&&!homePlan(plan)){
             const who=plan.chairItem&&occupant(plan.chairItem);
             plan=null;message(who?'Здесь сидит '+who:'С этой стороны тесно. Освободи проход или выбери другое место');return;
         }
@@ -1999,7 +2006,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // что поиск пути к этой конкретной цели дважды не удался.
     function skipBlocked(target){
         if(target&&plan?.target===target&&(plan.door||plan.chairItem)){
-            cancel();message('Проход занят. Подойди с другой стороны');return true;
+            cancel();globalThis.GameAudio?.cue?.('error');message('Проход занят. Подойди с другой стороны');return true;
         }
         if(!target||!plan?.waterBed||plan.target!==target||currentTarget())return false;
         const next=plan.nextWater;
@@ -2126,10 +2133,12 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
-    return {carryPose,schedule,dine,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
+    return {carryPose,schedule,dine,fireLight,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
         get soundKind(){
             if(!act||act.leaving||act.k<.48)return null;
-            return act.recipe?'cook':act.kind;
+            // Поки чекаємо на дотик або ріжемо овочі, плита не шкварчить.
+            if(act.stage!=null&&(act.stage<3||act.t>=act.until))return null;
+            return act.recipe?(groupOf(act.item?.id)==='microwave'?'microwave':'cook'):act.kind;
         },
         get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
 }

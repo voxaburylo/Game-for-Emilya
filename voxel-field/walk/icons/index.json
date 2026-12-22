@@ -586,6 +586,11 @@
    "file": "icons/furniture/pet_bed.webp",
    "lum": 0.373
   },
+  "pet_kennel": {
+   "name": "Будка для улюбленця",
+   "file": "icons/furniture/pet_kennel.webp",
+   "lum": 0.529
+  },
   "pet_bowl": {
    "name": "Миски для корма и воды",
    "file": "icons/furniture/pet_bowl.webp",

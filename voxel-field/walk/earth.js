@@ -3157,7 +3157,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             }else purchase();
             return;
             function purchase(){
-                if(earth.buyTool(id)){useTool(id);return;}
+                if(earth.buyTool(id)){globalThis.GameAudio?.cue?.('item');useTool(id);return;}
+                globalThis.GameAudio?.cue?.('error');
                 shopNote.textContent=earth.family.coins<handTools[id].price?'Не хватает ₵ '+(handTools[id].price-earth.family.coins)+'. Заработать без инструментов: собери чернику в лесу и продай её из рюкзака или разнеси письма — доска объявлений в городе.':'Покупка не сохранена.';
                 shopNote.hidden=false;
             }

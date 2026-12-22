@@ -367,6 +367,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
             else {family.coins+=16;ignoreCoins+=16;note+=' · подарок: ₵ 16';}
         }
         earth.touch();
+        globalThis.GameAudio?.cue?.(gift==='rod'?'item':'success');
         coinFly(coins);
         return note;
     }
@@ -452,7 +453,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     // Пока его нет, ничего не помечаем выданным: подарок дождётся.
     function giveThing(id,title){
         if(!globalThis.WalkGifts?.add)return false;
-        WalkGifts.add(id);celebrate(title,'Подарок ждёт в «Задачах» — поставь его дома!',true);
+        WalkGifts.add(id);globalThis.GameAudio?.cue?.('item');
+        celebrate(title,'Подарок ждёт в «Задачах» — поставь его дома!',true);
         return true;
     }
     function nextLevelGift(){return questLevelGifts[state.levelGifts|0]||null;}

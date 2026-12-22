@@ -1160,7 +1160,7 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
     const plugin=k=>plugins().find(x=>x.tabs?.[k])?.tabs[k];
     const api=r=>({car:current,r,big,dot,charge,coins:earth.family.coins,prices,earth,T,pic,thumb,hasPic,hasPics:()=>hasPics(current),
         apply(){dress(current);save();render();},render,trying:()=>trial});
-    const shake=b=>{b.classList.remove('gu-short');void b.offsetWidth;b.classList.add('gu-short');};
+    const shake=b=>{globalThis.GameAudio?.cue?.('error');b.classList.remove('gu-short');void b.offsetWidth;b.classList.add('gu-short');};
     function charge(b,price){
         if(picking!=='shuffle'&&(!price||owns(current&&record(current),picking)))return true;
         if(picking!=='fix'&&!current.netTune){

@@ -108,7 +108,8 @@ test('Три удара топором за движение. Нет шагов 
     for(let i=0;i<55;i++)tick(null);
     await flush();assert.equal(s.a.zone,'fishing');assert.equal(steps(),0);
     bus.fishing=null;
-    for(let i=0;i<55;i++)tick(null);
+    // Перший крок завантажує файл асинхронно, до наступного кадру.
+    for(let i=0;i<55;i++){tick(null);await flush();}
     await flush();assert.ok(steps()>0);
     const n=steps();s.ctx.gardenSoundEnabled=false;bus.sync();
     for(let i=0;i<55;i++)tick(null);

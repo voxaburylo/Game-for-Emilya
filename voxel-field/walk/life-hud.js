@@ -104,6 +104,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const heroName=ResidentChoice.names?.[hero]||hero;
     const heroCard=typeof ResidentChoice!=='undefined'&&ResidentChoice.card?.name&&ResidentChoice.card;
     find('hero-name').textContent=heroCard?.name||heroName;find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg?v=people6';
+    // Звіряємо показаний баланс, без синхронізації гаманця з іншого пристрою.
+    const audibleCoins=()=>family.coins-(globalThis.walletServerShift||0);
+    let lastCoins;
     let areaSeeds=false,cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;
     const pins=new Map(),shownPins=new Set();
     let stopLayout;
@@ -444,6 +447,8 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     find('pantry-back').onclick=showShelf;
     function use(id,action){
         const before=earth.satiety(hero),paid=action==='sell'?sellPrice(id):0,ok=earth.useFood(id,action,hero);
+        if(!ok)globalThis.GameAudio?.cue?.('error');
+        else if(action==='cook')globalThis.GameAudio?.cue?.('item');
         if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
         const result=action==='sell'?'Продано · +₵ '+paid:
             action==='cook'?'Блюдо готово.':
@@ -610,6 +615,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         lastActivity=activity;
         const sec=Math.floor(Date.now()/1000),changed=lastRevision!==earth.revision;
         if(changed){
+            const balance=audibleCoins();
+            if(lastCoins!=null&&balance!==lastCoins)globalThis.GameAudio?.cue?.(balance>lastCoins?'earn':'spend');
+            lastCoins=balance;
             find('wallet').textContent='₵ '+format(family.coins);
             find('level').textContent='Ур. '+earth.level();
             find('xp').value=family.xp%50;find('xp').title=family.xp%50+' / 50 опыта';

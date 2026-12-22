@@ -538,7 +538,9 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
             btn.disabled=disabled;
             btn.onclick=()=>{
                 if(!btn.isConnected||!dialog.open||!active||!atCounter||hero()!==id)return;
-                menu(action()?text+' · '+(success||(selling?'Продано':'Приятного аппетита!')):'Сделка отменена. Проверьте цену и запасы.');
+                const ok=action();
+                if(selling)globalThis.GameAudio?.cue?.(ok?(success?'item':'success'):'error');
+                menu(ok?text+' · '+(success||(selling?'Продано':'Приятного аппетита!')):'Сделка отменена. Проверьте цену и запасы.');
             };
             section.append(btn);
         }

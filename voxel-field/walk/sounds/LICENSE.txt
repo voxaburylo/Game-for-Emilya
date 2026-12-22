@@ -20,3 +20,19 @@ shower.mp3, bird.mp3, duck.mp3, wings.mp3, wings2.mp3
 avenue.mp3, motor.mp3, bell.mp3, cups.mp3, latch.mp3, spray.mp3
   Original procedural sound effects for this game (filtered noise, harmonics,
   resonant decays and envelopes). No third-party samples.
+
+Додані записи під CC0 1.0. Вирізано паузи, вирівняно рівні, згладжено краї.
+Формат для гри — моно MP3, 24 кГц.
+  Kenney, RPG Audio 1.0, https://kenney.nl/assets/rpg-audio
+  https://github.com/series-ai/jam-ready-assets/tree/main/kenney-rpg-audio/audio
+    page, book, linen     — bookFlip1.ogg, bookClose.ogg, cloth1.ogg
+    door-in, door-out     — doorOpen_1.ogg, doorClose_2.ogg
+    coins, click, pot     — handleCoins.ogg, metalClick.ogg, metalPot1.ogg
+  Kenney, Foley Sounds 1.0, https://kenney.nl/assets/foley-sounds
+  https://github.com/series-ai/jam-ready-assets/tree/main/kenney-foley-sounds/audio
+    basin, drain, drop, flush — sinkWater1.ogg, sinkDrain1.ogg, drip2.ogg, toiletFlush.ogg
+  Pixel-boy та AAA, Ninja Adventure (посилання вище)
+    dog — Audio/Sounds/Creature/Dog.wav
+
+music-morning, music-evening, music-winter, purr, hen
+  Оригінальні мелодії й синтезовані звуки гри без сторонніх семплів.

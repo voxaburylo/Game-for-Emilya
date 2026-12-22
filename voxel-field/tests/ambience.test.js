@@ -46,6 +46,7 @@ test('Mute blocks initial loading and driving suppresses footsteps',async()=>{
     tick();await new Promise(setImmediate);tick();
     assert.ok(starts.includes('sounds/motor.mp3'));
     assert.ok(!starts.some(n=>n.includes('steps')));
-    car=null;tick();assert.ok(starts.includes('sounds/steps-grass.mp3'));
+    assert.ok(!loads.some(n=>n.includes('steps')));
+    car=null;tick();await new Promise(setImmediate);assert.ok(starts.includes('sounds/steps-grass.mp3'));
     for(const name of loads)assert.ok(fs.existsSync(path.join(WALK,name)));
 });

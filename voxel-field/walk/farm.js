@@ -628,15 +628,17 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         });
     }
     function collectEggs(i){
-        const c=coops[i];if(!c.eggs){message('Яиц пока нет.');return;}
+        const c=coops[i];if(!c.eggs){globalThis.GameAudio?.cue?.('error');message('Яиц пока нет.');return;}
         const n=c.eggs;earth.family.harvest.egg=(earth.family.harvest.egg||0)+n;c.eggs=0;earth.touch();save();globalThis.Skills?.addXp('garden',Math.min(12,2*n));
+        globalThis.GameAudio?.cue?.('item');
         message('Собрано яиц: '+n+'. Они в рюкзаке, их можно продать.');
     }
     function feed(i){
         const c=coops[i],harvest=earth.family.harvest;
         if(fed(c)&&now()-c.fedAt<farmRules.feedHours*3600e3/2){message('Куры ещё сыты.');return;}
-        if(!(harvest.wheat>0)){message('Нужна пшеница. Посади её в огороде: «Предметы → Семена».');return;}
-        harvest.wheat--;c.fedAt=now();c.lastLay=now();earth.touch();save();message('Зерно насыпано. Куры сыты на сутки.');
+        if(!(harvest.wheat>0)){globalThis.GameAudio?.cue?.('error');message('Нужна пшеница. Посади её в огороде: «Предметы → Семена».');return;}
+        harvest.wheat--;c.fedAt=now();c.lastLay=now();earth.touch();save();
+        globalThis.GameAudio?.cue?.('hen');message('Зерно насыпано. Куры сыты на сутки.');
     }
 
     // ---------- окно курятника ----------
