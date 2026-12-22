@@ -100,6 +100,18 @@ function createBackKey(){
         return on;
     }};
 }
+// Машины на площадке у «Сельхозтехники»: семь сразу — лишние мегабайты и треугольники для планшета с 4 ГБ.
+// Непроданная грузится ближе 35 м (за рулём — раньше, на 3 с пути) и не рисуется дальше 55; своя видна за 90 м.
+function lotCarNeed(dist,owned,v=0){
+    const load=owned?90:35+Math.min(25,Math.abs(v)*3);
+    return {load:dist<load,show:dist<(owned?90:Math.max(55,load))};
+}
+// Тень на траве складывается из кузова и колёс. Салон, болты и значки её не меняют, а рисуются ещё раз каждый кадр.
+function lotCarShadow(o){
+    if(o.material.transparent||/cabin|doorcard|interior|leather|seat|stitch|speaker|screen|badge|logo|engine|floor|kovr/i.test(o.material.name))return false;
+    if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
+    return o.geometry.boundingSphere.radius>.24;
+}
 function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
     const terrain=ground;
@@ -160,6 +172,8 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     function save(){
         if(!car||car.rent)return;
         earth.family.cars[car.key]={...earth.family.cars[car.key],...pose(car)};
+        // Свою машину, которую подвинули бампером, запоминаем на новом месте: иначе после загрузки обе стоят друг в друге.
+        for(const c of city.cars)if(c!==car&&c.moved&&!c.rent&&earth.family.cars[c.key])Object.assign(earth.family.cars[c.key],pose(c));
         if(!earth.save())note('Не удалось сохранить парковку');
     }
     // Кнопки «Фары» и «Салон» убраны с экрана (просьба 19.12): вид из салона — клавиша C.
@@ -216,10 +230,14 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         const ok=document.querySelector('#item-view .accept');
         if(ok){ok.disabled=!!short;ok.classList.toggle('short',!!short);}
     };
+    // Город прячется целиком дальше 240 м от центра, а автодром тянется дальше. Машина, на которой едем,
+    // поэтому висит прямо в сцене; на стоянке в городе возвращается к своему кварталу.
+    function wheelOut(c){c.berth??=c.mesh.parent;(city.root.parent||city.root).add(c.mesh);}
+    function wheelIn(c){if(c.berth?.parent&&city.root.visible)c.berth.add(c.mesh);}
     function drive(c){
         if(car||blocked())return;
         release();reset();car=c;exit=null;leaving=false;chase=null;phase=0;until=0;
-        c.rig??=carRig(T,c);
+        c.rig??=carRig(T,c);wheelOut(c);
         garage()?.dress(c);
         Object.assign(c,{driven:true,v:0,slip:0,steer:0,brake:false,throttle:0});
         loadPhysics();if(physics)physics.attach(c,c.rig.wheels);
@@ -278,7 +296,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     }
     // Площадка внедорожников рядом с «Сельхозтехникой» (tractor.js, x -25): Нива, Raptor, Canyon,
     // во втором ряду (x -35) Маслкар и Спорткупе, за дорогой (x -40) Семёрка и Суперкар. Ключи «offroad-N» — по порядку покупки, не по типу.
-    // Модели грузятся, когда житель подходит ближе 90 м; потом машины — обычные машины города.
+    // Модель грузится, когда житель подходит (lotCarNeed); потом это обычная машина города.
     const offroad=[{key:'offroad-0',model:'niva',x:-25,z:-3,rot:Math.PI/2,hw:.86,hd:1.86},
                    {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98},
                    {key:'offroad-2',model:'canyon',x:-27,z:-17.8,rot:Math.PI/2,hw:1.0,hd:2.72},
@@ -286,7 +304,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
                    {key:'offroad-4',model:'muscle',x:-35,z:-7.4,rot:Math.PI/2,hw:.98,hd:2.43},
                    {key:'offroad-5',model:'coupe',x:-35,z:-11.8,rot:Math.PI/2,hw:1.0,hd:2.17},
                    {key:'offroad-6',model:'supercar',x:-40,z:7.6,rot:Math.PI/2,hw:1.0,hd:2.22}];
-    let offroadLoading=false,rentLoading=false;
+    let rentLoading=false;
     // T5: купить внедорожник из «Предметы → Транспорт» (раньше — только подойдя к машине на площадке).
     // Машина остаётся стоять на площадке у «Сельхозтехники»; окно то же — фото, цена, ✕/✓.
     function shopBuy(key){
@@ -331,23 +349,23 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         m.position.set(s.x,(front+rear)/2+.02,s.z);
         m.rotation.order='YXZ';m.rotation.set(Math.atan2(rear-front,2*z),s.rot,Math.atan2(left-right,2*x));
     }
-    function offroadLot(force){
-        if(offroadLoading||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
-        const far=offroad.every(s=>{const saved=earth.family?.cars?.[s.key];return Math.hypot(p.x-(saved?.x??s.x),p.z-(saved?.z??s.z))>90;});
-        if(far&&!force)return;
-        offroadLoading=true;
-        const loader=new THREE.GLTFLoader();
+    function offroadLot(key){
+        if(!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
         for(const s of offroad){
-            const saved=earth.family?.cars?.[s.key];
-            if(saved)Object.assign(s,{x:saved.x,z:saved.z,rot:saved.rot});
-            carModel(loader,s.model,asset=>{
-                const m=asset.scene;
-                m.traverse(o=>{if(o.isMesh){o.castShadow=!o.material.transparent;o.receiveShadow=true;}});
+            const saved=earth.family?.cars?.[s.key],at=s.mesh?s:saved||s,need=lotCarNeed(Math.hypot(p.x-at.x,p.z-at.z),!!saved,car?.v);
+            if(s.mesh){if(!s.driven)s.mesh.visible=need.show;continue;}
+            if(s.loading||s.retry>time)continue;   // нет сети — попробуем ещё раз через 20 с
+            if(s.key!==key&&!need.load)continue;
+            s.loading=true;
+            carModel(new THREE.GLTFLoader(),s.model,asset=>{
+                const m=asset.scene,saved=earth.family?.cars?.[s.key];
+                if(saved)Object.assign(s,{x:saved.x,z:saved.z,rot:saved.rot});
+                m.traverse(o=>{if(o.isMesh){o.castShadow=lotCarShadow(o);o.receiveShadow=true;}});
                 settle(m,s);
-                s.mesh=m;city.root.add(m);
+                s.mesh=m;(city.root.parent||city.root).add(m);   // не в city.root: он гаснет в 240 м от города
                 city.addCar(s);
                 garage()?.dress(s);
-            },e=>console.warn('машина не загрузилась',s.model,e));
+            },e=>{s.loading=false;s.retry=time+20;console.warn('машина не загрузилась',s.model,e);});
         }
     }
     // Выбор машины в гараже (race-garage.js, 19.12.2026): другая своя машина встаёт на место этой,
@@ -355,7 +373,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     let wanted=null;
     function park(c,at){
         Object.assign(c,{x:at.x,z:at.z,rot:at.rot,v:0,driven:false,moved:true});
-        const m=c.mesh;m.visible=true;
+        const m=c.mesh;m.visible=true;wheelIn(c);
         m.position.set(at.x,ground(at.x,at.z)+.02,at.z);m.rotation.set(0,at.rot,0);
         for(const w of c.rig?.wheels||[]){w.pivot.position.y=w.hub;w.pivot.rotation.set(0,0,0);}
         if(c.rig){c.rig.beam.visible=false;c.rig.lamps.forEach(l=>l.bulb.visible=false);c.rig.door.rotation.y=0;}
@@ -368,14 +386,14 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         const b=city.cars.find(o=>o.key===key);
         if(!b){
             // Ещё не загружена: внедорожники грузим сразу, городскую машину — когда город рядом.
-            if(offroad.some(s=>s.key===key)){wanted=key;offroadLot(true);return 'wait';}
+            if(offroad.some(s=>s.key===key)){wanted=key;offroadLot(key);return 'wait';}
             return false;
         }
         wanted=null;
         const a=car,here={x:a.x,z:a.z,rot:a.rot},there={x:b.x,z:b.z,rot:b.rot};
         physics?.detach();tyres?.save();
         park(a,there);park(b,here);
-        car=b;b.rig??=carRig(T,b);
+        car=b;b.rig??=carRig(T,b);wheelOut(b);
         garage()?.dress(b);
         for(const w of b.rig.wheels)w.pivot.position.y=w.hub;
         Object.assign(b,{driven:true,v:0,slip:0,steer:0,brake:false,throttle:0});
@@ -388,7 +406,8 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         time+=dt;
         if(wanted&&car&&city.cars.some(o=>o.key===wanted))swap(wanted);
         spray?.update(dt);
-        if(!car){offroadLot();rentLot();}
+        offroadLot();
+        if(!car)rentLot();
         if(!car){
             near=null;let best=3.65;
             if(!blocked())for(const c of city.cars){
@@ -511,7 +530,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         if(exit&&phase===1){
             physics?.detach();tyres?.save();
             m.visible=true;r.beam.visible=false;r.lamps.forEach(l=>l.bulb.visible=false);
-            c.driven=false;delete c.c;delete c.s;
+            c.driven=false;delete c.c;delete c.s;wheelIn(c);
             car=null;pad.hidden=dash.hidden=true;document.body.classList.remove('in-car');
             resident.visible=true;reset();p.set(exit.x,floor(exit.x,exit.z),exit.z);
             exit=null;inside=false;
@@ -546,7 +565,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     function follow(){
         if(panel)panel.group.visible=false;
         if(!car){if(baseFov)wideView(0);return;}
-        const show=garage()?.view(car);
+        const show=garage()?.view(car,camera.fov);
         if(show){
             if(baseFov)wideView(0);
             car.mesh.visible=true;

@@ -105,3 +105,27 @@ test('Сохранение: новые машины и старые записи
     assert.equal(b.family.coins,4010);
     assert.deepEqual(JSON.parse(JSON.stringify(b.family.cars)),put);
 });
+
+test('Машины площадки грузятся по одной: непроданная — рядом с жителем, своя видна издалека',()=>{
+    const need=get('lotCarNeed');
+    assert.deepEqual({...need(34,false)},{load:true,show:true});
+    assert.deepEqual({...need(45,false)},{load:false,show:true});   // уже загруженная не пропадает на глазах
+    assert.deepEqual({...need(60,false)},{load:false,show:false});
+    assert.ok(need(50,false,16).load,'за рулём модель нужна раньше');
+    assert.ok(need(80,true).load&&need(80,true).show);
+    assert.ok(!need(95,true).load);
+    assert.doesNotMatch(read('street-cars.js'),/offroadLoading/,'одна общая загрузка на все семь');
+});
+
+test('Машину за рулём видно за городом, на автодроме',()=>{
+    // City.root гаснет в 240 м от центра; дальняя часть автодрома (z < -232) дальше, и своя машина пропадала с экрана.
+    const src=read('street-cars.js'),scene=/\(city\.root\.parent\|\|city\.root\)\.add\(/;
+    assert.match(src,new RegExp('function wheelOut[^\\n]*'+scene.source));
+    assert.match(src,/c\.rig\?\?=carRig\(T,c\);wheelOut\(c\);/);
+    assert.match(src,/b\.rig\?\?=carRig\(T,b\);wheelOut\(b\);/);
+    assert.doesNotMatch(src,/[^(]city\.root\.add\(m\)/);
+});
+test('Второй раз машину на колёса не разбирают: у гонщиков и механика список колёс не пустеет',()=>{
+    assert.doesNotMatch(read('race-life.js'),/c\.rig=carRig/);
+    assert.match(read('car-style.js'),/!c\.rig\?\.wheels\.length/);
+});

@@ -422,7 +422,8 @@ function load(T){
             parts.set(node.name,{list,foot:node.userData.foot});
         }
         const cars=[...waiting.values()];waiting.clear();
-        for(const [c,look,r] of cars)if(!look.gone)dress(c,look,r,T);
+        // One odd car must not leave the others without their parts.
+        for(const [c,look,r] of cars)if(!look.gone)try{dress(c,look,r,T);}catch(e){console.warn('тюнинг: машина без деталей',c.model,e);}
     }).catch(e=>{loading=null;waiting.clear();console.warn('тюнинг: деталі не завантажились',e);});
 }
 // Finishes of the parts by material name in the GLB: colour (or whose paint it takes), metalness, roughness, carbon weave.
@@ -715,7 +716,7 @@ function interior(T,s,r){
 }
 function dress(c,look,r,T){
     const s=fit[c.model],u=look.styleUniforms;
-    if(!s||!u||!c.rig)return;
+    if(!s||!u||!c.rig?.wheels.length)return;
     u.vTint.value=r.tint||0;
     u.vFinish.value=r.finish||0;
     u.vRoof.value=r.second||0;
