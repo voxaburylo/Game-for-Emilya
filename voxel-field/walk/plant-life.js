@@ -56,7 +56,19 @@ const orchardKinds={
     apple:{name:'Яблоня',fruit:'apple',price:40,grow:15*60e3,again:8*60e3,count:14,color:0xb8342a},
     pear:{name:'Груша',fruit:'pear',price:50,grow:18*60e3,again:9*60e3,count:12,color:0xc9b347},
 };
-function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,message,react,openMenu}){
+// После первых плодов дерево не замирает: ещё полтора часа (и пока игра закрыта)
+// оно тянется вверх и вширь, пока не станет большим старым деревом.
+const orchardMature=90*60e3;
+// Размеры молодого и взрослого дерева в метрах: высота и радиус кроны.
+const orchardSizes={apple:{young:4.2,old:7.8,crown:5.2},pear:{young:4.8,old:9,crown:4.4}};
+// 0 — молодое плодоносящее, 1 — совсем взрослое. room — метры от ствола до ближайшего
+// дома: у стены крона остаётся меньше, чтобы ветки не росли сквозь комнаты.
+function orchardMaturity(kind,age,room=Infinity){
+    const spec=orchardKinds[kind],{young,old,crown}=orchardSizes[kind];
+    const small=crown*young/old,fit=Math.max(0,Math.min(1,(room-small)/(crown-small)));
+    return Math.min(fit,Math.max(0,Math.min(1,(age-spec.grow)/orchardMature)));
+}
+function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,message,react,openMenu,sightTarget,sightRoom}){
     const storage='riverside.walk.orchard.v1';
     let trees=[];
     // Деревья лежат в общем доме на сервере (net.js берёт их из этого же ключа), поэтому их видят гости.
@@ -97,6 +109,20 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     const now=()=>Date.now();
     const age=start=>globalThis.WorldWeather?.growingTime?.(start,now())??now()-start;
     const size=t=>{const k=Math.min(1,age(t.planted)/orchardKinds[t.kind].grow);return {k,scale:.08+.4*k};};
+    // Где стоят дома: клетки фундамента в общей земле (пересчёт раз в секунду вместе с деревьями).
+    const reachMax=Math.max(...Object.values(orchardSizes).map(s=>s.crown));
+    const homeRoom=new WeakMap();
+    function measureRoom(){
+        for(const t of trees)homeRoom.set(t,Infinity);
+        for(const c of earth.landscape?.values?.()||[]){
+            if(c.type!=='foundation')continue;
+            for(const t of trees){
+                const d=Math.hypot(Math.max(0,Math.abs(c.x-t.x)-.5),Math.max(0,Math.abs(c.z-t.z)-.5));
+                if(d<reachMax&&d<homeRoom.get(t))homeRoom.set(t,d);
+            }
+        }
+    }
+    const maturity=t=>orchardMaturity(t.kind,age(t.planted),homeRoom.get(t));
     // Взрослое дерево по кругу: отдых (листья) → цветёт → зелёные плоды → спелые.
     function phase(t){
         if(globalThis.WorldWeather?.winter)return {name:'rest',c:0};
@@ -111,23 +137,24 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     let dirty=true,lastSecond=-1;
     load();
     // ---------- модели деревьев по возрасту (одна на вид, возраст и вариант) ----------
-    const looks={apple:{leaf:0xffffff,bark:0x9a8b7c,height:4.2,angle:62,children:5},pear:{leaf:0xf2ffe0,bark:0xa89888,height:4.8,angle:40,children:4}};
+    const looks={apple:{leaf:0xc4cc9a,bark:0x9a8b7c,angle:62,children:5},pear:{leaf:0xbccb8c,bark:0xa89888,angle:40,children:4}};
     const shapes=new Map();
-    function shape(kind,a,variant){
-        const id=kind+':'+a+':'+variant;
+    // old — взрослое дерево: тот же скелет (то же зерно), но ствол толще, а листьев больше и они мельче.
+    function shape(kind,a,variant,old=false){
+        const id=kind+':'+(old?'old':a)+':'+variant;
         if(shapes.has(id))return shapes.get(id);
-        const look=looks[kind],tree=new EzTree.Tree();
+        const look=looks[kind],{young}=orchardSizes[kind],tree=new EzTree.Tree();
         tree.options.copy(JSON.parse(JSON.stringify(EzTree.TreePreset['Oak Small'])));
         const o=tree.options,f=.25+.75*a;
         o.seed=1000+variant*77+(kind==='pear'?13:0);
         o.leaves.type='aspen';o.leaves.tint=look.leaf;o.bark.tint=look.bark;o.bark.type='oak';
-        o.leaves.size=2.6+.6*a;o.leaves.count=a<.2?5:a<.6?9:14;o.leaves.alphaTest=.45;
+        o.leaves.size=old?2:2.6+.6*a;o.leaves.count=old?26:a<.2?5:a<.6?9:14;o.leaves.alphaTest=.45;
         o.branch.levels=a<.3?1:a<.7?2:3;
-        for(const k of [0,1,2,3]){o.branch.length[k]*=f*(k===0?.75:1);o.branch.radius[k]*=f;}
+        for(const k of [0,1,2,3]){o.branch.length[k]*=f*(k===0?.75:1);o.branch.radius[k]*=f*(old&&k===0?1.25:1);}
         o.branch.start[1]=.42;o.branch.angle[1]=look.angle;o.branch.children[0]=look.children;
         tree.generate();tree.updateMatrixWorld(true);
         const bb=new THREE.Box3().setFromObject(tree.branchesMesh),h=Math.max(.1,bb.max.y-bb.min.y);
-        const scale=(.7+(look.height-.7)*a)/h/1.15;
+        const scale=(.7+(young-.7)*a)/h/1.15;
         // Где висят плоды: середины листьев снаружи кроны, в нижней и средней части.
         const spots=[];let top=h*scale;
         const p=tree.leavesMesh.geometry?.attributes?.position;
@@ -141,27 +168,61 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
                 const [x,y,z]=want[k],l=Math.hypot(x,z)||1;spots.push([x+x/l*.12,y-.08,z+z/l*.12]);
             }
         }
-        const v={tree,scale,spots,top};shapes.set(id,v);return v;
+        const box=new THREE.Box3().setFromObject(tree.leavesMesh);
+        const crown=.38*Math.max(box.max.x-box.min.x,box.max.z-box.min.z);
+        const v={tree,scale,spots,top,crown:crown*scale};shapes.set(id,v);
+        for(const m of [tree.branchesMesh,tree.leavesMesh])seeThrough(m.material,h,crown);
+        return v;
     }
-    const views=new Map();   // tree -> {group,key,shape}
+    // Большая крона между камерой и жителем целиком становится полупрозрачной —
+    // то же правило, что у лесных деревьев (treeFade в walk.js).
+    function seeThrough(material,h,crown){
+        if(!sightTarget||!sightRoom)return;
+        const before=material.onBeforeCompile;
+        material.onBeforeCompile=(shader,renderer)=>{
+            before?.call(material,shader,renderer);
+            Object.assign(shader.uniforms,{sightTarget,sightRoom,crownShape:{value:new THREE.Vector3(h*.1,h,crown)}});
+            shader.vertexShader='uniform vec3 sightTarget;uniform vec3 crownShape;varying float treeFade;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+                {
+                    vec3 low=(modelViewMatrix*vec4(0.,crownShape.x,0.,1.)).xyz,high=(modelViewMatrix*vec4(0.,crownShape.y,0.,1.)).xyz;
+                    float depth=-.5*(low.z+high.z),behind=sightTarget.z-depth;
+                    vec2 a=low.xy/max(.3,-low.z),b=high.xy/max(.3,-high.z),s=-sightTarget.xy/max(.3,sightTarget.z),ab=b-a;
+                    float t=clamp(dot(s-a,ab)/max(1e-5,dot(ab,ab)),0.,1.);
+                    float miss=length(s-a-ab*t)*max(.3,depth),reach=crownShape.z*length(modelMatrix[0].xyz)+.45;
+                    treeFade=(1.-smoothstep(.7*reach,1.25*reach,miss))*smoothstep(.4,1.6,behind);
+                    treeFade=max(treeFade,1.-smoothstep(1.2,3.,depth));
+                }`);
+            shader.fragmentShader='uniform float sightRoom;varying float treeFade;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+                if(treeFade>.01&&fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))<treeFade*(.74+9.*sightRoom))discard;`);
+        };
+        material.customProgramCacheKey=()=>'orchard-fade:'+before;
+    }
+    const views=new Map();   // tree -> {group,key,shape,grow}
     function viewOf(t){
-        const {k}=size(t),a=k>=1?1:Math.max(.1,Math.floor(k*8)/8),variant=Math.floor(hash(t.x,t.z)*3),key=t.kind+':'+a+':'+variant;
+        const {k}=size(t),a=k>=1?1:Math.max(.1,Math.floor(k*8)/8),variant=Math.floor(hash(t.x,t.z)*3);
+        const big=maturity(t),old=big>=.3,key=t.kind+':'+(old?'old':a)+':'+variant;
+        const {young,old:tall}=orchardSizes[t.kind];
         let v=views.get(t);
-        if(v?.key===key)return v;
-        if(v)scene.remove(v.group);
-        const s=shape(t.kind,a,variant),group=new THREE.Group();
-        for(const m of [s.tree.branchesMesh,s.tree.leavesMesh]){
-            const leaves=m===s.tree.leavesMesh;
-            if(leaves&&globalThis.WorldWeather?.winter)continue;
-            if(leaves&&globalThis.WorldWeather?.autumn&&!s.autumn){
-                s.autumn=m.material.clone();s.autumn.color.setHex(0xffad4e);
+        if(v?.key!==key){
+            if(v){scene.remove(v.group);kicks.delete(v);}
+            const s=shape(t.kind,a,variant,old),group=new THREE.Group();
+            for(const m of [s.tree.branchesMesh,s.tree.leavesMesh]){
+                const leaves=m===s.tree.leavesMesh;
+                if(leaves&&globalThis.WorldWeather?.winter)continue;
+                if(leaves&&globalThis.WorldWeather?.autumn&&!s.autumn){
+                    s.autumn=m.material.clone();s.autumn.color.setHex(0xffad4e);
+                    s.autumn.onBeforeCompile=m.material.onBeforeCompile;s.autumn.customProgramCacheKey=m.material.customProgramCacheKey;
+                }
+                const c=new THREE.Mesh(m.geometry,leaves&&s.autumn||m.material);
+                c.castShadow=true;c.receiveShadow=true;group.add(c);
             }
-            const c=new THREE.Mesh(m.geometry,leaves&&s.autumn||m.material);
-            c.castShadow=true;c.receiveShadow=true;group.add(c);
+            group.position.set(t.x,ground(t.x,t.z)-.04,t.z);group.rotation.y=hash(t.x,t.z)*6.283;
+            scene.add(group);
+            v={group,key,shape:s};views.set(t,v);
         }
-        group.scale.setScalar(s.scale);group.position.set(t.x,ground(t.x,t.z)-.04,t.z);group.rotation.y=hash(t.x,t.z)*6.283;
-        scene.add(group);
-        v={group,key,shape:s};views.set(t,v);return v;
+        // Взрослеет плавно, без скачков: та же модель понемногу увеличивается.
+        v.grow=1+(tall/young-1)*big;v.group.scale.setScalar(v.shape.scale*v.grow);
+        return v;
     }
     const pose=new THREE.Object3D(),tint=new THREE.Color();
     function spotsOf(t){
@@ -174,11 +235,11 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             return out;
         }
         const v=viewOf(t),ry=v.group.rotation.y,c=Math.cos(ry),s=Math.sin(ry),y0=v.group.position.y;
-        return v.shape.spots.slice(0,orchardKinds[t.kind].count).map(([x,y,z])=>[t.x+x*c+z*s,y0+y,t.z-x*s+z*c]);
+        return v.shape.spots.slice(0,orchardKinds[t.kind].count).map(([x,y,z])=>[t.x+(x*c+z*s)*v.grow,y0+y*v.grow,t.z+(z*c-x*s)*v.grow]);
     }
     const falling=[];   // падающие плоды после встряски
     function rebuild(){
-        dirty=false;
+        dirty=false;measureRoom();
         if(mesh)mesh.count=0;
         for(const m of Object.values(fruitMeshes))m.count=0;
         blossoms.count=0;
@@ -231,7 +292,7 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
         // Ветер в листьях (ez-tree): одна модель на возраст, все деревья качаются вместе с ней.
         windAt+=dt;for(const v of shapes.values())v.tree.update?.(windAt);
     }
-    collision?.add((x0,z0,x1,z1,out)=>{for(const t of trees)if(size(t).k>.35&&t.x>x0-1&&t.x<x1+1&&t.z>z0-1&&t.z<z1+1)out.push({x:t.x,z:t.z,hw:.18,hd:.18,rot:0,tag:'tree'});});
+    collision?.add((x0,z0,x1,z1,out)=>{for(const t of trees)if(size(t).k>.35&&t.x>x0-1&&t.x<x1+1&&t.z>z0-1&&t.z<z1+1){const half=.18+.12*maturity(t);out.push({x:t.x,z:t.z,hw:half,hd:half,rot:0,tag:'tree'});}});
     const at=(x,z)=>trees.find(t=>Math.hypot(t.x-x,t.z-z)<.6);
     function canPlant(x,z){
         if(globalThis.WorldWeather?.winter)return false;
@@ -319,11 +380,25 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
         for(const t of trees){
             if(globalThis.landOwns&&!globalThis.landOwns(t.x,t.z))continue;
             const need=ripe(t)?'shake':thirsty(t)?'water':null;if(!need)continue;
-            const top=ez()?(views.get(t)?.shape.top??2):full*size(t).scale;
-            out.push({id:'tree:'+t.x+','+t.z,x:t.x,z:t.z,y:ground(t.x,t.z)+top+.5,need,fruit:orchardKinds[t.kind].fruit,
+            const v=views.get(t),top=ez()?(v?v.shape.top*v.grow:2):full*size(t).scale;
+            // Макушка большого дерева не помещается на экран: значок висит под кроной, со стороны жителя.
+            let x=t.x,z=t.z,y=top+.5;
+            if(y>5.2){
+                const p=globalThis.walkResident?.position||lastFrom,dx=p.x-x,dz=p.z-z,l=Math.hypot(dx,dz)||1;
+                // Житель снаружи — значок у края кроны, чтобы его не закрывали листья.
+                const edge=v?v.shape.crown*v.grow*1.3:1.1,gap=l>edge+1.5?edge:1.1;
+                x+=dx/l*gap;z+=dz/l*gap;y=2.1;
+            }
+            out.push({id:'tree:'+t.x+','+t.z,x,z,y:ground(t.x,t.z)+y,need,fruit:orchardKinds[t.kind].fruit,
                 run:()=>{lastFrom=globalThis.walkResident?.position||lastFrom;need==='shake'?shake(t):waterTree(t);return true;}});
         }
         return out;
+    }
+    // Дерево стоит между камерой и жителем (на экране оно полупрозрачное).
+    function faded(v,eye,from){
+        const p=v.group.position,dx=from.x-eye.x,dz=from.z-eye.z,l=Math.hypot(dx,dz)||1;
+        const along=((p.x-eye.x)*dx+(p.z-eye.z)*dz)/l,miss=Math.abs((p.x-eye.x)*dz-(p.z-eye.z)*dx)/l;
+        return along<3||along<l-.4&&miss<1.25*(v.shape.crown*v.grow+.45);
     }
     function tap(ray,hit,from,e){
         lastFrom={x:from.x,z:from.z};
@@ -334,7 +409,12 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             if(direct&&(!hit||direct.distance<hit.distance+.3))t=trees[direct.instanceId];
         }else{
             let best=hit?hit.distance+.3:Infinity;
-            for(const [tr,v] of views){const d=ray.intersectObject(v.group,true)[0];if(d&&d.distance<best){best=d.distance;t=tr;}}
+            for(const [tr,v] of views){
+                // Сквозь прозрачную крону касаются земли и грядок за ней, а не дерева.
+                const through=faded(v,ray.ray.origin,from);
+                const d=ray.intersectObject(v.group,true).find(h=>!through||h.point.y<v.group.position.y+2.2);
+                if(d&&d.distance<best){best=d.distance;t=tr;}
+            }
         }
         if(!t&&hit)t=at(hit.point.x,hit.point.z);
         if(!t)return false;

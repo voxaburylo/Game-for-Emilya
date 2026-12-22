@@ -837,7 +837,11 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
 #land-dialog .ld-cards .ui-tile:disabled{cursor:default}
 #land-dialog .ld-cards .ui-tile[data-stock]{background:#f0f8e8}
 #land-dialog .ld-steps{display:flex;justify-content:center;align-items:center;gap:8px;color:#327751;font-size:23px}
-#land-dialog .ld-steps img{width:56px;height:56px;object-fit:contain}
+#land-dialog .ld-steps img{width:56px;height:56px;min-width:0;flex-shrink:1;object-fit:contain}
+#land-dialog .ld-steps img[src*=look-]{width:44px;height:52px;object-fit:cover;object-position:50% 12%;border-radius:12px}
+#land-dialog .ld-saved{display:flex;align-items:center;gap:9px}#land-dialog .ld-saved img{width:34px;height:34px;object-fit:contain}
+#land-dialog .ld-saved progress{flex:1;min-width:0;height:12px;appearance:none;-webkit-appearance:none;border:0;border-radius:6px;overflow:hidden;background:#e6dcc2}
+#land-dialog .ld-saved progress::-webkit-progress-bar{background:#e6dcc2}#land-dialog .ld-saved progress::-webkit-progress-value{background:#f2b417}#land-dialog .ld-saved progress::-moz-progress-bar{background:#f2b417}
 #land-dialog .ld-till img{width:34px;height:34px;object-fit:contain}
 #land-dialog .ld-buy{align-self:center;width:min(190px,100%);height:auto;padding:10px;--tile-pic:84px}
 #land-dialog .ld-buy .ui-tile-name{min-height:auto}
@@ -873,7 +877,8 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
     function steps(...images){
         const bar=el('div','ld-steps');
         for(const src of images){
-            if(bar.childElementCount)bar.append('→');
+            // Лица покупателей стоят рядом, без стрелок между ними.
+            if(bar.childElementCount&&!(src.includes('look-')&&bar.lastChild.src?.includes('look-')))bar.append('→');
             const img=el('img');img.src=src;img.alt='';bar.append(img);
         }
         return bar;
@@ -883,26 +888,35 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
         tile.disabled=locked;
         return tile;
     }
+    // Большая плитка «купить»: картинка, слово и цена.
+    function buyCard(img,label,price,locked=false){
+        const buy=card(img,label,price,locked||earth.family.coins<price);
+        buy.classList.add('ld-buy');return buy;
+    }
+    // Сколько уже есть и сколько нужно: полоска вместо фразы «не хватает».
+    function saved(b,img,have,need){
+        const line=el('div','ld-saved'),pic=el('img'),bar=el('progress');pic.src=img;pic.alt='';
+        bar.max=need;bar.value=Math.min(have,need);line.append(pic,bar,el('b',null,Math.min(have,need)+' / '+need));b.append(line);
+    }
     function render(){
         const it=openLot;if(!it)return;
         const coins=earth.family.coins;
         if(it.type==='home'){
             const l=it.lot,price=homePrice(l),ok=buyable(l),first=homeOwnedCount()===0;
             frame('🏷️ Участок «'+l.name+'»',b=>{
-                b.append(el('p',null,'Размер '+l.w+' × '+l.d+' м. '+(first?'Поселишься':'Купишь')+' — и здесь можно копать, сажать, строить и ставить курятник.'));
-                if(first)b.append(el('p',null,'Это будет твой первый участок, он бесплатный.'));
-                else if(!ok)b.append(el('p',null,homeOwnedCount()>=homePlotRules.maxPlots?'У тебя уже '+homePlotRules.maxPlots+' участка, больше нельзя.':'Этот участок не граничит с твоей землёй. Сначала купи соседний.'));
-                if(!first)b.append(el('p',null,'Цена: '+coinText(price)+' · у тебя '+coinText(coins)+(coins<price?' · не хватает '+coinText(price-coins):'')));
-                const buy=el('button','ld-main',first?'Поселиться здесь':'Купить за '+coinText(price));buy.type='button';buy.disabled=!ok||coins<price;
+                // Картинками: копать, сажать, строить — и одна большая кнопка с ценой.
+                b.append(steps(toy('spade'),toy('garden'),toy('house')));
+                if(!first&&!ok)b.append(el('p',null,homeOwnedCount()>=homePlotRules.maxPlots?'У тебя уже '+homePlotRules.maxPlots+' участка, больше нельзя.':'Этот участок не граничит с твоей землёй. Сначала купи соседний.'));
+                const buy=buyCard(toy('garden'),first?'Поселиться здесь':'Купить · '+l.w+' × '+l.d+' м',price,!ok);
+                b.append(buy);if(coins<price)saved(b,toy('coins'),coins,price);
                 buy.onclick=async()=>{
                     if(buy.disabled)return;
-                    buy.disabled=true;buy.textContent='Минутку…';
+                    buy.disabled=true;
                     const res=await buyHome(l.id,price);
                     dlg.close();
                     if(!res.ok){message?.(res.why);return;}
                     message?.('Участок «'+l.name+'» теперь твой'+(price?' · потрачено ₵ '+price:'')+'.');
                 };
-                b.append(buy);
             });
         }else if(it.type==='basket'&&!shops.basket){
             frame('🧺 Корзинка у калитки',b=>{
@@ -918,7 +932,8 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
         }else if(it.type==='biz'&&!owned.has(it.lot.id)&&!hasStall()&&globalThis.BizLadder&&!BizLadder.can('stall')){
             const need=BizLadder.need('stall');
             frame('🔒 Участок под бизнес · '+it.lot.place,b=>{
-                b.append(el('p',null,'Сначала продай '+need+' вещей в корзинке у своего дома. Продано: '+Math.min(BizLadder.sold,need)+' из '+need+'.'));
+                b.append(steps('icons/garden/harvest.webp',toy('coins'),toy('market')));
+                saved(b,'icons/garden/harvest.webp',BizLadder.sold,need);
                 const go=el('button','ld-main','🧺 → 🏪');go.type='button';go.setAttribute('aria-label','Открыть лестницу бизнеса');
                 go.onclick=()=>{dlg.close();BizLadder.open();};b.append(go);
             });
@@ -944,14 +959,15 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
         }else if(it.type==='biz'&&!owned.has(it.lot.id)){
             const l=it.lot,price=bizPrice(l);
             frame('🏷️ Участок под бизнес · '+l.place,b=>{
-                b.append(el('p',null,'Здесь можно открыть свою лавку или ресторан. '+(l.city?'В городе много покупателей: товар уходит быстрее и дороже.':'В районе покупателей меньше, зато участок дешевле.')));
-                b.append(el('p',null,'Цена участка: '+coinText(price)+' · у тебя '+coinText(coins)+(coins<price?' · не хватает '+coinText(price-coins):'')));
-                const buy=el('button','ld-main','Купить участок за '+coinText(price));buy.type='button';buy.disabled=coins<price;
+                // В городе покупателей больше — рисуем три лица, в районе одно.
+                b.append(steps(toy('backpack'),toy('market'),...(l.city?[0,2,6]:[2]).map(n=>'models/look-'+n+'.jpg'),toy('coins')));
+                const buy=buyCard(toy('market'),'Купить участок',price);
+                b.append(buy);if(coins<price)saved(b,toy('coins'),coins,price);
                 buy.onclick=async()=>{
                     if(owned.has(l.id)||others[l.id]||buy.disabled||earth.family.coins<price)return;
                     if(serverOn()&&!l.basket){
                         if(!earth.pay(price))return;
-                        buy.disabled=true;buy.textContent='Минутку…';
+                        buy.disabled=true;
                         let ok=false;try{ok=await net.claim(l.id);}catch(e){message?.('Нет связи, попробуй ещё раз.');}
                         if(!ok){earth.family.coins+=price;earth.touch();if(ok===false)message?.('Этот участок только что занял другой игрок. Монеты вернули.');sync();render();return;}
                         owned.add(l.id);save();
@@ -961,7 +977,6 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                     }
                     refresh();message?.('Участок в «'+l.place+'» твой. Теперь выбери бизнес.');render();
                 };
-                b.append(buy);
             });
         }else if(it.type==='biz'||it.type==='shop'&&!shops[it.lot.id]){
             const l=it.lot;

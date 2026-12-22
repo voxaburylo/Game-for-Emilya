@@ -412,7 +412,15 @@ function createClinic(services,{city,earth,message,react,player,move}){
     }
 
     // ---------- getting a little unwell ----------
-    let lastSay=0,lastHint=0,forestTime=0;
+    let lastSay=0,lastHint=0,forestTime=0,lastStep=null;
+    // Споткнуться можно только в диком лесу и только идя пешком: не в городе (вместе с новыми
+    // кварталами, парком, катком и рынком), не стоя на месте и не на велосипеде, тракторе или в машине.
+    const inTown=(x,z)=>Math.hypot(x-60,z-5)<=55||(typeof cityPlan!=='undefined'&&!!cityPlan.inBound?.(x,z));
+    const riding=()=>!!(globalThis.walkRide?.riding||globalThis.walkTractor?.driving||globalThis.walkAutos?.active);
+    function walking(dt,p){
+        const was=lastStep;lastStep={x:p.x,z:p.z};
+        return !!was&&dt>0&&!riding()&&Math.hypot(p.x-was.x,p.z-was.z)/dt>.6;
+    }
     function update(dt,p){
         hero=p;
         if(document.hidden)return;
@@ -420,10 +428,10 @@ function createClinic(services,{city,earth,message,react,player,move}){
         visits.update(dt,p);
         W.tick(dt);
         if(visits.active)return;
-        const home=Math.hypot(p.x+4,p.z-36),town=Math.hypot(p.x-60,p.z-5);
-        const inWild=home>45&&town>55&&!globalThis.walkAutos?.active&&!globalThis.walkTractor?.driving&&!globalThis.walkRide?.riding&&
-            !(typeof raceTrackClear==='function'&&raceTrackClear(p.x,p.z,6));   // за рулём и на автодроме о корень не споткнёшься
-        forestTime=inWild?forestTime+dt:0;
+        const inWild=Math.hypot(p.x+4,p.z-36)>45&&!inTown(p.x,p.z)&&!globalThis.walkAutos?.active&&!globalThis.walkTractor?.driving&&!globalThis.walkRide?.riding&&
+            !(typeof raceTrackClear==='function'&&raceTrackClear(p.x,p.z,6));   // на автодроме о корень не споткнёшься
+        const onFoot=walking(dt,p);
+        if(!inWild)forestTime=0;else if(onFoot)forestTime+=dt;
         if(!W.unwell&&W.roll()){
             // Every 8–15 minutes of play there is a small chance of a cold; tiredness comes from mood.js energy.
             const energy=globalThis.Mood?.energy;
