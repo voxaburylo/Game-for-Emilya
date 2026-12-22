@@ -264,5 +264,7 @@ function createCityHomes(T,{P,root,ground,details,tex,furniture,camera,earth}){
         }
         return best;
     }
-    return {open,close,adopt,details,update,view,hit,floorAt,get active(){return current;}};
+    return {open,close,adopt,details,update,view,hit,floorAt,get active(){return current;},
+        // Вечерняя лампа комнаты (sky-light.js).
+        get light(){return current&&(current.light??={x:current.o.x,z:current.o.z,deck:current.y,high:2.6,power:1.2,size:Math.hypot(current.plan.w,current.plan.d)/2+1});}};
 }
