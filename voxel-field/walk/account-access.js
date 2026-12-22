@@ -4,14 +4,14 @@
 // independently checks the current account and every privileged operation.
 function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}){
     const messages={
-        unavailable:'Сервис аккаунтов пока недоступен. Попробуй позже или обратись к создателю игры.',
-        mail:'Письма пока недоступны. Если почта не привязана, попроси код у создателя игры.',
-        email:'Проверь адрес почты.',invalid:'Проверь поля и попробуй ещё раз.',
-        expired:'Код не подходит или уже истёк. Проверь ник и код. После использования нужен новый код.',
-        session:'Срок входа истёк. Войди в игру снова.',denied:'Действие недоступно для этого аккаунта.',
-        missing:'Не нашли игрока. Проверь точный ник.',wait:'Слишком много попыток. Подожди 15 минут.',
-        current:'Проверь действующий пароль.',same:'Придумай другой пароль.',
-        password:'Придумай новый пароль от 8 знаков. Если пароль длинный, попробуй короче.',
+        unavailable:'Сервіс акаунтів поки недоступний. Спробуй пізніше або звернися до творця гри.',
+        mail:'Листи поки недоступні. Якщо пошту не прив’язано, попроси код у творця гри.',
+        email:'Перевір адресу пошти.',invalid:'Перевір поля й спробуй ще раз.',
+        expired:'Код не підходить або вже не діє. Перевір нік і код. Після використання потрібен новий код.',
+        session:'Час входу минув. Увійди в гру знову.',denied:'Дія недоступна для цього акаунта.',
+        missing:'Гравця не знайдено. Перевір точний нік.',wait:'Забагато спроб. Зачекай 15 хвилин.',
+        current:'Перевір чинний пароль.',same:'Придумай інший пароль.',
+        password:'Придумай новий пароль від 8 знаків. Якщо пароль довгий, спробуй коротший.',
     };
     // Supabase Auth supports a signed-in password change without the extra Edge Function.
     // Authenticate in memory and update only that session. Never fall back on an Edge error.
@@ -73,21 +73,23 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
         if(key==='code'){input.placeholder='XXXX-XXXX-XXXX-XXXX';input.autocapitalize='characters';}
         return node('label','aa-field',label,input);
     };
-    const current=()=>field('current','Действующий пароль','password','current-password');
-    const codeInput=()=>field('code','Код из 16 знаков','text','one-time-code');
-    const passwords=()=>[field('password','Новый пароль · от 8 знаков','password','new-password'),
-        field('repeat','Повтори новый пароль','password','new-password')];
-    const date=value=>value?new Date(value).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'Нет данных';
+    const current=()=>field('current','Чинний пароль','password','current-password');
+    const codeInput=()=>field('code','Код із 16 знаків','text','one-time-code');
+    const passwords=()=>[field('password','Новий пароль · від 8 знаків','password','new-password'),
+        field('repeat','Повтори новий пароль','password','new-password')];
+    const date=value=>value?new Date(value).toLocaleString('uk-UA',{dateStyle:'short',timeStyle:'short'}):'Немає даних';
 
     function open(nick,returnToLogin){
         if(document.getElementById('account-access'))return;
         const dlg=node('dialog',''),body=node('section','aa-body'),title=node('h2',''),
             error=node('p','aa-error'),notice=node('p','aa-info');
+        // Ніки й одноразово показаний пароль не повинні потрапляти до кешу перекладів.
+        globalThis.ukKeep?.(dlg);
         dlg.id='account-access';title.id='aa-title';dlg.setAttribute('aria-labelledby',title.id);
         error.setAttribute('role','alert');notice.setAttribute('role','status');
         let busy=false,backTo=null,me,player,query='',forgetNick=nick,expiry,admin=false,people=[],filter='';
         const back=btn('back','‹',()=>backTo?.()),close=btn('close','×',finish);
-        back.setAttribute('aria-label','Назад');close.setAttribute('aria-label','Закрыть');
+        back.setAttribute('aria-label','Назад');close.setAttribute('aria-label','Закрити');
         dlg.append(node('header','',back,title,close),body);
         document.body.append(dlg);dlg.showModal();
         function finish(){
@@ -125,7 +127,7 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
                 if(busy)return;
                 const v=Object.fromEntries(new FormData(f));
                 if('repeat' in v&&v.repeat!==v.password){
-                    error.textContent='Пароли не совпадают.';f.elements.repeat.focus();return;
+                    error.textContent='Паролі не збігаються.';f.elements.repeat.focus();return;
                 }
                 delete v.repeat;
                 if(v.nick)v.nick=v.nick.trim();
@@ -138,125 +140,132 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
         }
         function forgot(){
             if(!managed){
-                screen('Помощь со входом',null,art('help'),
-                    hint('Попроси взрослого связаться с создателем игры. Назови свой ник. Пароль никому не сообщай.'));
+                screen('Допомога зі входом',null,art('help'),
+                    hint('Попроси дорослого зв’язатися з творцем гри. Назви свій нік. Пароль нікому не кажи.'));
                 return;
             }
-            screen('Вернуть доступ',null,
-                choice('mail','mail','Получить письмо','Если почта уже подтверждена',requestMail),
-                choice('help','help','Нет почты','Попросить помощи у создателя',help),
-                choice('code','pencil','У меня есть код','Ввести код и новый пароль',()=>redeem(forgot)));
+            screen('Повернути доступ',null,
+                choice('mail','mail','Отримати лист','Якщо пошту вже підтверджено',requestMail),
+                choice('help','help','Немає пошти','Попросити допомоги у творця',help),
+                choice('code','pencil','У мене є код','Ввести код і новий пароль',()=>redeem(forgot)));
         }
         function help(){
-            screen('Помощь со входом',forgot,art('help'),
-                hint('Попроси взрослого связаться с создателем игры. Назови свой ник. После проверки создатель передаст одноразовый код лично.'),
-                hint('Никому не сообщай пароль и код. Вводи их только в игре.'),
+            screen('Допомога зі входом',forgot,art('help'),
+                hint('Попроси дорослого зв’язатися з творцем гри. Назви свій нік. Після перевірки творець передасть одноразовий код особисто.'),
+                hint('Нікому не кажи пароль і код. Вводь їх тільки в грі.'),
                 btn('code','Ввести код',()=>redeem(help),'aa-primary'));
         }
-        const nickInput=()=>field('nick','Ник игрока','text','username',forgetNick);
+        const nickInput=()=>field('nick','Нік гравця','text','username',forgetNick);
         function requestMail(){
-            screen('Код на почту',forgot,hint('Укажи ник. Письмо придёт на почту, которую ты подтвердил в настройках.'),
-                form('request','Получить код',[nickInput()],async v=>{
+            screen('Код на пошту',forgot,hint('Вкажи нік. Лист прийде на пошту, яку ти підтвердив у налаштуваннях.'),
+                form('request','Отримати код',[nickInput()],async v=>{
                     await call('request',{nick:v.nick});forgetNick=v.nick;
                     redeem(requestMail);
-                    notice.textContent='Если почта привязана, проверь письма и папку «Спам». Код действует 10 минут.';
+                    notice.textContent='Якщо пошту прив’язано, перевір листи й папку «Спам». Код діє 10 хвилин.';
                 }));
         }
         function redeem(parent){
-            screen('Новый пароль',parent,form('reset','Сохранить пароль',[nickInput(),codeInput(),...passwords()],async v=>{
+            screen('Новий пароль',parent,form('reset','Зберегти пароль',[nickInput(),codeInput(),...passwords()],async v=>{
                 await call('reset',v);returnToLogin(v.nick);
-                screen('Пароль изменён',null,art('medal'),hint('Войди с прежним ником и новым паролем.'),
-                    btn('login','Ко входу',finish,'aa-primary'));
+                screen('Пароль змінено',null,art('medal'),hint('Увійди з попереднім ніком і новим паролем.'),
+                    btn('login','До входу',finish,'aa-primary'));
             }));
         }
         function home(msg=''){
             const menu=[node('div','aa-player',art('house'),node('strong','',nick)),
-                choice('change','gear','Сменить пароль','Нужен действующий пароль',change)];
-            if(!managed&&admin)menu.push(choice('players','police','Игроки','Пароли, ники, участки, вход',players));
-            if(!managed)menu.push(hint('Запомни свой ник. Пароль никому не сообщай.'));
-            else if(me.admin)menu.push(choice('team','police','Игроки','Поиск, помощь и блокировка',search));
-            else if(me.mailEnabled||me.email)menu.push(choice('mail','mail','Почта для восстановления',
-                me.email||'Подтверди адрес вместе со взрослым',mail));
-            else menu.push(hint('Отправка писем пока не подключена. Если забудешь пароль, обратись к создателю игры.'));
-            screen('Аккаунт',null,...menu);notice.textContent=msg;
+                choice('change','gear','Змінити пароль','Потрібен чинний пароль',change)];
+            if(!managed&&admin)menu.push(choice('players','police','Гравці','Паролі, ніки, ділянки та вхід',players));
+            if(!managed)menu.push(hint('Запам’ятай свій нік. Пароль нікому не кажи.'));
+            else if(me.admin)menu.push(choice('team','police','Гравці','Пошук, допомога й блокування',search));
+            else if(me.mailEnabled||me.email)menu.push(choice('mail','mail','Пошта для відновлення',
+                me.email||'Підтверди адресу разом із дорослим',mail));
+            else menu.push(hint('Надсилання листів поки не підключено. Якщо забудеш пароль, звернися до творця гри.'));
+            screen('Акаунт',null,...menu);notice.textContent=msg;
         }
         function change(){
-            screen('Смена пароля',()=>home(),hint('После смены пароля войди заново.'),
-                form('save','Изменить пароль',[current(),...passwords()],async v=>{
+            screen('Зміна пароля',()=>home(),hint('Після зміни пароля увійди знову.'),
+                form('save','Змінити пароль',[current(),...passwords()],async v=>{
                     if(managed)await call('change',v);else await changeOwn(v);
-                    screen('Пароль изменён',null,art('medal'),hint('Теперь войди с новым паролем.'),btn('again','Войти заново',signOut,'aa-primary'));
+                    screen('Пароль змінено',null,art('medal'),hint('Тепер увійди з новим паролем.'),btn('again','Увійти знову',signOut,'aa-primary'));
                     close.onclick=signOut;dlg.oncancel=e=>{e.preventDefault();signOut();};
                 }));
         }
         function mail(){
-            const rows=[hint(me.email?'Почта подтверждена · '+me.email:'Вместе со взрослым укажи его почту. На неё придёт код. Другие игроки не увидят адрес.')];
-            if(me.mailEnabled)rows.push(form('send','Отправить код',[field('email','Адрес почты','email','email'),current()],async v=>{
+            const rows=[hint(me.email?'Пошту підтверджено · '+me.email:'Разом із дорослим вкажи його пошту. На неї прийде код. Інші гравці не побачать адресу.')];
+            if(me.mailEnabled)rows.push(form('send','Надіслати код',[field('email','Адреса пошти','email','email'),current()],async v=>{
                 await call('link',v);verify();
-            }),btn('verify','Уже есть код',verify));
-            if(me.email)rows.push(btn('unlink','Отвязать почту',unlink));
-            screen('Почта',()=>home(),...rows);
+            }),btn('verify','Уже є код',verify));
+            if(me.email)rows.push(btn('unlink','Відв’язати пошту',unlink));
+            screen('Пошта',()=>home(),...rows);
         }
         function verify(){
-            screen('Подтверди почту',mail,hint('Введи код из письма. Он действует 10 минут.'),
-                form('confirm','Подтвердить',[codeInput()],async v=>{
-                    await call('verify',v);me=await call('me');home('Почта подтверждена.');
+            screen('Підтверди пошту',mail,hint('Введи код із листа. Він діє 10 хвилин.'),
+                form('confirm','Підтвердити',[codeInput()],async v=>{
+                    await call('verify',v);me=await call('me');home('Пошту підтверджено.');
                 }));
         }
         function unlink(){
-            screen('Отвязать почту',mail,hint('Без почты вернуть доступ сможет только создатель игры.'),
-                form('remove','Отвязать',[current()],async v=>{
-                    await call('unlink',v);me.email=null;home('Почта отвязана.');
+            screen('Відв’язати пошту',mail,hint('Без пошти повернути доступ зможе тільки творець гри.'),
+                form('remove','Відв’язати',[current()],async v=>{
+                    await call('unlink',v);me.email=null;home('Пошту відв’язано.');
                 },true));
         }
         function search(){
-            screen('Игроки',()=>home(),form('search','Найти игрока',[field('nick','Точный ник','text','off',query)],async v=>{
+            screen('Гравці',()=>home(),form('search','Знайти гравця',[field('nick','Точний нік','text','off',query)],async v=>{
                 query=v.nick;player=await call('inspect',v);profile();
             }));
         }
         function profile(msg=''){
             const p=player;
             const rows=[node('div','aa-player',art('skills'),node('div','',node('strong','',p.nick),
-                node('small','',p.protected?'Администратор':p.blocked?'Вход заблокирован':'Вход открыт')))];
-            for(const [label,value] of [['Регистрация',date(p.created)],['Последний вход',date(p.lastLogin)],
-                ['Был в игре',date(p.lastVisit)],['Почта',p.hasEmail?'Подтверждена':'Не привязана']])
+                node('small','',p.protected?'Адміністратор':p.blocked?'Вхід заблоковано':'Вхід відкрито')))];
+            for(const [label,value] of [['Реєстрація',date(p.created)],['Останній вхід',date(p.lastLogin)],
+                ['Був у грі',date(p.lastVisit)],['Пошта',p.hasEmail?'Підтверджено':'Не прив’язано']])
                 rows.push(node('div','aa-row',label,node('strong','',value)));
             if(!p.protected){
-                if(!p.blocked&&!p.hasEmail)rows.push(choice('support','mail','Выдать код','Для восстановления пароля',()=>confirm('support')));
-                if(!p.blocked&&p.hasEmail)rows.push(hint('Игрок может получить код через «Забыл пароль?» на свою почту.'));
-                rows.push(btn('block',p.blocked?'Разблокировать':'Заблокировать',()=>confirm(p.blocked?'restore':'suspend')));
+                if(!p.blocked&&!p.hasEmail)rows.push(choice('support','mail','Видати код','Для відновлення пароля',()=>confirm('support')));
+                if(!p.blocked&&p.hasEmail)rows.push(hint('Гравець може отримати код через «Забув пароль?» на свою пошту.'));
+                rows.push(btn('block',p.blocked?'Розблокувати':'Заблокувати',()=>confirm(p.blocked?'restore':'suspend')));
             }
-            screen('Профиль',search,...rows);notice.textContent=msg;
+            screen('Профіль',search,...rows);notice.textContent=msg;
         }
         function confirm(action){
-            const reset=action==='support',ban=action==='suspend',label=reset?'Выдать код':ban?'Заблокировать':'Разблокировать';
+            const reset=action==='support',ban=action==='suspend',label=reset?'Видати код':ban?'Заблокувати':'Розблокувати';
             const check=Object.assign(node('input',''),{type:'checkbox',required:true});
             screen(label,()=>profile(),node('strong','',player.nick),
-                hint(reset?'Свяжись с владельцем или его родителем по знакомому каналу. Одного ника недостаточно.':
-                    ban?'Игрок не сможет войти. Уже выданный сеанс может действовать до обновления.':'Игрок сможет снова войти под тем же ником.'),
-                form('confirm',label,[node('label','aa-check',check,reset?'Я проверил владельца аккаунта':'Подтверждаю действие'),field('current','Мой пароль администратора','password','current-password')],async v=>{
+                hint(reset?'Зв’яжися з власником або його батьками знайомим способом. Самого ніка недостатньо.':
+                    ban?'Гравець не зможе увійти. Уже виданий сеанс може діяти до оновлення.':'Гравець зможе знову увійти під тим самим ніком.'),
+                form('confirm',label,[node('label','aa-check',check,reset?'Я перевірив власника акаунта':'Підтверджую дію'),field('current','Мій пароль адміністратора','password','current-password')],async v=>{
                     const data=await call(action,{nick:player.nick,target:player.id,current:v.current,confirmed:check.checked});
                     if(reset){
                         const code=node('code','',data.code);
-                        screen('Код для '+player.nick,()=>profile(),code,hint('Передай лично владельцу. Код виден один раз и действует 10 минут. Игрок вводит его через «Забыл пароль?» → «У меня есть код».'),
+                        screen('Код для '+player.nick,()=>profile(),code,hint('Передай особисто власникові. Код видно один раз, і він діє 10 хвилин. Гравець вводить його через «Забув пароль?» → «У мене є код».'),
                             btn('done','Готово',()=>profile(),'aa-primary'));
-                        expiry=setTimeout(()=>{code.textContent='Код истёк';},data.minutes*60000);
-                    }else{player=data;profile(ban?'Вход заблокирован.':'Вход разрешён.');}
+                        expiry=setTimeout(()=>{code.textContent='Код більше не діє';},data.minutes*60000);
+                    }else{player=data;profile(ban?'Вхід заблоковано.':'Вхід дозволено.');}
                 },ban));
         }
 
-        // ---- Админ-меню «Игроки» (supabase/admin-players.sql). Сервер сам проверяет, что это админ.
+        // ---- Меню «Гравці». Права адміністратора перевіряє сервер (supabase/admin-players.sql).
         async function rpc(name,args){
             const {data,error}=await client.rpc(name,args);
             if(error){
                 const m=String(error.message||'');
-                throw new Error(/нет прав|другой админ|себя|пароль|ник|уже есть|нет такого/.test(m)?m[0].toUpperCase()+m.slice(1)+'.':messages.unavailable);
+                // Повідомлення старих RPC з admin-players.sql не показуємо дослівно.
+                if(error.code==='42501'||/нет прав|другой админ/.test(m))throw new Error(messages.denied);
+                if(/нет такого/.test(m))throw new Error(messages.missing);
+                if(/себя/.test(m))throw new Error('Не можна закрити вхід собі.');
+                if(/уже есть/.test(m))throw new Error('Цей нік уже зайнятий.');
+                if(/ник:/.test(m))throw new Error('Введи нік від 2 до 16 знаків без лапок і символів < > &.');
+                if(/пароль:/.test(m))throw new Error('Введи пароль від 6 знаків. Якщо він довгий, спробуй коротший.');
+                throw new Error(messages.unavailable);
             }
             return data;
         }
         const ago=value=>{
-            if(!value)return 'никогда';
+            if(!value)return 'ніколи';
             const d=Math.floor((Date.now()-new Date(value))/864e5);
-            return d<1?'сегодня':d===1?'вчера':d+' дн. назад';
+            return d<1?'сьогодні':d===1?'вчора':d+' дн. тому';
         };
         const old=p=>!p.admin&&p.plots.length&&(!p.last_seen||Date.now()-new Date(p.last_seen)>14*864e5);
         const plotName=id=>{const [room,plot]=id.split(':');return (room==='riverside'?'':room+' · ')+(/^home-/.test(plot)?'долина ':'район ')+plot.replace(/^home-/,'');};
@@ -269,17 +278,17 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
                     const q=filter.trim().toLowerCase();
                     list.replaceChildren(...people.filter(p=>!q||p.nick.toLowerCase().includes(q)).map(p=>{
                         const b=choice('p',p.plots.length?'house':'skills',p.nick+(p.admin?' 🛠':'')+(p.blocked?' 🔒':''),
-                            'был: '+ago(p.last_seen)+' · участков: '+p.plots.length+(old(p)?' · давно не заходит':''),()=>card(p.id));
+                            'у грі: '+ago(p.last_seen)+' · ділянок: '+p.plots.length+(old(p)?' · давно не заходить':''),()=>card(p.id));
                         if(old(p))b.classList.add('aa-old');
                         return b;
                     }));
                 };
-                const search=Object.assign(node('input',''),{type:'search',placeholder:'Найти по нику',value:filter,autocomplete:'off',spellcheck:false});
+                const search=Object.assign(node('input',''),{type:'search',placeholder:'Знайти за ніком',value:filter,autocomplete:'off',spellcheck:false});
                 search.oninput=()=>{filter=search.value;draw();};
                 draw();
                 const stale=people.filter(old).length;
-                screen('Игроки · '+people.length,()=>home(),
-                    hint('Сверху — кто дольше всех не заходил. '+(stale?'Давно не заходят (больше 2 недель) и держат участок: '+stale+'.':'Брошенных участков нет.')),
+                screen('Гравці · '+people.length,()=>home(),
+                    hint('Угорі ті, хто найдовше не заходив у гру. '+(stale?'Мають ділянку й не заходили понад два тижні: '+stale+'.':'Покинутих ділянок немає.')),
                     search,list);
                 notice.textContent=msg;
             });
@@ -287,62 +296,62 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
         function card(id,msg=''){
             const p=people.find(x=>x.id===id);if(!p)return players();
             const rows=[node('div','aa-player',art('skills'),node('div','',node('strong','',p.nick),
-                node('small','',(p.admin?'Админ · ':'')+(p.blocked?'Вход закрыт':'Вход открыт'))))];
-            for(const [label,value] of [['Регистрация',date(p.created)],['Был в игре',date(p.last_seen)+' · '+ago(p.last_seen)]])
+                node('small','',(p.admin?'Адмін · ':'')+(p.blocked?'Вхід закрито':'Вхід відкрито'))))];
+            for(const [label,value] of [['Реєстрація',date(p.created)],['Був у грі',date(p.last_seen)+' · '+ago(p.last_seen)]])
                 rows.push(node('div','aa-row',label,node('strong','',value)));
-            if(!p.plots.length)rows.push(node('div','aa-row','Участки',node('strong','','нет')));
+            if(!p.plots.length)rows.push(node('div','aa-row','Ділянки',node('strong','','немає')));
             for(const plot of p.plots){
-                const free=btn('free','Освободить',()=>sure('Освободить участок',p,'Участок «'+plotName(plot)+'» станет свободным, его сможет занять другой игрок. '+p.nick+' при входе выберет новое место.',
+                const free=btn('free','Звільнити',()=>sure('Звільнити ділянку',p,'Ділянка «'+plotName(plot)+'» стане вільною, її зможе зайняти інший гравець. '+p.nick+' під час входу вибере нове місце.',
                     async()=>{await rpc('admin_free_plots',{p_id:p.id,p_plot:plot.split(':')[1]});}));
-                rows.push(node('div','aa-row','Участок: '+plotName(plot),free));
+                rows.push(node('div','aa-row','Ділянка: '+plotName(plot),free));
             }
             const self=p.id===currentUser()?.id;
-            if(p.admin&&!self)rows.push(hint('Это другой админ — его менять нельзя.'));
+            if(p.admin&&!self)rows.push(hint('Це інший адмін — його змінювати не можна.'));
             else{
-                rows.push(choice('pass','pencil','Новый пароль','Скажи его игроку лично',()=>newPass(p)),
-                    choice('nick','gear','Новый ник','Игрок будет входить с ним',()=>newNick(p)));
-                if(p.plots.length>1)rows.push(btn('freeall','Освободить все участки',()=>sure('Освободить все участки',p,
-                    'Все участки ('+p.plots.length+') станут свободными. '+p.nick+' при входе выберет новое место.',
+                rows.push(choice('pass','pencil','Новий пароль','Скажи його гравцеві особисто',()=>newPass(p)),
+                    choice('nick','gear','Новий нік','З цим ніком гравець входитиме в гру',()=>newNick(p)));
+                if(p.plots.length>1)rows.push(btn('freeall','Звільнити всі ділянки',()=>sure('Звільнити всі ділянки',p,
+                    'Усі ділянки ('+p.plots.length+') стануть вільними. '+p.nick+' під час входу вибере нове місце.',
                     async()=>{await rpc('admin_free_plots',{p_id:p.id});}),'aa-danger aa-primary'));
-                if(!self)rows.push(btn('block',p.blocked?'Открыть вход':'Закрыть вход',()=>sure(p.blocked?'Открыть вход':'Закрыть вход',p,
-                    p.blocked?'Игрок снова сможет входить со своим ником и паролем.':'Игрок не сможет войти, пока ты не откроешь вход. Участки и дом останутся.',
+                if(!self)rows.push(btn('block',p.blocked?'Відкрити вхід':'Закрити вхід',()=>sure(p.blocked?'Відкрити вхід':'Закрити вхід',p,
+                    p.blocked?'Гравець знову зможе увійти зі своїм ніком і паролем.':'Гравець не зможе увійти, доки ти не відкриєш вхід. Ділянки й будинок залишаться.',
                     async()=>{await rpc('admin_block',{p_id:p.id,p_on:!p.blocked});},!p.blocked)));
             }
-            screen('Игрок',()=>players(),...rows);notice.textContent=msg;
+            screen('Гравець',()=>players(),...rows);notice.textContent=msg;
         }
         function sure(label,p,text,work,danger=true){
             screen(label,()=>card(p.id),node('strong','',p.nick),hint(text),
                 form('yes',label,[],async()=>{await work();await reload();card(p.id,'Готово.');},danger));
         }
-        const pass6=()=>{const f=field('password','Новый пароль · от 6 знаков','text','off');f.querySelector('input').minLength=6;return f;};
+        const pass6=()=>{const f=field('password','Новий пароль · від 6 знаків','text','off');f.querySelector('input').minLength=6;return f;};
         function newPass(p){
-            screen('Новый пароль',()=>card(p.id),node('strong','',p.nick),
-                hint('Старый пароль перестанет работать. Скажи новый игроку или родителю лично.'),
-                form('save','Сохранить пароль',[pass6()],async v=>{
-                    if(v.password.trim().length<6)throw new Error('Пароль — хотя бы 6 знаков.');
+            screen('Новий пароль',()=>card(p.id),node('strong','',p.nick),
+                hint('Старий пароль перестане працювати. Скажи новий гравцеві або батькам особисто.'),
+                form('save','Зберегти пароль',[pass6()],async v=>{
+                    if(v.password.trim().length<6)throw new Error('Пароль — хоча б 6 знаків.');
                     await rpc('admin_set_password',{p_id:p.id,p_password:v.password});
-                    card(p.id,'Пароль изменён. Ник: '+p.nick+' · пароль: '+v.password);
+                    card(p.id,'Пароль змінено. Нік: '+p.nick+' · пароль: '+v.password);
                 }));
         }
         function newNick(p){
-            screen('Новый ник',()=>card(p.id),hint('Сейчас: '+p.nick+'. Пароль останется прежним, друзья и участки — тоже.'),
-                form('save','Сохранить ник',[field('nick','Новый ник · 2–16 знаков','text','off',p.nick)],async v=>{
+            screen('Новий нік',()=>card(p.id),hint('Зараз: '+p.nick+'. Пароль, друзі й ділянки залишаться без змін.'),
+                form('save','Зберегти нік',[field('nick','Новий нік · 2–16 знаків','text','off',p.nick)],async v=>{
                     const n=await rpc('admin_rename',{p_id:p.id,p_nick:v.nick});
-                    await reload();card(p.id,'Теперь ник: '+n);
+                    await reload();card(p.id,'Новий нік: '+n);
                 }));
         }
         if(returnToLogin)forgot();
         else if(!managed){
-            screen('Аккаунт',null,art('house'));
+            screen('Акаунт',null,art('house'));
             run(async()=>{admin=await client.rpc('admin_me').then(r=>r.data===true,()=>false);home();});
         }
         else{
-            screen('Аккаунт',null,art('house'));
+            screen('Акаунт',null,art('house'));
             run(async()=>{me=await call('me');home();});
         }
     }
     function attach(menu,nick){
-        const b=btn('account','Аккаунт',()=>{document.getElementById('life-menu').open=false;open(nick);});
+        const b=btn('account','Акаунт',()=>{document.getElementById('life-menu').open=false;open(nick);});
         b.id='account-settings';b.dataset.art='mail';b.setAttribute('aria-haspopup','dialog');
         menu.append(b);
         if(!managed)return;

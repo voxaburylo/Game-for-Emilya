@@ -53,6 +53,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(QuietServer,directory=str(root)
             return r.fulfill(json=dict(access_token='test-'+str(state['count']),refresh_token='fake-refresh',
                                        expires_in=3600,token_type='bearer',user=user))
         if path=='/rest/v1/profiles':return r.fulfill(json=[dict(nick='Роса')])
+        if path=='/rest/v1/rpc/admin_me':return r.fulfill(json=False)
         if path=='/auth/v1/user' and req.method=='PUT':
             data=req.post_data_json
             if 'password' in data:
@@ -88,10 +89,10 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(QuietServer,directory=str(root)
     try:
         p.goto(origin+'/walk/',wait_until='domcontentloaded',timeout=60000)
         p.locator('.account-forgot').click()
-        p.get_by_text('Помощь со входом').wait_for()
+        p.get_by_text('Допомога зі входом').wait_for()
         assert not p.locator('#account-access [data-act=code],#account-access [data-act=mail]').count()
         p.screenshot(path=str(out/'basic-help.jpg'))
-        click('login')
+        click('close')
         sign('only-test-one')
         p.locator('#life-menu summary').click()
         p.locator('#play-settings').click()
@@ -101,10 +102,10 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(QuietServer,directory=str(root)
         p.screenshot(path=str(out/'basic-account.jpg'))
         click('change')
         change('incorrect')
-        p.get_by_text('Проверь действующий пароль.').wait_for()
+        p.get_by_text('Перевір чинний пароль.').wait_for()
         assert state['password']=='only-test-one'
         change('only-test-one')
-        p.get_by_text('Пароль изменён').wait_for()
+        p.get_by_text('Пароль змінено').wait_for()
         assert p.evaluate("!localStorage.getItem('riverside.account.verify')")
         click('again')
         p.locator('.account-box').wait_for()

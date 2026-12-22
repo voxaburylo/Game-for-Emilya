@@ -1,14 +1,6 @@
 'use strict';
-// Режим разработчика: владелец игры сам строит город «Центр» (и не только) прямо в игре.
-//  - Кнопка 🛠 видна, если открыть игру с ?dev=1 (или на этом устройстве уже входили в режим).
-//  - Вход по паролю. Пароль проверяет сервер (Supabase, функция city_dev_check); в коде
-//    игры его нет, поэтому дети без пароля город не поменяют.
-//  - Можно ставить, двигать, крутить и удалять фонари, лавочки, урны, кадки, столики,
-//    зебры, фонтаны, доски объявлений, здания, рисовать дороги и класть площади.
-//  - «Сохранить для всех» отправляет город на сервер (таблица city_layout), и его видят все
-//    игроки (у кого игра открыта — сразу). Пока не сохранено, это черновик только на этом
-//    устройстве.
-// Город — это список вещей (cityPlan.layout в city.js), здесь только его правка.
+// Редактор міста. Доступ за паролем або роллю, яку перевіряє сервер.
+// Зміни зберігаються на пристрої, доки автор не збереже місто для всіх.
 const cityServer=(()=>{
     const online=new URLSearchParams(location.search).get('online')!=='0';
     let client=null;
@@ -30,9 +22,9 @@ const cityServer=(()=>{
             const {data,error}=await c.rpc('city_dev_check',{code});if(error)throw error;return data===true;
         },
         async save(code,layout){
-            const c=get();if(!c)throw new Error('нет связи с сервером');
+            const c=get();if(!c)throw new Error('немає зв’язку із сервером');
             const {data,error}=await c.rpc('save_city_layout',{code,layout});
-            if(error)throw new Error(/wrong code/.test(error.message)?'неверный пароль':'сервер не принял: '+error.message);
+            if(error)throw new Error(/wrong code/.test(error.message)?'неправильний пароль':'сервер відхилив запит');
             return data;
         },
         // A game account the owner marked as a builder (table city_devs): no password needed.
@@ -41,10 +33,10 @@ const cityServer=(()=>{
             const {data,error}=await c.rpc('city_dev_me');return !error&&data===true;
         },
         async change(code,next){
-            const c=get();if(!c)throw new Error('нет связи с сервером');
+            const c=get();if(!c)throw new Error('немає зв’язку із сервером');
             const {error}=await c.rpc('change_city_secret',{old_code:code,new_code:next});
-            if(error)throw new Error(/wrong code/.test(error.message)?'старый пароль не подошёл':/short code/.test(error.message)?'новый пароль слишком короткий':
-                /function|schema cache/.test(error.message)?'на сервере ещё нет функции смены пароля (нужен SQL)':'сервер не принял: '+error.message);
+            if(error)throw new Error(/wrong code/.test(error.message)?'старий пароль не підходить':/short code/.test(error.message)?'новий пароль закороткий':
+                /function|schema cache/.test(error.message)?'зміна пароля на сервері поки недоступна':'сервер відхилив запит');
         },
         watch(fn){
             const c=get();if(!c)return;
@@ -60,30 +52,60 @@ function createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,messag
     let shared=null;   // {at, layout}: what everyone sees
     try{shared=JSON.parse(localStorage.getItem(CACHE)||'null');}catch{}
     // ---------- the shared town from the server ----------
-    let active=false,dirty=false;
+    let active=false,dirty=false,base=null,loading=null,session=0;
+    // Чернетка прив'язана до версії, яку редагували. Сповіщення не змінює її основу.
+    function newer(at,previous){
+        if(at==null||at===previous)return false;
+        if(previous==null)return true;
+        const time=v=>typeof v==='number'?v:Date.parse(v);
+        const diff=time(at)-time(previous);
+        // За невідомої версії краще запитати, ніж затерти зміни.
+        if(diff!==0)return Number.isNaN(diff)||diff>0;
+        // PostgreSQL зберігає мікросекунди, Date.parse — лише мілісекунди.
+        const micros=v=>(String(v).match(/\.(\d+)/)?.[1]||'').padEnd(6,'0').slice(3,6);
+        return micros(at)>micros(previous);
+    }
     function useShared(row,announce){
-        if(!row?.data)return;
-        if(shared&&shared.at===row.updated_at)return;
+        if(!row?.data||shared&&!newer(row.updated_at,shared.at))return;
         shared={at:row.updated_at,layout:row.data};
         try{localStorage.setItem(CACHE,JSON.stringify(shared));}catch{}
-        if(active){if(announce)hint('Город на сервере обновился. «⋯ → Взять версию с сервера» покажет его.');return;}
-        if(!city.busy)city.setLayout(row.data);else setTimeout(()=>useShared({...row,updated_at:row.updated_at},false),3000);
+        if(active){
+            if(announce)hint('Місто на сервері оновилося. Відкрий «⋯» і вибери «Завантажити із сервера».');
+            return;
+        }
+        function show(){
+            if(active||shared?.layout!==row.data)return;
+            if(city.busy)setTimeout(show,1000);else city.setLayout(row.data);
+        }
+        show();
     }
-    cityServer.load().then(row=>{
-        if(row)useShared(row,false);
-        else if(shared){shared=null;try{localStorage.removeItem(CACHE);}catch{}if(!active)city.setLayout(P.defaultLayout());}
-    }).catch(()=>{});
+    function refresh(){
+        if(!cityServer.online)return Promise.resolve();
+        if(loading)return loading;
+        const before=shared;
+        loading=cityServer.load().then(row=>{
+            if(row)useShared(row,false);
+            else if(shared&&shared===before&&!active){
+                shared=null;try{localStorage.removeItem(CACHE);}catch{}
+                city.setLayout(P.defaultLayout());
+            }
+        }).finally(()=>{loading=null;});
+        return loading;
+    }
+    refresh().catch(()=>{});
     cityServer.watch(row=>useShared(row,true));
 
     // ---------- styles ----------
     const css=document.createElement('style');css.textContent=`
-/* 🛠 живёт в меню ☰ (своё постоянное место, ничего не закрывает). Запасной вид — если меню нет. */
+/* Запасна кнопка для сторінок без меню. */
 body>#cdev-open{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:calc(max(10px,env(safe-area-inset-bottom)) + 150px);z-index:6;
  border:0;border-radius:14px;min-width:46px;min-height:46px;background:#fbfaf3;color:#24302a;font:800 15px var(--ui-font,system-ui);box-shadow:0 3px 12px #0003;padding:0 12px}
 #cdev-open[hidden]{display:none!important}
 body.city-dev #cdev-open{display:none}
 body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-panel,#design,#district-chip,#city-act,#land-act,#net-badge,#wall-view,#roof-view,#center,#zoom-in,#zoom-out,#family-bar,#quest-toast,#harvest-pins,#life-menu,#hint){display:none!important}
-#cdev{position:fixed;inset:0;pointer-events:none;z-index:8;font:600 14px var(--ui-font,system-ui);color:#22362b}
+#cdev{position:fixed;inset:0;pointer-events:none;display:grid;grid-template-columns:minmax(0,1fr);
+ grid-template-rows:auto auto minmax(0,1fr) auto;justify-items:center;row-gap:6px;box-sizing:border-box;
+ padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right)) 0 max(8px,env(safe-area-inset-left));z-index:8;font:600 14px var(--ui-font,system-ui);color:#22362b}
 #cdev[hidden]{display:none}
 #cdev .row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 #cdev button{pointer-events:auto;border:1px solid #cfd6c6;border-radius:12px;min-height:42px;padding:4px 11px;background:#fbfaf5;color:#22362b;font:700 14px var(--ui-font,system-ui);box-shadow:0 2px 8px #0002;cursor:pointer}
@@ -91,26 +113,26 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
 #cdev button.go{background:#2f6f4f;color:#fff;border-color:#2f6f4f}
 #cdev button.bad{background:#fff1ef;color:#a3352a;border-color:#efc4bd}
 #cdev button:disabled{opacity:.45}
-#cdev-top{position:absolute;left:50%;transform:translateX(-50%);top:max(8px,env(safe-area-inset-top));display:flex;gap:6px;align-items:center;
- background:#ffffffd9;border-radius:16px;padding:6px;box-shadow:0 3px 14px #0003;pointer-events:auto;max-width:calc(100vw - 16px);flex-wrap:wrap;justify-content:center}
+#cdev-top{grid-row:1;box-sizing:border-box;width:max-content;display:flex;gap:6px;align-items:center;
+ background:#ffffffd9;border-radius:16px;padding:6px;box-shadow:0 3px 14px #0003;pointer-events:auto;max-width:100%;flex-wrap:wrap;justify-content:center}
 #cdev-top b{padding:0 6px;font-size:15px;white-space:nowrap}
 #cdev-top .dot{color:#c0392b}
-#cdev-sel{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(max(8px,env(safe-area-inset-bottom)) + 118px);background:#ffffffeb;border-radius:16px;padding:8px;
- box-shadow:0 3px 14px #0003;pointer-events:auto;max-width:calc(100vw - 16px);display:flex;flex-direction:column;gap:6px;align-items:center}
-#cdev-sel{width:max-content}#cdev-sel .row{justify-content:center}
+#cdev-sel{grid-row:3;align-self:end;box-sizing:border-box;max-height:100%;overflow-y:auto;overscroll-behavior:contain;touch-action:pan-y;background:#ffffffeb;border-radius:16px;padding:8px;
+ box-shadow:0 3px 14px #0003;pointer-events:auto;max-width:100%;display:flex;flex-direction:column;gap:6px;align-items:center}
+#cdev-sel{width:max-content}#cdev-sel>*{flex:none;max-width:100%}#cdev-sel .row{justify-content:center}
 #cdev-sel[hidden]{display:none}
 @media (max-width:560px){
- #cdev-top{left:8px;transform:none;gap:4px;padding:4px;flex-wrap:nowrap;max-width:calc(100vw - 16px)}
+ #cdev-top{gap:4px;padding:4px}
  #cdev-top b,#cdev-top .long{display:none}
  #cdev button{min-height:40px;padding:3px 9px;font-size:13px}
- #cdev-hint{top:calc(max(8px,env(safe-area-inset-top)) + 56px);left:8px;right:8px;transform:none;max-width:none;border-radius:14px}
- #cdev-sel{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 112px);padding:6px;gap:4px}
+ #cdev-sel{padding:6px;gap:4px}
  #cdev-sel .title{font-size:14px}
  #cdev-list button{min-width:66px;min-height:54px}
 }
 #cdev-sel .title{font-size:15px;font-weight:800}
 #cdev-sel input{pointer-events:auto;font:700 15px var(--ui-font,system-ui);border:1px solid #cfd6c6;border-radius:10px;padding:8px;min-height:40px;width:150px}
-#cdev-bar{position:absolute;left:0;right:0;bottom:0;padding:6px 8px max(8px,env(safe-area-inset-bottom));background:#ffffffeb;box-shadow:0 -3px 14px #0002;pointer-events:auto}
+#cdev-bar{grid-row:4;justify-self:stretch;min-width:0;padding:6px 0 max(8px,env(safe-area-inset-bottom));background:#ffffffeb;box-shadow:0 -3px 14px #0002;pointer-events:auto}
+#cdev-tabs,#cdev-list{touch-action:pan-x;overscroll-behavior:contain}
 #cdev-tabs{display:flex;gap:6px;margin-bottom:6px;overflow-x:auto}
 #cdev-tabs button{min-height:36px;padding:2px 12px;white-space:nowrap;flex:0 0 auto}
 #cdev-list{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
@@ -118,8 +140,8 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
 #cdev-list button span{font-size:22px;line-height:1.1}
 #cdev-list button img{width:80px;height:60px;object-fit:cover;border-radius:8px;margin-bottom:3px;display:block}
 @media (max-width:560px){#cdev-list button img{width:64px;height:48px}}
-#cdev-hint{position:absolute;left:50%;transform:translateX(-50%);top:calc(max(8px,env(safe-area-inset-top)) + 62px);background:#22362bde;color:#fff;border-radius:999px;padding:8px 14px;
- font-size:13px;max-width:calc(100vw - 24px);text-align:center}
+#cdev-hint{grid-row:2;box-sizing:border-box;pointer-events:none;background:#22362bde;color:#fff;border-radius:999px;padding:8px 14px;
+ font-size:13px;max-width:min(640px,100%);text-align:center}
 #cdev-hint:empty{display:none}
 .cdev-dlg{border:0;border-radius:16px;padding:18px;width:min(380px,92vw);background:#fbfaf3;color:#22362b;font:600 15px var(--ui-font,system-ui)}
 .cdev-dlg::backdrop{background:#14231bb0}
@@ -140,16 +162,16 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         setup?.(d);d.showModal();return d;
     }
     function askCode(title,then){
-        const d=dialog(`<h2>${title}</h2><p>Введи пароль разработчика.</p><form method="dialog"><input type="password" autocomplete="current-password" placeholder="Пароль"><div class="err"></div>
-<div class="row"><button type="button" value="no">Отмена</button><button class="go" value="ok">Войти</button></div></form>`,d=>{
+        const d=dialog(`<h2>${title}</h2><p>Введи пароль розробника.</p><form method="dialog"><input type="password" autocomplete="current-password" placeholder="Пароль"><div class="err"></div>
+<div class="row"><button type="button" value="no">Скасувати</button><button class="go" value="ok">Увійти</button></div></form>`,d=>{
             const input=d.querySelector('input'),err=d.querySelector('.err');
             d.querySelector('[value=no]').onclick=()=>d.close();
             d.querySelector('form').onsubmit=async e=>{
                 e.preventDefault();const code=input.value.trim();if(!code)return;
-                err.textContent='Проверяю…';
+                err.textContent='Перевіряю…';
                 try{
-                    if(!await cityServer.check(code)){err.textContent='Пароль не подошёл.';return;}
-                }catch{err.textContent='Нет связи с сервером. Проверь интернет.';return;}
+                    if(!await cityServer.check(code)){err.textContent='Пароль не підходить.';return;}
+                }catch{err.textContent='Немає зв’язку із сервером. Перевір інтернет.';return;}
                 try{sessionStorage.setItem('riverside.city.code',code);localStorage.setItem(FLAG,'1');}catch{}
                 d.close();then(code);
             };
@@ -160,10 +182,10 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const savedCode=()=>{try{return sessionStorage.getItem('riverside.city.code')||'';}catch{return '';}};
 
     // ---------- the 🛠 button ----------
-    // Кнопка стоит в меню ☰ (раньше висела справа вверху и налезала на «Стены»/«Крыша»).
+    // Кнопка в меню не перекриває керування будинком.
     const menu=document.querySelector('#life-menu .life-card');
-    const open=document.createElement('button');open.type='button';open.id='cdev-open';open.textContent=menu?'🛠 Строить город':'🛠';open.title='Режим разработчика: строить город';
-    open.setAttribute('aria-label','Режим разработчика');
+    const open=document.createElement('button');open.type='button';open.id='cdev-open';open.textContent=menu?'🛠 Будувати місто':'🛠';open.title='Режим розробника. Будувати місто';
+    open.setAttribute('aria-label','Режим розробника');
     let flagged=false;try{flagged=localStorage.getItem(FLAG)==='1';}catch{}
     open.hidden=!(params.has('dev')||flagged);
     (menu||document.body).append(open);
@@ -172,14 +194,14 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     open.onclick=()=>{
         const lifeMenu=document.getElementById('life-menu');if(lifeMenu)lifeMenu.open=false;
         if(builder){enter();return;}
-        if(!cityServer.online){enter();hint('Нет связи с сервером: строить можно, а сохранить для всех получится только онлайн.');return;}
-        if(savedCode())enter();else askCode('🛠 Режим разработчика',()=>enter());
+        if(!cityServer.online){enter();hint('Без інтернету можна будувати. Щоб зберегти місто для всіх, під’єднайся до мережі.');return;}
+        if(savedCode())enter();else askCode('🛠 Режим розробника',()=>enter());
     };
 
     // ---------- the panel ----------
     const ui=document.createElement('div');ui.id='cdev';ui.hidden=true;
-    ui.innerHTML=`<div id="cdev-top"><b>🛠 Город</b><button type="button" data-a="undo" title="Отменить (Ctrl+Z)">↶</button><button type="button" data-a="redo" title="Повторить">↷</button>
-<button type="button" data-a="save" class="go">☁ Сохранить</button><button type="button" data-a="more" aria-label="Ещё">⋯</button><button type="button" data-a="exit">✕<span class="long"> Выйти</span></button></div>
+    ui.innerHTML=`<div id="cdev-top"><b>🛠 Місто</b><button type="button" data-a="undo" title="Скасувати (Ctrl+Z)">↶</button><button type="button" data-a="redo" title="Повторити">↷</button>
+<button type="button" data-a="save" class="go">☁ Зберегти</button><button type="button" data-a="more" aria-label="Ще">⋯</button><button type="button" data-a="exit" aria-label="Вийти">✕<span class="long"> Вийти</span></button></div>
 <div id="cdev-hint"></div><div id="cdev-sel" hidden></div>
 <div id="cdev-bar"><div id="cdev-tabs"></div><div id="cdev-list"></div></div>`;
     document.body.append(ui);
@@ -189,25 +211,41 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     function hint(t,sticky){hintBox.textContent=t||'';clearTimeout(hintTimer);if(t&&!sticky)hintTimer=setTimeout(()=>{hintBox.textContent='';},5000);}
 
     const S=P.styles;
+    // Назви каталогу залежать від ключів моделей, а не від мови збереженого міста.
+    const buildings={shop:'Магазин',cafe:'Кафе',bakery:'Пекарня',office:'Офіс',hospital:'Лікарня',
+        police:'Поліція',fire:'Пожежна частина',school:'Школа',post:'Нова пошта',house:'Житловий будинок'};
+    const signs={stop:'Стоп',giveway:'Дати дорогу',main:'Головна дорога',noentry:'В’їзд заборонено',
+        speed20:'Обмеження 20',speed40:'Обмеження 40',crossing:'Пішохідний перехід',children:'Обережно, діти',
+        parking:'Паркування',bus:'Зупинка автобуса',oneway:'Односторонній рух',noparking:'Стоянку заборонено'};
+    const models={tenement:'Прибутковий будинок',narrow:'Вузький будинок',townhouse:'Міський будинок',
+        guildhall:'Старовинна зала',tiled:'Будинок із черепицею',twin:'Два будинки з кафе',brick:'Цегляний будинок',
+        mansion:'Особняк',stone:'Кам’яний будинок',pavilion:'Павільйон',townhall:'Ратуша з вежею',
+        'corner-shop':'Будинок із магазином',row:'Три будинки в ряд',slim:'Вузький будинок із дверима',
+        flowers:'Будинок із квітами',hotel:'Готель',red:'Червоний будинок',villa:'Вілла',museum:'Музей',
+        bandstand:'Велика альтанка',gazebo:'Альтанка',rotunda:'Ротонда',gate:'Ворота з огорожею',
+        gate2:'Ворота',footbridge:'Місток','asia-tall':'Високий азійський будинок','asia-shop':'Азійський будинок із крамницями',
+        'asia-mid':'Азійський цегляний будинок','asia-low':'Азійська крамниця','asia-row':'Азійський будинок із балконом',
+        graffiti:'Будинок із графіті',street:'Макет вулиці',monument:'Пам’ятник засновникам Києва'};
+    const defaultSign=k=>S[k]?.name?buildings[k]:'';
+    const signText=o=>o.name===S[o.s||o.use]?.name?defaultSign(o.s||o.use):o.name||'';
     const catalog={
-        'Улица':[['lamp','🏮','Фонарь'],['bench','🪑','Лавочка'],['bin','🗑️','Урна'],['planter','🌷','Кадка с цветами'],['table','☕','Столик кафе'],['crossing','🦓','Зебра'],['fountain','⛲','Фонтан'],['board','📋','Доска объявлений'],
-            ['locker','📦','Почтомат'],['busstop','🚏','Остановка'],['kiosk','☕','Киоск'],['container','🗑️','Контейнер для мусора'],['flagpole','🇺🇦','Флаг'],['chair','🪑','Пластиковый стул'],['chalkboard','🪧','Доска-меню'],['manhole','⚫','Люк'],['utilitybox','🔌','Электрощиток'],['utilitybox2','🔌','Электрощиток широкий']],
-        'Здания':Object.entries(S).map(([k,s])=>['building:'+k,{shop:'🛒',cafe:'☕',bakery:'🥐',office:'🏢',hospital:'🏥',police:'🚓',fire:'🚒',school:'🏫',house:'🏠',post:'📦'}[k]||'🏠',s.label]),
-        'Готовые дома':[...P.models.values()].map(m=>['model:'+m.id,m.pack==='k'?'🗿':m.pack==='s'?'🛣️':m.pack==='a'?'🏮':m.pack===3?(/Ворота/.test(m.name)?'🚧':/Мостик/.test(m.name)?'🌉':'⛩️'):'🏛️',m.name]),
-        'Дороги':[['road:asphalt','🛣️','Дорога'],['road:lane','🛤️','Узкая дорога'],['road:dirt','🟫','Грунтовка'],['road:path','🚶','Тротуар'],['road:trail','👣','Тропинка']],
-        'Знаки':Object.entries(P.signKinds).map(([k,n])=>['sign:'+k,'🚸',n]),
-        'Площади':[['area:cobble','🧱','Брусчатка'],['area:pavers','▦','Плитка'],['area:asphalt','⬛','Асфальт']],
-        'Кисти':[['brush:grass','🌱','Трава'],['brush:meadow','🌾','Луг'],['brush:flowers','🌼','Цветы'],['brush:fern','🌿','Папоротник'],['brush:bush','🪴','Кусты'],
-            ['brush:leafy','🌳','Деревья'],['brush:conifer','🌲','Ели и сосны'],['brush:stone','🪨','Камни'],['brush:boulder','⛰️','Валуны'],['brush:trail','👣','Тропинка'],['brush:erase','🧽','Ластик']],
+        'Вулиця':[['lamp','🏮','Ліхтар'],['bench','🪑','Лавка'],['bin','🗑️','Смітник'],['planter','🌷','Вазон із квітами'],['table','☕','Столик кафе'],['crossing','🦓','Зебра'],['fountain','⛲','Фонтан'],['board','📋','Дошка оголошень'],
+            ['locker','📦','Поштомат'],['busstop','🚏','Зупинка'],['kiosk','☕','Кіоск'],['container','🗑️','Сміттєвий контейнер'],['flagpole','🇺🇦','Прапор'],['chair','🪑','Пластиковий стілець'],['chalkboard','🪧','Дошка з меню'],['manhole','⚫','Люк'],['utilitybox','🔌','Електрощиток'],['utilitybox2','🔌','Широкий електрощиток']],
+        'Будівлі':Object.keys(S).map(k=>['building:'+k,{shop:'🛒',cafe:'☕',bakery:'🥐',office:'🏢',hospital:'🏥',police:'🚓',fire:'🚒',school:'🏫',house:'🏠',post:'📦'}[k]||'🏠',buildings[k]]),
+        'Готові будинки':[...P.models.values()].map(m=>['model:'+m.id,m.pack==='k'?'🗿':m.pack==='s'?'🛣️':m.pack==='a'?'🏮':m.pack===3?(m.id.startsWith('gate')?'🚧':m.id==='footbridge'?'🌉':'⛩️'):'🏛️',models[m.id]]),
+        'Дороги':[['road:asphalt','🛣️','Дорога'],['road:lane','🛤️','Вузька дорога'],['road:dirt','🟫','Ґрунтова дорога'],['road:path','🚶','Тротуар'],['road:trail','👣','Стежка']],
+        'Знаки':Object.keys(P.signKinds).map(k=>['sign:'+k,'🚸',signs[k]]),
+        'Майдани':[['area:cobble','🧱','Бруківка'],['area:pavers','▦','Плитка'],['area:asphalt','⬛','Асфальт']],
+        'Пензлі':[['brush:grass','🌱','Трава'],['brush:meadow','🌾','Лука'],['brush:flowers','🌼','Квіти'],['brush:fern','🌿','Папороть'],['brush:bush','🪴','Кущі'],
+            ['brush:leafy','🌳','Дерева'],['brush:conifer','🌲','Ялини й сосни'],['brush:stone','🪨','Каміння'],['brush:boulder','⛰️','Валуни'],['brush:trail','👣','Стежка'],['brush:erase','🧽','Гумка']],
     };
     // What each brush grows: [kind, share].
     const brushes={grass:[['grass',.85],['meadow',.15]],meadow:[['meadow',.7],['grass',.3]],flowers:[['flowers',.6],['grass',.4]],fern:[['fern',.8],['grass',.2]],
         bush:[['bush',1]],leafy:[['oak',.55],['birch',.45]],conifer:[['pine',.5],['spruce',.5]],stone:[['stone',1]],boulder:[['boulder',1]]};
-    const brushSizes=[['Маленькая',1.2],['Средняя',2.8],['Большая',5.5]],brushDensity=[['Редко',.35],['Обычно',.7],['Густо',1.15]];
+    const brushSizes=[['Малий',1.2],['Середній',2.8],['Великий',5.5]],brushDensity=[['Рідко',.35],['Звичайно',.7],['Густо',1.15]];
     let brushSize=1,brushDense=1;
-    let tab='Улица';
-    const names={lamp:'Фонарь',bench:'Лавочка',bin:'Урна',planter:'Кадка с цветами',table:'Столик кафе',crossing:'Зебра',fountain:'Фонтан',board:'Доска объявлений',
-        locker:'Почтомат',busstop:'Остановка',kiosk:'Киоск',container:'Контейнер для мусора',flagpole:'Флаг',chair:'Пластиковый стул',chalkboard:'Доска-меню',manhole:'Люк',utilitybox:'Электрощиток',utilitybox2:'Электрощиток широкий'};
+    let tab='Вулиця';
+    const names=Object.fromEntries(Object.values(catalog).flat().map(([key,,label])=>[key,label]));
     function paintCatalog(){
         tabsBox.innerHTML=Object.keys(catalog).map(t=>`<button type="button" data-tab="${t}" aria-pressed="${t===tab}">${t}</button>`).join('');
         listBox.innerHTML=catalog[tab].map(([k,e,n])=>`<button type="button" data-k="${k}" aria-pressed="${tool===k}">${thumbs.get(k)?`<img src="${thumbs.get(k)}" alt="">`:`<span>${e}</span>`}${n}</button>`).join('');
@@ -268,21 +306,19 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const find=id=>layout().items.find(o=>o.id===id);
     function snapshot(){undo.push(JSON.stringify(layout()));if(undo.length>80)undo.shift();redo.length=0;}
     let applyTimer=0,pending=false;
+    function keepDraft(){
+        try{localStorage.setItem(DRAFT,JSON.stringify({base,layout:layout()}));}catch{}
+    }
     function commit(fast){
-        dirty=true;paintTop();
-        try{localStorage.setItem(DRAFT,JSON.stringify({base:shared?.at||null,layout:layout()}));}catch{}
+        dirty=true;paintTop();keepDraft();
         if(fast){pending=true;if(!applyTimer)applyTimer=setTimeout(()=>{applyTimer=0;if(pending){pending=false;city.setLayout(layout());paintSelection();}},60);return;}
         clearTimeout(applyTimer);applyTimer=0;pending=false;
         city.setLayout(layout());
-        // A road, a square or a house put over painted plants: they go (trees and rocks too).
-        const L=layout(),n=L.plants.length;
-        L.plants=L.plants.filter(p=>!P.paved(p[1],p[2]));
-        if(L.plants.length!==n)city.setLayout(L);
         paintSelection();
     }
     function paintTop(){
         ui.querySelector('[data-a=undo]').disabled=!undo.length;ui.querySelector('[data-a=redo]').disabled=!redo.length;
-        saveBtn.innerHTML=dirty?'☁ Сохранить<span class="long"> для всех</span> <span class="dot">●</span>':'☁ Сохранено';
+        saveBtn.innerHTML=dirty?'☁ Зберегти<span class="long"> для всіх</span> <span class="dot">●</span>':'☁ Збережено';
     }
 
     // ---------- marks in the 3D scene: selection, road points ----------
@@ -332,47 +368,47 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     function paintPanel(){
         const o=selected&&find(selected);
         if(tool?.startsWith('brush:')){
-            selBox.hidden=false;const b=tool.slice(6),label=catalog['Кисти'].find(c=>c[0]===tool)[2];
-            selBox.innerHTML=`<div class="title">Кисть: ${label}</div>
+            selBox.hidden=false;const b=tool.slice(6),label=catalog['Пензлі'].find(c=>c[0]===tool)[2];
+            selBox.innerHTML=`<div class="title">Пензель · ${label}</div>
 <div class="row">${brushSizes.map(([n],i)=>`<button type="button" data-s="bsize:${i}" aria-pressed="${i===brushSize}">${n}</button>`).join('')}</div>
 ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<button type="button" data-s="bdense:${i}" aria-pressed="${i===brushDense}">${n}</button>`).join('')}</div>`}
-<div class="row"><button type="button" data-s="bstop" class="go">✓ Хватит</button></div>`;
+<div class="row"><button type="button" data-s="bstop" class="go">✓ Готово</button></div>`;
             return;
         }
         if(road){
             selBox.hidden=false;
-            selBox.innerHTML=`<div class="title">${P.roadKinds[road.kind].label}: точек ${road.pts.length}</div>
-<div class="row"><button type="button" data-s="road-back" ${road.pts.length?'':'disabled'}>↶ Убрать точку</button><button type="button" data-s="road-cancel" class="bad">✕ Отмена</button><button type="button" data-s="road-done" class="go" ${road.pts.length>1?'':'disabled'}>✓ Готово</button></div>`;
+            selBox.innerHTML=`<div class="title">${names['road:'+road.kind]}: точок ${road.pts.length}</div>
+<div class="row"><button type="button" data-s="road-back" ${road.pts.length?'':'disabled'}>↶ Прибрати точку</button><button type="button" data-s="road-cancel" class="bad">✕ Скасувати</button><button type="button" data-s="road-done" class="go" ${road.pts.length>1?'':'disabled'}>✓ Готово</button></div>`;
             return;
         }
         if(!o){selBox.hidden=true;selBox.innerHTML='';return;}
         selBox.hidden=false;
         const rotRow=`<button type="button" data-s="rot:-15">↺ 15°</button><button type="button" data-s="rot:15">↻ 15°</button><button type="button" data-s="rot:90">↻ 90°</button>`;
-        const tail=`<button type="button" data-s="copy">📄 Копия</button><button type="button" data-s="del" class="bad">🗑 Удалить</button><button type="button" data-s="done">✓</button>`;
+        const tail=`<button type="button" data-s="copy">📄 Копія</button><button type="button" data-s="del" class="bad">🗑 Видалити</button><button type="button" data-s="done">✓</button>`;
         if(o.t==='building'){
-            selBox.innerHTML=`<div class="title">${S[o.s].label}${o.name&&o.name!==S[o.s].label?' «'+o.name.replace(/[<>&"]/g,'')+'»':''} · ${o.w}×${o.d} м · ${o.h} м</div>
-<div class="row"><input type="text" maxlength="24" placeholder="Название на вывеске" value="${(o.name||'').replace(/[<>&"]/g,'')}"><button type="button" data-s="style">🔁 Вид</button><button type="button" data-s="wall">🎨 Стены</button></div>
-<div class="row"><button type="button" data-s="w:-1">Уже</button><button type="button" data-s="w:1">Шире</button><button type="button" data-s="d:-1">Мельче</button><button type="button" data-s="d:1">Глубже</button><button type="button" data-s="h:-1">Ниже</button><button type="button" data-s="h:1">Выше</button></div>
+            selBox.innerHTML=`<div class="title">${buildings[o.s]}${signText(o)&&signText(o)!==buildings[o.s]?' «'+signText(o).replace(/[<>&"]/g,'')+'»':''} · ${o.w}×${o.d} м · ${o.h} м</div>
+<div class="row"><input type="text" maxlength="24" placeholder="Назва на вивісці" value="${signText(o).replace(/[<>&"]/g,'')}"><button type="button" data-s="style">🔁 Вигляд</button><button type="button" data-s="wall">🎨 Стіни</button></div>
+<div class="row"><button type="button" data-s="w:-1">Вужче</button><button type="button" data-s="w:1">Ширше</button><button type="button" data-s="d:-1">Мілкіше</button><button type="button" data-s="d:1">Глибше</button><button type="button" data-s="h:-1">Нижче</button><button type="button" data-s="h:1">Вище</button></div>
 <div class="row">${rotRow}${tail}</div>`;
             const input=selBox.querySelector('input');
             input.onchange=()=>{snapshot();o.name=input.value.replace(/[<>]/g,'').slice(0,24);commit();};
         }else if(o.t==='area'){
-            selBox.innerHTML=`<div class="title">${P.areaKinds[o.k].label} · ${o.w}×${o.d} м</div>
-<div class="row"><button type="button" data-s="w:-1">Уже</button><button type="button" data-s="w:1">Шире</button><button type="button" data-s="d:-1">Короче</button><button type="button" data-s="d:1">Длиннее</button><button type="button" data-s="kind">🔁 Вид</button></div>
+            selBox.innerHTML=`<div class="title">${names['area:'+o.k]} · ${o.w}×${o.d} м</div>
+<div class="row"><button type="button" data-s="w:-1">Вужче</button><button type="button" data-s="w:1">Ширше</button><button type="button" data-s="d:-1">Коротше</button><button type="button" data-s="d:1">Довше</button><button type="button" data-s="kind">🔁 Вигляд</button></div>
 <div class="row">${rotRow}${tail}</div>`;
         }else if(o.t==='model'){
             const M=P.models.get(o.m);
-            const use=o.use?S[o.use].label:'ничего (просто дом)';
-            selBox.innerHTML=`<div class="title">${M.name} · ${M.w.toFixed(0)}×${M.d.toFixed(0)} м</div><div style="font-weight:500;font-size:13px;text-align:center">Синий кружок — тяни, чтобы крутить. Сам дом тяни, чтобы сдвинуть.</div>
-<div class="row"><button type="button" data-s="use">🚪 Внутри: ${use}</button>${o.use?`<input type="text" maxlength="24" placeholder="Название" value="${(o.name||'').replace(/[<>&"]/g,'')}">`:''}</div><div class="row">${rotRow}${tail}</div>`;
+            const use=o.use?buildings[o.use]:'немає кімнат';
+            selBox.innerHTML=`<div class="title">${models[o.m]} · ${M.w.toFixed(0)}×${M.d.toFixed(0)} м</div><div style="font-weight:500;font-size:13px;text-align:center">Тягни за синє коло, щоб повернути будинок. Тягни за будинок, щоб пересунути.</div>
+<div class="row"><button type="button" data-s="use">🚪 Усередині · ${use}</button>${o.use?`<input type="text" maxlength="24" placeholder="Назва" value="${signText(o).replace(/[<>&"]/g,'')}">`:''}</div><div class="row">${rotRow}${tail}</div>`;
             const input=selBox.querySelector('input');
             if(input)input.onchange=()=>{snapshot();o.name=input.value.replace(/[<>]/g,'').slice(0,24);commit();};
         }else if(o.t==='road'){
-            selBox.innerHTML=`<div class="title">${P.roadKinds[o.k].label} · точек ${o.pts.length}</div>
-<div style="font-weight:500;font-size:13px;text-align:center">Тяни жёлтые кружки, чтобы изогнуть дорогу. Тяни саму дорогу, чтобы сдвинуть её целиком.</div>
-<div class="row"><button type="button" data-s="kind">🔁 Вид</button><button type="button" data-s="extend">➕ Продолжить</button><button type="button" data-s="del" class="bad">🗑 Удалить</button><button type="button" data-s="done">✓</button></div>`;
+            selBox.innerHTML=`<div class="title">${names['road:'+o.k]} · точок ${o.pts.length}</div>
+<div style="font-weight:500;font-size:13px;text-align:center">Тягни за жовті кола, щоб зігнути дорогу. Щоб пересунути її, тягни за саму дорогу.</div>
+<div class="row"><button type="button" data-s="kind">🔁 Вигляд</button><button type="button" data-s="extend">➕ Продовжити</button><button type="button" data-s="del" class="bad">🗑 Видалити</button><button type="button" data-s="done">✓</button></div>`;
         }else{
-            selBox.innerHTML=`<div class="title">${o.t==='sign'?'Знак «'+P.signKinds[o.k]+'»':names[o.t]} · ${deg(o.r)}°</div><div style="font-weight:500;font-size:13px">Тяни, чтобы сдвинуть. Синий кружок — крутить.</div><div class="row">${rotRow}${tail}</div>`;
+            selBox.innerHTML=`<div class="title">${o.t==='sign'?'Знак «'+signs[o.k]+'»':names[o.t]} · ${deg(o.r)}°</div><div style="font-weight:500;font-size:13px">Потягни, щоб пересунути. Для повороту тягни за синє коло.</div><div class="row">${rotRow}${tail}</div>`;
         }
     }
     selBox.onclick=e=>{
@@ -385,22 +421,22 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
         if(a==='bstop'){setTool(null);return;}
         const o=find(selected);if(!o)return;
         if(a==='done'){select(null);return;}
-        if(a==='del'){snapshot();layout().items.splice(layout().items.indexOf(o),1);selected=null;commit();hint('Удалено. Вернуть: ↶');return;}
+        if(a==='del'){snapshot();layout().items.splice(layout().items.indexOf(o),1);selected=null;commit();hint('Видалено. Щоб повернути, натисни ↶');return;}
         if(a==='copy'){
             snapshot();const c=JSON.parse(JSON.stringify(o));c.id=P.uid();
             if(c.t==='road')c.pts=c.pts.map(([x,z])=>[x+4,z+4]);
             else{const [dx,dz]=P.rot((P.dims(c).w||2)+1,0,c.r);c.x=+(c.x+dx).toFixed(2);c.z=+(c.z+dz).toFixed(2);}
             layout().items.push(c);commit();select(c.id);return;
         }
-        if(a==='extend'){road={kind:o.k,pts:o.pts.map(p=>[...p]),extend:o.id};selected=null;setTool(null,true);paintSelection();hint('Нажимай на землю — дорога продолжится от синей точки. Потом «✓ Готово».',true);return;}
+        if(a==='extend'){road={kind:o.k,pts:o.pts.map(p=>[...p]),extend:o.id};selected=null;setTool(null,true);paintSelection();hint('Торкайся землі, щоб продовжити дорогу від синьої точки. Потім натисни «✓ Готово».',true);return;}
         snapshot();
         const [k,v]=a.split(':');
         if(k==='rot')o.r=+(((o.r+(+v)*Math.PI/180)+Math.PI*4)%(Math.PI*2)).toFixed(4);
         else if(k==='w'||k==='d'){const lim=o.t==='building'?[4,40]:[1,120];o[k]=Math.max(lim[0],Math.min(lim[1],o[k]+(+v)));}
         else if(k==='h')o.h=Math.max(3,Math.min(30,+(o.h+(+v)*1.7).toFixed(1)));
-        else if(k==='style'){const keys=Object.keys(S),i=keys.indexOf(o.s),n=keys[(i+1)%keys.length];if(!o.name||o.name===S[o.s].name)o.name=S[n].name;o.s=n;delete o.wall;}
-        else if(k==='use'){const keys=['',...Object.keys(S)],n=keys[(keys.indexOf(o.use||'')+1)%keys.length];if(n){o.use=n;o.name=S[n].name||S[n].label;}else{delete o.use;delete o.name;}
-            hint(n?'Теперь в этот дом можно зайти: у середины фасада появится кнопка «Войти».':'Это просто дом, зайти в него нельзя.');}
+        else if(k==='style'){const keys=Object.keys(S),i=keys.indexOf(o.s),n=keys[(i+1)%keys.length];if(!o.name||signText(o)===defaultSign(o.s))o.name=defaultSign(n);o.s=n;delete o.wall;}
+        else if(k==='use'){const keys=['',...Object.keys(S)],n=keys[(keys.indexOf(o.use||'')+1)%keys.length];if(n){o.use=n;o.name=buildings[n];}else{delete o.use;delete o.name;}
+            hint(n?'Тепер у будинок можна зайти. Посеред фасаду з’явиться кнопка «Увійти».':'У цей будинок зайти не можна.');}
         else if(k==='wall'){const i=P.walls.indexOf(o.wall||S[o.s].wall);o.wall=P.walls[(i+1)%P.walls.length];}
         else if(k==='kind'){
             const keys=Object.keys(o.t==='road'?P.roadKinds:P.areaKinds);o.k=keys[(keys.indexOf(o.k)+1)%keys.length];
@@ -413,13 +449,13 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
         tool=k;if(k)select(null);
         if(k?.startsWith('brush:')){
             const b=k.slice(6);
-            hint(b==='trail'?'Веди пальцем по земле — за ним протянется тропинка. Двигать камеру: кнопка «✋ Двигать» справа.':
-                b==='erase'?'Води пальцем — посаженные кистями растения и камни исчезнут. Двигать камеру: кнопка «✋ Двигать» справа.':
-                'Води пальцем по земле — там всё вырастет. На дорогах и в домах ничего не растёт. Двигать камеру: кнопка «✋ Двигать» справа.',true);
+            hint(b==='trail'?'Проведи пальцем по землі, щоб прокласти стежку. Щоб пересунути камеру, натисни ✋ праворуч.':
+                b==='erase'?'Проведи пальцем, щоб стерти рослини й каміння. Щоб пересунути камеру, натисни ✋ праворуч.':
+                'Проведи пальцем по землі. На дорогах і в будинках нічого не росте. Щоб пересунути камеру, натисни ✋ праворуч.',true);
             paintCatalog();paintSelection();return;
         }
-        if(k?.startsWith('road:')){road={kind:k.slice(5),pts:[]};tool=null;hint('Нажимай на землю по очереди: каждая точка — изгиб дороги. Потом «✓ Готово».',true);}
-        else if(k&&!quiet){const label=catalog[tab].find(c=>c[0]===k)?.[2]||'';hint(`Нажми на землю, чтобы поставить: ${label}. Можно ставить много подряд. Ещё раз на кнопку — хватит.`,true);}
+        if(k?.startsWith('road:')){road={kind:k.slice(5),pts:[]};tool=null;hint('Позначай повороти дороги дотиком до землі. Потім натисни «✓ Готово».',true);}
+        else if(k&&!quiet){const label=catalog[tab].find(c=>c[0]===k)?.[2]||'';hint(`Торкнися землі, щоб поставити предмет · ${label}. Можна ставити кілька поспіль. Щоб зупинитися, натисни кнопку ще раз.`,true);}
         else if(!quiet)hint('');
         paintCatalog();paintSelection();
     }
@@ -446,7 +482,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
         const face=()=>near?Math.atan2(near.x-x,near.z-z):0;
         if(k.startsWith('building:')||k.startsWith('model:')){
             if(k.startsWith('model:'))o={t:'model',m:k.slice(6),x,z,r:0};
-            else{const s=k.slice(9),st=S[s];o={t:'building',s,name:st.name,x,z,r:0,w:st.w,d:st.d,h:st.h};}
+            else{const s=k.slice(9),st=S[s];o={t:'building',s,name:defaultSign(s),x,z,r:0,w:st.w,d:st.d,h:st.h};}
             const D=P.dims(o);o.d=D.d;
             if(near&&near.gap<14){
                 o.r=face();const need=near.half+o.d/2+2.5;
@@ -467,15 +503,15 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
                 const right=(ux*near.tz-uz*near.tx)>0;o.r=right?Math.atan2(-near.tx,-near.tz):Math.atan2(near.tx,near.tz);
             }
         }else if(k==='crossing'){
-            if(!near||near.gap>2||!['asphalt','lane'].includes(near.kind)){hint('Зебру кладут на асфальтовую дорогу: нажми прямо на дорогу.');undo.pop();return;}
+            if(!near||near.gap>2||!['asphalt','lane'].includes(near.kind)){hint('Торкнися асфальтованої дороги, щоб додати перехід.');undo.pop();return;}
             o={t:'crossing',x:snap(near.x),z:snap(near.z),r:Math.atan2(near.tx,near.tz)+Math.PI/2};
         }else{
             o={t:k,x,z,r:0};
             // Never on the asphalt: step onto the verge next to it, facing the road.
             if(near&&!['fountain'].includes(k)){
                 const clear=k==='lamp'?.6:k==='board'?1.4:.9;
-                if(near.gap<clear&&near.d>.01){const ux=(x-near.x)/near.d,uz=(z-near.z)/near.d,need=near.half+clear;o.x=snap(near.x+ux*need);o.z=snap(near.z+uz*need);hint('Поставил на обочину, не на дорогу.');}
-                else if(near.gap<.01&&near.d<=.01){undo.pop();hint('Это середина дороги: поставь рядом.');return;}
+                if(near.gap<clear&&near.d>.01){const ux=(x-near.x)/near.d,uz=(z-near.z)/near.d,need=near.half+clear;o.x=snap(near.x+ux*need);o.z=snap(near.z+uz*need);hint('Предмет на узбіччі.');}
+                else if(near.gap<.01&&near.d<=.01){undo.pop();hint('Це середина дороги. Постав поруч.');return;}
                 if(near.gap<8)o.r=Math.atan2(near.x-o.x,near.z-o.z);
             }
         }
@@ -570,7 +606,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
             const key=Math.floor(x/2)+','+Math.floor(z/2);if(!stroke.grid.has(key))stroke.grid.set(key,[]);stroke.grid.get(key).push(p);
         }
         if(added){stroke.changed=true;commit(true);}
-        if(layout().plants.length>=40000)hint('Растений уже очень много (40 000) — больше не поместится. Сотри лишнее ластиком.');
+        if(layout().plants.length>=40000)hint('Уже є 40 000 рослин. Щоб додати нові, зітри зайві гумкою.');
     }
     function brushRing(x,z,r){const c=[];for(let k=0;k<=28;k++)c.push([x+Math.cos(k/28*Math.PI*2)*r,z+Math.sin(k/28*Math.PI*2)*r]);return c;}
     function paintStroke(){
@@ -598,13 +634,11 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
             if(pt){const l=s.trail[s.trail.length-1];if(Math.hypot(pt.x-l[0],pt.z-l[1])>.8)s.trail.push([+pt.x.toFixed(2),+pt.z.toFixed(2)]);}
             if(s.trail.length>=2){
                 s.trail[s.trail.length-1]=roadPoint({x:s.trail[s.trail.length-1][0],z:s.trail[s.trail.length-1][1]});
-                const line=P.smoothLine(s.trail),half=P.roadKinds.trail.half+.35;
-                layout().plants=layout().plants.filter(p=>P.lineGap(line,p[1],p[2])>half);   // nothing grows on the trail itself
-                layout().items.push({id:P.uid(),t:'road',k:'trail',pts:s.trail});hint('Тропинка готова. Ещё одна — веди снова.');commit();
-            }else{undo.pop();clearMarks();hint('Чтобы получилась тропинка, веди пальцем по земле, не отпуская.');}
+                layout().items.push({id:P.uid(),t:'road',k:'trail',pts:s.trail});hint('Стежка готова. Проведи пальцем ще раз, щоб додати іншу.');commit();
+            }else{undo.pop();clearMarks();hint('Щоб прокласти стежку, веди пальцем по землі, не відриваючи його.');}
             paintSelection();return;
         }
-        if(!s.changed){undo.pop();hint(tool==='brush:erase'?'Тут нечего стирать: ластик убирает только то, что посажено кистями.':'Здесь ничего не выросло: тут дорога, площадь, дом или вода, или уже густо.');}
+        if(!s.changed){undo.pop();hint(tool==='brush:erase'?'Тут нічого стирати. Гумка прибирає лише те, що додали пензлем.':'Тут нічого не виросло. Спробуй на вільній землі подалі від доріг, площ, будинків і води.');}
         commit();
     }
 
@@ -650,7 +684,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
             drag=null;commit();return;
         }
         if(!tap||!pt)return;
-        if(road){road.pts.push(roadPoint(pt,road.extend));paintSelection();if(road.pts.length===2)hint('Ещё точки — изгибы. Когда хватит, нажми «✓ Готово».',true);return;}
+        if(road){road.pts.push(roadPoint(pt,road.extend));paintSelection();if(road.pts.length===2)hint('Додавай точки для поворотів. Наприкінці натисни «✓ Готово».',true);return;}
         if(tool){place(tool,pt);return;}
         select(pickAt(e,pt));
     }
@@ -668,83 +702,136 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
         if(a==='exit')leave();
     };
     async function save(after){
-        if(!cityServer.online){hint('Нет связи с сервером: сохранить для всех можно только онлайн.');return;}
+        if(!dirty||saveBtn.disabled)return;
+        if(!cityServer.online){hint('Щоб зберегти місто для всіх, потрібен інтернет.');return;}
+        const editing=session;
         const go=async code=>{
-            saveBtn.disabled=true;saveBtn.textContent='☁ Сохраняю…';
+            saveBtn.disabled=true;saveBtn.textContent='☁ Зберігаю…';
             try{
-                const at=await cityServer.save(code,layout());
-                shared={at,layout:JSON.parse(JSON.stringify(layout()))};
-                try{localStorage.setItem(CACHE,JSON.stringify(shared));localStorage.removeItem(DRAFT);}catch{}
-                dirty=false;hint('Город сохранён! Теперь его видят все игроки.');after?.();
+                await refresh();
+                if(!active||session!==editing)return;
+                if(newer(shared?.at,base)){
+                    chooseVersion(useDraft=>{
+                        if(useDraft){
+                            base=shared.at;keepDraft();
+                            hint('Перевір чернетку й натисни «Зберегти», щоб замінити місто на сервері.');
+                        }else start(null);
+                    });
+                    return;
+                }
+                const sent=JSON.stringify(layout()),data=JSON.parse(sent);
+                const at=await cityServer.save(code,data);
+                useShared({at,data},false);
+                if(!active||session!==editing)return;
+                base=at;
+                if(sent!==JSON.stringify(layout())){keepDraft();return;}
+                try{localStorage.removeItem(DRAFT);}catch{}
+                dirty=false;hint('Місто збережено! Тепер його бачать усі гравці.');after?.();
             }catch(err){
-                if(/пароль/.test(err.message)){try{sessionStorage.removeItem('riverside.city.code');}catch{}askCode('Пароль не подошёл',c=>go(c));}
-                else hint('Не сохранилось: '+err.message);
+                if(!active||session!==editing)return;
+                if(/пароль/.test(err.message)){try{sessionStorage.removeItem('riverside.city.code');}catch{}askCode('Пароль не підходить',c=>go(c));}
+                else hint('Не вдалося зберегти місто. Перевір з’єднання та спробуй ще раз.');
             }finally{saveBtn.disabled=false;paintTop();}
         };
-        const code=savedCode();if(code||builder)go(code);else askCode('☁ Сохранить для всех',go);
+        const code=savedCode();if(code||builder)go(code);else askCode('☁ Зберегти для всіх',go);
     }
     function more(){
-        dialog(`<h2>Ещё</h2><div class="col">
-<button type="button" data-m="server">⬇ Взять версию с сервера (что видят все)</button>
-<button type="button" data-m="default">↩ Вернуть город, как его сделали сначала</button>
-<button type="button" data-m="password">🔑 Сменить пароль</button>
-<button type="button" data-m="empty" class="bad">🧹 Убрать всё в городе и строить с нуля</button>
-<button type="button" data-m="close">Закрыть</button></div>
-<p style="margin:12px 0 0;font-size:13px">Это меняет только черновик. Другие игроки увидят изменения, когда ты нажмёшь «Сохранить для всех». Ошибся — «↶».</p>`,d=>{
+        dialog(`<h2>Ще</h2><div class="col">
+<button type="button" data-m="server">⬇ Завантажити із сервера</button>
+<button type="button" data-m="default">↩ Повернути початкове місто</button>
+<button type="button" data-m="password">🔑 Змінити пароль</button>
+<button type="button" data-m="empty" class="bad">🧹 Очистити місто й почати спочатку</button>
+<button type="button" data-m="close">Закрити</button></div>
+<p style="margin:12px 0 0;font-size:13px">Зміниться лише чернетка. Інші гравці побачать зміни після натискання «Зберегти для всіх». Для скасування натисни ↶.</p>`,d=>{
             d.onclick=e=>{
                 const m=e.target.closest('[data-m]')?.dataset.m;if(!m)return;d.close();if(m==='close')return;
                 if(m==='password'){changePassword();return;}
                 snapshot();selected=null;
-                if(m==='server')P.setLayout(shared?.layout||P.defaultLayout());
+                if(m==='server'){base=shared?.at??null;P.setLayout(shared?.layout||P.defaultLayout());}
                 if(m==='default')P.setLayout(P.defaultLayout());
-                if(m==='empty'){P.setLayout({v:1,items:[]});hint('Город пуст. Дорога от дома и мост остались, остальное ставь сам.');}
+                if(m==='empty'){P.setLayout({v:1,items:[]});hint('Місто порожнє. Залишилися дорога від дому й міст. Можна будувати!');}
                 commit();if(m==='server'){dirty=false;try{localStorage.removeItem(DRAFT);}catch{}paintTop();}
             };
         });
     }
 
     function changePassword(){
-        dialog(`<h2>🔑 Сменить пароль</h2><p>Новый пароль — не короче 6 знаков. Он сразу заменит старый на всех устройствах.</p><form method="dialog">
-<input type="password" name="old" autocomplete="current-password" placeholder="Старый пароль"><input type="password" name="new" autocomplete="new-password" placeholder="Новый пароль">
-<input type="password" name="again" autocomplete="new-password" placeholder="Новый пароль ещё раз"><div class="err"></div>
-<div class="row"><button type="button" value="no">Отмена</button><button class="go" value="ok">Сменить</button></div></form>`,d=>{
+        dialog(`<h2>🔑 Змінити пароль</h2><p>Новий пароль має містити щонайменше 6 знаків. Він одразу замінить старий на всіх пристроях.</p><form method="dialog">
+<input type="password" name="old" autocomplete="current-password" placeholder="Старий пароль"><input type="password" name="new" autocomplete="new-password" placeholder="Новий пароль">
+<input type="password" name="again" autocomplete="new-password" placeholder="Повтори новий пароль"><div class="err"></div>
+<div class="row"><button type="button" value="no">Скасувати</button><button class="go" value="ok">Змінити</button></div></form>`,d=>{
             const f=d.querySelector('form'),err=d.querySelector('.err');
             f.old.value=savedCode();
             d.querySelector('[value=no]').onclick=()=>d.close();
             f.onsubmit=async e=>{
                 e.preventDefault();
                 const old=f.old.value.trim(),next=f.new.value.trim();
-                if(!old){err.textContent='Введи старый пароль.';return;}
-                if(next.length<6){err.textContent='Новый пароль слишком короткий: нужно хотя бы 6 знаков.';return;}
-                if(next!==f.again.value.trim()){err.textContent='Новые пароли не совпадают.';return;}
-                err.textContent='Меняю…';
-                try{await cityServer.change(old,next);}catch(x){err.textContent='Не получилось: '+x.message+'.';return;}
+                if(!old){err.textContent='Введи старий пароль.';return;}
+                if(next.length<6){err.textContent='Новий пароль закороткий. Потрібно щонайменше 6 знаків.';return;}
+                if(next!==f.again.value.trim()){err.textContent='Нові паролі не збігаються.';return;}
+                err.textContent='Змінюю…';
+                try{await cityServer.change(old,next);}catch(x){err.textContent='Не вдалося змінити пароль. '+x.message+'.';return;}
                 try{sessionStorage.setItem('riverside.city.code',next);}catch{}
-                d.close();hint('Пароль изменён. Запомни новый!');
+                d.close();hint('Пароль змінено. Запам’ятай новий!');
             };
             setTimeout(()=>f.new.focus(),50);
         });
     }
 
     // ---------- entering and leaving ----------
-    let view=null;
-    function enter(){
-        if(document.body.classList.contains('home-picking'))document.querySelector('#home-pick .hp-later')?.click();   // «выбрать участок» later
-        active=true;city.showAll=true;document.body.classList.add('city-dev');ui.hidden=false;marks.visible=true;
+    function chooseVersion(proceed){
+        dialog(`<h2>Яке місто відкрити?</h2>
+<p>На сервері є новіша версія міста. Чернетка з цього пристрою не містить останніх змін.</p>
+<div class="col"><button type="button" data-version="server" class="go">Відкрити місто із сервера</button>
+<button type="button" data-version="draft">Відкрити мою чернетку</button>
+<button type="button" data-version="cancel">Скасувати</button></div>
+<p>Інші гравці побачать зміни лише після збереження для всіх.</p>`,d=>{
+            d.onclick=e=>{
+                const choice=e.target.closest('[data-version]')?.dataset.version;
+                if(!choice)return;
+                d.close();
+                if(choice!=='cancel')proceed(choice==='draft');
+            };
+        });
+    }
+    let opening=false;
+    async function enter(){
+        if(active||opening)return;
         let draft=null;try{draft=JSON.parse(localStorage.getItem(DRAFT)||'null');}catch{}
-        if(draft?.layout){P.setLayout(draft.layout);city.setLayout(P.layout);dirty=true;hint('Продолжаю твой несохранённый черновик.');}
-        else{dirty=false;hint('Нажми на вещь, чтобы её выбрать. Внизу — что можно поставить. Двумя пальцами — крутить и приближать.');}
+        if(draft?.layout&&cityServer.online){
+            opening=true;
+            try{await refresh();}catch{/* Звіримо з кешем і повторимо перевірку перед записом. */}
+            finally{opening=false;}
+        }
+        if(draft?.layout&&newer(shared?.at,draft.base)){
+            chooseVersion(useDraft=>start(useDraft?draft:null));
+        }else start(draft);
+    }
+    function start(draft){
+        if(document.body.classList.contains('home-picking'))document.querySelector('#home-pick .hp-later')?.click();
+        session++;active=true;city.showAll=true;document.body.classList.add('city-dev');ui.hidden=false;marks.visible=true;
+        base=shared?.at??draft?.base??null;
+        dirty=!!draft?.layout;
+        tool=selected=road=drag=stroke=null;clearMarks();
+        if(dirty){
+            city.setLayout(draft.layout);
+            hint('Відкрито твою незбережену чернетку.');
+        }else{
+            if(shared)city.setLayout(shared.layout);
+            hint('Торкнися предмета, щоб вибрати його. Нові предмети внизу. Повертай і наближай двома пальцями.');
+        }
         undo.length=redo.length=0;paintCatalog();paintTop();paintSelection();
     }
     function close(){
+        clearTimeout(applyTimer);applyTimer=0;pending=false;
         active=false;city.showAll=false;document.body.classList.remove('city-dev');ui.hidden=true;marks.visible=false;
         tool=null;selected=null;road=null;drag=null;clearMarks();selBox.hidden=true;
         city.setLayout(shared?.layout||P.defaultLayout());
     }
     function leave(){
         if(!dirty){close();return;}
-        dialog(`<h2>Выйти из стройки?</h2><p>Изменения ещё не видят другие игроки. Черновик останется на этом устройстве, к нему можно вернуться.</p>
-<div class="col"><button type="button" data-l="save" class="go">☁ Сохранить для всех и выйти</button><button type="button" data-l="leave">Выйти, оставить черновик</button><button type="button" data-l="stay">Остаться</button></div>`,d=>{
+        dialog(`<h2>Вийти з редактора?</h2><p>Інші гравці ще не бачать змін. Чернетка залишиться на цьому пристрої. Ти зможеш повернутися до неї.</p>
+<div class="col"><button type="button" data-l="save" class="go">☁ Зберегти для всіх і вийти</button><button type="button" data-l="leave">Вийти й залишити чернетку</button><button type="button" data-l="stay">Залишитися</button></div>`,d=>{
             d.onclick=e=>{const l=e.target.closest('[data-l]')?.dataset.l;if(!l)return;d.close();if(l==='save')save(close);if(l==='leave')close();};
         });
     }
