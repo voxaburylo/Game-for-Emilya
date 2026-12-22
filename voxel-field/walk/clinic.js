@@ -428,7 +428,7 @@ function createClinic(services,{city,earth,message,react,player,move}){
         visits.update(dt,p);
         W.tick(dt);
         if(visits.active)return;
-        const inWild=Math.hypot(p.x+4,p.z-36)>45&&!inTown(p.x,p.z)&&
+        const inWild=Math.hypot(p.x+4,p.z-36)>45&&!inTown(p.x,p.z)&&!globalThis.walkAutos?.active&&!globalThis.walkTractor?.driving&&!globalThis.walkRide?.riding&&
             !(typeof raceTrackClear==='function'&&raceTrackClear(p.x,p.z,6));   // на автодроме о корень не споткнёшься
         const onFoot=walking(dt,p);
         if(!inWild)forestTime=0;else if(onFoot)forestTime+=dt;
