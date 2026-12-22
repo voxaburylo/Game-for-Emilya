@@ -17,6 +17,8 @@ window.captureView = ([x, z, heading, tilt, zoom, detail]) => {
         wilderness.update(x, z);
         grassBlades.update(x, z);
     }
+    // Парки, рынок и площадки (city-parts.js) строятся по одному: построить все соседние.
+    for (let i = 0; i < 12; ++i) city.parts?.update(.7, resident.position);
     const gl = renderer.getContext(), mesh = grassBlades.mesh;
     const attributes = [mesh.instanceMatrix, mesh.instanceColor, mesh.geometry.getAttribute('grassReach')];
     const grass = {uploads: 0, bytes: 0, hash: 2166136261};

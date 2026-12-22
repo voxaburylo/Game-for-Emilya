@@ -163,3 +163,4 @@ const ResidentChoice=(()=>{
     }
     return {choose,restore,names,portrait:lookPortrait,get card(){const c=cards.find(x=>x.id===card)||cards[0];return {name:c.name,portrait:String(cardPortrait(c))};},remembered,forget,set selected(id){if(cast.some(([k])=>k===id))selected=id;},get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
 })();
+globalThis.ResidentChoice=ResidentChoice;   // окна пекарни, кафе и кондитерской берут героя отсюда

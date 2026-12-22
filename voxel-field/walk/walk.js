@@ -1753,6 +1753,7 @@ ${bedLight('terrainPoint.y')}
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
     globalThis.ModelView?.attach(renderer,person);
+    globalThis.BizCrew?.meet(person);
     const resident=person.body;
     let snowUp=0;
     const poseShade=mobile?mobilePoseShade(THREE,person,sun):null;
@@ -2759,6 +2760,10 @@ ${bedLight('terrainPoint.y')}
                     propertyMenu.open(city.homes.active.key);return;
                 }
                 const home=apartment||furniture.hitTest(ray,limit+.05);
+                const place=city.parts?.pick(ray,Math.min(home?.distance??Infinity,limit));
+                if(place&&!cottage.pickWallRecord(ray,place.distance)){
+                    acts.cancel();target=null;motionState.stop();place.tap?.();look=null;return;
+                }
                 const venue=city.pickVenue(ray,home?.distance??limit);
                 const surface=venue||home;
                 const wall=cottage.pickWallRecord(ray,surface?.distance??limit);
@@ -2971,6 +2976,11 @@ ${bedLight('terrainPoint.y')}
     }
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
+    // Парки, рынок и новые улицы (city-parts.js) строятся, когда житель подходит: им нужны люди, часы и погода.
+    city.parts?.provide({scene,camera,guide,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
+        prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
+        pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
+        time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
     // Уличные работники общего мозга TownBrain (town-brain.js, town-streets.js): дворник, садовница, почтальон…
     const crowd=typeof createTownCrowd==='function'?createTownCrowd(THREE,{scene,player:resident,collision,mobile,shadow:peopleShadow,city,
         surface:(x,z)=>globalThis.fishingPiers?.deckAt(x,z)??city.floorAt(x,z)??city.surface(x,z),
