@@ -2328,6 +2328,11 @@ ${bedLight('terrainPoint.y')}
             const seen=quests?.state?.insides||[],kinds=Object.keys(questPlaces);
             return at(nearestTo(kinds.filter(k=>!seen.includes(questPlaces[k])).map(door).filter(Boolean)),'market');
         }
+        case 'inside:🎒':case 'lessons':case 'lessonFive':case 'subjects':return at(door('school'),'school');
+        // К старту с прокатными машинами; дрифт — к своей площадке.
+        case 'raceRuns':case 'raceVs':case 'racePodium':case 'raceWins':return typeof raceTracks==='undefined'?null:at(raceTracks.ring.line[0],'flag');
+        case 'raceKind:drift':return typeof raceTracks==='undefined'?null:at(raceTracks.drift,'flag');
+        case 'petLove':case 'petDays':{const list=JSON.parse(localStorage.getItem('riverside.walk.pets.v1')||'null')?.pets;return at(nearestTo(list),'paw');}
         case 'letters':return at(nearestTo(city.boards),'mail');
         case 'homeLots':return at(signs('home'),'garden');
         case 'bizLots':return at(signs('biz'),'market');
@@ -2392,6 +2397,15 @@ ${bedLight('terrainPoint.y')}
         pickupRoute,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.walkMushrooms=mushrooms;   // для проверки
+    // Зимний праздник у дома: снеговик, ёлка, лунка на реке (winter-fest.js).
+    const winterFest=frozen&&typeof createWinterFest==='function'?createWinterFest(THREE,scene,{ground:terrainSurface,riverbed:ground,riverLevel,limit:field.limit,
+        clear:(x,z)=>!earth.dirtRoad?.(x,z)&&!earth.foundationAt?.(x,z)&&!earth.bedAt?.(Math.round(x),Math.round(z)),
+        own:(x,z)=>globalThis.landFurnitureOk?.(Math.round(x),Math.round(z))??true,
+        collision,home:()=>homestead.spawn(),spruce:templates.get('forest_spruce'),earth,acts,guide,camera,react:(...a)=>person.react(...a),hero:()=>resident.position}):null;
+    globalThis.walkSpruce=templates.get('forest_spruce');   // ёлка для фотостудии значков
+    globalThis.winterFest=winterFest;
+    const cityTree=typeof createCityTree==='function'?createCityTree(THREE,scene,{spot:{x:69.6,z:-2.9},height:floor,camera,
+        spruce:templates.get('forest_spruce'),collision,hero:()=>resident.position,react:(...a)=>person.react(...a)}):null;
     const input=bindWalkStick(()=>{
         if(look)look.cameraOnly=true;
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
@@ -2921,6 +2935,13 @@ ${bedLight('terrainPoint.y')}
     const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,models:creatureModels,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
     globalThis.walkBirds=birds;   // для проверки
+    // Альбом находок (album.js): зверь или птица рядом с жителем — картинка стала цветной.
+    globalThis.findAlbum=typeof startAlbum==='function'?startAlbum({earth,quests,near(){
+        const p=resident.position,seen=[],at=(o,x,z,r)=>{if(Math.hypot(x-p.x,z-p.z)<r)seen.push(o);};
+        for(const a of wildlife.animals)at(a.type,a.x,a.z,9);
+        for(const b of birds?.birds||[])at(b.kind,b.x,b.z,9);
+        return seen;
+    }}):null;
     const butterflies=createButterflies(THREE,scene,{ground,riverLevel,earth,mobile,models:creatureModels});
     globalThis.walkButterflies=butterflies;
     const wetSteps=roadFootfalls(cityPlan,city.roadSplash);
@@ -3388,6 +3409,8 @@ ${bedLight('terrainPoint.y')}
             ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.50;
         }
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
+        const freeHands=!garden.building&&!garden.enabled&&!tractor.driving&&!autos.active&&!ride.riding&&!acts.acting;
+        winterFest?.update(dt,freeHands);cityTree?.update(dt,freeHands);
         animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         animalFrame++;
         // На технике и над водой герой недоступен, даже если дно под ним глубокое.

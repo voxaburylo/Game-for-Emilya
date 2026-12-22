@@ -17,7 +17,7 @@ function game({saved={},winter=false,xp=0,sold=0,gifts=true}={}){
         addEventListener:(k,f)=>(on[k]??=[]).push(f),fetch:()=>new Promise(()=>{}),setInterval(){},setTimeout(){},walkNotice(){},
         WorldWeather:{winter},BizLadder:{sold,can:()=>ctx.BizLadder.sold>=20,need:()=>20},
         Date:class extends Date{constructor(...a){super(...(a.length?a:[clock]));}static now(){return clock;}}};
-    ctx.globalThis=ctx;if(gifts)ctx.WalkGifts={add:id=>given.push(id)};
+    ctx.globalThis=ctx;if(gifts)ctx.WalkGifts={add:id=>given.push(id),list:()=>[...given],picture:id=>id};
     vm.createContext(ctx);vm.runInContext(read('quests.js')+';globalThis.make=createQuests;',ctx);
     const q=ctx.make(earth);
     return {q,ctx,family,earth,given,store,fire:(k,detail)=>on[k].forEach(f=>f({detail})),run(n=1){for(let i=0;i<n;i++){clock+=3000;q.tick();}}};

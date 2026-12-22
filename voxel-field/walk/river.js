@@ -253,7 +253,9 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     }
     function tap(x,z,now){
         if(globalThis.WorldWeather?.winter){
-            show('❄️ Река замёрзла. Рыбалка вернётся весной.');
+            // Зимой рыбу ловят в лунке: стрелки ведут к ней (winter-fest.js).
+            globalThis.winterFest?.guide('iceFish');
+            show('❄️ Река замёрзла. Рыбачить можно в лунке.');
             clearTimeout(iceNotice);iceNotice=setTimeout(()=>show(''),2600);
             return;
         }

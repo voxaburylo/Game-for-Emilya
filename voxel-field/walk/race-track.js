@@ -1026,6 +1026,10 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function settle(places){
         if(!race||race.settled)return;
         raceAward(race,places,earth);
+        const me=places.find(o=>o.me);
+        // Для заданий (quests.js): доехал до финиша; пустой дрифт без очков не считается.
+        if(me&&Number.isFinite(me.ms)&&(!race.t.time||me.score>0))dispatchEvent(new CustomEvent('race-done',{detail:{kind:race.t.time?'drift':race.t.kind,place:me.place,
+            rivals:places.filter(o=>!o.me&&Number.isFinite(o.ms)).length}}));
         for(const [i,n] of [523,659,784,1047].entries())
             globalThis.GameAudio?.burst(n,n,.42,.068,{delay:i*.105,type:'triangle',attack:.013});
         race.phase='done';autos.interrupt?.();hold=true;hud.hidden=true;lights(0);fleet(null,0);
