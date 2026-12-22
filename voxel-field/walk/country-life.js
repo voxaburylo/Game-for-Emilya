@@ -545,7 +545,7 @@ function createCountryLife(THREE,{scene,camera,collision,player,mobile,shadow,gr
         h.gifts.forEach(([art,n],i)=>{for(let k=0;k<n;k++)gift(art,x+(k-(n-1)/2)*30+i*14,y,i*350+k*180);});
         if(h.extra)gift(h.extra==='carrot'?'food':h.extra,x+40,y,500);
         globalThis.KidHints?.speak?.(h.say);
-        globalThis.Skills?.addXp?.(c.role.id==='stepan'?'craft':c.role.art==='fish'?'fishing':'garden',3);
+        globalThis.Skills?.addXp?.(c.role.id==='stepan'?'build':c.role.art==='fish'?'fishing':'garden',3);
         pin.hidden=true;
     };
 

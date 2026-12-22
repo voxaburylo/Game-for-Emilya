@@ -8,12 +8,16 @@ const steps=globalThis.GameBalance.ladder.steps;
 
 function memory(init=null){let d=init;return {load:()=>d,save:v=>{d=JSON.parse(JSON.stringify(v));},get data(){return d;}};}
 
-test('каждая ступенька окупается не дольше 3 дней, доход растёт', ()=>{
+test('лавки окупаются за 3 дня, дела в городе — за 8–10, доход внутри каждой части растёт', ()=>{
     let day=0;
     for(const s of steps.slice(1)){
+        // Лавка продаёт то, что ребёнок вырастил сам; дело в городе приносит монеты без него,
+        // поэтому с 22.12 платит меньше. Сравниваем части по отдельности.
+        const town=['city','grow','company'].includes(s.id);
+        if(s.id==='city')day=0;
         assert.ok(s.day>day,s.id+' приносит больше предыдущей');day=s.day;
         const days=s.price/s.day;
-        assert.ok(days>=.3&&days<=3,s.id+' окупается за '+days.toFixed(1)+' дня');
+        assert.ok(days>=(town?7:.3)&&days<=(town?10:3),s.id+' окупается за '+days.toFixed(1)+' дня');
     }
     // Самая большая компания приносит за день не больше часа обычной игры (20–40 ₵/мин).
     assert.ok(steps.at(-1).day<=40*60);
