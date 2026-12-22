@@ -1,4 +1,5 @@
 """Снимки для окна гаража. Из корня репо: python3 voxel-field/tools/garage-thumbs.py voxel-field/walk/garage-thumbs [модели...]
+Для нових деталей додайте --style після шляху.
 Снимает каждую модель машины, что есть в городе (новая машина попадёт сама), и технику: farm-tractor, farm-jcb, farm-tipper.
 Список снимков каждой модели пишется в garage-thumbs/index.json — по нему тест tests/garage-thumbs.test.js
 проверяет, что у каждой машины есть все картинки окна гаража."""
@@ -53,14 +54,76 @@ FARM="""(k)=>{const tr=g.tractor;let mesh=tr.objects[k];
   if(!mesh)return null;
   return {farm:k,key:'farm-'+k,model:'farm-'+k,mesh,impact:0,x:mesh.position.x,z:mesh.position.z,rot:0,hd:2,hw:1,v:0};}"""
 
+# --style loads the actual car GLBs in isolation, without starting the world.
+# It can update only the workshop section of an existing thumbnail index.
+def styles(p,ev):
+    scripts='three.min gltf-loader vendor/ktx2-loader.min vendor/decal-geometry car-physics street-cars net-cars garage race-garage'
+    scripts+=' car-style'
+    html='<meta charset=utf-8><script>var furnitureKinds={wallBack:[],tabletop:[],ceiling:[]},furnitureSpecial={};</script>'+''.join('<script src="'+s+'.js"></script>' for s in scripts.split())
+    p.route('**/studio.html',lambda r:r.fulfill(body=html,content_type='text/html'))
+    p.goto(origin+'/walk/studio.html')
+    ev("""async()=>{
+        const scene=new THREE.Scene(),renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+        renderer.setSize(640,448);renderer.setPixelRatio(2);renderer.shadowMap.enabled=true;renderer.shadowMap.autoUpdate=false;
+        const earth={walls:new Map(),family:{cars:{},coins:2000},pay(n){this.family.coins-=n;return true},save(){}};
+        const cars=[];
+        window.g={renderer,scene,earth,city:{cars}};
+        window.carGarage=createCarGarage(THREE,{scene,earth,furniture:{items:[]},ground:()=>0});
+        for(const model of netCarModels){
+            const {scene:mesh}=await new THREE.GLTFLoader().loadAsync('city/cars/'+model+'.glb');
+            const [hw,hd]=netCarSize[model],c={mesh,model,hw,hd,key:model,x:0,z:0,rot:0,v:0};
+            scene.add(mesh);cars.push(c);earth.family.cars[model]={hp:100};carGarage.dress(c);
+        }
+        await Promise.all(cars.flatMap(c=>c.look.body.map(u=>u.mask?.image?.decode?.())));
+        await new Promise(ok=>requestAnimationFrame(ok));
+    }""")
+    p.add_script_tag(path='voxel-field/tools/garage-thumbs-studio.js')
+    views={'spoke':'rim','airfoil':'tail','nose':'nose','valance':'exhaust','hood':'hood',
+           'pipes':'exhaust','lens':'nose','tint':'glass','mats':'mats','covers':'covers','decal':'flank'}
+    shots=ev("""()=>[
+        ...Object.entries(CarStyle.labels).flatMap(([key,items])=>items.map((_,i)=>[key,i+1,{[key]:i+1}])),
+        ...CarStyle.packs.map((r,i)=>['pack',i+1,r])
+    ]""")
+    index_path=out/'index.json'
+    index=json.loads(index_path.read_text()) if index_path.exists() else {}
+    for model in ev('g.city.cars.map(c=>c.model)'):
+        if only and model not in only:continue
+        folder=out/model
+        folder.mkdir(exist_ok=True)
+        ids=[]
+        for key,i,parts in shots:
+            sid=f'{key}-{i}'
+            if key in ('finish','second','decal'):parts['paint']=0x2c5fb5
+            if key=='spoke':parts['rim']=0xd4a636
+            data=ev("""([m,parts,view])=>{
+                const c=g.city.cars.find(c=>c.model===m);
+                g.earth.family.cars[m]={hp:100,...parts};
+                carGarage.dress(c);
+                const image=studio.shot(c,view);
+                if(g.renderer.getContext().getError())throw Error(m+' '+view);
+                return image;
+            }""",[model,parts,views.get(key,'front34')])
+            (folder/(sid+'.webp')).write_bytes(base64.b64decode(data.split(',')[1]))
+            ids.append(sid)
+        index[model]=list(dict.fromkeys(index.get(model,[])+ids))
+        print(model,len(ids),flush=True)
+    if errors:raise RuntimeError(errors[:3])
+    index_path.write_text(json.dumps(dict(sorted(index.items())),ensure_ascii=False,indent=1)+'\n')
+
 with sync_playwright() as pw:
-    b=pw.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+    b=pw.chromium.launch(executable_path=shutil.which('google-chrome') or shutil.which('chromium'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     ctx=b.new_context(viewport={'width':1280,'height':800},device_scale_factor=1,service_workers='block')
     ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') and '/api/' not in r.request.url else r.abort())
     ctx.route('**/walk/walk.js*',inspect)
     ctx.route_web_socket('**/*',lambda ws:ws.close())
     p=ctx.new_page();ev=p.evaluate;p.set_default_timeout(180000)
     p.on('pageerror',lambda e:errors.append(str(e.stack)[:400]))
+    p.on('console',lambda msg:errors.append(msg.text[:600]) if msg.type=='error' else None)
+    if '--style' in only:
+        only.remove('--style')
+        styles(p,ev)
+        b.close()
+        sys.exit(0)
     p.add_init_script("""{localStorage.setItem('riverside.nick','Thumb QA');localStorage.setItem('riverside.resident','resident');
       localStorage.setItem('riverside.hero.chosen','1');localStorage.setItem('riverside.walk.homeplot.v1','{"mine":["home-2-0"],"home":"home-2-0"}');
       localStorage.setItem('riverside.graphics.v1','high');}""")
@@ -100,7 +163,7 @@ with sync_playwright() as pw:
             }""",[key,rec,kind,opt])
             if not data:print('no car',model);break
             (d/(sid+'.webp')).write_bytes(base64.b64decode(data.split(',',1)[1]))
-        index[model]=[sid for sid,*_ in shots()]
+        index[model]=list(dict.fromkeys([sid for sid,*_ in shots()]+index.get(model,[])))
         ev("([key])=>{const c=g.city.cars.find(o=>o.key===key);g.earth.family.cars={[key]:{x:c.x,z:c.z,rot:c.rot,hp:100}};carGarage.dress(c);}",[key])
         print(model,'done',flush=True)
     for k in farmKits:

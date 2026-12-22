@@ -16,7 +16,7 @@ function game({store:start={},gifts=true}={}){
         addEventListener:(k,f)=>(on[k]??=[]).push(f),fetch:()=>new Promise(()=>{}),setInterval(){},setTimeout(){},walkNotice(){},
         Date:class extends Date{constructor(...a){super(...(a.length?a:[clock]));}static now(){return clock;}}};
     ctx.globalThis=ctx;
-    const allow=()=>{ctx.WalkGifts={add:id=>given.push(id)};};
+    const allow=()=>{ctx.WalkGifts={add:id=>given.push(id),list:()=>given,picture:id=>id};};
     if(gifts)allow();
     vm.createContext(ctx);vm.runInContext(read('quests.js')+';globalThis.make=createQuests;globalThis.chains=questChains;',ctx);
     const q=ctx.make(earth);

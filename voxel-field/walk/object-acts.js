@@ -8,20 +8,20 @@
 // Анимации: person.play(mood). Если у жителя нет такого клипа, берём запасной.
 
 const objectActGroups={
-    sofa:['Sofa_01','sofa_02','sofa_03','painted_wooden_sofa'],
+    sofa:['chinese_sofa','Sofa_01','sofa_02','sofa_03','painted_wooden_sofa'],
     daybed:['vintage_day_bed'],
-    armchair:['ArmChair_01','GreenChair_01','mid_century_lounge_chair','modern_arm_chair_01'],
+    armchair:['chinese_armchair','ArmChair_01','GreenChair_01','mid_century_lounge_chair','modern_arm_chair_01'],
     pouf:['Ottoman_01'],
-    chair:['dining_chair_02','WoodenChair_01','bar_chair_round_01','gallinera_chair'],
+    chair:['folding_wooden_stool','SchoolChair_01','plastic_monobloc_chair_01','dining_chair_02','WoodenChair_01','bar_chair_round_01','gallinera_chair'],
     bed:['GothicBed_01','old_bed_frame'],
-    table:['round_wooden_table_01','round_wooden_table_02','WoodenTable_02','gallinera_table'],
+    table:['painted_wooden_table','WoodenTable_03','SchoolDesk_01','small_wooden_table_01','round_wooden_table_01','round_wooden_table_02','WoodenTable_02','gallinera_table'],
     tv:['Television_01'],
-    shelf:['wooden_bookshelf_worn','wooden_display_shelves_01'],
+    shelf:['Shelf_01','wooden_bookshelf_worn','wooden_display_shelves_01'],
     stove:['electric_stove'],
     microwave:['vintage_microwave'],
     heater:['scandinavian_masonry_heater'],
     mirror:['ornate_mirror_01'],
-    wardrobe:['painted_wooden_cabinet','GothicCabinet_01','modern_wooden_cabinet','chinese_cabinet'],
+    wardrobe:['painted_wooden_cabinet_02','vintage_cabinet_01','painted_wooden_cabinet','GothicCabinet_01','modern_wooden_cabinet','chinese_cabinet'],
     clock:['wall_clock','vintage_grandfather_clock_01'],
     fridge:['fridge_retro'],
     sink:['kitchen_sink','bath_basin'],
@@ -660,6 +660,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const bed=groupOf(item.id)==='bed',f=front(item),s=side(item);
         const vector=d=>new THREE.Vector3(d.x,0,d.z);
         const foot=vector(bed?f:s),across=vector(bed?s:f);
+        if(item.id==='vintage_day_bed')foot.negate();   // подушка з іншого боку: голова на ній, а не ноги
         const width=bed?localWidth(item):localDepth(item);
         const length=bed?localDepth(item):localWidth(item);
         const centre=new THREE.Vector3(item.x,0,item.z);
@@ -747,6 +748,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const add=(label,icon,fn,immediate=false)=>out.push({label,icon,fn:immediate?fn:()=>schedule(label,fn,item)});
         if(g==='sofa'||g==='daybed'||g==='armchair'||g==='pouf'||g==='chair'){
             add('Сесть','🪑',()=>go('sit',item,{spot:seatSpot(item),approach:standIn(item),seconds:0}));
+            if(g==='daybed')add('Поспати','🛏',()=>restOn(item,'sleep',30));
             if(g==='sofa'||g==='daybed')add('Вздремнуть','😴',()=>restOn(item,'nap',20));
             const tv=nearestOf('tv',item,7);
             if(tv&&g!=='chair')add('Смотреть телевизор','📺',()=>watch(tv,item));
@@ -1318,7 +1320,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // кровать — житель спит, стул — сидит, плита — готовит в кастрюле. Если снимка нет — снимок самой вещи.
     // Подпись мелкая. Готовое радиальное меню искали (wheelnav, radialMenu, tasty.js): тянут свою графику
     // или React, а раскладка по кругу — пара строк, поэтому круг считается здесь.
-    const actShots={'Поспать':'sleep','Вздремнуть':'nap','Сесть':'sit','Сесть рядом':'sit','Просто сесть':'sit','Сесть на край':'sit-edge',
+    const actShots={'Поспати':'sleep','Поспать':'sleep','Вздремнуть':'nap','Сесть':'sit','Сесть рядом':'sit','Просто сесть':'sit','Сесть на край':'sit-edge',
         'Смотреть телевизор':'tv','Почитать книгу':'read','Поесть':'eat','Поесть здесь':'eat','Выбрать рецепт':'cook','Перекусить':'fridge',
         'Заглянуть внутрь':'fridge','Сходить в туалет':'toilet','Принять ванну':'bath','Помыть руки':'wash','Попить воды':'drink',
         'Принять душ':'shower','Поиграть':'game','Поработать':'work','Поиграть с игрушками':'toys','Погреться у печи':'warm',

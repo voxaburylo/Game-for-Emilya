@@ -117,7 +117,7 @@ function createTownLife(THREE,{scene,city,collision,player,playerHeight,mobile,s
         pos.needsUpdate=true;
     }
     function load(i){
-        const r=town[i],look=PersonLook.presets[r.look],slot=company[i]={};
+        const r=town[i],look=PersonLook.citizen(PersonLook.presets[r.look],'town-'+r.i,r.i===6),slot=company[i]={};
         loading=true;
         loadForestActor('resident',r.i===6?1.4:PersonLook.BASES[look.base],look.base,look).then(actor=>{
             const body=actor.body;

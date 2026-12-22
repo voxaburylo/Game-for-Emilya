@@ -66,7 +66,35 @@
     const coinsNow=()=>globalThis.walkEarth?.family?.coins;
     const sorted=list=>typeof menuOrder==='function'?menuOrder(list,it=>globalThis.furnitureShop?.priceOf?.(it.id),coinsNow()):list;
     const picGroup=(name,list)=>{const l=furnItems(list);return l.length?[{group:name,img:l[0].img},...l]:[];};
+    let chosenRoom=null;
+    function roomCards(){
+        const shop=globalThis.furnitureShop;
+        if(!shop?.roomSets)return [];
+        const photo=set=>I+'sets/'+set.id+'.webp';
+        const select=set=>{
+            chosenRoom=set;
+            scrollMemo.delete('furn:sets');
+            renderItems(set?1:-1);
+            itemsEl.scrollLeft=0;
+        };
+        if(!chosenRoom)return shop.roomSets.filter(set=>set.parts.every(([id])=>shop.catalog.some(c=>c.id===id))).map(set=>({
+            id:'set:'+set.id,label:set.name,img:photo(set),price:'₵ '+shop.setPrice(set),step:'−10%',run:()=>select(set)
+        }));
+        const set=chosenRoom;
+        function offer(id,label,img,price){
+            return {id:'offer:'+(id||set.id),label,img,price:'₵ '+price,run(){
+                const active=()=>shown&&tab==='furn'&&cat.furn==='sets'&&chosenRoom===set;
+                const run=()=>shop.buySet(set.id,id,active);
+                confirmItem({label,image:img,action:'Купити · ₵ '+price,
+                    detail:id?'Знайдемо вільне місце':set.parts.length+' 🪑 · −10%',run});
+            }};
+        }
+        return [{id:'back:sets',label:'Усі набори',img:I+'rooms/room.webp',step:'←',run:()=>select(null)},
+            offer(null,'Разом −10%',photo(set),shop.setPrice(set)),
+            ...set.parts.map(([id])=>offer(id,shop.catalog.find(c=>c.id===id).name,I+'furniture/'+id+'.webp',shop.priceOf(id)))];
+    }
     const FURN=[
+        {k:'sets',name:'Набори',img:I+'sets/kids.webp',items:roomCards},
         {k:'living',name:'Гостиная',img:I+'interiors/living.webp',items:()=>byType(inRoom('Гостиная')())},
         {k:'bedroom',name:'Спальня',img:I+'interiors/bedroom.webp',items:()=>byType(inRoom('Спальня')())},
         {k:'kitchen',name:'Кухня',img:I+'interiors/kitchen.webp',items:()=>byType(inRoom('Кухня')())},
@@ -165,7 +193,7 @@
     const seg=panel.querySelector('.bm-seg'),catsEl=panel.querySelector('.bm-cats'),itemsEl=panel.querySelector('.bm-items');
 
     let tab='build',shown=false,openTimer=0;
-    const cat={build:'room',furn:'living'};
+    const cat={build:'room',furn:'sets'};
     const scrollMemo=new Map();
     function paintTabs(){
         for(const b of seg.querySelectorAll('[data-tab]'))b.setAttribute('aria-selected',String(b.dataset.tab===tab));
@@ -184,6 +212,7 @@
     function renderItems(dir=0){
         const c=TABS[tab].find(x=>x.k===cat[tab])||TABS[tab][0];cat[tab]=c.k;
         globalThis.buildRoofView?.(tab==='build'&&c.k==='roof');
+        panel.classList.toggle('bm-sets',tab==='furn'&&c.k==='sets');
         const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group&&!i.arrow);
         const coins=globalThis.walkEarth?.family?.coins;
         itemsEl.innerHTML=list.length?list.map((it,i)=>it.arrow?`<i class="bm-arrow" aria-hidden="true">${ICON.arrow}</i>`:it.group?(it.img?`<b class="bm-group bm-group-pic"><img alt="" src="${it.img}"><span>${it.group}</span></b>`:`<b class="bm-group">${it.group}</b>`):
@@ -288,6 +317,7 @@
         if(t==='build'&&!furnShelfOpen()&&!buildCatalogOpen())openBuild();
     }
     function setCat(k){
+        chosenRoom=null;
         const list=TABS[tab],from=list.findIndex(c=>c.k===cat[tab]),to=list.findIndex(c=>c.k===k);
         if(to<0)return;cat[tab]=k;
         for(const b of catsEl.querySelectorAll('[data-cat]'))b.setAttribute('aria-selected',String(b.dataset.cat===k));
@@ -510,6 +540,8 @@ body.bm-open #hint{display:none!important}
 #bm[data-tab=furn] .bm-card{font-size:12px;line-height:1.15;padding:4px;gap:2px;width:101px}
 #bm[data-tab=furn] .bm-card .bm-pic{width:100%;height:calc(100% - 50px)}
 #bm[data-tab=furn] .bm-card img{object-fit:contain;background:#f7f4ee}
+#bm.bm-sets[data-tab=furn] .bm-card{width:132px;min-width:112px}
+#bm.bm-sets[data-tab=furn] .bm-card img{border-radius:10px}
 #bm[data-tab=furn] .bm-card small{margin-top:auto;font-size:13px}
 #bm[data-tab=furn] .bm-group:not(.bm-group-pic){display:none}
 #bm[data-tab=furn] .bm-cats button{min-width:76px}

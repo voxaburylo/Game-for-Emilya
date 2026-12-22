@@ -18,7 +18,7 @@ import threading, functools, sys, shutil, base64, json, os
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild']
+GROUPS = ['furniture', 'sets', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild', 'album']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -56,6 +56,10 @@ async (group)=>{
   const cover=(id,kind)=>{const m=new T.MeshLambertMaterial({map:decorTexture(T,id,kind),...decorSurface(T,id,kind),vertexColors:true});
       if(kind==='wall'&&lift[id])m.color.multiplyScalar(lift[id]);return m;};
   const L=[];
+  if(group==='sets')for(const set of furnitureShop.roomSets){
+      const items=set.parts.map(([id,x,z,q=0,y=0])=>({id,x,z,r:q*Math.PI/2,y}));
+      L.push({id:set.id,name:set.name,make:()=>iconScenes.interior(items,set)});
+  }
   if(group==='furniture')for(const it of furnitureShop.catalog)
       L.push({id:it.id,name:it.name,old:it.thumb||'walk/furniture/thumbs/'+it.id+'.jpg',make:async()=>furnitureShop.preview(it.id)});
   if(group==='foundations')for(const [id,f] of Object.entries(foundationMaterials))
@@ -167,6 +171,23 @@ async (group)=>{
       for(const k of ['porcini','amanita'])L.push({id:k,name:mushroomKinds[k].name,old:'walk/models/harvest-'+(k==='amanita'?'porcini':k)+'.png',make:async()=>shroom(k)});
       L.push({id:'amanita-no',name:'Мухомор не трогать',old:null,cross:1,make:async()=>shroom('amanita')});
   }
+  // Альбом находок (album.js): звери и птицы — те же модели, что ходят по лесу и двору.
+  if(group==='album'){
+      // Нарядная ёлка зимнего праздника (winter-fest.js).
+      L.push({id:'fir-tree',name:'Ёлка',old:null,make:async()=>{const t=createFestTree(T,walkSpruce,{more:1.2});for(let s=1;s<=5;s++)t.part(s);
+          const box=new T.Group();box.add(t.group);t.group.children[0].position.y=-3*.6;t.group.traverse(o=>{if(o.isPoints)o.visible=false;});box.userData.view='low';return box;}});
+      const names={horse:'Лошадь',deer:'Косуля',stag:'Олень',fox:'Лиса',husky:'Хаски',wolf:'Волк',bear:'Медведь'};
+      for(const id of Object.keys(names))L.push({id,name:names[id],old:null,make:async()=>{
+          const a=walkWildlife.animals.find(a=>a.type===id),a0=Date.now();
+          while(!a.actor&&Date.now()-a0<60000){g.step(1/30);await new Promise(r=>setTimeout(r,200));}
+          if(!a.actor)return null;
+          a.actor.play('idle',24,.02);const o=a.actor.body;o.traverse(n=>{if(n.name.startsWith('tack_'))n.visible=false;});o.userData.view='beast';o.userData.turn=Math.PI-.55;return o;}});
+      const birds={sparrow:'Воробей',pigeon:'Голубь',crow:'Ворона',starling:'Скворец',duck:'Утка',drake:'Селезень'};
+      for(const id of Object.keys(birds))L.push({id,name:birds[id],old:null,make:async()=>{
+          const geo=makeBirdGeometry(id,false),n=geo.attributes.position.count;
+          geo.setAttribute('pose',new T.BufferAttribute(new Float32Array(n*4),4));
+          const G=new T.Group();G.add(new T.Mesh(geo,makeBirdMaterial(id,geo)));G.userData.view='bird';G.userData.turn=-.35;return G;}});
+  }
   // B1: виды комнат — маленькие домики из настоящих фундамента, стен, пола и досок игры.
   const Z=iconScenes;
   if(group==='rooms')for(const [id,make,cross] of [['roomFoundation',()=>Z.foundation()],['room',()=>Z.room()],['blueprint',()=>Z.blueprint()],
@@ -232,7 +253,11 @@ with sync_playwright() as pw:
     for group in only:
         n = ev(f'async()=>{{window.__L=await ({SUBJECTS})({json.dumps(group)});return __L.length}}')
         d = OUT / group; d.mkdir(parents=True, exist_ok=True)
-        index[group] = {}
+        if group == 'furniture' and '--missing' in args:
+            index.setdefault(group, {})
+            n = ev('()=>{const have='+json.dumps(list(index.get(group,{})))+'; __L=__L.filter(x=>!have.includes(x.id));return __L.length}')
+        else:
+            index[group] = {}
         for i in range(n):
             data = ev("""async(i)=>{
                 const s=__L[i];let o;

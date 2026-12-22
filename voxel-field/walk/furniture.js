@@ -16,6 +16,28 @@ const curtainColors={curtain_linen:[0xe9e1d0,.95,1],curtain_blue:[0x55708f,.9,1]
     curtain_red:[0x8c2f2f,.8,1],curtain_sheer:[0xf8f6f0,.9,.55]};
 const stepMaterials={steps_stone:0x9c968c,steps_wood:'oak',steps_brick:0x95503a};
 const parkingIds=['parking_pad'],stairIds=['stair_wood','stair_white','stair_open'],railingIds=['railing_wood','railing_metal','railing_white'];
+// Metres from room centre, quarter turns. The photo studio and placement share one layout.
+const roomSets=[
+    {id:'kids',name:'Дитяча',w:4.5,d:3.75,wall:'blue_plaster_wall',parts:[
+        ['vintage_day_bed',-1.5,.25,1],['Shelf_01',-1.25,-1.5],['SchoolDesk_01',.75,-1.25],
+        ['SchoolChair_01',.75,-.25,2],['toy_box',1.25,1.25]]},
+    {id:'kitchen',name:'Кухня',w:5,d:4,wall:'white_stucco',floor:'marble-4',parts:[
+        ['fridge_retro',-1.75,-1.25],['kitchen_sink',-.5,-1.25],['electric_stove',.75,-1.25],
+        ['painted_wooden_cabinet_02',1.75,-1.25],['painted_wooden_table',-.75,.75],['folding_wooden_stool',.75,.75,3]]},
+    {id:'bath',name:'Ванна',w:4.5,d:3.75,wall:'interior_tiles',floor:'marble-4',parts:[
+        ['bath_tub',.75,-1.25],['bath_basin',-1,-1.25],['bath_toilet',-1.5,.25,1],
+        ['bath_washer',-1.5,1.25,1],['wicker_basket_02',-.5,1.25],['potted_plant_02',1.75,.25]]},
+    {id:'living',name:'Вітальня',w:5,d:4,parts:[
+        ['chinese_sofa',.5,-1.25],['chinese_armchair',1.75,.75,3],['chinese_tea_table',.25,.25],
+        ['drawer_cabinet',-1.5,-1.25],['chinese_console_table',-2,.75,1]]},
+    {id:'study',name:'Кабінет',w:4.5,d:3.75,parts:[
+        ['vintage_cabinet_01',-1,-1.25],['WoodenTable_03',1,-1.25],['modern_arm_chair_01',1,0,2],
+        ['side_table_tall_01',-.25,.25],['desk_lamp_arm_01',1.25,-1.25,0,.764]]},
+    {id:'garden',name:'Тераса й сад',w:4,d:3.5,outdoor:true,parts:[
+        ['planter_box_03',-1.25,-1],['planter_box_01',.25,-1.25],['potted_plant_01',1.25,-1],
+        ['small_wooden_table_01',-.75,.5],['plastic_monobloc_chair_01',.5,.5,3]]}
+];
+
 const furnitureKinds={
     wallBack:['Sofa_01','sofa_02','sofa_03','painted_wooden_sofa','GothicBed_01','old_bed_frame','vintage_day_bed','ClassicNightstand_01',
         'painted_wooden_nightstand','GothicCommode_01','vintage_wooden_drawer_01','drawer_cabinet','ClassicConsole_01','electric_stove',
@@ -62,7 +84,7 @@ const furnitureTypes=[
 globalThis.wallOpenings=globalThis.wallOpenings||new Map();
 // Prices: a door 25 ₵, a window 20 ₵ (double ones more), furniture 15–150 ₵ by kind.
 const furniturePrices=Object.fromEntries(furnitureTypes.map(t=>[t.k,t.price]));
-const furnitureSpecial={scandinavian_masonry_heater:150,vintage_grandfather_clock_01:110,Chandelier_01:70,GothicBed_01:140,GothicCabinet_01:90};
+const furnitureSpecial={plastic_monobloc_chair_01:20,scandinavian_masonry_heater:150,vintage_grandfather_clock_01:110,Chandelier_01:70,GothicBed_01:140,GothicCabinet_01:90};
 
 // The casing stays in the wall. Each cloned instance owns its moving groups.
 // Only the parts built before the casing belong to the leaf.
@@ -432,7 +454,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
             sizes.set(id,size);wrap.userData.size=size;return wrap;
         })();
-        models.set(id,promise);return promise;
+        models.set(id,promise);
+        promise.catch(()=>{if(models.get(id)===promise)models.delete(id);});
+        return promise;
     }
     async function instance(id){const m=await load(id),c=m.clone(true);c.userData.size=m.userData.size;return c;}
 
@@ -789,8 +813,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // Записи лежат в той же истории, что и стройка (earth.js), поэтому кнопка одна.
     // Запись — пары [было, стало]; null — вещи нет (куплена или продана).
     function record(o){
-        const {id,x,y,z,rot,userRot,wall,mount,manual,flip,paid,sy,run,steep,px,pz}=o;
-        const keep={id,x,y,z,rot,userRot,wall:wall?[...wall]:null,mount,manual,flip,paid,sy,run,steep,px,pz};
+        const {id,x,y,z,rot,userRot,wall,mount,manual,flip,paid,gift,sy,run,steep,px,pz}=o;
+        const keep={id,x,y,z,rot,userRot,wall:wall?[...wall]:null,mount,manual,flip,paid,gift,sy,run,steep,px,pz};
         if(stepMaterials[id])for(const k of ['rise','treads','treadWidth','size','bottoms'])keep[k]=o[k];
         return keep;
     }
@@ -830,9 +854,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         for(const {item} of work)if(item)closeWall(item);
         for(const {to,item} of work){
             if(item&&to){Object.assign(item,to);pose(item);if(item.wall)openWall(item);}
-            else if(item){root.remove(item.obj);releaseSteps(item);placed=placed.filter(o=>o!==item);}
+            else if(item){root.remove(item.obj);releaseSteps(item);placed=placed.filter(o=>o!==item);if(item.gift)globalThis.WalkGifts?.add(item.id);}
             else if(to)instance(to.id).then(obj=>{
-                if(findRecord(to))return;
+                if(findRecord(to)||to.gift&&!globalThis.WalkGifts?.take(to.id))return;
                 const back={...to,obj,size:obj.userData.size};
                 if(stepMaterials[to.id])refitPorch(back);
                 pose(back);placed.push(back);root.add(obj);if(back.wall)openWall(back);save();
@@ -949,7 +973,7 @@ body.furn-drag canvas{cursor:grabbing}
         bar.hidden=false;nameEl.textContent=label;
         const id=(ghost||selected)?.id;
         btn('rotate').hidden=!!stepMaterials[id]||railingIds.includes(id);btn('place').hidden=mode!=='ghost';btn('copy').hidden=mode!=='selected';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
-        caption('place',ghost?.from?'Поставить':'Купить');
+        caption('place',ghost?.from||ghost?.gift?'Поставить':'Купить');
         caption('close',mode==='ghost'?'Отказаться':'Готово');
         // T3 №9: у купленной вещи «Готово» — зелёная галочка, а не красный крестик (красный = «отмена»)
         const done=mode!=='ghost';bar.classList?.toggle('pad-done',done);
@@ -1003,12 +1027,12 @@ body.furn-drag canvas{cursor:grabbing}
         followPad();
     }
     function followPad(){if(!padLoop&&!bar.hidden&&typeof requestAnimationFrame==='function')padLoop=requestAnimationFrame(placePad);}
-    async function begin(id,from=null,copy=null,riders=null){
+    async function begin(id,from=null,copy=null,riders=null,gift=false){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
-        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from,riders};
+        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from,riders,gift:from?from.gift:gift||undefined};
         if(copy)Object.assign(item,{rot:copy.rot,userRot:copy.rot,manual:copy.manual,flip:copy.flip});
-        const price=from?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
+        const price=from||gift?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
         if(short>0)message((earth.buildReason?earth.buildReason(price):'Не хватает ₵ '+short+'.')+' Заработай на огороде или рыбалке.');
         else if(stepMaterials[id])message('Коснись земли у края дома: ступеньки встанут к фундаменту.');
@@ -1024,6 +1048,134 @@ body.furn-drag canvas{cursor:grabbing}
             arrange(item,start.x,start.z);
         }else{const c=focusPoint(),k=kindOf(id),spot=k==='opening'||k==='wallHang'?openingSpot(item,c):roomSpot(item,c);arrange(item,spot?.x??c.x,spot?.z??c.z);}
         refreshGhost();reveal?.(item);
+    }
+    // A bundle has the same records, wallet and undo hook as individual purchases.
+    // Stage every model off-scene, including the desktop lamp, before charging once.
+    let buyingSet=false;
+    function setPrice(set){
+        return Math.round(set.parts.reduce((sum,[id])=>sum+priceOf(id),0)*.9);
+    }
+    function setLayout(set,items,whole){
+        const hero=focusPoint(),centres=[],doors=[];
+        for(const o of placed)if(o.id.startsWith('door'))doors.push(o);
+        for(const w of earth.walls.values())if(w.gate)doors.push(wallBounds(w));
+        const body={...hero,w:.36,d:.36,c:1,s:0};
+        const tabletop=kindOf(items[0].id)==='tabletop';
+        function add(x,z,yard=false){
+            const dist=Math.hypot(hero.x-x,hero.z-z);
+            if(dist<32)centres.push({x,z,dist,yard});
+        }
+        if(tabletop){
+            for(const o of placed)if(surface(o))add(o.x,o.z);
+        }else{
+            for(const cell of earth.landscape.values())
+                if(cell.type==='foundation'&&cell.floor)add(cell.x,cell.z);
+            if(set.outdoor){
+                for(let x=-5;x<=5;x++)for(let z=-5;z<=5;z++)add(Math.round(hero.x)+x,Math.round(hero.z)+z,true);
+            }
+        }
+        centres.sort((a,b)=>a.dist-b.dist);
+        function fits(o,yard){
+            if(hiddenByLevel(o)||!mineAt(o)||!clearsWalls(o))return false;
+            const f=footprint(o);
+            if(overlaps(f,body,0)||doors.some(d=>overlaps(f,{x:d.x,z:d.z,w:1.05,d:1.05,c:1,s:0},0)))return false;
+            const base=floorAt(o.x,o.z);
+            const w=Math.abs(f.c)*f.w+Math.abs(f.s)*f.d,d=Math.abs(f.s)*f.w+Math.abs(f.c)*f.d;
+            // Every occupied floor cell must be owned and supported on the same level.
+            for(let x=Math.round(o.x-w+.001);x<=Math.round(o.x+w-.001);x++)
+                for(let z=Math.round(o.z-d+.001);z<=Math.round(o.z+d-.001);z++){
+                    const slab=earth.foundationAt(x,z);
+                    if(!mineAt({x,z})||(yard?slab:!slab?.floor)||Math.abs(floorAt(x,z)-base)>(yard ? .09 : .01))return false;
+                    if(slab&&o.y+o.size.y>slab.deck+(slab.ceiling??wallHeight))return false;
+                }
+            return true;
+        }
+        // Стіна одразу за спинкою набору: техніка й шафи не стоять посеред великої кімнати.
+        function backed({x,z},rot){
+            const c=Math.cos(rot),s=Math.sin(rot),axis=Math.abs(c)>.5?'x':'z',deck=floorAt(x,z);
+            for(const wall of earth.walls.values()){
+                if(wall.axis!==axis||Math.abs(wall.deck-deck)>.1)continue;
+                const b=wallBounds(wall),dx=b.x-x,dz=b.z-z,gap=-(dx*s+dz*c)-set.d/2;
+                if(gap>-.3&&gap<.8&&Math.abs(dx*c-dz*s)<.6)return true;
+            }
+            return false;
+        }
+        function tryAt({x,z,yard},rot,sliding=false){
+            const c=Math.cos(rot),s=Math.sin(rot),deck=floorAt(x,z);
+            if(whole&&!sliding){
+                const room={x,z,w:set.w/2-.22,d:set.d/2-.22,c,s};
+                for(const wall of earth.walls.values()){
+                    if(Math.abs(wall.deck-deck)>.1)continue;
+                    const b=wallBounds(wall);
+                    if(overlaps(room,{x:b.x,z:b.z,w:b.width/2,d:b.depth/2,c:1,s:0}))return false;
+                }
+            }
+            for(let i=0;i<items.length;i++){
+                const o=items[i],[,dx,dz,q=0]=set.parts[i];
+                o.rot=o.userRot=rot+(whole?q*Math.PI/2:0);
+                o.x=snap(x+(whole?dx*c+dz*s:0));o.z=snap(z+(whole?dz*c-dx*s:0));
+                o.y=floorAt(o.x,o.z);
+                if(Math.abs(o.y-deck)>(yard ? .16 : .01))return false;
+                if(kindOf(o.id)==='tabletop'){
+                    const table=(whole?items.slice(0,i):placed).find(t=>{
+                        if(!surface(t))return false;
+                        const f=footprint(t),a=o.x-t.x,b=o.z-t.z;
+                        return Math.abs(a*f.c-b*f.s)<f.w&&Math.abs(a*f.s+b*f.c)<f.d;
+                    });
+                    if(!table)return false;
+                    o.y=table.y+table.size.y;
+                }
+                if(!fits(o,yard)||placed.some(p=>occupied(o,p)||kindOf(p.id)==='tabletop'&&
+                    o.y<p.y+p.size.y&&o.y+o.size.y>p.y&&overlaps(footprint(o),footprint(p))))return false;
+                for(let j=0;j<i;j++)if(occupied(o,items[j]))return false;
+            }
+            return true;
+        }
+        const near=centres.slice(0,400);
+        if(whole&&!set.outdoor)for(const p of near)for(let i=0;i<4;i++){
+            const rot=i*Math.PI/2;
+            if(!backed(p,rot)||!tryAt(p,rot))continue;
+            // Присуваємо весь набір до стіни, поки кожна річ ще вміщається.
+            let step=0;
+            const at=n=>({...p,x:p.x-Math.sin(rot)*n*.25,z:p.z-Math.cos(rot)*n*.25});
+            while(step<5&&tryAt(at(step+1),rot,true))step++;
+            return tryAt(at(step),rot,step>0);
+        }
+        for(const p of near)for(let i=0;i<4;i++)if(tryAt(p,i*Math.PI/2))return true;
+        return false;
+    }
+    async function buySet(key,single=null,active=()=>true){
+        const set=roomSets.find(s=>s.id===key);
+        if(!set||buyingSet||ghost||dragging)return false;
+        const parts=single===null?set.parts:set.parts.filter(([id])=>id===single);
+        if(!parts.length||!parts.every(([id])=>catalog.some(c=>c.id===id)))return false;
+        const price=single===null?setPrice(set):priceOf(single);
+        const short=()=>earth.buildShort?earth.buildShort(price):price>earth.family.coins;
+        if(short()){message('🪙 Потрібно '+price+' ₵');return false;}
+        buyingSet=true;
+        try{
+            const session=reloading;
+            let items;
+            try{
+                items=await Promise.all(parts.map(async([id])=>{
+                    const obj=await instance(id);
+                    return {id,obj,size:obj.userData.size,manual:true,paid:true};
+                }));
+            }catch{message('📶 Не вдалося завантажити меблі');return false;}
+            if(!active()||session!==reloading||waiting.length||ghost||dragging)return false;
+            if(!setLayout(set,items,single===null)){
+                message(kindOf(single)==='tabletop'?'🪑 Спочатку постав стіл':'🏠 Немає вільного місця');return false;
+            }
+            for(const item of items)pose(item);
+            if(short()||!(earth.payBuild||earth.pay)(price)){message('🪙 Не вдалося оплатити');return false;}
+            for(const item of items){placed.push(item);root.add(item.obj);}
+            save();
+            remember(items.map(item=>[null,record(item)]),price);
+            globalThis.GameAudio?.placement(true);
+            document.dispatchEvent(new CustomEvent('furniture-placed',{detail:{id:single||key}}));
+            reveal?.(items[0]);
+            return true;
+        }finally{buyingSet=false;}
     }
     // G2: новая вещь для пола сразу стоит в ближайшей построенной комнате (клетка фундамента с полом),
     // а не у ног жителя в снегу. Нет комнаты рядом или всё занято — как раньше, у жителя.
@@ -1138,8 +1290,10 @@ body.furn-drag canvas{cursor:grabbing}
             ghost.valid=false;refreshGhost();message('Здесь стена. Выбери другое место.');return;
         }
         const before=ghost.from?[record(ghost.from),...(ghost.riders||[]).map(r=>r.was)]:[null];
-        const price=ghost.from?0:priceOf(ghost.id);
-        if(!ghost.from){
+        const price=ghost.from||ghost.gift?0:priceOf(ghost.id);
+        if(!ghost.from&&ghost.gift){
+            if(!globalThis.WalkGifts?.take(ghost.id)){finish();return;}
+        }else if(!ghost.from){
             if(!(earth.payBuild||earth.pay)(price)){message(earth.buildShort?.(price)||earth.family.coins<price?(earth.buildReason?.(price)||'Не хватает ₵ '+(price-earth.family.coins)+'.'):'Покупка не сохранилась.');return;}
             ghost.paid=true;
         }else{ghost.paid=ghost.from.paid;releaseSteps(ghost.from);}
@@ -1196,6 +1350,7 @@ body.furn-drag canvas{cursor:grabbing}
                 if(s!==selected||!placed.includes(s))return;
                 const riders=ridersOf(s),was=record(s);
                 root.remove(s.obj);releaseSteps(s);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;
+                if(s.gift)globalThis.WalkGifts?.add(s.id);
                 for(const {o} of riders){o.y=floorAt(o.x,o.z);pose(o);}   // лампа со стола опускается на пол
                 save();
                 if(back)earth.pay(-back);
@@ -1425,9 +1580,11 @@ body.furn-drag canvas{cursor:grabbing}
     function openShelf(){closeCatalog();document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));shopping=true;editing=true;bar.hidden=true;shelf.hidden=false;message('');}
     function hideShelf(){shelf.hidden=true;}
     // Новое меню стройки (build-menu.js) рисует свою полку и зовёт мебель через это.
-    globalThis.furnitureShop={get catalog(){return catalog;},priceOf,typeOf,roomsOf,inSection,types:furnitureTypes,
+    globalThis.furnitureShop={roomSets,setPrice,buySet,get catalog(){return catalog;},priceOf,typeOf,roomsOf,inSection,types:furnitureTypes,
         open:openShelf,preview:instance,prefetch,warm(id){load(id).catch(()=>{});},
         pick(id){shopping=true;hideShelf();begin(id);},
+        // Подарок (gifts.js): ставится бесплатно, магазин при этом не открывается.
+        pickGift(id){if(globalThis.WalkGifts?.has(id))begin(id,null,null,null,true);},
         // «Отменить», пока вещь в руках, — просто отказаться от неё.
         cancelHeld(){if(!ghost)return false;finish();return true;},
         close(){if(!shelf.hidden||shopping){shopping=false;hideShelf();finish();}},
@@ -1443,7 +1600,7 @@ body.furn-drag canvas{cursor:grabbing}
 
     // ---------- saving ----------
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify([...placed,...waiting].map(({id,x,y,z,rot,wall,manual,flip,paid,sy,run,steep})=>({id,x,y,z,rot,wall,manual,flip,paid,sy,run:stepMaterials[id]||steep?run:undefined}))));}catch{}
+        try{localStorage.setItem(storage,JSON.stringify([...placed,...waiting].map(({id,x,y,z,rot,wall,manual,flip,paid,gift,sy,run,steep})=>({id,x,y,z,rot,wall,manual,flip,paid,gift,sy,run:stepMaterials[id]||steep?run:undefined}))));}catch{}
     }
     // Вещи, чья модель ещё грузится или не загрузилась (пропала связь): в комнате их пока не видно,
     // но в сохранении они остаются, иначе дом решил бы, что их продали (22.12.2026).

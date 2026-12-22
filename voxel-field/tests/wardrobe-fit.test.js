@@ -185,3 +185,107 @@ test('Shoe socks tuck under slim jeans without narrowing the shoes or bare calve
     assert.ok(width(ring)>.06&&width(narrow)>.03&&width(narrow)<width(ring)*.65);
     p.dispose();
 });
+
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/outfit-sets.js'),'utf8'),context);
+const Sets=vm.runInContext('OutfitSets',context);
+
+test('Десять образів зберігають колір, взуття й окуляри на всіх чотирьох героях',()=>{
+    assert.deepEqual(Array.from(Sets.sets,s=>s.id),
+        ['school','sport','party','rain','beach','sleep','farm','garage','chef','doctor']);
+    for(const set of Sets.sets){
+        assert.ok(set.items.shoes&&(set.items.suit||set.items.top&&set.items.bottom));
+        assert.ok([3,4].includes(set.colors.length));
+        assert.equal(new Set(set.colors).size,set.colors.length);
+        for(const base of ids)for(let i=0;i<set.colors.length;i++){
+            const o=Sets.outfit(set,i,'punkduck_glasses_modern_form');
+            const saved=Look.clean(JSON.parse(JSON.stringify({base,outfit:o})));
+            assert.equal(Sets.selected(set,saved.outfit),i);
+            assert.equal(saved.outfit.glasses,o.glasses);
+            assert.ok(Object.values(o.tint).includes(set.colors[i]));
+            const file=path.join(__dirname,'../walk/mh/previews',base+'-'+set.id+'-'+i+'.webp');
+            assert.equal(fs.readFileSync(file).toString('ascii',8,12),'WEBP');
+        }
+    }
+});
+
+test('Комплекти використовують об’ємний одяг і змінюють колір без повторної примірки',async()=>{
+    const p=await Person.create('resident');
+    for(const set of Sets.sets){
+        const spec=Look.outfitSpec(Sets.outfit(set,0));
+        await p.dress(spec);
+        const before=garments(p),mask=p.skin.geometry.attributes.aHide;
+        assert.deepEqual(before.map(m=>m.userData.garment).sort(),Array.from(spec.mh).sort());
+        for(const m of before)assert.ok(m.isSkinnedMesh&&m.geometry.attributes.position.count>100);
+        for(const i of [1,2,0]){
+            const next=Look.outfitSpec(Sets.outfit(set,i));
+            await p.dress(next);
+            assert.equal(mask,p.skin.geometry.attributes.aHide);
+            for(const [j,m] of garments(p).entries()){
+                assert.equal(m,before[j]);
+                const tint=next.tint[m.userData.garment];
+                if(tint)assert.equal('#'+m.material.color.getHexString(),tint);
+            }
+        }
+    }
+    await p.dress({mh:['toigo_basic_tucked_t-shirt','elvs_jeans_straight_leg','shoes01']});
+    assert.equal(garments(p).length,3);
+    p.dispose();
+});
+
+test('Поділ спідниці не утворює виступу на кроці й огортає коліна лише сидячи',async()=>{
+    for(const id of ids){
+        const p=await Person.create(id),sk=p.skin.skeleton;
+        const joint=name=>new THREE.Vector3().setFromMatrixPosition(
+            sk.boneInverses[sk.bones.indexOf(p.bones[name])].clone().invert()).applyMatrix4(p.skin.bindMatrix.clone().invert());
+        const hip=joint('thighl'),knee=joint('shinl'),length=hip.y-knee.y;
+        for(const slug of ['elvs_pencil_skirt','toigo_tiered_mini_skirt']){
+            await p.dress({mh:['toigo_basic_tucked_t-shirt',slug]});
+            const skirt=garments(p)[1],q=skirt.geometry.attributes.position;
+            let tip=-Infinity,hem=Infinity;
+            for(let i=0;i<q.count;i++){
+                if(Math.abs(q.getY(i)-knee.y)<.066&&Math.abs(q.getX(i))<.085)
+                    tip=Math.max(tip,(q.getZ(i)-knee.z)/length);
+                hem=Math.min(hem,(q.getY(i)-knee.y)/length);
+            }
+            if(slug==='elvs_pencil_skirt')assert.ok(tip>.12&&tip<.32,id+' '+tip);
+            else assert.ok(hem>0&&hem<.18,id+' '+hem);
+            const shader={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,
+                fragmentShader:THREE.ShaderLib.standard.fragmentShader};
+            skirt.material.onBeforeCompile(shader);
+            for(const pose of ['Idle','Walking_A','Sit_Chair_Idle']){
+                p.mixer.stopAllAction();
+                p.mixer.clipAction(p.clips.get(pose)).play();
+                p.mixer.update(.19);p.root.updateMatrixWorld(true);
+                skirt.onBeforeRender();
+                assert.equal(shader.uniforms.lap.value.w,pose==='Sit_Chair_Idle'?1:0,id+' '+pose);
+            }
+        }
+        await p.dress(Look.outfitSpec(winter));
+        const q=garments(p).find(m=>m.userData.garment==='winter_parka').geometry.attributes.position;
+        const neck=joint('neck'),shoulder=joint('upperarml');
+        let width=0;
+        for(let i=0;i<q.count;i++)if(q.getY(i)>neck.y-.025)width=Math.max(width,Math.abs(q.getX(i)));
+        assert.ok(width/shoulder.x<1.12&&width/shoulder.x>.72,id+' '+width);
+        p.dispose();
+    }
+});
+
+test('Після оптимізації пам’яті візерунок та оздоблення залишаються на місці',async()=>{
+    const p=await Person.create('lina');
+    const set=Sets.sets.find(s=>s.id==='garage');
+    await p.dress(Look.outfitSpec(Sets.outfit(set,0)));
+    p.set('weight',.75);
+    const shirt=garments(p).find(m=>m.userData.garment==='garage_shirt');
+    const original=shirt.geometry.attributes.cutAt.array.slice();
+    p.freeze();
+    const {cutAt,position}=shirt.geometry.attributes;
+    assert.deepEqual(cutAt.array,original);
+    assert.notDeepEqual(position.array,original);
+    const sh={uniforms:{},vertexShader:THREE.ShaderLib.standard.vertexShader,
+        fragmentShader:THREE.ShaderLib.standard.fragmentShader};
+    shirt.material.onBeforeCompile(sh);
+    assert.match(sh.vertexShader,/cutPosition=cutAt/);
+    await p.dress(Look.outfitSpec(Sets.outfit(set,1)));
+    assert.equal(garments(p).find(m=>m.userData.garment==='garage_shirt'),shirt);
+    p.dispose();
+});
