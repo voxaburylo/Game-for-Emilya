@@ -1570,5 +1570,77 @@
    "file": "icons/wild/amanita-no.webp",
    "lum": 0.705
   }
+ },
+ "album": {
+  "fir-tree": {
+   "name": "Ёлка",
+   "file": "icons/album/fir-tree.webp",
+   "lum": 0.586
+  },
+  "horse": {
+   "name": "Лошадь",
+   "file": "icons/album/horse.webp",
+   "lum": 0.683
+  },
+  "deer": {
+   "name": "Косуля",
+   "file": "icons/album/deer.webp",
+   "lum": 0.67
+  },
+  "stag": {
+   "name": "Олень",
+   "file": "icons/album/stag.webp",
+   "lum": 0.711
+  },
+  "fox": {
+   "name": "Лиса",
+   "file": "icons/album/fox.webp",
+   "lum": 0.73
+  },
+  "husky": {
+   "name": "Хаски",
+   "file": "icons/album/husky.webp",
+   "lum": 0.585
+  },
+  "wolf": {
+   "name": "Волк",
+   "file": "icons/album/wolf.webp",
+   "lum": 0.709
+  },
+  "bear": {
+   "name": "Медведь",
+   "file": "icons/album/bear.webp",
+   "lum": 0.614
+  },
+  "sparrow": {
+   "name": "Воробей",
+   "file": "icons/album/sparrow.webp",
+   "lum": 0.588
+  },
+  "pigeon": {
+   "name": "Голубь",
+   "file": "icons/album/pigeon.webp",
+   "lum": 0.657
+  },
+  "crow": {
+   "name": "Ворона",
+   "file": "icons/album/crow.webp",
+   "lum": 0.639
+  },
+  "starling": {
+   "name": "Скворец",
+   "file": "icons/album/starling.webp",
+   "lum": 0.526
+  },
+  "duck": {
+   "name": "Утка",
+   "file": "icons/album/duck.webp",
+   "lum": 0.642
+  },
+  "drake": {
+   "name": "Селезень",
+   "file": "icons/album/drake.webp",
+   "lum": 0.599
+  }
  }
 }

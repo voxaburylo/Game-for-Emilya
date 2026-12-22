@@ -789,8 +789,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // Записи лежат в той же истории, что и стройка (earth.js), поэтому кнопка одна.
     // Запись — пары [было, стало]; null — вещи нет (куплена или продана).
     function record(o){
-        const {id,x,y,z,rot,userRot,wall,mount,manual,flip,paid,sy,run,steep,px,pz}=o;
-        const keep={id,x,y,z,rot,userRot,wall:wall?[...wall]:null,mount,manual,flip,paid,sy,run,steep,px,pz};
+        const {id,x,y,z,rot,userRot,wall,mount,manual,flip,paid,gift,sy,run,steep,px,pz}=o;
+        const keep={id,x,y,z,rot,userRot,wall:wall?[...wall]:null,mount,manual,flip,paid,gift,sy,run,steep,px,pz};
         if(stepMaterials[id])for(const k of ['rise','treads','treadWidth','size','bottoms'])keep[k]=o[k];
         return keep;
     }
@@ -830,9 +830,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         for(const {item} of work)if(item)closeWall(item);
         for(const {to,item} of work){
             if(item&&to){Object.assign(item,to);pose(item);if(item.wall)openWall(item);}
-            else if(item){root.remove(item.obj);releaseSteps(item);placed=placed.filter(o=>o!==item);}
+            else if(item){root.remove(item.obj);releaseSteps(item);placed=placed.filter(o=>o!==item);if(item.gift)globalThis.WalkGifts?.add(item.id);}
             else if(to)instance(to.id).then(obj=>{
-                if(findRecord(to))return;
+                if(findRecord(to)||to.gift&&!globalThis.WalkGifts?.take(to.id))return;
                 const back={...to,obj,size:obj.userData.size};
                 if(stepMaterials[to.id])refitPorch(back);
                 pose(back);placed.push(back);root.add(obj);if(back.wall)openWall(back);save();
@@ -949,7 +949,7 @@ body.furn-drag canvas{cursor:grabbing}
         bar.hidden=false;nameEl.textContent=label;
         const id=(ghost||selected)?.id;
         btn('rotate').hidden=!!stepMaterials[id]||railingIds.includes(id);btn('place').hidden=mode!=='ghost';btn('copy').hidden=mode!=='selected';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
-        caption('place',ghost?.from?'Поставить':'Купить');
+        caption('place',ghost?.from||ghost?.gift?'Поставить':'Купить');
         caption('close',mode==='ghost'?'Отказаться':'Готово');
         // T3 №9: у купленной вещи «Готово» — зелёная галочка, а не красный крестик (красный = «отмена»)
         const done=mode!=='ghost';bar.classList?.toggle('pad-done',done);
@@ -1003,12 +1003,12 @@ body.furn-drag canvas{cursor:grabbing}
         followPad();
     }
     function followPad(){if(!padLoop&&!bar.hidden&&typeof requestAnimationFrame==='function')padLoop=requestAnimationFrame(placePad);}
-    async function begin(id,from=null,copy=null,riders=null){
+    async function begin(id,from=null,copy=null,riders=null,gift=false){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
-        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from,riders};
+        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from,riders,gift:from?from.gift:gift||undefined};
         if(copy)Object.assign(item,{rot:copy.rot,userRot:copy.rot,manual:copy.manual,flip:copy.flip});
-        const price=from?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
+        const price=from||gift?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
         if(short>0)message((earth.buildReason?earth.buildReason(price):'Не хватает ₵ '+short+'.')+' Заработай на огороде или рыбалке.');
         else if(stepMaterials[id])message('Коснись земли у края дома: ступеньки встанут к фундаменту.');
@@ -1138,8 +1138,10 @@ body.furn-drag canvas{cursor:grabbing}
             ghost.valid=false;refreshGhost();message('Здесь стена. Выбери другое место.');return;
         }
         const before=ghost.from?[record(ghost.from),...(ghost.riders||[]).map(r=>r.was)]:[null];
-        const price=ghost.from?0:priceOf(ghost.id);
-        if(!ghost.from){
+        const price=ghost.from||ghost.gift?0:priceOf(ghost.id);
+        if(!ghost.from&&ghost.gift){
+            if(!globalThis.WalkGifts?.take(ghost.id)){finish();return;}
+        }else if(!ghost.from){
             if(!(earth.payBuild||earth.pay)(price)){message(earth.buildShort?.(price)||earth.family.coins<price?(earth.buildReason?.(price)||'Не хватает ₵ '+(price-earth.family.coins)+'.'):'Покупка не сохранилась.');return;}
             ghost.paid=true;
         }else{ghost.paid=ghost.from.paid;releaseSteps(ghost.from);}
@@ -1196,6 +1198,7 @@ body.furn-drag canvas{cursor:grabbing}
                 if(s!==selected||!placed.includes(s))return;
                 const riders=ridersOf(s),was=record(s);
                 root.remove(s.obj);releaseSteps(s);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;
+                if(s.gift)globalThis.WalkGifts?.add(s.id);
                 for(const {o} of riders){o.y=floorAt(o.x,o.z);pose(o);}   // лампа со стола опускается на пол
                 save();
                 if(back)earth.pay(-back);
@@ -1428,6 +1431,8 @@ body.furn-drag canvas{cursor:grabbing}
     globalThis.furnitureShop={get catalog(){return catalog;},priceOf,typeOf,roomsOf,inSection,types:furnitureTypes,
         open:openShelf,preview:instance,prefetch,warm(id){load(id).catch(()=>{});},
         pick(id){shopping=true;hideShelf();begin(id);},
+        // Подарок (gifts.js): ставится бесплатно, магазин при этом не открывается.
+        pickGift(id){if(globalThis.WalkGifts?.has(id))begin(id,null,null,null,true);},
         // «Отменить», пока вещь в руках, — просто отказаться от неё.
         cancelHeld(){if(!ghost)return false;finish();return true;},
         close(){if(!shelf.hidden||shopping){shopping=false;hideShelf();finish();}},
@@ -1443,7 +1448,7 @@ body.furn-drag canvas{cursor:grabbing}
 
     // ---------- saving ----------
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify([...placed,...waiting].map(({id,x,y,z,rot,wall,manual,flip,paid,sy,run,steep})=>({id,x,y,z,rot,wall,manual,flip,paid,sy,run:stepMaterials[id]||steep?run:undefined}))));}catch{}
+        try{localStorage.setItem(storage,JSON.stringify([...placed,...waiting].map(({id,x,y,z,rot,wall,manual,flip,paid,gift,sy,run,steep})=>({id,x,y,z,rot,wall,manual,flip,paid,gift,sy,run:stepMaterials[id]||steep?run:undefined}))));}catch{}
     }
     // Вещи, чья модель ещё грузится или не загрузилась (пропала связь): в комнате их пока не видно,
     // но в сохранении они остаются, иначе дом решил бы, что их продали (22.12.2026).
