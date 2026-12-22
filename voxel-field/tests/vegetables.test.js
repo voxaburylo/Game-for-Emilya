@@ -24,7 +24,7 @@ function garden(memory=8,rich=true){
         earth.revision++;plants.update(x,z,1,action);
         return scene.children.filter(o=>o.isInstancedMesh&&o.visible&&o.count);
     }
-    return {ids,beds,add,draw,scene};
+    return {ids,beds,add,draw,scene,ground};
 }
 
 test('Вблизи у каждой культуры есть объём, корень и ограниченное число треугольников',t=>{
@@ -124,4 +124,23 @@ test('Подсолнух вдалеке и в плотных рядах сохр
     for(const mesh of rows)assert.ok(mesh.count<=mesh.instanceMatrix.count&&mesh.count<=mesh.geometry.attributes.ripeness.count);
     assert.equal(draw(22).length,1);
     assert.equal(far.count,90);
+});
+
+test('Корені на схилі торкаються землі від сходів до врожаю',()=>{
+    const {ids,add,draw,ground}=garden(2),matrix=new THREE.Matrix4(),v=new THREE.Vector3(),errors=[];
+    for(const id of ids)for(const age of [.09,.28,.45,.7,.91,1]){
+        add(id,0,0,age);
+        const list=draw();
+        assert.equal(list.length,1,id+' '+age);
+        const mesh=list[0],pos=mesh.geometry.attributes.position;
+        mesh.getMatrixAt(0,matrix);
+        let low=Infinity,high=-Infinity;
+        for(let i=0;i<pos.count;i++){
+            v.fromBufferAttribute(pos,i).applyMatrix4(matrix);
+            const y=v.y-ground(v.x,v.z);
+            low=Math.min(low,y);high=Math.max(high,y);
+        }
+        if(low>.012||high<.01)errors.push([id,age,low.toFixed(3),high.toFixed(3)]);
+    }
+    assert.deepEqual(errors,[]);
 });

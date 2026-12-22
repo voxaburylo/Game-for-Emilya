@@ -51,7 +51,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     function load(){
         let data=null;try{data=JSON.parse(localStorage.getItem(storage));}catch{}
         const int=Number.isSafeInteger;
-        for(const c of data?.coops||[])if(int(c.x)&&int(c.z))coops.push({x:c.x,z:c.z,yaw:(c.yaw|0)&3,fedAt:+c.fedAt||0,lastLay:+c.lastLay||now(),eggs:Math.min(farmRules.eggCap,c.eggs|0)});
+        for(const c of data?.coops||[])if(int(c.x)&&int(c.z))coops.push({x:c.x,z:c.z,yaw:(c.yaw|0)&3,fedAt:+c.fedAt||0,lastLay:+c.lastLay||now(),eggs:Math.max(0,Math.min(farmRules.eggCap,c.eggs|0))});
         for(const f of data?.fences||[])if(int(f.x)&&int(f.z)&&(f.axis==='x'||f.axis==='z'))fences.set(wallKey(f.x,f.z,f.axis),{x:f.x,z:f.z,axis:f.axis,gate:!!f.gate,style:Object.hasOwn(fenceStyles,f.style)?f.style:'wood'});
         for(const w of data?.wrecks||[])if(int(w.x)&&int(w.z)&&(w.axis==='x'||w.axis==='z')&&!fences.has(wallKey(w.x,w.z,w.axis)))
             wrecks.set(wallKey(w.x,w.z,w.axis),{x:w.x,z:w.z,axis:w.axis,gate:!!w.gate,style:Object.hasOwn(fenceStyles,w.style)?w.style:'wood',side:w.side<0?-1:1,jit:+w.jit||0,t0:0,pieces:okPieces(w.pieces)});
@@ -240,7 +240,16 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     const badgeArt={fence:'icons/farm/fence-wood.webp',hen:'icons/farm/hen.webp',feed:'models/harvest-wheat.png',egg:'../ui/toys/egg.webp'};
     const badgeImages={};
     function badgeImage(kind){
-        if(!badgeImages[kind]&&typeof Image==='function'){const im=new Image();im.onload=()=>{};im.src=badgeArt[kind];badgeImages[kind]=im;}
+        if(!badgeImages[kind]&&typeof Image==='function'){
+            const im=new Image();
+            im.onload=()=>{
+                for(const g of coopGroups){
+                    const sign=g.userData.sign.userData;
+                    if(sign.kind===kind)sign.text='';
+                }
+            };
+            im.src=badgeArt[kind];badgeImages[kind]=im;
+        }
         return badgeImages[kind];
     }
     function badge(){
@@ -260,7 +269,6 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         sprite.userData.set=(text,color,kind,mark='!')=>{
             sprite.visible=!!text;if(!text||sprite.userData.text===text+color)return;
             sprite.userData.text=text+color;sprite.userData.kind=kind;draw(kind,color,mark);
-            const im=badgeImage(kind);if(im&&!im.complete){const was=im.onload;im.onload=()=>{was?.();if(sprite.userData.text===text+color)draw(kind,color,mark);};}
         };
         return sprite;
     }
@@ -269,21 +277,34 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         const g=new THREE.Group();g.userData.coop=i;
         const model=models.coop.clone();
         const turn=new THREE.Group();turn.add(model);turn.rotation.y=c.yaw*Math.PI/2;g.add(turn);
-        const sign=badge();sign.position.y=2.6;g.add(sign);
+        if(i>=0){
+            const sign=badge();sign.visible=false;sign.position.y=2.6;g.add(sign);g.userData.sign=sign;
+        }
         const eggs=[];
-        for(let k=0;k<farmRules.eggCap;k++){
+        for(let k=0;i>=0&&k<farmRules.eggCap;k++){
             const e=new THREE.Mesh(eggGeometry,eggMaterial);e.scale.set(.035,.048,.035);
             e.position.set(-.55+(k%6)*.16,.05,.95+Math.floor(k/6)*.14);turn.add(e);eggs.push(e);
         }
+        g.userData.eggs=eggs;placeCoop(g,c);root.add(g);return g;
+    }
+    function placeCoop(g,c){
         // На склоне курятник встаёт на самую высокую точку под собой, а ножки уходят
         // вниз до земли, чтобы он не проваливался в горку.
         const {x,z}=coopCenter(c);let top=-Infinity;
         for(let dx=-.9;dx<=.91;dx+=.3)for(let dz=-.9;dz<=.91;dz+=.3)top=Math.max(top,ground(x+dx,z+dz));
         g.position.set(x,top,z);
-        g.userData.sign=sign;g.userData.eggs=eggs;root.add(g);return g;
+        const yaw=c.yaw*Math.PI/2,cos=Math.cos(yaw),sin=Math.sin(yaw);
+        for(const egg of g.userData.eggs){
+            const p=egg.position;
+            p.y=ground(x+cos*p.x+sin*p.z,z-sin*p.x+cos*p.z)-top+egg.scale.y;
+        }
     }
     function refreshCoops(){
-        for(const g of coopGroups.splice(0))root.remove(g);
+        for(const g of coopGroups.splice(0)){
+            root.remove(g);
+            const sign=g.userData.sign;
+            sign.material.map.dispose();sign.material.dispose();
+        }
         coops.forEach((c,i)=>coopGroups.push(buildCoop(c,i)));
     }
 
@@ -564,6 +585,14 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             const a=Math.random()*Math.PI*2;hen.goal={x:hen.hideout.x+Math.sin(a)*1.5,z:hen.hideout.z+Math.cos(a)*1.5};
         }
     }
+    // Враховуємо й огорожу, зведену вже після вибору цілі.
+    function crossesFence(hen,x,z){
+        const a=Math.round(hen.x),b=Math.round(hen.z),u=Math.round(x),v=Math.round(z);
+        if(a===u&&b===v)return false;
+        const stops=k=>blocked(k)&&!(hen.state==='follow'&&fences.get(k)?.gate);
+        return (a!==u&&stops(wallKey(Math.max(a,u),b,'z')))||
+            (b!==v&&stops(wallKey(u,Math.max(b,v),'x')));
+    }
     function updateHen(hen,dt,hero,followIndex,traffic){
         const i=hen.coop,closed=enclosed(i);
         if(hen.state==='home'&&!closed){hen.state='loose';hen.loose=0;hen.goal=null;dirtyAt=now();}
@@ -602,7 +631,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
                 const step=Math.min(d,speed*dt*Math.max(0,Math.cos(turn-pivot)));
                 const x=hen.x+dx/d*step,z=hen.z+dz/d*step;
                 const gap=traffic?.(x,z,.28)?.gap??Infinity;
-                if((gap>.06||gap>hazard?.gap)&&animalPassable(ground,hen.x,hen.z,x,z,.15,.85)){
+                if((gap>.06||gap>hazard?.gap)&&!crossesFence(hen,x,z)&&animalPassable(ground,hen.x,hen.z,x,z,.15,.85)){
                     hen.x=x;hen.z=z;moving=true;pace=dt>0?Math.max(step,.105*Math.abs(pivot))/dt:0;
                 }else hen.goal=null;
             }
@@ -616,28 +645,49 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
 
     // ---------- яйца и корм ----------
     function updateLaying(){
-        const lay=farmRules.layMinutes*60e3;
+        const t=now(),lay=farmRules.layMinutes*60e3;
         coops.forEach((c,i)=>{
             const layers=hens.filter(h=>h.coop===i&&h.state==='home').length;
-            if(!layers||!enclosed(i)||!fed(c)){c.lastLay=now();return;}
-            while(now()-c.lastLay>=lay){
-                c.lastLay+=lay;
-                if(c.lastLay>c.fedAt+farmRules.feedHours*3600e3)break;
-                c.eggs=Math.min(farmRules.eggCap,c.eggs+layers);dirtyAt=now();
+            if(!layers||!enclosed(i)||!c.fedAt){c.lastLay=t;return;}
+            // Зараховуємо тільки повні інтервали, коли ще було зерно.
+            const end=Math.min(t,c.fedAt+farmRules.feedHours*3600e3);
+            const start=Math.max(c.lastLay,c.fedAt);
+            const rounds=Math.floor((end-start)/lay);
+            if(rounds>0){
+                c.lastLay=start+rounds*lay;
+                c.eggs=Math.min(farmRules.eggCap,c.eggs+rounds*layers);
+                dirtyAt=t;
             }
+            if(end<t)c.lastLay=t;
         });
+    }
+    function transfer(c,change,item,delta){
+        const old={...c},stock=earth.family.harvest,amount=stock[item];
+        Object.assign(c,change);
+        if(save()){
+            stock[item]=(amount||0)+delta;
+            if(earth.touch()!==false)return true;
+            if(amount===undefined)delete stock[item];else stock[item]=amount;
+            Object.assign(c,old);
+            if(!save())dirtyAt=now();
+        }else Object.assign(c,old);
+        message('Не вдалося зберегти. Спробуй ще раз.');
+        return false;
     }
     function collectEggs(i){
         const c=coops[i];if(!c.eggs){globalThis.GameAudio?.cue?.('error');message('Яиц пока нет.');return;}
-        const n=c.eggs;earth.family.harvest.egg=(earth.family.harvest.egg||0)+n;c.eggs=0;earth.touch();save();globalThis.Skills?.addXp('garden',Math.min(12,2*n));
+        const n=c.eggs;if(!transfer(c,{eggs:0},'egg',n))return;
+        globalThis.Skills?.addXp('garden',Math.min(12,2*n));
         globalThis.GameAudio?.cue?.('item');
         message('Собрано яиц: '+n+'. Они в рюкзаке, их можно продать.');
     }
+    const full=c=>now()-c.fedAt<farmRules.feedHours*3600e3/2;
     function feed(i){
         const c=coops[i],harvest=earth.family.harvest;
-        if(fed(c)&&now()-c.fedAt<farmRules.feedHours*3600e3/2){message('Куры ещё сыты.');return;}
+        if(full(c)){message('Куры ещё сыты.');return;}
         if(!(harvest.wheat>0)){globalThis.GameAudio?.cue?.('error');message('Нужна пшеница. Посади её в огороде: «Предметы → Семена».');return;}
-        harvest.wheat--;c.fedAt=now();c.lastLay=now();earth.touch();save();
+        updateLaying();
+        const t=now();if(!transfer(c,{fedAt:t,lastLay:t},'wheat',-1))return;
         globalThis.GameAudio?.cue?.('hen');message('Зерно насыпано. Куры сыты на сутки.');
     }
 
@@ -647,7 +697,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
   max-width:calc(100vw - 16px);padding:5px;border-radius:999px;background:#fbfaf5f2;border:1px solid #cfd6c6;box-shadow:0 2px 10px #0003;font:600 13px system-ui}
 #farm-bar[hidden],#farm-panel[hidden]{display:none}
 #farm-bar strong{margin:0 6px 0 10px;white-space:nowrap;color:#24302a}
-#farm-bar button,#farm-panel button{min-height:38px;padding:4px 12px;border-radius:999px;border:1px solid #cfd6c6;background:#eef1e8;color:#24302a;font:600 13px system-ui;white-space:nowrap}
+#farm-bar button,#farm-panel button{min-height:44px;min-width:44px;padding:4px 12px;border-radius:999px;border:1px solid #cfd6c6;background:#eef1e8;color:#24302a;font:600 13px system-ui;white-space:nowrap}
 #farm-bar button[aria-pressed=true]{background:#24302a;color:#fff;border-color:#24302a}
 #farm-bar .fb-now img{width:46px;height:46px;object-fit:contain;display:block;border-radius:50%;background:#fff;border:2px solid #3d7a52}
 #farm-bar button.fb-pic{padding:2px 8px;font-size:22px}#farm-bar button.fb-pic img{width:44px;height:36px;object-fit:contain;display:block}
@@ -670,13 +720,15 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
 #farm-panel .fp-hens{display:flex;flex-wrap:wrap;justify-content:center;gap:0}#farm-panel .fp-hens img{width:38px;height:38px;object-fit:contain;filter:drop-shadow(0 0 1px #5a3d1c) drop-shadow(0 0 1px #5a3d1c)}
 #farm-panel .fp-hens img.away{opacity:.28;filter:grayscale(1)}#farm-panel .fp-hens i{font:800 14px system-ui;align-self:center}
 #farm-panel .row button{font-size:18px!important;font-weight:800}#farm-panel .row button img{width:38px;height:38px;object-fit:contain}
-#farm-panel [data-farm-panel=feed] img.fp-wheat{width:30px;height:30px;margin-left:-6px}`;
+#farm-panel [data-farm-panel=feed]::before{display:none}
+#farm-panel [data-farm-panel=feed] img.fp-wheat{width:38px;height:38px}
+#farm-panel{max-height:calc(100dvh - 16px);overflow:auto}`;
     document.head.append(css);
     const bar=document.createElement('div');bar.id='farm-bar';bar.hidden=true;document.body.append(bar);
     const panel=document.createElement('section');panel.id='farm-panel';panel.hidden=true;panel.setAttribute('role','dialog');
     panel.setAttribute('aria-label','Курятник');document.body.append(panel);
     let panelCoop=null;
-    function openPanel(i){panelCoop=i;panel.hidden=false;renderPanel();}
+    function openPanel(i){updateLaying();panelCoop=i;panel.hidden=false;renderPanel();}
     function closePanel(){panel.hidden=true;panelCoop=null;}
     function renderPanel(){
         if(panelCoop===null||!coops[panelCoop])return closePanel();
@@ -699,7 +751,7 @@ ${state(!hungry,'models/harvest-wheat.png',hungry?'Куры голодные и 
 </div>
 <div class="row">${closed?'':'<button type="button" class="ok" data-farm-panel="fence" aria-label="Поставить забор" title="Поставить забор"><img alt="" src="icons/farm/fence-wood.webp"></button>'}
 <button type="button" ${closed&&c.eggs?'class="ok"':''} data-farm-panel="eggs" ${c.eggs?'':'disabled'} aria-label="Собрать яйца (${c.eggs})" title="Собрать яйца">${c.eggs}</button>
-<button type="button" ${closed&&!c.eggs&&hungry?'class="ok"':''} data-farm-panel="feed" aria-label="Насыпать зерно, пшеницы: ${earth.family.harvest.wheat||0}" title="Насыпать зерно"><img alt="" class="fp-wheat" src="models/harvest-wheat.png">${earth.family.harvest.wheat||0}</button></div>`;
+<button type="button" ${closed&&!c.eggs&&hungry?'class="ok"':''} data-farm-panel="feed" ${full(c)?'disabled':''} aria-label="Насыпать зерно, пшеницы: ${earth.family.harvest.wheat||0}" title="Насыпать зерно"><img alt="" class="fp-wheat" src="models/harvest-wheat.png">${earth.family.harvest.wheat||0}</button></div>`;
         if(panel.dataset.html!==html){panel.dataset.html=html;panel.innerHTML=html;}
     }
     panel.addEventListener('click',e=>{
@@ -732,11 +784,12 @@ ${state(!hungry,'models/harvest-wheat.png',hungry?'Куры голодные и 
         if(plan){
             const money=(plan.caption.match(/\+?₵ \d+/)||[''])[0];
             confirm=`<button type="button" class="fb-pic" data-farm-bar="turn" ${plan.kind==='coop'?'':'hidden'} aria-label="Повернуть">↻</button>
-<button type="button" class="ok" data-farm-bar="apply" ${plan.reason?'disabled':''} aria-label="${plan.reason||plan.caption}" title="${plan.reason||plan.caption}">${plan.reason?'⊘ '+plan.reason:'✓ '+money}</button><button type="button" data-farm-bar="discard" aria-label="Отменить">✕</button>`;
+<button type="button" class="ok" data-farm-bar="apply" ${plan.reason?'disabled':''} aria-label="${plan.reason||plan.caption}" title="${plan.reason||plan.caption}">${plan.reason?'⊘':'✓ '+money}</button><button type="button" data-farm-bar="discard" aria-label="Отменить">✕</button>`;
         }
         // Картинка «что строим» нужна только при подтверждении: в выборе её показывает нажатая кнопка.
         const now=confirm||mode==='coop'?`<strong class="fb-now" title="${labels[mode]}" aria-label="${labels[mode]}">${pic(mode)}</strong>`:'';
-        bar.innerHTML=`${now}${confirm||tool('fence')+tool('gate')+tool('remove')}<button type="button" class="ok fb-done" data-farm-bar="done" aria-label="Готово" title="Готово">✓</button>`;
+        const done='<button type="button" class="ok fb-done" data-farm-bar="done" aria-label="Готово" title="Готово">✓</button>';
+        bar.innerHTML=`${now}${confirm||tool('fence')+tool('gate')+tool('remove')+done}`;
     }
     bar.addEventListener('click',e=>{
         const b=e.target.closest('button');if(!b)return;
@@ -754,7 +807,6 @@ ${state(!hungry,'models/harvest-wheat.png',hungry?'Куры голодные и 
         if(ghostGroup){root.remove(ghostGroup);ghostGroup=null;}
         if(!p||p.kind!=='coop')return;
         ghostGroup=buildCoop({x:p.x,z:p.z,yaw:p.yaw,eggs:0},-1);
-        ghostGroup.userData.sign.visible=false;
         ghostGroup.traverse(o=>{if(o.isMesh)o.material=p.reason?previewBad:previewOk;});
     }
     function coopPlan(x,z,yaw=0){ // lastHero объявлен ниже, к моменту касания уже есть
@@ -791,8 +843,8 @@ ${state(!hungry,'models/harvest-wheat.png',hungry?'Куры голодные и 
     }
     function up(p){
         if(!mode)return;const was=pressed;pressed=null;if(!p&&!was)return;p=p||was.p;
-        if(mode==='coop'){plan=coopPlan(Math.round(p.x-.5),Math.round(p.z-.5),plan?.yaw||0);ghost(plan);renderBar();message(plan.reason?plan.reason+'.':'Нажми «Купить», чтобы поставить курятник.');}
-        else if(mode==='fence'){if(plan)message(plan.reason?plan.reason+'.':'Нажми «Построить», чтобы поставить забор.');renderBar();}
+        if(mode==='coop'){plan=coopPlan(Math.round(p.x-.5),Math.round(p.z-.5),plan?.yaw||0);ghost(plan);renderBar();message(plan.reason?plan.reason+'.':'Натисни ✓, щоб поставити курник.');}
+        else if(mode==='fence'){if(plan)message(plan.reason?plan.reason+'.':'Натисни ✓, щоб поставити паркан.');renderBar();}
         else if(mode==='gate'){
             const e=edgeAt(p),old=fences.get(wallKey(e.x,e.z,e.axis));
             if(old?.gate){message('Здесь уже калитка.');return;}
@@ -866,6 +918,12 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
     const spot=new THREE.Vector3();
     function tap(ray,hero){
         if(mode)return false;
+        for(const g of coopGroups){
+            const sign=g.userData.sign;
+            if(sign.visible&&ray.ray.distanceSqToPoint(spot.copy(g.position).add(sign.position))<.48*.48){
+                openPanel(g.userData.coop);return true;
+            }
+        }
         // Курица маленькая: ловим касание рядом с ней, а не только точно по перьям.
         let hen=null,best=.45*.45;
         for(const h of hens){
@@ -896,6 +954,7 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
         clock+=dt;lastHero=hero;animateWrecks();
         if(lastTerrain!==earth.terrainRevision||lastWild!==earth.wildRevision){
             lastTerrain=earth.terrainRevision;lastWild=earth.wildRevision;
+            coopGroups.forEach((g,i)=>placeCoop(g,coops[i]));
             for(const mesh of fenceMeshes){
                 mesh.userData.edges.forEach((edge,i)=>mesh.setMatrixAt(i,edgePose(edge)));
                 mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();
@@ -916,7 +975,7 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
     }
     setInterval(()=>{if(hens.some(h=>h.state!=='home'))save();},10000);
 
-    load();
+    load();updateLaying();
     ready.then(()=>{refreshCoops();refreshFences();});
     return {down,move,up,tap,update,start,stop,ready,blockMove,
         // все сплошные части фермы (для общих столкновений collision.js)
@@ -926,4 +985,22 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
         get coops(){return coops;},get hens(){return hens;},fences,wrecks,smash,enclosed,fenced,debris,
         // Готовые части для чужого хутора (country-life.js): курятник, курица, пролёт забора.
         props:{coop:makeCoopModel,hen:henModel,animateHen,fence:id=>({geometry:geometryOf(id),material:materialOf(id)})}};
+}
+
+// Поки косуля йшла, дитина могла добудувати паркан чи пересадити грядку.
+function farmGarden(earth,farm){
+    const edible=b=>b?.crop&&!b.dead&&b.covered&&!globalThis.WorldWeather?.winter&&
+        earth.growth(b)>=.4&&!farm.fenced(b.x,b.z);
+    return {
+        beds(){
+            const out=[];
+            for(const b of earth.beds.values())if(edible(b))out.push({x:b.x,z:b.z,crop:b.crop,planted:b.planted});
+            return out;
+        },
+        eat(target){
+            const b=earth.bedAt(target.x,target.z);
+            if(!edible(b)||b.crop!==target.crop||b.planted!==target.planted)return null;
+            return earth.graze(b.x,b.z);
+        }
+    };
 }
