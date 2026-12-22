@@ -5026,11 +5026,21 @@ function sharedMeshopt(){
 	meshoptReady=true;
 	return MeshoptDecoder;
 }
+// When a model is ready, its meshes and pictures have their own memory. The parser
+// (reachable from every material it made) still held the whole .glb and all its
+// unpacked pieces: ~40 MB in the city. Nobody asks a finished parser for more.
+function forgetFile(parser){
+	if(!parser)return;
+	const binary=parser.extensions&&parser.extensions.KHR_binary_glTF;
+	if(binary)binary.body=null;
+	if(parser.cache&&parser.cache.removeAll)parser.cache.removeAll();
+	parser.primitiveCache={};parser.sourceCache={};parser.textureCache={};parser.sharedSources={};
+}
 const parseGLTF=GLTFLoader.prototype.parse;
 GLTFLoader.prototype.parse=function(data,path,onLoad,onError){
 	if(!this.ktx2Loader)this.ktx2Loader=defaultKTX2();
 	if(!this.meshoptDecoder)this.meshoptDecoder=sharedMeshopt();
-	return parseGLTF.call(this,data,path,onLoad,onError);
+	return parseGLTF.call(this,data,path,onLoad&&(gltf=>{forgetFile(gltf.parser);onLoad(gltf);}),onError);
 };
 
 GLTFLoader.sharedKTX2=()=>{const loader=defaultKTX2();return loader.detectSupport?loader:null;};

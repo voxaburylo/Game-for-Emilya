@@ -1,11 +1,13 @@
 // Free the RAM copy of KTX2 pictures once the video card has them.
 // A KTX2 picture is unpacked (transcoded) into mip levels that three.js sends
 // to the GPU; afterwards the unpacked copy just sits in memory (on phones and
-// tablets RAM and video memory are the same chips). We keep the small packed
-// KTX2 file instead and drop the unpacked levels a few seconds after upload.
+// tablets RAM and video memory are the same chips). We drop the unpacked levels a
+// few seconds after upload and remember only where the packed picture is: its
+// address, or a Blob (kept by the browser outside the page's memory) when it came
+// from inside a .glb. The packed copies themselves took ~46 MB in the city.
 // If three.js ever needs to send the picture again (a model loaded anew after
 // being thrown away, another wrap/filter setting, a lost GPU context) the
-// picture is unpacked again from the kept file and re-sent; until then that
+// picture is unpacked again from there and re-sent; until then that
 // one upload gets blank levels of the right size, so nothing errors.
 // Nothing in the game reads KTX2 pixels on the CPU, so the picture always looks
 // the same. localStorage 'tex-release' = 'off' turns this off.
@@ -14,7 +16,7 @@
     try{if(localStorage.getItem('tex-release')==='off')return;}catch(e){}
     const RELEASE_AFTER=5000;
     const groups=new WeakMap();                 // mip level object -> group
-    const stats={kept:0,freed:0,restored:0};
+    const stats={kept:0,freed:0,restored:0,shapes:0};
     const recent=[];                            // a few groups, for checks from the console
 
     function levelBytes(mips){let n=0;for(const m of mips)n+=m.data?m.data.byteLength:0;return n;}
@@ -44,7 +46,7 @@
     }
     function restore(g){
         if(g.restoring)return;
-        g.restoring=create.call(g.loader,g.packed.slice(0)).then(fresh=>{
+        g.restoring=g.packed().then(buffer=>create.call(g.loader,buffer)).then(fresh=>{
             g.mips.forEach((mip,i)=>{mip.data=fresh.mipmaps[i].data;});
             fresh.dispose();
             g.freed=false;g.restoring=null;stats.restored++;stats.freed-=levelBytes(g.mips);
@@ -52,20 +54,45 @@
                 const t=ref.deref();
                 if(t)t.needsUpdate=true;else g.textures.delete(ref);
             }
-        }).catch(()=>{g.restoring=null;});
+            g.failed=0;
+        }).catch(()=>{
+            // No connection right now: try a few more times, less and less often.
+            const again=++g.failed;
+            if(again>5){g.restoring=null;return;}
+            setTimeout(()=>{g.restoring=null;restore(g);},2000*again);
+        });
     }
+    // Where to take the packed picture from if it is ever needed again.
+    let address='';
+    function source(buffer,url){
+        if(url&&!/^(blob|data):/.test(url))return ()=>fetch(url).then(r=>{if(!r.ok)throw new Error('ktx2 '+r.status);return r.arrayBuffer();});
+        const blob=new Blob([buffer]);
+        return ()=>blob.arrayBuffer();
+    }
+    // Same as the loader's own load(), but the address reaches _createTexture.
+    THREE.KTX2Loader.prototype.load=function(url,onLoad,onProgress,onError){
+        const file=new THREE.FileLoader(this.manager);
+        file.setPath(this.path);file.setCrossOrigin(this.crossOrigin);
+        file.setResponseType('arraybuffer');file.setWithCredentials(this.withCredentials);
+        file.load(url,buffer=>{
+            let made;
+            address=(this.path||'')+url;
+            try{made=this._createTexture(buffer);}finally{address='';}
+            made.then(texture=>onLoad?onLoad(texture):null).catch(onError);
+        },onProgress,onError);
+    };
     const create=THREE.KTX2Loader.prototype._createTexture;
     THREE.KTX2Loader.prototype._createTexture=function(buffer,config){
-        // The unpacking may hand the buffer to a worker, so keep our own copy first.
-        const packed=buffer instanceof ArrayBuffer?buffer.slice(0):null;
-        const loader=this;
+        // The unpacking hands the buffer to a worker, so note the source first.
+        const packed=buffer instanceof ArrayBuffer?source(buffer,address):null;
+        const loader=this,size=packed?buffer.byteLength:0;
         return create.apply(this,arguments).then(texture=>{
             const mips=texture.mipmaps;
             if(packed&&mips&&mips.length&&mips.every(m=>m&&ArrayBuffer.isView(m.data))&&!groups.has(mips[0])){
-                const g={packed,loader,mips:mips.slice(),textures:new Set(),freed:false,restoring:null,timer:0,
+                const g={packed,loader,mips:mips.slice(),textures:new Set(),freed:false,restoring:null,failed:0,timer:0,
                     blank(Kind,len){return new Kind(len/(Kind.BYTES_PER_ELEMENT||1));}};
                 for(const m of mips)groups.set(m,g);
-                stats.kept+=packed.byteLength;
+                stats.kept+=size;
                 if(recent.length<64)recent.push(new WeakRef(g));
                 watch(texture);
             }
@@ -97,6 +124,16 @@
             for(const t of g.textures){const texture=t.deref();if(texture)return texture;}
         }
         return null;
+    }
+    // Shapes of a face (blinks, smiles) go to the video card as a float picture that
+    // three.js makes itself. Its copy in memory is never read again: a changed face gets
+    // a new picture, and after a lost context the game reloads.
+    if(THREE.DataArrayTexture)Object.defineProperty(THREE.DataArrayTexture.prototype,'onUpdate',{configurable:true,
+        get(){return this.__sent||(this.type===THREE.FloatType?dropData:null);},
+        set(fn){this.__sent=fn;}});
+    function dropData(texture){
+        const image=texture.image;
+        if(image&&image.data){stats.shapes+=image.data.byteLength;image.data=null;}
     }
     THREE.TextureRelease={watch,sample,stats:()=>({...stats})};
 })();
