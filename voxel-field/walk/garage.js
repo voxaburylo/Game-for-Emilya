@@ -1018,6 +1018,13 @@ body:has(#race-hud:not([hidden])) #garage-hp{top:calc(max(10px,env(safe-area-ins
 body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor-drive,body.garage-open #tractor-keys,body.garage-open #blade-lever{display:none!important}
 @media (max-width:620px){#garage-ui .gu-tabs{order:3;flex-basis:100%;display:grid;grid-template-columns:repeat(8,1fr);gap:5px}#garage-ui .gu-coins{margin-left:auto}
  #garage-ui .gu-tabs button{width:auto;height:auto;aspect-ratio:1;border-radius:11px}#garage-ui .gu-tabs button svg{width:30px;height:30px}}
+/* Телефон лёжа: все разделы видны, но мельче, и окно не выше 3/4 экрана — машину видно. */
+@media (max-height:500px){#garage-ui{padding:6px 10px max(6px,env(safe-area-inset-bottom))}
+ #garage-ui .gu-top{flex-wrap:nowrap}#garage-ui .gu-tabs{gap:4px;min-width:0}
+ #garage-ui .gu-tabs button{width:42px;height:42px;border-radius:11px}#garage-ui .gu-tabs button svg{width:28px;height:28px}
+ #garage-ui .gu-close{flex:none;width:46px;height:46px}
+ #garage-ui .gu-body{max-height:calc(74dvh - 104px);min-height:0;padding:6px 2px;gap:6px 8px}}
+body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){visibility:hidden!important}
 `;
     document.head.append(css);
     const wrench='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M31 6a10 10 0 0 0-9.3 13.6L7.5 33.8a3.6 3.6 0 0 0 5.1 5.1l14.2-14.2A10 10 0 0 0 40.6 15l-6 6-6.3-1.4-1.4-6.3 6-6A10 10 0 0 0 31 6Z" fill="#fff" stroke="#3a2a18" stroke-width="2.2" stroke-linejoin="round"/></svg>';

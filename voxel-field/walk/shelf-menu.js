@@ -46,8 +46,7 @@
             const tabs=[...page('root').querySelectorAll(':scope > button[data-open]')].map(b=>[b.dataset.open,b.textContent.trim()]);
             if(document.querySelector('[data-furn-shop]'))tabs.splice(2,0,['furniture','Мебель']);
             if(root){
-                const order=['building','furniture','bag','garden','seeds','farm','tools','transport','angling'];
-                if(page('seeds'))tabs.push(['seeds','Семена']);
+                const order=['building','furniture','bag','garden','farm','tools','transport','angling'];
                 tabs.sort(([a],[b])=>order.indexOf(a)-order.indexOf(b));
             }
             tabsEl.replaceChildren(...tabs.map(([key,label])=>{

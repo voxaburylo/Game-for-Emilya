@@ -45,3 +45,23 @@ html body #area-cancel[hidden]{display:none}
 body:has(#area-cancel:not([hidden])):not(:has(#build-bar:not([hidden]))) #hint.kh{max-width:min(290px,calc(var(--hud-width) - 136px))!important}
 /* За рулём машины значки «сесть/купить трактор» не встают под кнопку «выйти». */
 body.in-car .tractor-pin{display:none}
+
+/* ---------- Порядок в окнах (22.12.2026) ---------- */
+/* Открыли окно, пока видна плашка находки, — она не ложится поверх. */
+body:has(:is(#life-menu,dialog)[open],:is(#goals-panel,#hero-panel,#landscape-menu,#economy-panel,#skills-panel):not([hidden])) #album-pop{visibility:hidden}
+/* Крестик во всех окнах один: круглый, 46 точек, знак по центру. */
+html body :is(#help-book,#town-directory,#biz-ladder,#venue-service,#land-dialog)>header button:is([aria-label^="Закр"],[aria-label^="Закри"]){
+    display:grid!important;place-items:center!important;flex:0 0 46px;width:46px!important;height:46px!important;min-height:46px!important;min-width:46px;
+    padding:0!important;margin:0;border:0!important;border-radius:50%!important;background:#f1ebdd!important;color:var(--ui-ink)!important;
+    font:750 26px/1 var(--ui-font)!important;box-shadow:none!important
+}
+/* Навыки и кошелёк целиком на экране и на телефоне лёжа. */
+html body :is(#skills-panel,#economy-panel){top:50%!important;bottom:auto!important;transform:translate(-50%,-50%)!important}
+@media(max-height:460px){html body :is(#skills-panel,#economy-panel){max-height:calc(100dvh - 16px)!important;z-index:36}}
+/* Окна снизу экрана (заведения, стройка города): под ними не торчат кнопки игры и подсказка. */
+body:has(:is(#kitchen-card,#town-build:not([hidden]))) :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#venue-bar){visibility:hidden!important}
+@media(max-height:500px){html body #economy-panel .picture-pages button{font-size:12px!important}html body #economy-panel .picture-pages img{width:22px;height:22px}}
+/* В здании уже есть кнопка заведения вверху: второй такой же значок над продавцом не нужен. */
+body:has(#venue-bar:not([hidden])) .venue-help-pin{display:none!important}
+html body :is(#kitchen-card .kc-x,#pet-panel button[aria-label^="Закр"]){display:grid;place-items:center;padding:0;line-height:1}
+@media(max-width:395px){html body #life-hud #life-menu>.kid-grid>#play-settings[data-art]{font-size:11.5px!important;letter-spacing:-.02em}}

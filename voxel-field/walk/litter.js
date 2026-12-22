@@ -221,7 +221,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     }
     chip.onclick=()=>{const menu=document.getElementById('life-menu');if(menu)menu.open=false;lead();tell();};
     const tell=()=>message(st.bag.length?'В мешке '+st.bag.length+' из '+litterBagSize+'. Отнеси к урне в городе (₵ '+litterBinPay+' за штуку) или на свалку у дороги на «Ольховая слобода» (₵ '+litterDumpPay+'). Место сдачи отмечено жёлтым кругом.':'Мешок пустой.');
-    function renderChip(){chip.style.display=st.bag.length||st.job?'':'none';chip.textContent=st.bag.length+' / '+litterBagSize;
+    function renderChip(){chip.hidden=!st.bag.length&&!st.job;chip.textContent=st.bag.length+' / '+litterBagSize;
         chip.setAttribute?.('data-full',String(st.bag.length>=litterBagSize));
         chip.title='Мешок с мусором '+st.bag.length+' / '+litterBagSize+(st.job?' · уборка '+st.job.got+' / '+litterJobNeed:'');chip.setAttribute?.('aria-label',chip.title);}
     renderChip();
