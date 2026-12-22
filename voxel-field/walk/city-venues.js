@@ -416,7 +416,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                     staff=createPoliceCrew(THREE,{inside,plan,details});
                 }
                 // People in other venues (venue-crew.js and friends): VenueCrew[style].
-                const crewFor=!plan.clinic&&globalThis.VenueCrew?.[s];
+                const crewFor=!plan.clinic&&(typeof o.crew==='function'?o.crew:globalThis.VenueCrew?.[s]);
                 if(crewFor&&!staff&&(here||(!sealed&&(insideFootprint||windowVisible)))){
                     staff=crewFor(THREE,{inside,plan,item:o,shared,details,mobile,base,gltf,
                         serve:()=>{if(active===door.room)serve.onclick();}});

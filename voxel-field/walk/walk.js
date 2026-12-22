@@ -3097,7 +3097,7 @@ ${bedLight('terrainPoint.y')}
         else if(!oddJobs.active&&goalTrail)questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
-        worldPit.update(p,dt,camera,weather?.night);
+        worldPit.update(p,dt,camera,weather);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         perf?.part(2);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;

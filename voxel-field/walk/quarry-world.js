@@ -50,7 +50,37 @@ function createWorldPit(T,scene,{city,earth,tractor,collision,ground}){
     const site=quarrySites[1],price=quarryPrices(site);
     const owns=()=>earth.family.pit_stone===1||quarryEstablished(quarryRecord(quarryJob(site).key));
     const shift=pitShift(earth,owns),solids=[];
-    let yard,works,clock=0,chief,pending=false;
+    let yard,works,clock=0,station=1,chief,pending=false;
+    let minute=720;
+    // The venue loader calls this only for a visible interior and releases the
+    // resident when its street streams out. Use the same clock as the town.
+    function counterCrew(T,{inside,item,shared}){
+        let worker,disposed=false,t=0;
+        const workshop=item.s==='post';
+        VenueCrewKit.person(T,workshop?3:1,workshop?1.8:1.68).then(actor=>{
+            if(disposed){VenueCrewKit.release(T,actor.body,shared);return;}
+            worker=actor;inside.add(actor.body);
+            actor.body.position.set(0,0,-2.82);
+            actor.body.rotation.y=Math.PI;
+        }).catch(e=>console.warn('Кар’єр',e));
+        return {
+            update(dt,u,v){
+                if(!worker)return;
+                worker.body.visible=minute>=420&&minute<1140;
+                if(!worker.body.visible)return;
+                t=(t+dt)%12;
+                const near=Math.hypot(u,v+2.82)<3;
+                const angle=near?Math.atan2(-u,-2.82-v):Math.PI;
+                worker.body.rotation.y=VenueCrewKit.turn(worker.body.rotation.y,angle,dt);
+                const lunch=minute>=720&&minute<780;
+                worker.play(near?'idle':lunch?'eat':t<4?(workshop?'pick':'phone'):'idle',24,dt);
+            },
+            dispose(){
+                disposed=true;
+                if(worker)VenueCrewKit.release(T,worker.body,shared);
+            }
+        };
+    }
     function foreman(p,dt,night){
         const d=Math.hypot(p.x-268,p.z-78);
         if(chief&&d>48){
@@ -86,6 +116,7 @@ function createWorldPit(T,scene,{city,earth,tractor,collision,ground}){
             (x,z,w,d)=>solids.push({x:x+277,z:z+79,hw:w/2,hd:d/2,rot:0}));
         for(const [x,s,name] of [[261,'office','Контора'],[276,'cafe','Їдальня'],[291,'post','Майстерня']]){
             const o={id:'pit-'+s,t:'building',s,name,x,z:92,r:Math.PI,w:11,d:8,h:4};
+            if(s!=='cafe')o.crew=counterCrew;
             const plan=cityVenuePlan(o,cityPlan);
             solids.push(...plan.obstacles);
             city.addPitRoom(o,plan,yard);
@@ -140,19 +171,24 @@ function createWorldPit(T,scene,{city,earth,tractor,collision,ground}){
     const guide=document.createElement('output');
     guide.style.cssText='position:fixed;top:14%;left:50%;transform:translateX(-50%);background:#163438df;color:white;border-radius:20px;font:600 18px system-ui;padding:6px 12px;pointer-events:none;z-index:6';
     guide.hidden=true;document.body.append(guide);
-    function update(p,dt,camera,night){
+    function update(p,dt,camera,weather){
+        minute=weather?.minute??720;
+        const night=weather?.night||minute<420||minute>=1140;
         const nearby=Math.hypot(p.x-278,p.z-80)<110;
         if(nearby&&!yard)build();
         if(yard)yard.visible=nearby;
         foreman(p,dt,night);
         if(nearby){
-            if((clock+=dt)>3.2){clock=0;works.run(1);}
+            if(!night&&(clock+=dt)>3.2){
+                clock=0;works.run(station);station=3-station;
+            }
             works.update(dt);
         }
         button.hidden=night||tractor.driving||Math.hypot(p.x-268,p.z-78)>6;
         if(!button.hidden)WorldPins.set(button,{img:'icons/machines/jcb.webp',label:'Зміна',at:{x:268,y:18,z:78}});
         const goal=shift.update(tractor);
         if(!goal)return;
+        if(city.room){guide.hidden=true;return;}
         guide.hidden=false;
         if(!shift.active){
             guide.textContent=goal.pay?'+'+goal.pay+' 🪙':'⚠️';
