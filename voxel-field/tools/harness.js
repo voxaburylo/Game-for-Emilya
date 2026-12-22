@@ -9,6 +9,7 @@ function load({roads=true}={}){
     if(roads&&fs.existsSync(path.join(WALK,'city-roads.js')))run('city-roads.js');
     else vm.runInContext('const cityDirtRoads=[];',ctx);
     run('city-models.js');
+    run('city-east.js');
     run('city.js');
     run('frontier.js');
     run('river.js');
