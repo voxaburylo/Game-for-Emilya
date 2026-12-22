@@ -115,21 +115,23 @@ function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
         house={x:(x0+x1)/2,z:(z0+z1)/2,deck:start.deck,size:Math.hypot(x1-x0+1,z1-z0+1)/2};
         return house;
     }
-    function update(dt,focus){
+    // room: the city building you are inside, {x,z,y,size}; its lamps are on in the evening.
+    function update(dt,focus,room=null){
         scan-=dt;
         if(scan<=0){scan=2;tune();}
-        let want=0;
+        let want=room?1:0;
+        if(room&&house!==room){house=room;houseCell='';}
         const lowered=globalThis.loweredWalls?.size>0;
-        if(earth?.walls.size){
+        if(!room&&earth?.walls.size){
             const h=findHouse(focus.x,focus.z);
             if(h)want=1;
             else if(lowered&&house&&Math.hypot(focus.x-house.x,focus.z-house.z)<house.size+6)want=1;
         }
         level+=(want-level)*Math.min(1,dt*3);
         if(level<.01||!house){lamp.intensity=0;return;}
-        lamp.position.set(house.x,house.deck+2.25,house.z);
+        lamp.position.set(house.x,house.deck+(house.high||2.25),house.z);
         lamp.distance=house.size+2.5;
-        lamp.intensity=level*(5+house.size*1.5);
+        lamp.intensity=level*(5+house.size*1.5)*(house.power||1);
     }
     return {update,probe,lamp};
 }

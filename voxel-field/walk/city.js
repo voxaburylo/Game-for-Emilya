@@ -2729,6 +2729,11 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     }
     return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,homes,
         floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
+        // Where the evening lamp of the building you are inside hangs (sky-light.js).
+        get venueLight(){
+            const a=venues.active;
+            return a?a.light??={x:a.item.x,z:a.item.z,deck:venues.floorAt(a.item.x,a.item.z)??0,high:3,power:1.2,size:Math.hypot(a.item.w,a.item.d)/2+1}:null;
+        },
         get venue(){return homes.active?{s:'apartment'}:venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
         get cars(){return obstacles.filter(o=>o.mesh&&o.model);},

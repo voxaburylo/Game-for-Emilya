@@ -31,6 +31,8 @@ function cityVenuePlan(o,P){
         solid(x,z,w,d);
         props.push({model,x,z,w,h,d,r,obstacle:obstacles[obstacles.length-1]});
     }
+    // Shelving, fridges, lockers and office chairs are made in city-interiors.js, not loaded.
+    function built(model,x,z,w,h,d,r=0){place(model,x,z,w,h,d,r);props[props.length-1].built=true;}
     let clinic,counter;
     if(hospital){
         clinic=clinicRoomPlan(o,{solid,place});
@@ -40,26 +42,37 @@ function cityVenuePlan(o,P){
         const till=-Z+Math.min(2,o.d*.26),width=Math.min(3.4,o.w*.56);
         place('counter',0,till,width,1,.72);
         if(o.d>=6)for(const x of [-1,1]){
-            place('wooden_bookshelf_worn',x*Math.min(1.45,width/2-.2),-Z+.48,1.2,2.05,.42);
-            if(o.w>=8)place('drawer_cabinet',x*(X-.95),-Z+.55,.9,1.1,.55);
+            built('files',x*Math.min(1.45,width/2-.2),-Z+.48,1.2,2.05,.42);
+            // Steel lockers at the police, cupboards with a printer and a kettle at the office.
+            if(o.w>=8)o.s==='police'?built('lockers',x*(X-1.15),-Z+.54,1.35,1.95,.5):built('cupboard',x*(X-1.05),-Z+.55,1.2,.88,.55);
         }
         if(o.w>=8&&o.d>=8){
             for(const side of [-1,1]){
                 const x=side*(X-1.25);
                 for(const z of [-.55,1.75]){
-                    place('WoodenTable_01',x,z,1.5,.76,.8,Math.PI/2);
-                    place('SchoolChair_01',x-side*.78,z,.46,.86,.5,side*Math.PI/2);
+                    place('metal_office_desk',x,z,.8,.76,1.5,-side*Math.PI/2);
+                    built('office_chair',x-side*.78,z,.5,.96,.46,side*Math.PI/2);
                 }
                 const px=side*(X-.86),pz=Z-.83;
                 pots.push({x:px,z:pz});solid(px,pz,.64,.64);
             }
         }
+        // Seats for visitors under the shop window, on both sides of the door.
+        if(o.w>=9&&o.d>=8)for(const k of [-1,1])built('waiting',k*2.25,Z-.62,1.7,.9,.56);
         counter=point(0,till+1.1);
     }else{
         const till=-Z+Math.min(2,o.d*.26),width=Math.min(4.4,o.w*.56);
         place('counter',0,till,width,1,.72);
         if(o.d>=6){
-            for(const x of [-width/4,width/4])place('wooden_display_shelves_01',x,-Z+.57,width/2-.06,2.08,.57,Math.PI/2);
+            const wooden=o.s==='cafe'||o.s==='bakery';
+            for(const x of [-width/4,width/4])(wooden?place:built)(wooden?'wooden_display_shelves_01':'market_shelf',x,-Z+.57,width/2-.06,2.08,.57,wooden?Math.PI/2:0);
+            // The corners behind the counter: fridges in a shop, a parcel terminal and a trolley at the post office.
+            const corner=(o.w-width)/2-.24;
+            if(corner>=1.4&&o.s==='shop')for(const k of [-1,1])built('fridge',k*(width/2+corner/2+.05),-Z+.62,Math.min(1.5,corner-.25),2.05,.7);
+            if(corner>=1.3&&o.s==='post'){
+                built('lockers',-(width/2+corner/2+.05),-Z+.5,Math.min(1.4,corner-.2),2,.45);
+                place('hand_truck',width/2+corner/2+.1,-Z+.6,.55,1.25,.5,Math.PI);
+            }
         }
         if(o.w>=6&&o.d>=6){
             for(const side of [-1,1]){
@@ -71,9 +84,11 @@ function cityVenuePlan(o,P){
                 if(o.s==='cafe'&&o.w>=7.6){
                     const x=side*X*.59;
                     place('round_wooden_table_01',x,.85,1.32,.79,1.32);
-                    for(const s of [-1,1])place('WoodenChair_01',x,.85+s*.99,.53,1,.55,s>0?Math.PI:0);
+                    for(const s of [-1,1]){place('WoodenChair_01',x,.85+s*.99,.53,1,.55,s>0?Math.PI:0);props[props.length-1].look='dining_chair_02';}
                 }else if(o.s==='shop'||o.s==='post'){
-                    for(const z of [-.55,1.4])place('wooden_display_shelves_01',side*(X-1.38),z,.73,1.56,1.87,side===1?Math.PI:0);
+                    for(const z of [-.55,1.4])built('market_shelf',side*(X-1.38),z,.73,1.56,1.87);
+                    // Stock waiting between the shelves and the wall.
+                    built('stock_pile',side*(X-.63),.425,.66,.8,3.7);
                 }else place('standing_chalkboard_01',side*(X-.96),.95,.82,1.38,.69);
             }
         }
@@ -115,7 +130,8 @@ function tableOrder(earth,hero,index,valid){
 function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
     ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered,brighten={}}){
     const cache=new Map();
-    const interiors=createCityInteriors(THREE,{details,tex,merger,shared});
+    const goods=createVenueGoods(THREE,{tex,shared,mobile,gltf});
+    const interiors=createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods});
     function load(name){
         if(!cache.has(name))cache.set(name,new Promise(resolve=>{
             gltf.load('furniture/'+name+'/'+name+'.glb',({scene})=>{
@@ -141,14 +157,16 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const base=ground(plan.threshold.x,plan.threshold.z)+.15;
         obj.position.set(o.x,base,o.z);obj.rotation.y=r;obj.userData.cityItem=o.id;
         obj.add(inside,roof,front);inside.visible=false;
+        // Above this height the walls belong to the roof and hide with it when somebody is inside.
+        const cut=Math.min(h,CITY_ROOM_CUT),upper=merger();
         const plaster=lambert({map:tex('decor/'+wall+'.jpg'),...relief(wall,1.4),color:brighten[wall]||0xffffff});
         if(weathered)weathered(plaster,base);
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=lambert({color:style.trim}),accent=lambert({color:ink});
         const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
-        const floor={cafe:'herringbone_parquet',shop:'interior_tiles',bakery:'terracotta_floor_tiles',hospital:'interior_tiles',post:'interior_tiles',office:'herringbone_parquet',police:'interior_tiles'}[s];
+        const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp'}[s]||floor;
         merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
-        merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex('decor/'+floor+'.jpg')}),obj).receiveShadow=true;
+        merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex(floorOf)}),obj).receiveShadow=true;
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
         const trim=merger(),frames=merger(),panes=merger(),sides=[];
         trim.box(w+.38,.18,d+.38,0,h-.08,0);
@@ -167,9 +185,10 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 const wallParts=merger();
                 if(nx){
                     const windows=merger();
-                    details.side(o,part,side,wallParts,windows,ink);
+                    details.side({...o,h:cut},part,side,wallParts,windows,ink);
                     windows.mesh(glass,side);
-                }else wallParts.box(width,h,depth,x,h/2,z,0,style.wallSize);
+                }else wallParts.box(width,cut,depth,x,cut/2,z,0,style.wallSize);
+                if(h>cut)upper.box(width,h-cut,depth,x,(h+cut)/2,z,0,nx?2:style.wallSize);
                 const masonry=wallParts.mesh(plaster,side);masonry.castShadow=masonry.receiveShadow=true;
                 if(!nx)merger().box(width+.035,.2,depth+.035,x,.1,z).mesh(mat.wood,side);
             }
@@ -190,13 +209,18 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 pvc.box(1.12,.07,.08,x,y+height/2-.1,Z+.14);
                 pvc.box(1.34,.045,.22,x,y-height/2-.03,Z+.17);
             }
-            windows.mesh(windowPane?mat.window:mat.glass,front);
-            if(mat.pvc)pvc.mesh(mat.pvc,front);
+            windows.mesh(windowPane?mat.window:mat.glass,roof);
+            if(mat.pvc)pvc.mesh(mat.pvc,roof);
             trim.box(w,.12,.34,0,4,Z);
         }
         trim.mesh(cream,roof);
         frames.mesh(accent,front);panes.mesh(glass,front);
-        merger().box(w,h-2.55,.24,0,(h+2.55)/2,Z-.12,0,style.wallSize).mesh(plaster,front);
+        merger().box(w,cut-2.55,.24,0,(cut+2.55)/2,Z-.12,0,style.wallSize).mesh(plaster,front);
+        if(h>cut){
+            const mesh=upper.box(w,h-cut,.24,0,(h+cut)/2,Z-.12,0,style.wallSize).mesh(plaster,roof);
+            mesh.castShadow=mesh.receiveShadow=true;
+        }
+        if(!plan.clinic)interiors.front(o,front);
         const pairs=details.storefront(o,plan,front,roof,ink);
         const picture=globalThis.WalkSigns?.pictureFor?.(s,b.name)||(plan.clinic?'hospital':'');
         const signW=Math.min(w-1.96,plan.clinic?6.2:4.8),signH=Math.min(signW*.1875,h-2.86);
@@ -234,57 +258,25 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         }
 
         function fitShop(){
-            // Low counter and display trays.
-            const wood=merger(),linen=merger(),goods=merger(),fruit=merger(),green=merger();
-            const counter=plan.props[0];
-            wood.box(counter.w,.94,.72,0,.47,counter.z,0,1.25);
-            linen.box(counter.w+.1,.08,.8,0,.96,counter.z);
-            linen.box(counter.w-.1,.07,.74,0,.14,counter.z);
-            function display(x,y,z,width,depth,n){
-                if(['shop','post','office','police'].includes(s))return; // Produce and parcels are batched in city-interiors.js.
-                const along=width>=depth,len=Math.max(width,depth);
-                for(let i=0;i<n;i++){
-                    const t=len*((i+.5)/n-.5),cx=x+(along?t:0),cz=z+(along?0:t);
-                    if(s==='bakery'){
-                        goods.add(new THREE.SphereGeometry(1,10,6).scale(.15,.088,.114),cx,y+.073,cz);
-                        for(const dx of [-.055,.025])linen.box(.019,.013,.1,cx+dx,y+.157,cz,.45);
-                    }else{
-                        // Glazed coffee cups, handles and saucers.
-                        linen.add(new THREE.CylinderGeometry(.128,.116,.018,12),cx,y+.012,cz);
-                        (i%2?green:linen).add(new THREE.CylinderGeometry(.085,.059,.138,12),cx,y+.086,cz);
-                        linen.add(new THREE.TorusGeometry(.043,.011,5,10),cx+.092,y+.094,cz);
-                        wood.add(new THREE.CylinderGeometry(.074,.074,.005,12),cx,y+.156,cz);
-                    }
-                }
-            }
-            const espresso=s==='cafe'&&counter.w>=3.9;
-            const tray=counter.w*(espresso?.255:.56),trayX=counter.w*(espresso?.039:-.12);
-            wood.box(tray,.035,.49,trayX,1.018,counter.z);
-            display(trayX,1.036,counter.z,tray,.48,Math.floor(tray/.38));
-            // Cash desk, tilted screen and stand.
-            const register=merger(),rx=counter.w*.32;
-            register.box(.42,.05,.34,rx,1.025,counter.z);
-            register.box(.08,.2,.09,rx,1.13,counter.z);
-            register.add(new THREE.BoxGeometry(.47,.28,.06),rx,1.29,counter.z,0,-.22);
+            // The till; the counter itself, its goods and the shelves are made in city-interiors.js.
+            const linen=merger(),green=merger(),register=merger(),counter=plan.props[0];
+            const police=s==='police'||s==='office',rx=counter.w*.32,z=counter.z;
+            // The screen looks at the person behind the counter.
+            register.box(.3,.03,.2,rx,1.01,z);
+            register.box(.05,.26,.05,rx,1.13,z);
+            register.add(new THREE.BoxGeometry(police?.56:.4,police?.34:.28,.035),rx,1.33,z,0,.12);
+            if(police)register.box(.42,.02,.15,rx,1.005,z-.24);
             register.mesh(mat.iron,inside);
-            green.add(new THREE.BoxGeometry(.4,.21,.01),rx,1.299,counter.z+.031,0,-.22);
+            green.add(new THREE.BoxGeometry(police?.52:.36,police?.3:.24,.006),rx,1.33,z-.021,0,.12);
             for(const a of plan.props.slice(1)){
-                if(a.model==='wooden_display_shelves_01'){
-                    for(const level of (a.w>a.d?[.265]:[.265,.508,.754])){
-                        display(a.x,a.h*level,a.z,a.w-.05,a.d-.05,Math.min(5,Math.floor(Math.max(a.w,a.d)/.34)));
-                    }
-                }else if(a.model==='round_wooden_table_01'){
-                    linen.add(new THREE.CylinderGeometry(.105,.078,.22,12),a.x,.9,a.z);
-                    for(let i=-1;i<=1;i++){
-                        green.box(.013,.13,.013,a.x+.053*i,1.065,a.z);
-                        fruit.add(new THREE.SphereGeometry(.047,8,6),a.x+.053*i,1.13-.06*Math.abs(i),a.z);
-                    }
-                    display(a.x-.31,.794,a.z,.25,.2,1);
-                }
+                if(a.model!=='round_wooden_table_01')continue;
+                // A cup on its saucer in front of the seat.
+                const x=a.x-.31;
+                linen.add(new THREE.CylinderGeometry(.09,.075,.012,16),x,a.h+.01,a.z);
+                linen.add(new THREE.CylinderGeometry(.046,.034,.075,14),x,a.h+.052,a.z);
+                linen.add(new THREE.TorusGeometry(.024,.006,5,10),x+.05,a.h+.055,a.z);
             }
-            wood.mesh(mat.wood,inside);linen.mesh(cream,inside);green.mesh(accent,inside);
-            goods.mesh(lambert({color:s==='bakery'?0xd88737:0xf1b531}),inside);
-            fruit.mesh(lambert({color:0xc83d25}),inside);
+            green.mesh(accent,inside);linen.mesh(cream,inside);
             // These parts used to be created before the initial sun pass.
             for(const mesh of inside.children)mesh.castShadow=mesh.receiveShadow=true;
         }
@@ -338,7 +330,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             const dining=a.model==='round_wooden_table_01'||a.model==='WoodenChair_01';
             const temporary=dining?diningShape(a,holder):null;
             if(dining)registerFurniture(a,holder);
-            const data=gltf&&await load(a.model);
+            const data=gltf&&await load(a.look||a.model);
             if(!obj.parent)return;
             const swap=Math.abs(Math.sin(a.r))>.5;
             const width=swap?a.d:a.w,depth=swap?a.w:a.d;
@@ -353,7 +345,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             holder.updateWorldMatrix(true,true);
         }
         async function furnishAll(){
-            const props=plan.clinic?plan.props:plan.props.slice(1);
+            const props=(plan.clinic?plan.props:plan.props.slice(1)).filter(a=>!a.built);
             // The counter and dining seats are independent interaction targets.
             // Only rigid repeats without a separate pick identity can share a draw.
             const shelves=props.filter(a=>a.model==='wooden_display_shelves_01');
@@ -379,7 +371,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             nearby=!hidden&&near&&(!!decor||here||furnishSlot-->0);
             if(nearby&&!decor){
                 if(plan.clinic){
-                    decor=furnishClinicRoom(THREE,{o,plan,inside,sides,details,merger,shared});
+                    decor=[...furnishClinicRoom(THREE,{o,plan,inside,sides,details,merger,shared}),...interiors.clinic(o,plan,inside,sides)];
                 }else{
                     fitShop();
                     decor=interiors.furnish(o,plan,inside,sides);
