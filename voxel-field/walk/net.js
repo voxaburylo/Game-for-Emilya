@@ -298,12 +298,21 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // anything the room lacks is added to it and saved back. Later updates from other
     // players replace the house as before.
     let joined=false;
+    // Игрок сам снёс весь дом и продал вещи. Без этой отметки пустой дом при входе принимали
+    // за очищенную память: дом возвращался, а монеты за снос оставались (22.12.2026).
+    const razedKey='riverside.walk.house.razed.'+room;
+    const razed=()=>{try{return localStorage.getItem(razedKey)==='1';}catch{return false;}};
+    function markRazed(){
+        if(!joined||applying)return;
+        const bare=!earth.landscape.size&&!earth.walls.size&&(localStorage.getItem(furnitureKey)||'[]')==='[]';
+        if(bare!==razed())try{bare?localStorage.setItem(razedKey,'1'):localStorage.removeItem(razedKey);}catch{}
+    }
     function mergeLocal(server){
         const local=JSON.parse(snapshot());
         // Память устройства пустая (почистили браузер) — это не «всё продал».
         if(localStorage.getItem(furnitureKey)===null)delete local.furniture;
         if(localStorage.getItem(orchardKey)===null)delete local.orchard;
-        if(!earth.landscape.size&&!earth.walls.size&&!local.furniture?.length){delete local.landscape;delete local.walls;}
+        if(!earth.landscape.size&&!earth.walls.size&&!local.furniture?.length&&!razed()){delete local.landscape;delete local.walls;}
         const ok={landscape:b=>Number.isInteger(b?.x)&&Number.isInteger(b?.z),walls:w=>w&&['x','z'].includes(w.axis),
             orchard:t=>Number.isFinite(t?.x)&&Number.isFinite(t?.z)};
         const clean={...server};
@@ -397,7 +406,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const plotsKnown=()=>{const h=H();return !h?.lots||!h.server||h.loaded;};
     const unsent=()=>joined&&!applying&&snapshot()!==synced;
     // 21.12.2026: уходят из игры сразу после перестановки — отправляем, не дожидаясь таймера.
-    const flush=()=>{if(online&&unsent())(working?inTurn(push):push()).catch(()=>{});};
+    const flush=()=>{markRazed();if(online&&unsent())(working?inTurn(push):push()).catch(()=>{});};
     globalThis.addEventListener?.('pagehide',flush);
     document.addEventListener?.('visibilitychange',()=>{if(document.visibilityState==='hidden')flush();});
     // 22.12.2026: раньше таймер отправки (700 мс) каждые 600 мс ставился заново и не срабатывал
@@ -405,7 +414,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // а если строят без остановки — раз в 4 секунды.
     let last=null,since=0;
     setInterval(()=>{
-        paintLost();
+        paintLost();markRazed();
         if(!online||applying||working||Date.now()<retryAt)return;
         if(!joined){if(plotsKnown())inTurn(pull).catch(missed);return;}
         const s=snapshot();
