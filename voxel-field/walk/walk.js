@@ -2458,6 +2458,27 @@ ${bedLight('terrainPoint.y')}
         ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
         return {ray,hit:ray.intersectObjects([land,...wilderness.lands],false)[0]};
     }
+    // Та же проекция ствола, что у treeFade в шейдере леса. Проверяем
+    // только при прямом попадании в мусор, без чтения пикселей с GPU.
+    function fadedTree({object,instanceId}){
+        const box=object.geometry.boundingBox;
+        const matrix=new THREE.Matrix4();
+        object.getMatrixAt(instanceId,matrix);
+        const crown=.38*Math.max(box.max.x-box.min.x,box.max.z-box.min.z);
+        const reach=crown*new THREE.Vector3().setFromMatrixColumn(matrix,0).length()+.45;
+        matrix.premultiply(object.matrixWorld).premultiply(camera.matrixWorldInverse);
+        const low=new THREE.Vector3(0,box.min.y+.6,0).applyMatrix4(matrix);
+        const high=new THREE.Vector3(0,box.max.y-.4,0).applyMatrix4(matrix);
+        const depth=-(low.z+high.z)*.5,s=sightTarget.value;
+        const a=new THREE.Vector2(low.x,low.y).divideScalar(Math.max(.3,-low.z));
+        const ab=new THREE.Vector2(high.x,high.y).divideScalar(Math.max(.3,-high.z)).sub(a);
+        const delta=new THREE.Vector2(-s.x,-s.y).divideScalar(Math.max(.3,s.z)).sub(a);
+        const t=clamp(delta.dot(ab)/Math.max(1e-5,ab.lengthSq()),0,1);
+        const miss=delta.addScaledVector(ab,-t).length()*Math.max(.3,depth);
+        const smooth=THREE.MathUtils.smoothstep;
+        return Math.max((1-smooth(miss,.7*reach,1.25*reach))*smooth(s.z-depth,.4,1.6),
+            1-smooth(depth,1.2,3))>.01;
+    }
     function lookDown(e){
         // мышь в стройке: правая кнопка — крутить и наклонять, средняя или пробел + левая — двигать
         if(freeCam&&!cityDev.active&&e.pointerType==='mouse'&&(e.button===2||e.button===1||(e.button===0&&spaceHeld))){
@@ -2606,12 +2627,14 @@ ${bedLight('terrainPoint.y')}
                 waterPlane.constant=-riverLevel;
             }
             if(!garden.axeMode&&orchard.tap(ray,hit,resident.position,e)){look=null;return;}
-            const treeHit=ray.intersectObjects(treeMeshes,false).find(v=>{
+            const treeHits=ray.intersectObjects(treeMeshes,false);
+            const standing=v=>{
                 if(hit&&v.distance>hit.distance+.1)return false;
                 const [x,z]=v.object.userData.trunks[v.instanceId];return !!earth.treeAt(x,z);
-            });
+            };
+            const treeHit=treeHits.find(standing);
             let tree=treeHit?treeHit.object.userData.trunks[treeHit.instanceId]:null;
-            let nearest=treeHit?.distance??hit?.distance??Infinity;
+            let nearest=treeHit?.distance??hit?.distance??Infinity,willow=Infinity;
             for(const cell of earth.landscape.values()){
                 if(cell.type!=='willow')continue;
                 const base=new THREE.Vector3(cell.x,ground(cell.x,cell.z),cell.z);
@@ -2619,13 +2642,17 @@ ${bedLight('terrainPoint.y')}
                 const onRay=new THREE.Vector3();
                 const gap=ray.ray.distanceSqToSegment(base,top,onRay);
                 const distance=ray.ray.origin.distanceTo(onRay);
-                if(gap<.3*.3&&distance<nearest){nearest=distance;tree=[cell.x,cell.z];}
+                if(gap<.3*.3){
+                    willow=Math.min(willow,distance);
+                    if(distance<nearest){nearest=distance;tree=[cell.x,cell.z];}
+                }
             }
             if(!tree&&hit&&earth.treeAt(Math.round(hit.point.x),Math.round(hit.point.z)))tree=[Math.round(hit.point.x),Math.round(hit.point.z)];
             const pile=logs.pick(ray,nearest)||(hit&&earth.pileAt(hit.point.x,hit.point.z));
             if(pile){garden.pickup(pile);look=null;return;}
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
-            if(!tree&&!nearFloat&&litter.tap(ray,hit,resident.position)){look=null;return;}
+            const visible=distance=>distance<willow&&!treeHits.some(v=>v.distance<distance&&standing(v)&&!fadedTree(v));
+            if(!nearFloat&&litter.tap(ray,hit,resident.position,tree?visible:null)){look=null;return;}
             if(!tree&&!frozen&&!nearFloat&&berries.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!frozen&&!nearFloat&&mushrooms.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!frozen&&!nearFloat&&flowers.tap(ray,hit,resident.position)){look=null;return;}
