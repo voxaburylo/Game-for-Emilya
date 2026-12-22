@@ -89,7 +89,7 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
     }
     // Кнопки экрана главнее значков мира: значок не должен лечь под палец на джойстик,
     // прыжок или задания. Места кнопок меняются редко, перечитываем раз в полсекунды.
-    const HUD='#pad,#joystick,#jump,#goals-toggle,#hero-toggle,#design,#life-menu summary,#life-menu>summary,#family-bar,#landscape-toggle,#top-chips>*,#way-badge,#venue-bar>button';
+    const HUD='#pad,#joystick,#jump,#goals-toggle,#hero-toggle,#design,#life-menu summary,#life-menu>summary,#family-bar,#landscape-toggle,#top-chips>*:not(.world-pin),#way-badge,#venue-bar>button';
     let hud=[],hudAt=-1;
     function hudBoxes(now=performance.now()){
         if(hudAt>=0&&now-hudAt<500)return hud;

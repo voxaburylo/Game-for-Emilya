@@ -46,6 +46,9 @@ const TownLife=(()=>{
     }
     // Узлы следуют изгибам тротуаров. Переходы через главную улицу
     // привязаны к трём зебрам, подходы к дверям — к фасадам из редактора.
+    // В каком доме живёт каждый горожанин: модель, перекрёсток у двери, номер такого дома в городе.
+    const homes=[['stone','stone'],['flowers','flowers'],['brick','brick'],['tiled','tile'],['red','red'],
+        ['twin','twin'],['arcade','asia'],['twin','arch',1]];
     function streets(plan,piers,meetings){
         const nodes=new Map(),items=plan.layout.items;
         function node(id,x,z){nodes.set(id,{x,z,edges:new Map()});}
@@ -77,8 +80,6 @@ const TownLife=(()=>{
         const pier=piers?.find(p=>p.dir===-1);
         line('fireGate',['riverTurn',18,12.4],['trail',17,24],['slope',15,35],['bank',11.3,44],
             ['shore',11.9,54],['shore2',13,69],['deck',pier?.x0??12.1,pier?.z??75],['pier',pier?.end.x??6.6,pier?.z??75]);
-        const homes=[['stone','stone'],['flowers','flowers'],['brick','brick'],['tiled','tile'],['red','red'],
-            ['twin','twin'],['arcade','asia'],['twin','arch',1]];
         const stops=[];
         function facade(o,side,front){
             const d=plan.dims(o).d/2+front,a=o.r||0;
@@ -378,7 +379,7 @@ const TownLife=(()=>{
             walk?(a.dog?'Гуляет с собакой':'В пути')+' · '+(a.where==='home'?'домой':a.place):
             a.where==='friend'&&!meeting?(minute<metAt?'Ждёт у места встречи':'Отдыхает после встречи'):a.action;
         return {...p,walk,meeting,meetAt:metAt,carry,tasting,showing,handoff,action,at:a,next,cash,bond,minute,meters,atWork:!walk&&a.where===r.work,
-            indoors:!walk&&(a.where==='home'&&a.action==='Спит'||r.behind&&a.where===r.work)};
+            indoors:!walk&&(a.where==='home'&&!a.dog||r.behind&&a.where===r.work)};
     }
-    return {build,staffed,clock,skip,keepSkip,time,sample,point,companion,minuteMs,day,raining};
+    return {build,homes,staffed,clock,skip,keepSkip,time,sample,point,companion,minuteMs,day,raining};
 })();

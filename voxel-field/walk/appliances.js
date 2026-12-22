@@ -67,12 +67,12 @@ function createAppliances(services,{scene,furniture,earth,message,react}){
  border:0;border-radius:999px;padding:10px 18px;min-height:44px;background:#fbfaf3;color:#24302a;font:800 15px var(--ui-font,system-ui);box-shadow:0 3px 12px #0004}
 #appl-act.warn{background:#fff4d6}#appl-act.bad{background:#ffe2d8}
 #fire-act{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 84px);z-index:7;
- border:0;border-radius:999px;padding:12px 20px;min-height:48px;background:#c0392b;color:#fff;font:900 16px var(--ui-font,system-ui);box-shadow:0 3px 14px #0005;animation:fire-pulse 1s ease-in-out infinite}
+ border:0;border-radius:999px;padding:12px 20px;min-height:48px;background:#c0392b;color:#fff;font:900 16px var(--ui-font,system-ui);box-shadow:0 3px 14px #0005;animation:fire-pulse 2.5s ease-in-out 2}
 @keyframes fire-pulse{50%{transform:translateX(-50%) scale(1.06)}}
 body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:none}`;
     document.head.append(css);
     const act=document.createElement('button');act.type='button';act.id='appl-act';act.hidden=true;document.body.append(act);
-    const fireBtn=document.createElement('button');fireBtn.type='button';fireBtn.id='fire-act';fireBtn.hidden=true;fireBtn.textContent='🔥 Пожар! Что делать?';document.body.append(fireBtn);
+    const fireBtn=document.createElement('button');fireBtn.type='button';fireBtn.id='fire-act';fireBtn.hidden=true;fireBtn.textContent='🚒 101';fireBtn.ariaLabel='Пожежники · 101';document.body.append(fireBtn);
     act.onclick=()=>{if(near)menu(near);};
     fireBtn.onclick=()=>fireMenu();
 
@@ -136,28 +136,28 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
     function ignite(item){
         const y=(item.y??0)+(item.id==='electric_stove'?.85:item.id==='Television_01'||item.id==='vintage_microwave'?.75:item.id==='bin'?.7:.6);
         st.fire={key:item.key,id:item.id,x:item.x,y,z:item.z,ground:item.y??0,t:0,size:item.id==='bin'?1:.35};save();
-        alarm.start();react?.('open');
-        message('🔥 Ой! '+(applianceInfo[item.id]?.name||item.name||'Что-то')+' загорелась! Не бойся: отойди и нажми красную кнопку.');
-        setTimeout(()=>fireMenu(),600);
+        alarm.start();
+        message('🚒 Відійди від вогню, поклич дорослого та набери 101.');
+        const incident=st.fire;
+        setTimeout(()=>{if(st.fire===incident&&!services.panel)fireMenu();},600);
     }
     function fireMenu(){
         if(!st.fire||spraying||services.trip?.kind==='fire')return;
         const acts=[];
-        if(st.ext>0)acts.push(['🧯 Потушить огнетушителем',()=>{services.close();extinguish('ext');},true]);
-        acts.push(['📞 Позвонить пожарным 101',()=>{services.close();callFire();},!st.ext]);
-        acts.push(['Отойти подальше',()=>{services.close();message('Правильно: от огня нужно отойти. Теперь позвони 101.');}]);
+        if(st.ext>0)acts.push(['🧯 Потушить огнетушителем',()=>{services.close();extinguish('ext');},false,'extinguisher']);
+        acts.unshift(['Викликати пожежників · 101',()=>{services.close();callFire();},true,'firetruck']);
+        acts.push(['👣 Відійти далі',()=>{services.close();message('Правильно: от огня нужно отойти. Теперь позвони 101.');}]);
         const bin=st.fire.id==='bin';
-        services.show('🔥 Пожар!',st.ext>0?'Огонь ещё маленький. У тебя есть огнетушитель: направь его на огонь. Или позвони пожарным.':
-            bin?'Дымится урна у дороги! Не подходи близко. Позвони пожарным — они быстро приедут.':'Огонь маленький, но тушить его водой нельзя: это электричество! Позвони пожарным — они быстро приедут.',acts);
+        services.show('🚒 Допомога · 101',bin?'Димить урна. Відійди, поклич дорослого та набери 101.':'Вийди з кімнати, поклич дорослого та набери 101. Не лий воду на прилад.',acts);
     }
-    function extinguish(how,from){
-        const f=st.fire;if(!f)return;
+    function extinguish(how,from,finish){
+        const f=st.fire;if(!f||spraying||(how==='ext'&&st.ext<=0))return;
         const src=from||(hero?{x:hero.x,y:hero.y+1.1,z:hero.z}:{x:f.x+1.5,y:f.y,z:f.z});
-        spraying={from:src,t:0,how};
+        alarm.stop();spraying={from:src,t:0,how,finish};
         if(how==='ext'){st.ext--;save();}
     }
     function putOut(how){
-        const f=st.fire;st.fire=null;
+        const f=st.fire;if(!f)return;st.fire=null;
         st.soot.push({x:f.x,y:f.ground,z:f.z});if(st.soot.length>6)st.soot.shift();
         if(f.id!=='bin')st.wear[f.key]=1;
         save();drawSoot();alarm.stop();
@@ -168,16 +168,16 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         if(!hero)return;
         const f0=st.fire;
         services.call('fire',hero,done=>{
-            if(!st.fire){
+            if(!st.fire||st.fire!==f0){
                 services.show('🚒 Пожарные приехали','Огня нет — всё в порядке! Пожарные проверили дом и рассказали правило: '+fireTips[st.tip++%fireTips.length]+' Звони 101, только когда правда что-то горит.',[['Понятно! 👋',()=>{services.close();done();},true]]);save();return;
             }
             // Пену льёт пожарный из рук (services-crew.js), иначе — с крыши машины.
             const bin=st.fire.id==='bin';
             const v=services.trip?.v?.group,hand=services.crewHand?.();
             const from=hand||(v?{x:v.position.x,y:v.position.y+2.4,z:v.position.z}:null);
-            extinguish('truck',from);
-            const wait=setInterval(()=>{if(!spraying){clearInterval(wait);
-                services.show('🚒 Огонь потушен!','Пожарные потушили огонь пеной. Никто не пострадал!'+(bin?'':' Осталась только копоть, а прибор надо починить.'),[['Спасибо, пожарные! 👋',()=>{services.close();done();},true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);save();}},300);
+            extinguish('truck',from,()=>{
+                services.show('🚒 Огонь потушен!','Пожарные потушили огонь пеной. Никто не пострадал!'+(bin?'':' Осталась только копоть, а прибор надо починить.'),[['Спасибо, пожарные! 👋',()=>{services.close();done();},true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);save();
+            });
         },f0?{x:f0.x,y:f0.y,z:f0.z}:undefined);
     }
     services.onCall('fire',callFire);
@@ -187,10 +187,10 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         let timer;
         function warn(){
             const bus=globalThis.GameAudio;
-            bus?.burst(1340,1350,.18,.045,{attack:.014});
-            bus?.burst(1680,1690,.17,.039,{attack:.014,delay:.19});
+            bus?.burst(740,755,.18,.019,{attack:.045});
+            bus?.burst(885,900,.17,.017,{attack:.045,delay:.22});
         }
-        return {start(){clearInterval(timer);warn();timer=setInterval(warn,1150);},
+        return {start(){clearInterval(timer);warn();timer=setInterval(warn,3200);},
             stop(){clearInterval(timer);}};
     })();
 
@@ -299,7 +299,11 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         }
         const cityBtn=document.getElementById('city-act');
         act.hidden=!near||(cityBtn&&!cityBtn.hidden);
-        fireBtn.hidden=!st.fire||!!spraying||services.trip?.kind==='fire';
+        const showFire=!!st.fire&&!spraying&&services.trip?.kind!=='fire';
+        if(fireBtn.hidden===showFire){
+            fireBtn.hidden=!showFire;
+            if(showFire&&fireBtn.parentElement?.id==='top-chips')fireBtn.parentElement.scrollLeft=0;
+        }
         const f=st.fire;
         if(f){
             f.t+=dt;f.size=Math.min(1,f.size+dt/90);   // grows slowly, never beyond a small fire
@@ -318,7 +322,7 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
                 s.position.set(a.x+(b.x-a.x)*ph+(Math.random()-.5)*.12,a.y+(b.y-a.y)*ph+Math.sin(ph*Math.PI)*.35,a.z+(b.z-a.z)*ph+(Math.random()-.5)*.12);
                 const sc=.15+ph*.45;s.scale.set(sc,sc,1);});
             if(spraying.t>3){
-                const how=spraying.how;spraying=null;spray.forEach(s=>s.visible=false);putOut(how);
+                const {how,finish}=spraying;spraying=null;spray.forEach(s=>s.visible=false);putOut(how);finish?.();
                 if(how==='ext'){react?.('smile');
                     services.show('🧯 Потушил!','Молодец! Ты не растерялся и потушил огонь огнетушителем.'+(f.id==='bin'?'':' Осталась только копоть. Прибор теперь нужно починить.'),[['Ура!',()=>services.close(),true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);save();}
             }
@@ -336,6 +340,6 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         list(){return list.map(o=>({key:o.key,id:o.id,name:applianceInfo[o.id].name,wear:wear(o.key),state:stateOf(o.key)}));},
         setWear(key,w){st.wear[key]=w;save();},giveExtinguisher(){st.ext++;save();}};
     globalThis.Appliances=api;
-    if(st.fire)setTimeout(()=>{alarm.start();},1000);
+    if(st.fire){const saved=st.fire;setTimeout(()=>{if(saved===st.fire&&!spraying)alarm.start();},1000);}
     return api;
 }

@@ -215,33 +215,31 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
     }
     // Светящееся кольцо под значком, чтобы значок было видно издалека.
     const ringGeo=new THREE.RingGeometry(.42,.5,40);ringGeo.rotateX(-Math.PI/2);
-    const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
-        const r=g.createRadialGradient(32,32,2,32,32,32);r.addColorStop(0,'rgba(255,255,255,.95)');r.addColorStop(.55,'rgba(255,255,255,.55)');r.addColorStop(1,'rgba(255,255,255,0)');
-        g.fillStyle=r;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(c);})();
+    const hitGeo=new THREE.SphereGeometry(.6,8,6),hitMat=new THREE.MeshBasicMaterial({visible:false});
     const tone={water:0x6ec3ff,harvest:0xffd257,shake:0xff9a7a,weed:0x9be36a,bugs:0xff8a4a,loosen:0xd8b07a,clear:0xd8b07a,seed:0xa6e88a};
     const icons=new Map();   // plotId -> icon
     function makeIcon(need,art=iconOf[need]){
         const g=new THREE.Group();
-        const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:tone[need],transparent:true,opacity:.55,depthWrite:false}));
-        // 20.12: мягкий круг-подсветку больше не показываем: ночью и в снегу он висел
-        // над огородом зелёным/красным полупрозрачным пятном. Значок виден по кольцу.
-        glow.scale.setScalar(1.3);glow.visible=false;
         const ring=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:tone[need],transparent:true,opacity:.75,depthWrite:false}));
         g.add(ring);
-        const hit=new THREE.Mesh(new THREE.SphereGeometry(.6,8,6),new THREE.MeshBasicMaterial({visible:false}));g.add(hit);
-        const icon={group:g,glow,ring,hit,need,model:null,pop:0,born:performance.now()/1000};
+        const hit=new THREE.Mesh(hitGeo,hitMat);g.add(hit);
+        const icon={group:g,ring,hit,need,model:null,pop:0,born:performance.now()/1000};
         iconTemplate(art).then(t=>{if(!t||icon.dead)return;icon.model=t.clone();icon.model.traverse(o=>{if(o.isMesh){o.castShadow=false;o.renderOrder=2;}});g.add(icon.model);});
         icon.setCrop=crop=>{
             // Над корзиной — картинка того, что созрело (морковь, томат…).
             if(icon.crop===crop)return;icon.crop=crop;
-            if(icon.cropSprite){g.remove(icon.cropSprite);icon.cropSprite=null;}
+            if(icon.cropSprite){g.remove(icon.cropSprite);icon.cropSprite.material.dispose();icon.cropSprite=null;}
             if(!crop)return;
             const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:tex('models/harvest-'+crop+'.png'),transparent:true,depthWrite:false}));
             sp.scale.setScalar(.55);sp.position.y=.32;g.add(sp);icon.cropSprite=sp;
         };
         scene.add(g);return icon;
     }
-    function dropIcon(id){const ic=icons.get(id);if(!ic)return;ic.dead=true;scene.remove(ic.group);icons.delete(id);}
+    function dropIcon(id){
+        const ic=icons.get(id);if(!ic)return;
+        ic.dead=true;scene.remove(ic.group);icons.delete(id);
+        ic.ring.material.dispose();ic.cropSprite?.material.dispose();
+    }
 
     // ---------- огороды: соседние свои грядки = один огород ----------
     let plots=[],plotsAt=-1;
@@ -261,10 +259,11 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
             plots.push({id:minX+','+minZ,beds:list});
         }
     }
-    const busy=new Map();   // bed -> until (ms): дело уже идёт, значок не показываем
+    const busy=new WeakMap();   // bed -> until (ms): дело уже идёт, значок не показываем
     function plotNeed(plot){
         const now=Date.now();let best=null,rank=99;const with_=[];
         for(const b of plot.beds){
+            if(!acts.busy&&!acts.queued&&!garden.working)busy.delete(b);
             if((busy.get(b)||0)>now)continue;
             const n=GardenCare.needs(b,earth.growth(b),wet(b));
             for(const k of n){const r=GardenCare.order.indexOf(k);if(r<rank){rank=r;best=k;}}
@@ -277,27 +276,35 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
     // ---------- сделать дело ----------
     const motion={weed:'pick',bugs:'pick',clear:'pick',loosen:'plant',feed:'plant'};
     const seconds={weed:2.2,bugs:2,clear:2.2,loosen:2.6,feed:2.2};
-    const words={weed:'Пропалывает',bugs:'Собирает жуков',clear:'Убирает сухое',loosen:'Рыхлит землю',feed:'Кладёт компост'};
-    let from={x:0,z:0};
-    function standBy(b){
-        const sides=[[1,0],[-1,0],[0,1],[0,-1]].map(([dx,dz])=>({dx,dz,free:!earth.bedAt(b.x+dx,b.z+dz),d:Math.hypot(b.x+dx*.8-from.x,b.z+dz*.8-from.z)}));
-        sides.sort((a,c)=>(c.free-a.free)||(a.d-c.d));
-        const {dx,dz}=sides[0],s={x:b.x+dx*.78,z:b.z+dz*.78,pose:'stand'};
-        s.yaw=Math.atan2(b.x-s.x,b.z-s.z)+Math.PI;return s;
+    const words={weed:'Прополює',bugs:'Збирає жуків',clear:'Прибирає сухе',loosen:'Розпушує землю',feed:'Додає компост'};
+    function carePose(actor,act,dt){
+        const {spot:s,from}=act,body=actor.body;
+        const t=act.leaving?1:Math.min(1,act.t/act.seconds);
+        const turn=s.yaw-from.yaw,k=THREE.MathUtils.smoothstep(t,0,.22);
+        const tilt=k*(1-THREE.MathUtils.smoothstep(t,.8,1));
+        body.rotation.set(s.pitch*tilt,from.yaw+Math.atan2(Math.sin(turn),Math.cos(turn))*k,s.roll*tilt,'YXZ');
+        actor.play('harvest',24,dt,t);
+        fitGardenContacts(actor,act.reach,t,ground);
+        return true;
     }
-    const still=(kind,b)=>earth.bedAt(b.x,b.z)===b&&(kind==='weed'?b.weeds:kind==='bugs'?b.bugs:kind==='clear'?b.dead:kind==='loosen'?b.hard:!b.fed&&!b.dead);
+    // Одна точка для кореня в сцені та руки під час прополювання.
+    const weedX=(b,k)=>b.x+(hash(b.x,b.z,k+3)-.5)*.75;
+    const weedZ=(b,k)=>b.z+(hash(b.z,b.x,k+5)-.5)*.75;
+    const current=b=>owns(b)&&earth.bedAt(b.x,b.z)===b;
+    const still=(kind,b)=>!globalThis.WorldWeather?.winter&&current(b)&&(kind==='weed'?b.weeds:kind==='bugs'?b.bugs:kind==='clear'?b.dead:kind==='loosen'?b.hard:!b.fed&&!b.dead);
     function run(kind,beds){
         if(kind==='water'){
-            const list=beds.filter(b=>b.crop&&!b.dead&&earth.growth(b)<1&&!wet(b));
-            if(!list.length)return false;
+            if(globalThis.WorldWeather?.winter)return false;
+            const list=beds.filter(b=>current(b)&&b.covered&&b.crop&&!b.dead&&earth.growth(b)<1&&!wet(b));
+            if(!list.length||!acts.water||acts.water(list)===false)return false;
             for(const b of list)busy.set(b,Date.now()+20e3);
-            if(globalThis.objectActs)globalThis.objectActs.water(list);
             return true;
         }
         if(kind==='harvest'){
-            const list=beds.filter(b=>b.crop&&!b.dead&&earth.growth(b)>=1);
+            const list=beds.filter(b=>current(b)&&b.covered&&b.crop&&!b.dead&&earth.growth(b)>=1);
+            if(!list.length||!garden.runCells('harvest',list.map(b=>({x:b.x,z:b.z}))))return false;
             for(const b of list)busy.set(b,Date.now()+30e3);
-            return !!list.length&&garden.runCells('harvest',list.map(b=>({x:b.x,z:b.z})));
+            return true;
         }
         if(!motion[kind])return false;
         const list=beds.filter(b=>still(kind,b));
@@ -309,24 +316,35 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
             while(i<list.length){
                 const b=list[i++];
                 if(!still(kind,b)){busy.delete(b);continue;}
-                const spot=standBy(b);
-                acts.perform(motion[kind],{spot,approach:spot,seconds:seconds[kind],label:words[kind],done:()=>{
+                const weed=kind==='weed';
+                const x=weed?weedX(b,0):b.x,z=weed?weedZ(b,0):b.z;
+                const stance=garden.careSpot(x,z);
+                if(!stance){busy.delete(b);continue;}
+                const {stand,yaw,pitch,roll}=stance;
+                const spot={...stand,yaw,pitch,roll,pose:'stand'};
+                const reach={bed:b,x,z,kind:'harvest',contactHeight:weed?.10:.055};
+                const accepted=acts.perform(motion[kind],{spot,approach:spot,seconds:seconds[kind],
+                    pose:carePose,reach,label:words[kind],careLabel:words[kind],done:()=>{
                     busy.delete(b);
                     if(still(kind,b)&&earth.tend(b.x,b.z,kind)){burst(kind,b);react?.('smile');}
                     next();
                 }});
-                return;
+                if(accepted!==false)return true;
+                for(const pending of list)busy.delete(pending);
+                return false;
             }
+            return false;
         };
-        next();return true;
+        return next();
     }
 
     // ---------- частицы: вырванный сорняк, комья, улетевшие жуки ----------
     const bits=[];
     const bitGeo=new THREE.BoxGeometry(.03,.03,.03);
     const bitColor={weed:0x5b8a2e,bugs:0xe8b43a,clear:0x8a6a3a,loosen:0x5a4330,feed:0x3a2a1a};
+    const bitMaterials={};
     function burst(kind,b){
-        const mat=new THREE.MeshStandardMaterial({color:bitColor[kind]||0x6a5030,roughness:1});
+        const mat=bitMaterials[kind]??=new THREE.MeshStandardMaterial({color:bitColor[kind]||0x6a5030,roughness:1});
         const y=ground(b.x,b.z)+.1;
         for(let k=0;k<9;k++){
             const o=new THREE.Mesh(bitGeo,mat);o.position.set(b.x+(Math.random()-.5)*.6,y,b.z+(Math.random()-.5)*.6);
@@ -345,9 +363,9 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
 
     // ---------- рисование сорняков, жуков, пчёл ----------
     const tmp=new THREE.Object3D();
-    let visualsAt=-1,beeSpots=[];
+    let visualsAt=-1,beeSpots=[],lastX=0,lastZ=0,snow,terrain;
     function drawWeedsAndBugs(px,pz){
-        visualsAt=earth.revision;
+        visualsAt=earth.revision;lastX=px;lastZ=pz;snow=globalThis.WorldWeather?.winter;terrain=earth.terrainRevision;
         for(const m of weedMeshes)m.count=0;
         bugMesh.count=0;beeSpots=[];
         // Зимой под снегом нет ни сорняков, ни жуков, ни пчёл.
@@ -355,11 +373,11 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
         const range=mobile?28:40;
         for(const b of earth.beds.values()){
             if(Math.abs(b.x-px)>range||Math.abs(b.z-pz)>range)continue;
-            const y=ground(b.x,b.z);
             for(let k=0;k<(b.weeds||0)&&weedMeshes.length;k++){
                 const m=weedMeshes[Math.floor(hash(b.x,b.z,k)*weedMeshes.length)];
                 if(m.count>=m.instanceMatrix.count)continue;
-                tmp.position.set(b.x+(hash(b.x,b.z,k+3)-.5)*.75,y-.01,b.z+(hash(b.z,b.x,k+5)-.5)*.75);
+                const x=weedX(b,k),z=weedZ(b,k);
+                tmp.position.set(x,ground(x,z)-.01,z);
                 tmp.rotation.set(0,hash(b.x,b.z,k+9)*6.28,0);tmp.scale.setScalar(.8+.5*hash(b.x,b.z,k+11));tmp.updateMatrix();
                 m.setMatrixAt(m.count++,tmp.matrix);
             }
@@ -406,12 +424,12 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
     function update(dt,player,hide=false){
         const now=Date.now(),t=performance.now()/1000,winter=globalThis.WorldWeather?.winter;
         if(!winter&&now-tickAt>1000){tickAt=now;tick();}
-        if(player){from={x:player.x,z:player.z};}
-        if(plotsAt!==earth.revision||now-iconsAt>700){
+        if(plotsAt!==earth.revision||snow!==winter||now-iconsAt>700){
             if(plotsAt!==earth.revision){buildPlots();plotsAt=earth.revision;}
             iconsAt=now;syncIcons(player);
         }
-        if(visualsAt!==earth.revision&&player)drawWeedsAndBugs(player.x,player.z);
+        if(player&&(visualsAt!==earth.revision||snow!==winter||terrain!==earth.terrainRevision||
+            Math.abs(player.x-lastX)>2||Math.abs(player.z-lastZ)>2))drawWeedsAndBugs(player.x,player.z);
         if(player)animateBugs(t,player.x,player.z);
         updateBits(dt);
         hidden=hide;
@@ -429,7 +447,6 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
             ic.ring.scale.setScalar(1/far);
             const pulse=.5+.5*Math.sin(t*3+ic.phase);
             ic.ring.scale.multiplyScalar(.9+.5*pulse);ic.ring.material.opacity=.35+.4*(1-pulse);
-            ic.glow.material.opacity=.35+.2*pulse;
             if(ic.pop>0){ic.pop-=dt*3;if(ic.pop<=0)dropIcon(ic.id);}
         }
     }

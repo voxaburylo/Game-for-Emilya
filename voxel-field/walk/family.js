@@ -1266,7 +1266,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
             k.school=r;touch(k);sendState();save();return true;
         },
         kids:()=>Object.values(data.kids).map(k=>{const L=live.get(k.id)||{};return {id:k.id,name:k.name,sex:k.sex,stage:k.stage,ageDays:(now()-k.born)/864e5,
-            x:L.x,z:L.z,school:k.school,managed:isHost(),here:atHome()&&isHost(),away:atHome()&&L.trip?.label||null,inside:!!L.inside,
+            x:L.x,z:L.z,school:k.school,managed:isHost(),here:atHome()&&isHost(),away:atHome()&&L.trip?.label||null,inside:!!L.inside,asleep:!!(L.remote?L.asleep:L.sleep),
             busy:!!(L.busy||L.sleep||L.follow||atHome()&&(L.trip||L.inside)),traits:[...k.traits],likes:{...k.likes},skills:{...k.skills}};}),
         sendKid(id,{x,z,label}={}){const k=data.kids[id];if(!k||!isHost()||k.stage==='baby'||label==='school'&&(!atHome()||!['child','teen'].includes(k.stage))||!Number.isFinite(x)||!Number.isFinite(z))return false;
             setTrip(liveOf(k),x,z,label||'point');return true;},

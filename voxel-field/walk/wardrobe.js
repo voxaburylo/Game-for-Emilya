@@ -118,10 +118,12 @@ const ResidentWardrobe=(()=>{
         function hair(index,img,covered){
             const style=profiles[index],long={long:.143,wave:.130,bob:.081,shag:.073,braid:.043,tail:.048,bun:.032,buns:.044,locs:.052}[style]||.026;
             const curled=style==='curl'||style==='locs',spiked=style==='spike'||style==='quiff';
-            const volume=covered?.001:curled?.017:spiked?.011:style==='buzz'?.001:.007;
+            const volume=covered?.001:curled?.017:spiked?.011:style==='buzz'?.0045:.007;
             scalp??=measureScalp();
             const crown=scalp.crown;
             const hairPoint=(a,v)=>{
+                // Both UV edges must sample the exact same point on the back seam.
+                if(a===Math.PI)a=-Math.PI;
                 const front=Math.cos(a),side=Math.sin(a),hairline=THREE.MathUtils.smoothstep(front,.12,.85);
                 const fringe=style==='sweep'?.019*(1+side):style==='shag'||style==='bob'?.016:.003;
                 const end=(.050-fringe)*hairline+(-long-.015)*(1-hairline);
@@ -146,7 +148,7 @@ const ResidentWardrobe=(()=>{
                     const cap=scalp.at(a,crown-.022)[1]+volume+.005;
                     radius=Math.min(radius,cap*Math.sqrt((topY-y)/.022));
                 }
-                return [side*radius,y,cz+front*radius];
+                return [a===-Math.PI?0:side*radius,y,cz+front*radius];
             };
             const wig=surface(hairPoint,index,6,img,curled?120:72,curled?50:32);
             wig.name='fitted-hair';wig.material.userData.hair=true;
