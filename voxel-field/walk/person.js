@@ -180,8 +180,8 @@ const Person=(()=>{
             sh.uniforms.palms={value:points.map(p=>p.position)};
             sh.vertexShader='uniform vec3 palms[4];uniform float hipY;\n'+sh.vertexShader.replace('#include <skinning_vertex>',`
                 #include <skinning_vertex>
-                if(position.y<hipY+.19 && position.y>hipY-.33 && abs(position.x)<.265){
-                    float side=sign(position.x);
+                if(cutPosition.y<hipY+.19 && cutPosition.y>hipY-.33 && abs(cutPosition.x)<.265){
+                    float side=sign(cutPosition.x);
                     vec3 wrist=side>0.?palms[0]:palms[2];
                     vec3 fingers=side>0.?palms[1]:palms[3];
                     vec3 line=fingers-wrist;
@@ -189,7 +189,7 @@ const Person=(()=>{
                     vec3 gap=transformed-(wrist+line*t);
                     float touch=1.-smoothstep(.035,.119,length(gap.yz));
                     float pressure=clamp(side*gap.x+mix(.032,.024,t),0.,.043);
-                    transformed.x-=side*pressure*touch*smoothstep(.065,.138,abs(position.x));
+                    transformed.x-=side*pressure*touch*smoothstep(.065,.138,abs(cutPosition.x));
                 }
             `);
         };
@@ -216,8 +216,8 @@ const Person=(()=>{
         mat.onBeforeCompile=sh=>{
             sh.uniforms.hipY={value:hipY};
             sh.uniforms.threadColor={value:new THREE.Vector3(...(dye||color))};
-            sh.vertexShader='varying vec3 cutPosition;\n'+sh.vertexShader.replace('#include <begin_vertex>',
-                '#include <begin_vertex>\ncutPosition=position;');
+            sh.vertexShader='attribute vec3 cutAt;varying vec3 cutPosition;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+                '#include <begin_vertex>\ncutPosition=cutAt;');
             sh.fragmentShader='varying vec3 cutPosition;uniform vec3 threadColor;uniform float hipY;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
                 #include <map_fragment>
                 vec2 st=vMapUv;
@@ -439,10 +439,45 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         const u=material.userData.u;
         function setShape(name,v){
             const t=names.indexOf(name);if(t<0)return;
-            for(const m of meshes){m.morphTargetInfluences[2*t]=Math.max(0,-v);m.morphTargetInfluences[2*t+1]=Math.max(0,v);}
-            for(const m of worn){m.morphTargetInfluences&&(m.morphTargetInfluences[2*t]=Math.max(0,-v),m.morphTargetInfluences[2*t+1]=Math.max(0,v));}
+            for(const m of [...meshes,...worn])for(const [key,w] of [[name+'-',-v],[name+'+',v]]){
+                const i=m.morphTargetDictionary?.[key];
+                if(i!==undefined)m.morphTargetInfluences[i]=Math.max(0,w);
+            }
         }
         let worn=[];
+        // Готовому жителю ползунки редактора больше не нужны. Полсотни форм тела
+        // и лица (на каждой сетке, плюс копии для видеокарты) занимали десятки
+        // мегабайт на человека и копились, пока герой обходил карту. Складываем
+        // выбранные формы в сами вершины и отпускаем заготовки: вид тот же.
+        // Мимика, моргание, взгляд и ползунки из keep остаются.
+        function freeze(keep=[]){
+            const old=new Set(names.filter(n=>!keep.includes(n)).flatMap(n=>[n+'-',n+'+'])),done=new Map();
+            for(const m of new Set([...meshes,...worn])){
+                const g=m.geometry,weights=m.morphTargetInfluences,dict=m.morphTargetDictionary;
+                if(!weights||!dict)continue;
+                if(!done.has(g)){
+                    const list=g.morphAttributes.position||[],left=[];
+                    // Швы и карманы рисуются по выкройке: она остаётся прежней.
+                    if(g.attributes.cutAt)g.setAttribute('position',g.attributes.position.clone());
+                    const p=g.attributes.position;
+                    list.forEach((a,t)=>{
+                        if(!old.has(a.name)){left.push(a);return;}
+                        const w=weights[t];
+                        if(w)for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)+w*a.getX(i),p.getY(i)+w*a.getY(i),p.getZ(i)+w*a.getZ(i));
+                    });
+                    done.set(g,list.map(a=>!old.has(a.name)));
+                    // Видеокарта могла уже получить полный набор.
+                    g.dispose();p.needsUpdate=true;
+                    if(left.length)g.morphAttributes.position=left;else delete g.morphAttributes.position;
+                    g.boundingBox=g.boundingSphere=null;
+                }
+                // Массив весов и словарь — те же объекты: на них ссылаются мимика и взгляд.
+                const stays=done.get(g),rest=weights.filter((w,t)=>stays[t]);
+                weights.length=0;weights.push(...rest);
+                for(const key in dict)delete dict[key];
+                (g.morphAttributes.position||[]).forEach((a,t)=>{dict[a.name]=t;});
+            }
+        }
         // Перенос форм тела на надетую одежду: каждая вершина берёт смещение ближайшей вершины тела.
         function transfer(mesh){
             const g=mesh.geometry=mesh.geometry.clone(),p=g.attributes.position,n=p.count;
@@ -888,6 +923,8 @@ bool covers(vec3 p,vec4 g){
                 const nr=J.nr,g=new THREE.BufferGeometry(),pos=new Float32Array(nr*3),si=new Uint16Array(nr*4),sw=new Float32Array(nr*4),mt=M.map(()=>new Float32Array(nr*3));
                 for(let v=0;v<nr;v++){const i=rv[v];pos.set(P.subarray(i*3,i*3+3),v*3);si.set(SI.subarray(i*4,i*4+4),v*4);sw.set(SW.subarray(i*4,i*4+4),v*4);for(let t=0;t<M.length;t++)mt[t].set(M[t].subarray(i*3,i*3+3),v*3);}
                 g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+                // Выкройка для рисунка ткани: те же данные, пока freeze не сложит формы в position.
+                g.setAttribute('cutAt',g.attributes.position);
                 g.setAttribute('skinIndex',new THREE.BufferAttribute(si,4));g.setAttribute('skinWeight',new THREE.BufferAttribute(sw,4));
                 g.setIndex(new THREE.BufferAttribute(tris,1));g.computeVertexNormals();
                 g.morphAttributes.position=mt.map((a,t)=>{const b=new THREE.BufferAttribute(a,3);b.name=names[t>>1]+(t%2?'+':'-');return b;});g.morphTargetsRelative=true;
@@ -1016,7 +1053,7 @@ bool covers(vec3 p,vec4 g){
             }
             for(const resource of resources)resource.dispose();
         }
-        const person={id,root,holder,scene,mixer,clips,bones,meshes,skin,natural,material,names,expression,dress,dispose,get outfit(){return dressSpec;},
+        const person={id,root,holder,scene,mixer,clips,bones,meshes,skin,natural,material,names,expression,dress,dispose,freeze,get outfit(){return dressSpec;},
             set(name,v){
                 state[name]=v;
                 if(name==='smile'||name==='browLift')expression?.set(name,v);

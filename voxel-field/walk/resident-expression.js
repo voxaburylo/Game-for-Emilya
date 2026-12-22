@@ -38,7 +38,6 @@ function residentExpressions(scene,skin){
     if(!(mm>.0006&&mm<.0015&&half>.014&&half<.035))return null;
     // Append without rebinding the editor's shape arrays or animation tracks.
     const slots=[],smooth=THREE.MathUtils.smoothstep;
-    const sliders=geo.morphAttributes.position?.length||0;
     function targets(mesh,keys){
         const g=mesh.geometry,weights=mesh.morphTargetInfluences??=[],dict=mesh.morphTargetDictionary??={};
         const list=g.morphAttributes.position??=[];
@@ -51,7 +50,8 @@ function residentExpressions(scene,skin){
                 list.push(a);weights.push(0);
             }
             result[key]=list[dict[key]];
-            slots.push({key,weights,index:dict[key]});
+            // Номер формы берём из словаря: после Person.freeze он меньше.
+            slots.push({key,weights,get index(){return dict[key];}});
         }
         return result;
     }
@@ -129,7 +129,7 @@ function residentExpressions(scene,skin){
     // Use only the user's permanent shape sliders when fitting the dental arch.
     function point(i){
         const v=new THREE.Vector3().fromBufferAttribute(p,i),d=new THREE.Vector3();
-        for(let t=0;t<sliders;t++){
+        for(let t=0,own=skin.morphTargetDictionary.smile;t<own;t++){
             const weight=skin.morphTargetInfluences[t];
             if(weight)v.addScaledVector(d.fromBufferAttribute(geo.morphAttributes.position[t],i),weight);
         }
