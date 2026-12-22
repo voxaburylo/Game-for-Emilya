@@ -11,7 +11,9 @@ function cityAddress(o){
         shop:['trade','🛒'],bakery:['trade','🥖'],cafe:['trade','☕'],post:['business','📦'],
         office:['business','🏢'],hospital:['help','🚑','лікарня швидка больница скорая 103'],
         police:['help','👮','поліція полиция 102'],fire:['help','🚒','пожежна пожежники пожарная пожарка 101'],
-        house:['homes','🏡'],school:['culture','🏫']
+        house:['homes','🏡'],school:['culture','🏫'],
+        candy:['trade','🍰','торт цукерня'],toys:['trade','🧸','іграшки'],pets:['trade','🐾','зоомагазин тварини'],
+        florist:['trade','💐','квіти букет'],barber:['help','💈','перукарня зачіска стрижка']
     };
     const models={
         stone:['homes','🔑','Квартира на Кам’яній'],red:['homes','🔑','Квартира біля ратуші'],
@@ -136,7 +138,8 @@ const cityPlan=(()=>{
             bx0=Math.min(bx0,a.x);bx1=Math.max(bx1,a.x);bz0=Math.min(bz0,a.z);bz1=Math.max(bz1,a.z);
         }
     });
-    const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,sinPad.x1)+reach+sinPad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1,south.z1)+reach+south.blend};
+    const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,sinPad.x1,typeof cityEastPads==='undefined'?0:290)+reach+sinPad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1,south.z1)+reach+south.blend};
+    const eastLots=typeof cityLots!=='undefined';   // new quarters (city-east.js)
     const inBound=(x,z)=>x>=bound.x0&&x<=bound.x1&&z>=bound.z0&&z<=bound.z1;
     // Nearest point of each road near (x,z): [{road,d,y,bridge}], closest first.
     function near(x,z){
@@ -196,6 +199,7 @@ const cityPlan=(()=>{
                 h+=(level-h)*(1-smooth(0,north.blend,n))*bank*fade;
             }
         }
+        if(layout?.east)h=cityEastGround(x,z,h,level);
         const q=outsideRect(x,z,annex);
         if(q<annex.blend)h+=(level-h)*(1-smooth(0,annex.blend,q))*fade;
         for(const e of ends){
@@ -278,6 +282,7 @@ const cityPlan=(()=>{
         // A post office pavilion: white walls, a red band and a glass front.
         post:{label:'Нова пошта',name:'Нова пошта',wall:'white_plaster_02',wallSize:2,trim:0xc8202a,sign:0xc8202a,vitrine:true,w:8,d:6,h:4.3},
         house:{label:'Жилой дом',name:'',wall:'white_plaster_02',wallSize:2,trim:0x6d5a48,sign:null,w:9,d:8,h:7},
+        ...globalThis.BizStreet?.styles,   // улица заведений (biz-street.js)
     };
     const walls=['painted_brick','yellow_plaster','brick_wall_001','castle_brick_02_white','white_stucco','beige_wall_001','white_plaster_02','blue_plaster_wall','patterned_plaster_wall'];
     const roadKinds={asphalt:{label:'Дорога',half:3.5,lift:.05},lane:{label:'Узкая дорога',half:2.2,lift:.05},
@@ -510,7 +515,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        const out={v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0};
+        const out={v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0,east:l?.east>0?l.east&7:0,biz:l?.biz===1?1:0};
         const relief=packRelief(unpackRelief(l?.relief));
         if(relief.length)out.relief=relief;
         return out;
@@ -645,7 +650,7 @@ const cityPlan=(()=>{
         const reserved=(x,z,w=0,d=w)=>x+w>=99&&x-w<=165&&z+d>=3&&z-d<=70;
         for(const o of town.items){
             if(o.id.startsWith('urban-'))return town;
-            if(/^(sin-|park-|dt-|rl-)/.test(o.id))continue;
+            if(/^(sin-|park-|dt-|rl-|east-|apt-|biz-|culture$)/.test(o.id))continue;
             if(o.t==='road'){
                 if(smoothLine(o.pts).some(p=>reserved(p.x,p.z,roadKinds[o.k].half)))return town;
             }else if(['building','area','model'].includes(o.t)){
@@ -699,7 +704,7 @@ const cityPlan=(()=>{
         return {...town,items,streets:1};
     }
     function parking(o){
-        if(o.t!=='area'||o.k!=='asphalt'||!['urban-west','urban-east'].includes(o.id)||o.d<5)return [];
+        if(o.t!=='area'||o.k!=='asphalt'||!['urban-west','urban-east','east-parking'].includes(o.id)||o.d<5)return [];
         const count=Math.floor(o.w/2.58);
         return Array.from({length:count},(_,i)=>{
             const offset=(i+.5-count/2)*o.w/count,[dx,dz]=rot(offset,0,o.r);
@@ -714,7 +719,7 @@ const cityPlan=(()=>{
         const reserved=(x,z,w=0,d=w)=>x+w>=141&&x-w<=181&&z+d>=42&&z-d<=74;
         if(town.items.some(o=>{
             if(o.id.startsWith('park-'))return true;
-            if(/^(sin-|dt-|rl-)/.test(o.id))return false;
+            if(/^(sin-|dt-|rl-|east-|apt-|biz-|culture$)/.test(o.id))return false;
             if(o.t==='road')return smoothLine(o.pts).some(q=>reserved(q.x,q.z,roadKinds[o.k].half));
             if(!['model','area','building'].includes(o.t))return reserved(o.x,o.z,1);
             const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
@@ -758,7 +763,7 @@ const cityPlan=(()=>{
         const inside=(x,z,a=0,b=a)=>x+a>=98&&x-a<=170&&z+b>=1&&z-b<=74;
         if(town.items.some(o=>{
             if(o.id.startsWith('sin-'))return true;
-            if(/^(dt-|rl-)/.test(o.id))return false;
+            if(/^(dt-|rl-|east-|apt-|biz-|culture$)/.test(o.id))return false;
             if(o.t==='road')return smoothLine(o.pts).some(p=>inside(p.x,p.z,roadKinds[o.k].half));
             if(!['building','area','model'].includes(o.t))return inside(o.x,o.z);
             const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
@@ -818,7 +823,7 @@ const cityPlan=(()=>{
             x+w>=61.6&&x-w<=66.4&&z+d>13&&z-d<25;
         if(town.items.some(o=>{
             if(o.id.startsWith('south-'))return true;
-            if(/^(dt-|rl-)/.test(o.id))return false;
+            if(/^(dt-|rl-|east-|apt-|biz-|culture$)/.test(o.id))return false;
             if(o.t==='road'){
                 const h=roadKinds[o.k].half;
                 return smoothLine(o.pts).some(p=>reserved(p.x,p.z,h,h));
@@ -891,7 +896,7 @@ const cityPlan=(()=>{
             (x+rx>=50.3&&x-rx<=52.7&&z+rz>=-13.5&&z-rz< -9);
         if(l.items.some(o=>{
             if(o.id.startsWith('north-'))return true;
-            if(/^(dt-|rl-)/.test(o.id))return false;
+            if(/^(dt-|rl-|east-|apt-|biz-|culture$)/.test(o.id))return false;
             if(o.t==='road'){
                 const r=roadKinds[o.k].half;
                 return smoothLine(o.pts).some(p=>reserved(p.x,p.z,r,r));
@@ -905,7 +910,10 @@ const cityPlan=(()=>{
         return ukraineStreet(oldTown(l));
     }
     function setLayout(l){
-        layout=realStreet(streetDetails(extendTown(sanitize(l))));revision++;
+        layout=realStreet(streetDetails(extendTown(sanitize(l))));
+        if(eastLots)layout=extendCityEast(layout,{dims,smoothLine,styles,has:id=>typeof CityParts==='undefined'||CityParts.makers.has(id)});
+        if(globalThis.BizStreet)layout=BizStreet.extend(layout);
+        revision++;
         useRelief(layout.relief);
         live.roads=[];live.areas=[];live.houses=[];buildings.length=0;
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
@@ -963,6 +971,7 @@ const cityPlan=(()=>{
             const r=nearest(x,z);
             if(r.d<(r.road?.kind==='asphalt'?7.5:r.road?r.road.half+2.4:0))return true;
         }
+        if(layout?.east&&cityLotAt(x,z,1.5))return true;
         return !!liveAt(x,z,2.4)?.road||!!liveAt(x,z,1.5)?.area||!!liveAt(x,z,2)?.house;
     }
     // The town itself: its levelled quarters, squares, houses and paved streets (not the
@@ -973,12 +982,14 @@ const cityPlan=(()=>{
             if(layout?.sin&&outsideRect(x,z,sinPad)<m)return true;
             if(layout?.south&&outsideRect(x,z,south)<m)return true;
             if(layout?.north&&outsideRect(x,z,north)<m)return true;
+            if(layout?.east&&cityEastNear(x,z)<m)return true;
         }
         const at=liveAt(x,z,m);
         return !!at&&(!!at.area||!!at.house||!!at.road&&at.road.kind!=='dirt'&&at.road.kind!=='trail'&&at.roadGap<2);
     }
     // Asphalt, paving, dirt, the squares and the houses: no wild grass grows through them.
     function paved(x,z){
+        if(layout?.east&&cityLotAt(x,z,0,true))return true;
         if(inBound(x,z)){
             for(const e of ends)if(Math.hypot(x-e.x,z-e.z)<e.r+.6)return true;
             for(const r of near(x,z)){
@@ -1656,7 +1667,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // In the group, the front is +z, width along x.
         const tm=merger();
         // The five-storey blocks: white silicate brick, or painted panels with dark seams.
-        const block=o.id?.startsWith('sin-flat'),panels=block&&Number(o.id.slice(-1))%2===1;
+        const block=/^(sin-flat|apt-)/.test(o.id||''),panels=block&&Number(o.id.slice(-1))%2===1;
         if(block)b.wallSize=panels?3:2.2;
         const wallMat=weathered(lambert(block?{map:tex(panels?'city/plaster.webp':'city/silicate.webp'),...relief(panels?'plaster':'silicate',1),
             color:panels?new THREE.Color(1.12,1.04,.86):new THREE.Color(1.02,1,.94)}:
@@ -2496,6 +2507,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
         for(const p of layout.plants||[]){const K=P.plantKinds[p[0]];if(K.solid)obstacles.push({x:p[1],z:p[2],r:K.src==='rock'?1.1*P.plantLook(p).s:K.solid});}
     }
+    // Parks, the market and the new street, each built when the resident comes near (city-parts.js).
+    const parts=typeof createCityParts==='function'?createCityParts(THREE,{scene,mobile,shared,gltf,ground,surface,tex,P,earth,hero,walkTo,camera}):null;
     // The school's yard, classroom and lessons (school.js), if it is loaded.
     const school=typeof createSchool==='function'?createSchool(THREE,{root,ground,surface,mobile,gltf,
         find:()=>{const o=current?.items.find(i=>i.t==='building'&&i.s==='school');return o&&{item:o,door:built.get(o.id)?.door};}}):null;
@@ -2740,14 +2753,15 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     const entered=kind=>dispatchEvent(new CustomEvent('city-enter',{detail:{kind}}));
     let time=0,showAll=false,lastRoom=null;
     function update(dt,p,body){
-        homes.update(p);
+        homes.update(p,dt);
+        if(current?.east)parts?.update(dt,p);   // без кварталов в раскладке и частей нет
         if(visit)runScene(dt,p,body);
         school?.update(dt,p);
         for(const d of doors)if(!d.room)d.hinge.rotation.y=d.open*1.65;
         venues.update(dt,p,showAll||!!visit);
         if(venues.active!==lastRoom){lastRoom=venues.active;if(lastRoom)entered(lastRoom.item.s);}
         time+=dt;roadClock.value=time;followRuts();
-        const far=!showAll&&Math.hypot(p.x-40,p.z-8)>240;root.visible=!far;
+        const far=!showAll&&Math.hypot(p.x-Math.max(40,Math.min(250,p.x)),p.z-8)>240;root.visible=!far;
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
         details.clock.value=time;
         if(showAll||venues.active||homes.active){act.hidden=true;doorNear=null;return;}
@@ -2756,7 +2770,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         doorNear=null;
         if(!near&&!visit)for(const d of doors){
             const out=(p.x-d.x)*d.ox+(p.z-d.z)*d.oz,side=Math.abs(-(p.x-d.x)*d.oz+(p.z-d.z)*d.ox);
-            if(out>-.2&&out<3.2&&side<2.2&&!/^sin-flat[0-3]$/.test(d.id)){doorNear=d;break;}
+            if(out>-.2&&out<3.2&&side<2.2&&!/^(sin-flat[0-3]|apt-[0-2])$/.test(d.id)){doorNear=d;break;}
         }
         const label=doorNear?'🚪 Войти: '+doorNear.b.name:'📋 Доска объявлений';
         const show=!visit&&(near||!!doorNear);
@@ -2782,7 +2796,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,
+    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
         floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
@@ -2797,7 +2811,8 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
             const room=homes.active;
             const list=room?obstacles.filter(o=>o.id!==room.o.id).concat(room.plan.obstacles):
                 visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;
-            return school?list.concat(school.obstacles):list;
+            const all=school?list.concat(school.obstacles):list;
+            return parts?.live.size?all.concat(parts.obstacles):all;
         },
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};

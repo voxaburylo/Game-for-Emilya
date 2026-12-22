@@ -60,6 +60,8 @@ const PropertyBook=(()=>{
         repairs[key]=repairs.flat;
     }
     repairs.flatHall=repairs.flatSouth=repairs.flat;
+    // Улица заведений (biz-street.js): ни команды, ни аренды — касса сама не растёт.
+    Object.assign(catalog,globalThis.BizStreet?.catalog);
     // Баланс (prices.js): бизнес приносит деньги и без игрока и окупается
     // примерно за час-полтора. Выручку и аренду умножаем здесь, в одном месте.
     const boost=globalThis.GameBalance?.business||{rate:1,rent:1,shifts:12};

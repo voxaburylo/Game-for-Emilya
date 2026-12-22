@@ -123,6 +123,7 @@ const cityMeals={
     bakery:[{name:'Булочка',price:4,gain:8},{name:'Пирожок с яблоком',price:7,gain:15},{name:'Пирог с малиной',price:10,gain:22},
         {name:'Круассан',price:6,gain:12},{name:'Пицца',price:14,gain:30}]
 };
+globalThis.cityMeals=cityMeals;   // меню кафе (venue-kitchen.js)
 const kitchenRecipes={
     saladCooked:{name:'Овочевий салат',ingredients:{cucumber:1,tomato:1,lettuce:1},seconds:5,art:'kitchen-salad',color:0x619333,cold:true,level:1},
     compoteCooked:{name:'Компот з яблук і груш',ingredients:{apple:1,pear:1},seconds:6,art:'kitchen-bowl',color:0xc46723,pot:true,level:1},
@@ -381,10 +382,10 @@ function forestEarth(world,{district=false,job=null}={}){
     function mealOffer(style,index){
         const meal=cityMeals[style]?.[index];
         if(!meal)return null;
-        const recipe=localRecipes[style][index];
+        const recipe=localRecipes[style]?.[index];
         const ready=typeof recipe==='string'&&supply(recipe)>0;
         const ingredients=typeof recipe==='string'?kitchenRecipes[recipe].ingredients:recipe;
-        const used=ready?{[recipe]:1}:Object.entries(ingredients).every(([id,n])=>supply(id)>=n)?ingredients:null;
+        const used=ready?{[recipe]:1}:ingredients&&Object.entries(ingredients).every(([id,n])=>supply(id)>=n)?ingredients:null;
         return {...meal,used,price:used?Math.round(meal.price*.75):meal.price};
     }
     function deliver(id,hero,expected){
