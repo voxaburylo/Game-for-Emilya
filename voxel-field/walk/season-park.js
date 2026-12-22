@@ -191,7 +191,7 @@ function seasonStars(day,count=8){
         const place=(url,list,scale=1,cast=!mobile)=>gltf?.load(url,m=>{
             if(!alive)return;m.scene.updateMatrixWorld(true);
             m.scene.traverse(o=>{
-                if(!o.isMesh)return;shared?.add?.(o.material);
+                if(!o.isMesh)return;shared?.add?.(o.material);globalThis.seatArms?.(o.material);
                 const im=new THREE.InstancedMesh(o.geometry,o.material,list.length),k=new THREE.Object3D();
                 list.forEach(([x,z,r=0],i)=>{k.position.set(x,.05,z);k.rotation.y=r;k.scale.setScalar(scale);k.updateMatrix();im.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(k.matrix,o.matrixWorld));});
                 im.castShadow=cast;im.receiveShadow=true;im.computeBoundingSphere();g.add(im);

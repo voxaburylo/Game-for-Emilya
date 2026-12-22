@@ -24,10 +24,23 @@ test('☰: сохранение и смена жителя лежат в нас�
     assert.match(read('walk/skills.js'),/opener\.addEventListener\('click',open\)/);
 });
 
-test('Плашка находки ждёт, пока открыто любое окно',()=>{
+test('Главное меню короткое: шесть плиток, остальное на своих местах',()=>{
+    const html=read('walk/index.html'),css=read('ui/play.css'),icons=read('ui/kid-icons.js');
+    const hidden=css.split('\n').find(l=>l.includes(':not(.work)>.kid-grid>:is('));
+    for(const id of ['#menu-professions','#biz-ladder-open','#property-menu'])assert.ok(hidden.includes(id),id);
+    const phone=html.slice(html.indexOf('id="phone-people"'));
+    assert.ok(phone.slice(0,phone.indexOf('</dialog>')).includes('id="town-open"'));
+    assert.match(read('walk/social.js'),/getElementById\('phone-people'\)/);
+    // Болезнь, внешность и мешок — в окне героя, не в меню.
+    assert.match(icons,/HERO=\{'health-badge':'#hero-care','edit-look':'#care-figure','litter-bag':'#pantry-scroll'\}/);
+    assert.doesNotMatch(icons.match(/const TRAY=.*/)[0],/health-badge|litter-bag/);
+    for(const l of css.split('\n').filter(l=>l.includes('#cdev-open')))assert.ok(l.includes('#menu-help'));
+});
+
+test('Альбома нет ни в меню, ни на экране, а подарки за находки остались',()=>{
     const js=read('walk/album.js');
-    const gate=js.slice(js.indexOf('function next()'),js.indexOf('queue.shift()'));
-    for(const id of ['dialog','#life-menu','#goals-panel','#hero-panel','#landscape-menu','#economy-panel','#skills-panel'])assert.ok(gate.includes(id),id);
+    assert.doesNotMatch(js,/createElement|showModal|album-open/);
+    assert.match(js,/WalkGifts\?\.add\(p\.gift\)/);
 });
 
 test('Магазин, кафе, пекарня и почта показывают картинки, кафе и пекарня — одно окно на всех',()=>{

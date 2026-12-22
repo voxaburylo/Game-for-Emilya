@@ -2,6 +2,12 @@
 
 // Retain face seams, UVs and normals, but reference shared vertices by index.
 // The caller supplies static position/normal/uv geometry in one coordinate space.
+// On the street seat the iron arms lie in the very plane of the slats: the arms win.
+function seatArms(material){
+    if(/seating_armrests/.test(material.name))Object.assign(material,{polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4});
+}
+globalThis.seatArms=seatArms;
+
 function cityGeometry(THREE,parts){
     let vertices=0,indices=0;
     for(const part of parts){
@@ -89,6 +95,14 @@ function cityInstanceFilter(THREE,mesh,parentMatrix){
 function cityFogFrustum(frustum,camera,limit){
     if(limit<camera.far)frustum.planes[4].constant-=camera.far-limit;
     return frustum;
+}
+
+// What can stand between the camera and the resident, in building coordinates.
+// The eaves overhang the walls, so the roof is a box of its own: a resident at
+// the door is under the eaves, not inside the house.
+function cityFacadeBoxes(THREE,o,roof){
+    const box=(out,from,to)=>new THREE.Box3(new THREE.Vector3(-o.w/2-out,from,-o.d/2-out),new THREE.Vector3(o.w/2+out,to,o.d/2+out));
+    return roof?[box(0,0,o.h),box(roof.eave,o.h,roof.peak)]:[box(0,0,o.h+.21)];
 }
 
 // Only a venue's unbroken back wall is an occluder. Side windows, open doors,

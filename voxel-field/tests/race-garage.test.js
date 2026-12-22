@@ -17,8 +17,8 @@ async function make(tune,soft=.18){
 }
 async function corner(tune){
     const m=await make(tune);m.run(4,1);
-    let beta=0,share=0,n=0;m.run(6,1,.7,c=>{beta=Math.max(beta,c.drift);n++;if(c.drift>.3)share++;});
-    return {deg:beta*57.3,share:share/n,v:m.car.v};
+    let beta=0,share=0,n=0,lat=0,rot=m.car.rot;m.run(6,1,.7,c=>{const d=c.rot-rot;rot=c.rot;lat+=Math.abs(Math.atan2(Math.sin(d),Math.cos(d))*30*c.v);beta=Math.max(beta,c.drift);n++;if(c.drift>.3)share++;});
+    return {deg:beta*57.3,share:share/n,v:m.car.v,lat:lat/n};
 }
 test('дрифт-шины: машина надолго уходит в занос, но не крутится волчком; по прямой едет ровно',async()=>{
     const road=await corner({}),drift=await corner({race:2});
@@ -29,7 +29,8 @@ test('дрифт-шины: машина надолго уходит в зано�
 });
 test('слики держат поворот лучше обычных шин, но в грязи хуже всех',async()=>{
     const road=await corner({}),slick=await corner({race:1});
-    assert.ok(slick.deg<road.deg-4,'занос слики '+slick.deg.toFixed(0)+'° обычные '+road.deg.toFixed(0)+'°');
+    // боковое ускорение в повороте: сколько шины держат
+    assert.ok(slick.lat>road.lat+.4,'в повороте слики '+slick.lat.toFixed(1)+' обычные '+road.lat.toFixed(1)+' м/с²');
     const mud=async t=>{const m=await make(t,1);m.run(6,1);return m.car.v;};
     const [r,s,g]=[await mud({}),await mud({race:1}),await mud({tyre:2})];
     assert.ok(s<r&&r<g,'грязь: слики '+s.toFixed(2)+' обычные '+r.toFixed(2)+' грязевые '+g.toFixed(2));
