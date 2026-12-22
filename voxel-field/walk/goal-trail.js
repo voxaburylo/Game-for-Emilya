@@ -129,14 +129,16 @@ function createGoalTrail(THREE,scene,ground,{count=14,collision=null}={}){
     }
     function hide(){target=way=null;arrows.count=0;pin.visible=ring.visible=false;}
     const m=new THREE.Matrix4(),q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),pos=new THREE.Vector3(),one=new THREE.Vector3(1,1,1);
-    function update(p,time=performance.now()){
+    // lane — готовый путь по дорогам (way-guide.js); за рулём стрелки крупнее, реже и дальше.
+    function update(p,time=performance.now(),lane=null){
         if(!target){if(arrows.count)hide();return;}
         const y=Number.isFinite(target.y)?target.y:ground(target.x,target.z);
         ring.visible=pin.visible=true;
         ring.position.set(target.x,y+.06,target.z);
         ring.material.opacity=.6+.3*Math.sin(time/250);
         pin.position.set(target.x,y+2.3+.18*Math.sin(time/320),target.z);
-        const list=route(p,time);
+        const list=lane?GoalTrail.along(p,lane.path,lane.drive?{count,start:7,step:4}:{count:Math.min(count,9),step:2}):route(p,time);
+        one.setScalar(lane?.drive?2.2:1);
         // Волна света бежит от жителя к цели: видно, куда идти.
         list.forEach((a,i)=>{
             q.setFromAxisAngle(up,a.yaw);
