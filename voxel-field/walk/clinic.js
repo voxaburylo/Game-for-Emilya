@@ -57,6 +57,9 @@ const Wellbeing=(()=>{
 globalThis.Wellbeing=Wellbeing;
 
 const shiftPay=globalThis.GameBalance?.jobs?.clinicShift??36;
+const shiftWrong=globalThis.GameBalance?.jobs?.clinicWrong??0;
+// Сколько заплатят за смену сегодня: верные ответы дороже, после пяти смен в день меньше.
+const shiftOffer=(earth,wrong=0)=>{const full=shiftPay-wrong*shiftWrong;return earth.dailyPay?.('clinic',full)??full;};
 // A visit in the walkable clinic is transient. Only the final examination
 // changes persistent health or coins. Never reuse a stale dialog or target.
 function clinicVisits({services,city,earth,health,pets,shift,react,message,player,move,free}){
@@ -121,7 +124,7 @@ function clinicVisits({services,city,earth,health,pets,shift,react,message,playe
             actions.push(['Помочь питомцу · '+pet.name,()=>start('vet','pet',pet.id),v.station==='vet',pet.kind==='cat'?'cat':'dog']);
         }
         if(v.station==='counter'){
-            actions.push(['Смена помощника врача · ₵ '+shiftPay,()=>{
+            actions.push(['Смена помощника врача · ₵ '+shiftOffer(earth),()=>{
                 visit=null;shift();
             },false,'ambulance']);
         }
@@ -306,13 +309,15 @@ function createClinic(services,{city,earth,message,react,player,move}){
         const next=()=>{
             if(i>=order.length){
                 if(paid)return;
-                if(!earth.pay(-shiftPay)){
+                const full=shiftPay-(order.length-good)*shiftWrong;
+                const earned=earth.earnDaily?earth.earnDaily('clinic',full):earth.pay(-full)?full:-1;
+                if(earned<0){
                     services.show('Оплата не сохранена','Проверь свободное место и повтори получение зарплаты.',[['Получить зарплату',next,true],['Закрыть',finish]]);
                     return;
                 }
                 paid=true;react?.('smile');
                 try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:'Я помог доктору!'}}));}catch{}
-                services.show('👩‍⚕️ Смена окончена!',`Ты помог ${order.length} пациентам${good===order.length?' и ни разу не ошибся':''}! Доктор говорит спасибо. Заработано ₵ ${shiftPay}.`,[['Ура! 🎉',finish,true]]);return;
+                services.show('👩‍⚕️ Смена окончена!',`Ты помог ${order.length} пациентам${good===order.length?' и ни разу не ошибся':''}! Доктор говорит спасибо. Заработано ₵ ${earned}.`,[['Ура! 🎉',finish,true]]);return;
             }
             const patient=i,[q,opts,why]=order[i];const right=opts[0];
             const shuffled=[...opts].sort(()=>Math.random()-.5);
@@ -350,7 +355,7 @@ function createClinic(services,{city,earth,message,react,player,move}){
                 services.show('🩺 Всё отлично!','Ты здоров и полон сил. Доктор дал витаминку — теперь простуда тебе какое-то время не страшна.',[['Спасибо! 👋',finish,true]]);
             });
         }});
-        tiles.push({img:'../ui/toys/ambulance.webp',label:'Помощник врача',earn:shiftPay,onClick:()=>{box.close();shift(finish);}});
+        tiles.push({img:'../ui/toys/ambulance.webp',label:'Помощник врача',earn:shiftOffer(earth),onClick:()=>{box.close();shift(finish);}});
         if(pets.length)tiles.push({img:'../ui/toys/paw.webp',label:'Полечить питомца: '+pets.map(p=>p.name).join(', '),onClick:()=>{box.close();treatPets(pets,'Ветеринар','doctor',leave);}});
         if(typeof cityInsideTiles==='function')return cityInsideTiles(box,{img:'../ui/toys/ambulance.webp',title:'Больница',note:W.unwell?A.label:'',leave,tiles});
         box.innerHTML='<h2>🏥 Больница</h2><div class="svc-acts" style="display:grid;gap:8px"></div>';
