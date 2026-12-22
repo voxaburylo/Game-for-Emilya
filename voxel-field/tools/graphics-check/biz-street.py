@@ -46,12 +46,12 @@ Object.assign(window.trip,{
         const sun=new THREE.DirectionalLight(0xfff4e2,2.4);sun.position.set(-2,3,3);S.add(sun);
         const cam=new THREE.PerspectiveCamera(24,1,.01,50),out={};
         const D=createCityDetails(THREE,{shared:new Set(),mobile:false}),wait=ms=>new Promise(r=>setTimeout(r,ms));
-        await BizRooms.goods.load();S.add(BizRooms.thing(THREE,'fishGold',.001));await wait(1500);R.render(S,cam);S.clear();S.add(new THREE.HemisphereLight(0xffffff,0xb9a78c,2.1),sun);   // первый снимок ждал картинку и выходил пустым
         const shot=async(name,g,{dir=[.55,.55,1],pad=1.12,box=null,delay=120}={})=>{
             S.add(g);await wait(delay);g.updateMatrixWorld(true);
             const b=box||new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3()),r=b.getSize(new THREE.Vector3()).length()/2*pad;
             cam.position.copy(c).add(new THREE.Vector3(...dir).normalize().multiplyScalar(r/Math.sin(12*Math.PI/180)));cam.lookAt(c);
-            R.render(S,cam);out[name]=R.domElement.toDataURL('image/png');S.remove(g);
+            R.render(S,cam);await wait(60);R.render(S,cam);   // первый кадр новой картинки выходит пустым
+            out[name]=R.domElement.toDataURL('image/png');S.remove(g);
         };
         const group=f=>{const g=new THREE.Group();f(g);return g;};
         const cake=(...a)=>group(g=>BizRooms.cake(THREE,D,g,a));
@@ -65,7 +65,7 @@ Object.assign(window.trip,{
             const {scene:m}=await new Promise((r,j)=>{const L=new THREE.GLTFLoader();L.setMeshoptDecoder?.(globalThis.MeshoptDecoder);L.load('furniture/'+id+'/'+id+'.glb',r,undefined,j);});
             await shot('bouquet-'+k,m,{dir:[.3,.35,1],delay:900});
         }
-        await shot('feed-fish',BizRooms.thing(THREE,'fishGold',.1),{dir:[1,.3,.15]});
+        await shot('feed-fish',BizRooms.thing(THREE,'fishGold',.1),{dir:[1,.3,.15],delay:1500});
         await shot('feed-bone',group(g=>{const b=D.batch(),s=new THREE.SphereGeometry(1,20,14);b.can(0xf3e6c8,0,0,0,.03,.2,.03,0,0,Math.PI/2);
             for(const x of [-1,1])for(const y of [-1,1])b.add(s,0xf3e6c8,x*.11,y*.026,0,.038,.036,.034);b.finish(g);g.rotation.z=.5;}),{dir:[.1,.3,1]});
         const bowl=(colors,n,shape,size)=>group(g=>{const b=D.batch(),rnd=i=>((Math.sin(i*127.1)*43758.5)%1+1)%1;
@@ -117,6 +117,7 @@ def run(page, out, args):
             from PIL import Image
             im = Image.open(io.BytesIO(base64.b64decode(data.split(',')[1]))).convert('RGBA')
             if not name.startswith(('hair', 'dye')):   # вещь — во всю картинку
+                assert im.getbbox(), 'пустой снимок ' + name
                 x0, y0, x1, y1 = im.getbbox()
                 n = round(max(x1 - x0, y1 - y0) * 1.06)
                 whole = Image.new('RGBA', (n, n))
