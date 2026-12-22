@@ -178,7 +178,7 @@ function startQuarry(){
         if(performance.now()<expires){text=note;pic='flag';}
         else if(hand){text=shift.cue();pic=text[0]==='↑'?'wallet':text.includes('бонус')?'coins':'spade';}
         else if(!fleet.objects.jcb.userData.ready){
-            text=performance.now()-loadingSince<25000?'Завантажуємо JCB…':'JCB не завантажився. Онови сторінку або візьми лопату.';
+            text=performance.now()-loadingSince<25000?'Завантажуємо екскаватор…':'Екскаватор не завантажився. Онови сторінку або візьми лопату.';
         }else if(car.z<-13&&Math.abs(car.x)<5){text='Виїзд під зеленою аркою ↑';pic='house';}
         else if(blade.pouring){text='Розвантаження…';pic='loader';}
         else if(blade.carry>.001&&blade.level<0){

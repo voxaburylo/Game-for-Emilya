@@ -494,7 +494,7 @@ async function mapWalk(world,earth,poses) {
     const heroMotion=elina?new Image():motion;
     if(elina){
         const look=PersonLook.mine();
-        heroMotion.src=look?.base==='elina'&&look.costume==='rumi'?'models/elina-rumi-map.webp':'models/elina-map.webp';
+        heroMotion.src=look?.base==='elina'&&look.costume==='rumi'?'models/elina-rumi-map.webp?v=2':'models/elina-map.webp';
     }
     loadingStep(68,'Завантажуємо карту…');
     const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode(),elina&&heroMotion.decode()]);

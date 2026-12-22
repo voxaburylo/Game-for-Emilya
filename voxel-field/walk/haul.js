@@ -29,7 +29,7 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
         if(job||!p||!Number.isFinite(volume)||volume<=0||!Number.isFinite(p.y))return 0;
         const rim=haulBedAt(body,bed,p);
         if(!rim.inside)return 0;
-        if(!truck.owned){message('Сначала нажми «Подать самосвал» у заднего ковша JCB.');return 0;}
+        if(!truck.owned){message('Сначала нажми «Подать самосвал» у заднего ковша экскаватора.');return 0;}
         if(p.y<rim.y-1e-6){message('Подними ковш выше борта самосвала.');return 0;}
         const amount=Math.min(volume,capacity-truck.soil);
         if(!amount){message('Кузов полон. Отвези грунт на самосвале.');return 0;}
@@ -51,7 +51,7 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
     function unload(speed){
         if(job||!truck.owned||state.drive!=='tipper')return false;
         if(!Number.isFinite(speed)||Math.abs(speed)>=.3){message('Останови самосвал для разгрузки.','Сначала остановись');return false;}
-        if(!truck.soil){message('Кузов пуст. Загрузи его ковшом JCB.','Кузов пуст');return false;}
+        if(!truck.soil){message('Кузов пуст. Загрузи его ковшом экскаватора.','Кузов пуст');return false;}
         const sx=Math.sin(truck.yaw),sz=Math.cos(truck.yaw);
         const x=truck.x-3.6*sx,z=truck.z-3.6*sz;
         if(earth.requestPermit?.(x,z))return false;

@@ -1,7 +1,15 @@
 // carSpec из car-physics.js (в браузере он загружен раньше); в тестах без него — запасной вариант.
 var carSpec=globalThis.carSpec||(c=>c?.model==='suv'?{flip:1,awd:1,eye:1.52,load:.75}:{eye:1.19});
 // Vehicle heading uses local +Z. The SUV was exported facing -Z.
-const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['Внедорожник',490],niva:['Нива',420],canyon:['GMC Canyon',780],raptor:['Raptor',950]};
+const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Гибрид',360],suv:['Внедорожник',490],niva:['Вездеход',420]};
+// Площадка внедорожников рядом с «Сельхозтехникой» (tractor.js, x -25).
+// 22.12.2026: два пикапа убраны из игры — лицензия их моделей не разрешала коммерческое использование.
+// Места offroad-1 и offroad-2 больше не продаются (retired). У тех, кто пикап уже купил, на этом месте
+// стоит замена из оставшихся моделей; покраска и тюнинг из сохранения остаются.
+const offroadSpecs=()=>[{key:'offroad-0',model:'niva',x:-25,z:-3,rot:Math.PI/2,hw:.86,hd:1.86},
+    {key:'offroad-1',model:'suv',retired:true,x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.16},
+    {key:'offroad-2',model:'niva',retired:true,x:-27,z:-17.8,rot:Math.PI/2,hw:.86,hd:1.86}];
+const offroadLive=(s,cars)=>!s.retired||!!cars?.[s.key];
 function carPoint(c,x,z,yaw=c.rot+(carSpec(c).flip?Math.PI:0)){
     return {x:c.x+x*Math.cos(yaw)+z*Math.sin(yaw),z:c.z-x*Math.sin(yaw)+z*Math.cos(yaw)};
 }
@@ -272,16 +280,15 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         if(rutClock>.4){rutClock=0;tyres.commit();}
         if(!distance&&!gas&&Math.abs(c.v)<.05&&rutClock===0)tyres.save();
     }
-    // Площадка внедорожников рядом с «Сельхозтехникой» (tractor.js, x -25): Нива и Raptor.
-    // Модели грузятся, когда житель подходит ближе 90 м; потом машины — обычные машины города.
-    const offroad=[{key:'offroad-0',model:'niva',x:-25,z:-3,rot:Math.PI/2,hw:.86,hd:1.86},
-                   {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98},
-                   {key:'offroad-2',model:'canyon',x:-27,z:-17.8,rot:Math.PI/2,hw:1.0,hd:2.72}];
+    // Площадка внедорожников (offroadSpecs выше). Модели грузятся, когда житель подходит ближе 90 м;
+    // потом машины — обычные машины города. Убранное место грузится, только если машина уже куплена.
+    const offroad=offroadSpecs();
+    const live=s=>offroadLive(s,earth.family?.cars);
     let offroadLoading=false,rentLoading=false;
     // T5: купить внедорожник из «Предметы → Транспорт» (раньше — только подойдя к машине на площадке).
     // Машина остаётся стоять на площадке у «Сельхозтехники»; окно то же — фото, цена, ✕/✓.
     function shopBuy(key){
-        const s=offroad.find(o=>o.key===key);if(!s||earth.family.cars?.[key])return;
+        const s=offroad.find(o=>o.key===key);if(!s||s.retired||earth.family.cars?.[key])return;
         const [name,price]=streetSpecs[s.model],short=Math.max(0,price-earth.family.coins);
         const buy=()=>{
             if(earth.family.coins<price)return;
@@ -292,7 +299,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         const ok=document.querySelector('#item-view .accept');
         if(ok){ok.disabled=!!short;ok.classList.toggle('short',!!short);}
     }
-    globalThis.carShop={buy:shopBuy,list:()=>offroad.map(s=>({key:s.key,name:streetSpecs[s.model][0],price:streetSpecs[s.model][1],owned:!!earth.family.cars?.[s.key]}))};
+    globalThis.carShop={buy:shopBuy,list:()=>offroad.filter(s=>!s.retired).map(s=>({key:s.key,name:streetSpecs[s.model][0],price:streetSpecs[s.model][1],owned:!!earth.family.cars?.[s.key]}))};
     // Прокат у автодрома: две машины у арки въезда, грузятся, когда житель ближе 90 м.
     const rentals=typeof raceRentals==='function'?raceRentals().map(s=>({...s,lot:{x:s.x,z:s.z,rot:s.rot}})):[];
     // Машины разбираются один раз на всю игру (gltf-loader.js GLTFLoader.shared), здесь — своя копия.
@@ -317,11 +324,11 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     }
     function offroadLot(force){
         if(offroadLoading||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
-        const far=offroad.every(s=>{const saved=earth.family?.cars?.[s.key];return Math.hypot(p.x-(saved?.x??s.x),p.z-(saved?.z??s.z))>90;});
+        const far=offroad.filter(live).every(s=>{const saved=earth.family?.cars?.[s.key];return Math.hypot(p.x-(saved?.x??s.x),p.z-(saved?.z??s.z))>90;});
         if(far&&!force)return;
         offroadLoading=true;
         const loader=new THREE.GLTFLoader();
-        for(const s of offroad){
+        for(const s of offroad.filter(live)){
             const saved=earth.family?.cars?.[s.key];
             if(saved)Object.assign(s,{x:saved.x,z:saved.z,rot:saved.rot});
             carModel(loader,s.model,asset=>{
