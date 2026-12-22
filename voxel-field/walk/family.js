@@ -147,14 +147,28 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
         const next={kids:{},home:s.home||null,crib:s.crib||null,stork:s.stork||null};
         for(const [id,k] of Object.entries(kids)){const c=cleanKid(id,k);if(c)next.kids[id]=c;}
         if(!fresh){
-            for(const [id,k] of Object.entries(data.kids))if(!next.kids[id]||next.kids[id].t<k.t)next.kids[id]=k;
+            for(const [id,k] of Object.entries(data.kids)){
+                const remote=next.kids[id];
+                const school=(remote?.school?.stamp||0)>(k.school?.stamp||0)?remote.school:k.school;
+                if(!remote||remote.t<k.t)next.kids[id]=k;
+                next.kids[id].school=school;
+            }
             if((data.t||0)>(s.t||0)){next.home=data.home;next.crib=data.crib;next.stork=data.stork;}
         }
-        next.t=Math.max(s.t||0,data.t||0);
+        next.t=Math.max(s.t||0,fresh?0:data.t||0);
         data=next;
         for(const k of Object.values(data.kids))catchUp(k);
         for(const id of [...live.keys()])if(!data.kids[id])dropLive(id);
         placeCrib();
+    }
+    // Keep the existing family JSON transport. Only accept bounded diary data.
+    function schoolRecord(r){
+        if(!r||!Number.isSafeInteger(r.stamp)||r.stamp<=0||!['home','going','class','back'].includes(r.state))return null;
+        const subject=s=>['math','reading','nature','craft','sport','music'].includes(s);
+        const grades=Array.isArray(r.grades)?r.grades.slice(-60).filter(m=>subject(m?.s)&&Number.isInteger(m.g)&&m.g>=2&&m.g<=5)
+            .map(({s,g,t})=>({s,g,t:Number.isFinite(t)?t:0})):[];
+        return {stamp:r.stamp,state:r.state,day:typeof r.day==='string'?r.day.slice(0,10):'',
+            until:Number.isFinite(r.until)?r.until:0,grades,hw:subject(r.hw?.subject)?{subject:r.hw.subject,done:r.hw.done===true}:null};
     }
     function cleanKid(id,k){
         if(!/^k[a-z0-9]{4,12}$/.test(id)||!k||typeof k!=='object'||!KID_STAGES[k.stage])return null;
@@ -169,7 +183,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
         }
         const bond={};if(k.bond&&typeof k.bond==='object')for(const [u,v] of Object.entries(k.bond).slice(0,4))if(okId(u))bond[u]=num(v,0,100,30);
         keepName(k.name);
-        return {id,name:safe(k.name,16,'Малыш'),sex:k.sex==='f'?'f':'m',stage:k.stage,born:num(k.born,0,9e15,now()),grew:num(k.grew,0,9e15,now()),
+        return {id,school:schoolRecord(k.school),name:safe(k.name,16,'Малыш'),sex:k.sex==='f'?'f':'m',stage:k.stage,born:num(k.born,0,9e15,now()),grew:num(k.grew,0,9e15,now()),
             growth:num(k.growth,0,1e6,0),adopted:!!k.adopted,named:!!k.named,
             look:typeof PersonLook!=='undefined'&&k.look?PersonLook.clean(k.look):null,base:['resident','lina','mark','ilya'].includes(k.base)?k.base:(k.sex==='f'?'lina':'mark'),
             traits:(Array.isArray(k.traits)?k.traits:[]).filter(t=>KID_TRAITS[t]).slice(0,3),
@@ -189,20 +203,30 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
     }
 
     // Сохранить: перед записью берём то, что на сервере, и смешиваем (вдруг второй родитель тоже менял).
+    let writing=false;
     async function save(){
+        if(writing)return;
         if(!fam||!dirty)return;
+        writing=true;const familyId=fam.id;
         dirty=false;lastSave=now();
         try{
-            const {data:f}=await client.from('families').select('kids,rev').eq('id',fam.id).maybeSingle();
-            if(f&&f.rev!==fam.rev)mergeData(f.kids,false);
+            const {data:f,error:readError}=await client.from('families').select('kids,rev').eq('id',fam.id).maybeSingle();
+            if(fam?.id!==familyId)return;
+            if(readError||!f)throw readError||Error('family unavailable');
+            if(f.rev!==fam.rev)mergeData(f.kids,false);
             const body={kids:data.kids,home:data.home,crib:data.crib,stork:data.stork,t:data.t||0};
             const {data:rev,error}=await client.rpc('save_family_kids',{p_kids:JSON.parse(JSON.stringify(body,(k,v)=>k==='live'?undefined:v))});
-            if(error)throw error;
-            if(rev>0)fam.rev=rev;
+            if(fam?.id!==familyId)return;
+            if(error||!Number.isInteger(rev)||rev<1)throw error||Error('family save rejected');
+            fam.rev=rev;
             send('saved',{rev});
-        }catch(e){console.warn('family save',e);dirty=true;}
+            if(dirty)Promise.resolve().then(save);
+        }catch(e){
+            if(fam?.id===familyId)dirty=true;
+            console.warn('family save',e);
+        }finally{writing=false;}
     }
-    const touch=k=>{if(k)k.t=now();dirty=true;};
+    const touch=k=>{if(k)k.t=Math.max(now(),(k.t||0)+1);dirty=true;};
     setInterval(()=>{if(dirty&&now()-lastSave>4000)save();},2000);
     addEventListener('pagehide',()=>{if(dirty)save();});
 
@@ -641,14 +665,21 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
             }
             return;
         }
-        if(!L.path?.length||L.path.leg!==leg){L.path=collision?collision.route(L.x,L.z,leg.x,leg.z,.18):[{x:leg.x,z:leg.z}];L.path.leg=leg;}
-        follow(k,L,dt,1.4);
-        // Не приближается: сначала другой обход, затем (лучше когда никто не видит) к следующей точке дороги.
+        if(!L.path||L.path.leg!==leg){
+            L.path=collision?collision.route(L.x,L.z,leg.x,leg.z,.18)||[]:[{x:leg.x,z:leg.z}];
+            L.path.leg=leg;
+        }
+        if(L.path.length)follow(k,L,dt,1.4);
+        // Retry from the actual feet. A closed passage is never permission to teleport.
         if(left<(T.best??Infinity)-.05){T.best=left;T.idle=0;}
-        else if((T.idle+=dt)>3){
+        else if((T.idle+=dt)>2){
             T.idle=0;L.path=null;
-            const p=player(),seen=Math.hypot(p.x-L.x,p.z-L.z)<16;
-            if(++T.tries>(seen?3:0)){L.x=leg.x;L.z=leg.z;L.gait?.reset();}
+            const end=T.legs.at(-1),way=roads?.way(L,end);
+            if(way?.length){T.legs=way;T.best=Infinity;}
+            else if(left>25){
+                const x=L.x+(leg.x-L.x)*20/left,z=L.z+(leg.z-L.z)*20/left;
+                if(!roads||roads.dry(L,{x,z})){T.legs.unshift({x,z});T.best=Infinity;}
+            }
         }
     }
 
@@ -667,10 +698,12 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
     function refreshActor(k){
         if(!atHome())return;
         const L=liveOf(k),key=k.stage+'|'+k.base+'|'+JSON.stringify(k.look);
-        if(L.actorKey===key)return;L.actorKey=key;
+        if(L.actorKey===key||now()<L.retryAt)return;
+        L.actorKey=key;
         if(typeof loadForestActor!=='function')return;
         const S=KID_STAGES[k.stage];
-        const look=k.look&&k.look.base===k.base?k.look:null;
+        const look=k.look&&k.look.base===k.base?k.look:
+            typeof PersonLook!=='undefined'&&typeof KID_FACE!=='undefined'?readyLook({base:k.base}):null;
         loadForestActor('resident',S.h,k.base,look).then(actor=>{
             if(L.actorKey!==key||live.get(k.id)!==L){return;}
             if(L.holder)scene.remove(L.holder);
@@ -691,7 +724,10 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
                 blanket.position.set(0,S.h*.3,.07);blanket.castShadow=true;blanket.name='blanket';L.blanket=blanket;
             }else L.blanket=null;
             scene.add(holder);
-        }).catch(e=>console.warn('kid',e));
+        }).catch(e=>{
+            if(L.actorKey===key){L.actorKey='';L.retryAt=now()+5000;}
+            console.warn('kid',e);
+        });
     }
     function textSprite(text,{bg='rgba(251,250,245,.94)',ink='#24302a',w=320,size=26}={}){
         const c=document.createElement('canvas');c.width=w;c.height=72;const ctx=c.getContext('2d');
@@ -830,7 +866,19 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
         const yaw=q.yaw??0,c=Math.cos(yaw),s=Math.sin(yaw);
         const offset=hug?0:.52+.05*KID_STAGES[k.stage].h;
         const ahead=hug?.38:.05;
-        const x=q.x+offset*c-ahead*s,z=q.z-offset*s-ahead*c;
+        let x=q.x+offset*c-ahead*s,z=q.z-offset*s-ahead*c;
+        // A turn through 180° must follow an arc, not the chord through the parent.
+        if(!hug){
+            const dx=L.x-q.x,dz=L.z-q.z,r=Math.hypot(dx,dz);
+            if(r<1.65&&r>.01){
+                const a=Math.atan2(dz,dx),b=Math.atan2(z-q.z,x-q.x);
+                const turn=Math.atan2(Math.sin(b-a),Math.cos(b-a));
+                if(Math.abs(turn)>.65){
+                    const next=a+Math.sign(turn)*.62;
+                    x=q.x+offset*Math.cos(next);z=q.z+offset*Math.sin(next);
+                }
+            }
+        }
         const d=Math.hypot(x-L.x,z-L.z);
         if(d<.075){
             L.path=null;
@@ -879,7 +927,22 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
         L.anim=L.run?'run':'walk';
     }
     function move(L,x,z){
-        if(collision){const r=collision.move(L.x,L.z,x,z,.18);L.x=r.x;L.z=r.z;}else{L.x=x;L.z=z;}
+        const q=L.follow&&(L.follow.uid===me?player():partnerPos(L.follow.uid));
+        if(q){
+            const dx=x-q.x,dz=z-q.z,d=Math.hypot(dx,dz);
+            if(d<.46){
+                const a=d>.001?Math.atan2(dz,dx):-(q.yaw||0);
+                x=q.x+.46*Math.cos(a);z=q.z+.46*Math.sin(a);
+            }
+        }
+        if(!collision){L.x=x;L.z=z;return;}
+        // collision.move expects steps of at most 20 cm, including slow frames.
+        const n=Math.max(1,Math.ceil(Math.hypot(x-L.x,z-L.z)/.16));
+        const dx=(x-L.x)/n,dz=(z-L.z)/n;
+        for(let i=0;i<n;i++){
+            const r=collision.move(L.x,L.z,L.x+dx,L.z+dz,.18);
+            L.x=r.x;L.z=r.z;
+        }
     }
     const tmpA=new THREE.Vector3(),tmpB=new THREE.Vector3();
     function drawKid(k,L,dt,speed){
@@ -1175,7 +1238,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
 
     // ---------- школа и другие файлы ----------
     addEventListener('riverside:school',e=>{
-        const d=e.detail||{},k=data.kids[d.childId];if(!k||!KID_LIKES[d.subject])return;
+        const d=e.detail||{},k=data.kids[d.childId];if(!k||!isHost()||!Object.hasOwn(KID_LIKES,d.subject))return;
         const grade=d.grade==null?3:clamp(Math.round(+d.grade||3),1,5);
         learnLike(k,d.subject,(grade-3)*.03+(d.homeworkDone?.03:0));
         k.skills[d.subject]=clamp(k.skills[d.subject]+grade*.06+(d.homeworkDone?.15:0),0,10);
@@ -1197,14 +1260,19 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
             return {actor:L.actor,kind:companion.kind};
         },
         update,open,socialTargets,useSocialMenu(){tapToTalk=true;card.hidden=true;},
+        saveSchool(id,record){
+            const k=data.kids[id],r=schoolRecord(record);
+            if(!k||!r||!isHost()||(k.school?.stamp||0)>=r.stamp)return false;
+            k.school=r;touch(k);sendState();save();return true;
+        },
         kids:()=>Object.values(data.kids).map(k=>{const L=live.get(k.id)||{};return {id:k.id,name:k.name,sex:k.sex,stage:k.stage,ageDays:(now()-k.born)/864e5,
-            x:L.x,z:L.z,here:atHome()&&isHost(),away:atHome()&&L.trip?.label||null,inside:!!L.inside,
+            x:L.x,z:L.z,school:k.school,managed:isHost(),here:atHome()&&isHost(),away:atHome()&&L.trip?.label||null,inside:!!L.inside,
             busy:!!(L.busy||L.sleep||L.follow||atHome()&&(L.trip||L.inside)),traits:[...k.traits],likes:{...k.likes},skills:{...k.skills}};}),
-        sendKid(id,{x,z,label}={}){const k=data.kids[id];if(!k||!isHost()||k.stage==='baby'||!Number.isFinite(x)||!Number.isFinite(z))return false;
+        sendKid(id,{x,z,label}={}){const k=data.kids[id];if(!k||!isHost()||k.stage==='baby'||label==='school'&&(!atHome()||!['child','teen'].includes(k.stage))||!Number.isFinite(x)||!Number.isFinite(z))return false;
             setTrip(liveOf(k),x,z,label||'point');return true;},
-        kidHome(id){const k=data.kids[id],h=homePoint();if(!k||!h)return false;const L=liveOf(k);L.busy=null;setTrip(L,h.x,h.z,'home');return true;},
+        kidHome(id){const k=data.kids[id],h=homePoint();if(!k||!h||!isHost())return false;const L=liveOf(k);L.busy=null;setTrip(L,h.x,h.z,'home');return true;},
         // Страницу перезагрузили, пока шли уроки: ребёнок уже в здании.
-        kidInside(id,{x,z}){const k=data.kids[id];if(!k)return;const L=liveOf(k);Object.assign(L,{x,z,trip:null,path:null,sleep:null,lying:false,inside:true});},
+        kidInside(id,{x,z}){const k=data.kids[id];if(!k||!isHost()||!Number.isFinite(x)||!Number.isFinite(z))return;const L=liveOf(k);Object.assign(L,{x,z,trip:null,path:null,sleep:null,lying:false,inside:true});},
         // для окна «Друзья»
         friendButtons(uid,nick){
             if(!me||!okId(uid))return [];
