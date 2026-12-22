@@ -13,6 +13,7 @@ function careerUniform(T,person){
             group=null;
         }
         if(!id)return;
+        const before=new Set();person.body.traverse(o=>before.add(o));
         const child=(person.model==='elina'||person.model==='girl');
         group=new T.Group();
         const size=(child?person.height/1.2*1.19:person.height/1.76)/bone.getWorldScale(new T.Vector3()).x;
@@ -40,6 +41,17 @@ function careerUniform(T,person){
         }
         bone.add(group);
         removeVest=careerVest(T,person,id);
+        // Шапка и жилет — новые вещи со своими программами для видеокарты. Пока они
+        // готовятся (gpu-warm.js), их не видно: иначе кадр, где горожанин надел
+        // жилет, замирал на 0,08–0,09 с на каждую часть (ПК пользователя 19.12).
+        const prepare=globalThis.prepareForScreen;
+        if(typeof prepare!=='function')return;
+        const fresh=[];person.body.traverse(o=>{if(!before.has(o)&&o.visible){o.visible=false;fresh.push(o);}});
+        const mine=group;
+        Promise.resolve(prepare(person.body)).catch(()=>{}).then(()=>{
+            if(group!==mine)return;
+            for(const o of fresh)o.visible=true;
+        });
     };
 }
 

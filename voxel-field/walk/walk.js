@@ -1229,6 +1229,7 @@ ${paint.bedShader}
     if(typeof fishingPierClear==='function')world.plants=world.plants.filter(([x,z])=>!fishingPierClear(x,z,surveyHeight(world,x,z)));
     // На поле и во дворе хутора (country-life.js) деревьев нет.
     if(typeof countryFarmClear==='function')world.plants=world.plants.filter(([x,z])=>!countryFarmClear(x,z,2));
+    if(typeof propertyYardClear==='function')world.plants=world.plants.filter(([x,z])=>!propertyYardClear(x,z,2));
     const groups = new Map(),undergrowth=new Map(),treeMeshes=[],treeSlots=new Map();
     for(const [x,z,type,rotation] of world.plants) {
         if (!groups.has(type)) groups.set(type,[]);
@@ -1713,6 +1714,7 @@ ${bedLight('terrainPoint.y')}
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
         if(typeof townBuildClear==='function'&&townBuildClear(x,z))return 0;
         if(typeof countryFarmClear==='function'&&countryFarmClear(x,z))return 0;
+        if(typeof propertyYardClear==='function'&&propertyYardClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
         // Thin the meadow into sparse fringe tufts before it reaches bare sand.
@@ -1925,7 +1927,7 @@ ${bedLight('terrainPoint.y')}
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):{tap:()=>false,update(){}};
     // Фруктовые деревья: посадить саженец, поливать, трясти (plant-life.js).
     const orchard=createOrchard(THREE,{scene,template:templates.get('forest_oak'),ground,earth,acts,collision,
-        bump:(x,z)=>treeBump.value.set(x,z,elapsed,.35),message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react,openMenu:acts.menuAt});
+        bump:(x,z)=>treeBump.value.set(x,z,elapsed,.35),message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react,openMenu:acts.menuAt,sightTarget,sightRoom});
     globalThis.orchard=orchard;
     // Уход за огородом в мире: засуха, сорняки, жуки, компост; объёмные значки над грядками (garden-care.js).
     const gardenCare=typeof createGardenCare==='function'?createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,mobile,
@@ -2244,7 +2246,11 @@ ${bedLight('terrainPoint.y')}
         const back=JSON.parse(sessionStorage.getItem('riverside.return')||'null');sessionStorage.removeItem('riverside.return');
         if(back&&[back.x,back.y,back.z,back.r].every(Number.isFinite)){resident.position.set(back.x,back.y,back.z);resident.rotation.y=back.r;}
     }catch{}
-    bindFrontierAtlas(world,()=>resident.position,(x,z)=>{
+    // Подъезд и квартиры многоэтажки — комнаты над улицей: после обновления страницы житель
+    // встал бы на траву внутри дома. Поэтому запоминаем место у подъезда, где он стоял до входа.
+    let outdoors=null;
+    const noteOutdoors=p=>{if(!city?.homes?.active)outdoors={x:p.x,z:p.z};};
+    bindFrontierAtlas(world,()=>city?.homes?.active&&outdoors?outdoors:resident.position,(x,z)=>{
         garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
         if(x===63&&z===-55){yaw=1.66;pitch=.44;followCamera.pause();}
     });
@@ -2518,7 +2524,7 @@ ${bedLight('terrainPoint.y')}
             if(typeof cityPlan!=='undefined'&&cityPlan.town?.(x,z))return 2;
             // T5: автодром — тоже место людей. Медведь и волки не гуляют у трасс и проката (дети пугались,
             // а на гонке в зверя можно было въехать).
-            if(typeof raceArea!=='undefined'&&x>raceArea.x0-raceArea.edge&&x<raceArea.x1+raceArea.edge&&z>raceArea.z0-raceArea.edge&&z<raceArea.z1+raceArea.edge)return 2;
+            if(typeof raceWildFree==='function'&&raceWildFree(x,z))return 2;
             for(const l of homestead.lots)if(x>=l.x0-1&&x<=l.x1+1&&z>=l.z0-1&&z<=l.z1+1&&homestead.taken(l.id))return 1;
             for(let k=-1;k<8;k++){
                 const px=k<0?x:x+Math.cos(k*Math.PI/4)*6,pz=k<0?z:z+Math.sin(k*Math.PI/4)*6;
@@ -2924,6 +2930,7 @@ ${bedLight('terrainPoint.y')}
         input.release();keys.clear();spaceHeld=false;
         sceneTouched.cancel();motionState.stop();
     }
+    if(typeof guardGhostTap==='function')guardGhostTap(canvas);   // ghost-tap.js: click того же касания не жмёт в новом окне
     for(const type of ['pointerup','pointercancel'])canvas.addEventListener(type,()=>{
         if(freeCam&&!cityDev.active&&Math.abs(pinchTwist)>.2)yawGoal=squareYaw(yaw);
         pinchTwist=0;
@@ -3013,11 +3020,12 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor:deckAt,terrain:terrainSurface,steps:()=>furniture.steps?.()||[]});
-    const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground:terrainSurface,floor,riverLevel,keys,camera,limit:field.limit,
+    const autos=createStreetCars(THREE,{night:()=>!!weather?.night,tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground:terrainSurface,floor,riverLevel,keys,camera,limit:field.limit,
         blocked:(inputOnly=false)=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||(!inputOnly&&!!globalThis.RaceTrack?.hold),
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     // Автодром на «Дальних лугах»: трассы, ворота, светофор, заезд на время и призрак (race-track.js).
-    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{ground,texture,collision,autos,earth,riverLevel}):null;
+    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{ground,texture,collision,autos,earth,riverLevel,
+        onFoot(){if(ride.riding&&!ride.boarding.state)ride.dismount('',true);else if(tractor.driving)tractor.onExit?.(tractor.exit());}}):null;
     globalThis.RaceTrack=raceTrack;
     globalThis.walkAutos=autos;   // для проверки
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
@@ -3243,6 +3251,7 @@ ${bedLight('terrainPoint.y')}
         else if(!oddJobs.active&&goalTrail&&!globalThis.CityBuild?.lead(goalTrail,p))questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
+        noteOutdoors(p);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         perf?.part(2);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;

@@ -468,7 +468,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             const o=others.get(pid);
             if(!o||!netCars?.receive(pid,data,tune,time))return;
             o.inCar=true;
-        }}):null;
+        },rivalCar:pid=>netCars?.solid?.(pid)}):null;
     globalThis.RaceNet=race;
 
     // ---------- friends and voice (friends.js) ----------

@@ -89,15 +89,82 @@ const emptyInstances=(function(){
 function compileFor(renderer,scene,camera,object){
     const pending=renderer.compile(object,camera,scene);
     const extra=typeof prepareObject.targets==='function'?prepareObject.targets()||[]:[];
-    if(!extra.length||!renderer.setRenderTarget)return pending;
+    if(!renderer.setRenderTarget)return pending;
     const before=renderer.getRenderTarget();
     try{
         for(const t of extra){
             renderer.setRenderTarget(t);
             for(const m of renderer.compile(object,camera,scene))pending.add(m);
         }
+        compileShadows(renderer,scene,camera,object,pending);
     }finally{renderer.setRenderTarget(before);}
     return pending;
+}
+// Тень от солнца рисуется отдельным проходом своими программами («глубина»): для
+// жителя, бабочки, голубя — своя, с костями. renderer.compile() их не собирает, и
+// ПК пользователя (19.12) собирал их прямо в кадре: горожане в городе — 4 программы
+// по 45–50 мс подряд, кадр 0,28 с. Здесь на время сборки каждой вещи, которая
+// отбрасывает тень, даётся такой же материал глубины, какой ей даст three.js
+// (WebGLShadowMap.getDepthMaterial в r160), и программа готова заранее.
+const shadowDepth=new WeakMap();let shadowTarget=null;
+function depthFor(renderer,o,m){
+    if(o.customDepthMaterial)return o.customDepthMaterial;
+    let d=shadowDepth.get(m);
+    if(!d){d=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});shadowDepth.set(m,d);}
+    const flip={[THREE.FrontSide]:THREE.BackSide,[THREE.BackSide]:THREE.FrontSide,[THREE.DoubleSide]:THREE.DoubleSide};
+    d.side=m.shadowSide!=null?m.shadowSide:renderer.shadowMap.type===THREE.VSMShadowMap?m.side:flip[m.side];
+    for(const k of ['visible','wireframe','alphaMap','alphaTest','map','clipShadows','clippingPlanes','clipIntersection',
+        'displacementMap','displacementScale','displacementBias'])d[k]=m[k];
+    return d;
+}
+function compileShadows(renderer,scene,camera,object,pending){
+    if(!renderer.shadowMap?.enabled||typeof THREE==='undefined'||!THREE.MeshDepthMaterial)return;
+    const swapped=[];let casters=0;
+    object.traverse(o=>{
+        if(!o.material)return;
+        swapped.push([o,o.material]);
+        // Вещи без тени на это время без материала: compile их пропустит.
+        // Проход тени держит один общий материал глубины и меняет программу только
+        // когда у вещи другие кости, морфы или «пачка» (InstancedMesh) — их и готовим.
+        // Обычные вещи берут уже собранную программу, лишние сборки не нужны.
+        const special=o.isSkinnedMesh||o.isInstancedMesh||!!o.geometry?.morphAttributes?.position;
+        if(!o.castShadow||!special||!(o.isMesh||o.isLine||o.isPoints)){o.material=null;return;}
+        casters++;
+        o.material=Array.isArray(o.material)?o.material.map(m=>m&&depthFor(renderer,o,m)):depthFor(renderer,o,o.material);
+    });
+    // Проход тени рисует в свою картинку (не на экран) и без тумана сцены: так же и здесь,
+    // иначе ключ программы другой и она всё равно собирается в кадре.
+    const fog=scene.fog;
+    try{
+        if(!casters)return;
+        shadowTarget??=new THREE.WebGLRenderTarget(1,1);
+        renderer.setRenderTarget(shadowTarget);
+        scene.fog=null;
+        for(const m of renderer.compile(object,camera,scene))pending.add(m);
+    }finally{scene.fog=fog;for(const [o,m] of swapped)o.material=m;}
+}
+// Картинку из файла (jpg/webp) Chrome распаковывает прямо при копировании в
+// видеокарту: 20–70 мс на картинку 1024–2048 px (замер на ПК пользователя 19.12,
+// одежда горожан). createImageBitmap распаковывает её в другом потоке, а
+// копирование готовой занимает 1–6 мс. Переворот делается при распаковке
+// (для ImageBitmap WebGL его не делает); texture.image остаётся прежним,
+// поэтому код, который рисует эти картинки на холсте, ничего не замечает.
+const fastBitmaps=typeof createImageBitmap==='function'&&typeof navigator!=='undefined'&&/Chrome\//.test(navigator.userAgent||'');
+function uploadPicture(renderer,t){
+    const img=t.image,sync=()=>{try{renderer.initTexture(t);}catch{}};
+    if(!fastBitmaps||typeof HTMLImageElement==='undefined'||!(img instanceof HTMLImageElement)||!img.complete||!img.naturalWidth){
+        sync();return Promise.resolve();
+    }
+    const version=t.version;
+    return createImageBitmap(img,{imageOrientation:t.flipY?'flipY':'from-image',
+        premultiplyAlpha:t.premultiplyAlpha?'premultiply':'none',colorSpaceConversion:'none'}).then(bitmap=>{
+        // Пока распаковывалась, картинку могли заменить или уже скопировать.
+        if(t.image===img&&t.version===version&&renderer.properties.get(t).__version!==t.version){
+            t.image=bitmap;
+            try{renderer.initTexture(t);}catch{}finally{t.image=img;}
+        }
+        bitmap.close?.();
+    },sync);
 }
 function prepareObject(renderer,scene,camera,object,timeoutMs=4000){
     return new Promise(resolve=>{
@@ -119,12 +186,13 @@ function prepareObject(renderer,scene,camera,object,timeoutMs=4000){
             });
         }catch{}
         const end=performance.now()+timeoutMs;
+        let busy=null;
         (function poll(){
-            const t=pictures.shift();
+            const t=busy?null:pictures.shift();
             if(t){
                 const img=t.image;
                 const ok=img&&(img.data!==undefined?!!img.data:Array.isArray(img)?img.length>0:(img.width||0)>0);
-                if(ok)try{renderer.initTexture(t);}catch{}
+                if(ok)busy=uploadPicture(renderer,t).finally(()=>{busy=null;});
             }
             try{
                 for(const mat of pending){
@@ -133,7 +201,7 @@ function prepareObject(renderer,scene,camera,object,timeoutMs=4000){
                 }
             }catch{pending.clear();}
             const lost=renderer.getContext().isContextLost();
-            if(lost||performance.now()>end||(!pending.size&&!pictures.length))resolve();
+            if(lost||performance.now()>end||(!pending.size&&!pictures.length&&!busy))resolve();
             else setTimeout(poll,16);
         })();
     });
@@ -168,16 +236,20 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         if(Array.isArray(img))return img.length>0&&img.every(i=>i&&(i.width||i.image));
         return (img.width||img.videoWidth||0)>0&&(img.complete!==false);
     };
-    function upload(list,budgetMs,maxPixels){
-        const t0=performance.now();
+    function upload(list,budgetMs,maxPixels,maxCount=Infinity){
+        const t0=performance.now();let count=0;
         for(const t of list){
             if(seenTex.has(t))continue;
             if(!ready(t)||t.isRenderTargetTexture||t.isVideoTexture)continue;
             const img=t.image,px=(img.width||0)*(img.height||0);
             if(maxPixels&&px>maxPixels)continue;              // big pictures only on the loading screen
+            // Холсты и данные копируются сразу целиком — во время игры только небольшие.
+            if(maxPixels&&px>512*512&&!(typeof HTMLImageElement!=='undefined'&&img instanceof HTMLImageElement))continue;
             seenTex.add(t);
-            try{renderer.initTexture(t);}catch{}
-            if(performance.now()-t0>budgetMs)break;
+            // Во время игры — с распаковкой в другом потоке (uploadPicture).
+            if(maxPixels)uploadPicture(renderer,t);
+            else try{renderer.initTexture(t);}catch{}
+            if(performance.now()-t0>budgetMs||++count>=maxCount)break;
         }
     }
     async function compile(timeoutMs){
@@ -345,7 +417,11 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
             busy=true;
             compile(3000).finally(()=>{busy=false;});
         }
-        upload(freshTextures(),3,512*512);
+        // Большие картинки (крыши, одежда — 1024–2048 px) раньше ждали первого кадра,
+        // где их видно: 12–70 мс каждая. С распаковкой в другом потоке (Chrome) их
+        // можно готовить и во время игры, по 3 за раз.
+        if(fastBitmaps)upload(freshTextures(),3,2048*2048,3);
+        else upload(freshTextures(),3,512*512);
     }
     let timer=0;
     function start(){

@@ -269,7 +269,7 @@ const Mood=(()=>{
     // walk.js каждый кадр сообщает, где на экране голова героя.
     function place(x,y){
         if(!bubbleEl)return;
-        const show=now()<bubbleUntil&&Number.isFinite(x)&&Number.isFinite(y);
+        const show=!globalThis.RaceTrack?.active&&now()<bubbleUntil&&Number.isFinite(x)&&Number.isFinite(y);
         if(show){bubbleEl.style.left=x+'px';bubbleEl.style.top=(y-34)+'px';}
         if(bubbleEl.hidden===show)bubbleEl.hidden=!show;
     }
