@@ -19,11 +19,11 @@ var carSpecs={
     canyon:{mass:2100,top:1.85,eye:1.65,awd:1,pull:1.45,stiff:26,load:.8,lampX:.72,lampY:.95},
     raptor:{mass:2600,top:1.98,eye:1.8,awd:1,pull:1.55,stiff:24,load:.85,lampX:.78,lampY:1.05},
     // Легковые 22.12.2026: седан семьи, маслкар, спорткупе, суперкар.
-    // lamps — место левой фары и левого фонаря (x, y, z): у скошенного носа огонь не висит перед бампером.
-    zhiguli:{tight:1,mass:1030,top:1.41,eye:1.12,pull:.88,stiff:30,lamps:[[.53,.67,1.77],[.5,.69,-2.21]]},
-    muscle:{tight:1,mass:1750,top:1.37,eye:1.02,pull:1.22,stiff:34,load:.6,lamps:[[.7,.715,2.31],[.62,.825,-2.44]]},
-    coupe:{tight:1,mass:1420,top:1.26,eye:.96,pull:1.28,stiff:38,lamps:[[.65,.66,1.81],[.8,.745,-1.96]]},
-    supercar:{tight:1,mass:1380,top:1.16,eye:.88,awd:1,pull:1.36,stiff:40,lamps:[[.71,.6,1.73],[.66,.7,-2.12]]}};
+    // lamps — место левой фары и левого фонаря (x, y, z) и размер огня по осям, по стеклу фары: у скошенного носа огонь не висит перед бампером.
+    zhiguli:{tight:1,mass:1030,top:1.41,eye:1.12,pull:.88,stiff:30,lamps:[[.515,.67,1.735,1.55,.62,.35],[.5,.69,-2.2,1.6,.7,.35]]},
+    muscle:{tight:1,mass:1750,top:1.37,eye:1.02,pull:1.22,stiff:34,load:.6,lamps:[[.685,.715,2.275,.72,.72,.45],[.5,.825,-2.45,2.3,.5,.4]]},
+    coupe:{tight:1,mass:1420,top:1.26,eye:.96,pull:1.28,stiff:38,lamps:[[.645,.665,1.765,.75,.62,.6],[.62,.745,-2.06,1.6,.42,.7]]},
+    supercar:{tight:1,mass:1380,top:1.16,eye:.88,awd:1,pull:1.36,stiff:40,lamps:[[.645,.555,1.76,.6,.42,.55],[.6,.71,-2.1,2.2,.4,.4]]}};
 function carSpec(c){return carSpecs[c?.model]||carSpecs.hatchback;}
 // Гоночные настройки (22.12.2026). Меняются здесь, проверка — tools/race-laps.cjs и tests/car-control.test.js.
 //   grip — сцепление шин с асфальтом; power — Вт на кг; top — потолок без тюнинга, м/с; pull — тяга с места, м/с²
@@ -89,7 +89,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
     world.addContactMaterial(new C.ContactMaterial(slick,metal,{friction:.06/60,restitution:.05}));
     world.defaultContactMaterial.restitution=.05;
     let stuck=0,pushing=0,anchor=null,field=null,walls=[],wallKey='',wallClock=0,car=null,vehicle=null,chassis=null,info=null,last=null;
-    const tmp=new C.Vec3(),fw=new C.Vec3();
+    const tmp=new C.Vec3(),fw=new C.Vec3(),LAND=2;   // LAND — слой земли в столкновениях
 
     // Земля — кусок карты высот 32 × 32 м с шагом 0,5 м вокруг машины, переносится следом.
     function makeField(x,z){
@@ -108,7 +108,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             }
             data.push(row);
         }
-        const body=new C.Body({mass:0});
+        const body=new C.Body({mass:0,collisionFilterGroup:LAND});
         body.addShape(new C.Heightfield(data,{elementSize:es}));
         body.quaternion.setFromEuler(-Math.PI/2,0,0);
         body.position.set(x0,0,z0+L);
@@ -151,7 +151,8 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
     // Стоящая машина: тяжёлый ящик на ручнике. Сдвинуть можно, но она быстро встаёт.
     const parked=new Map();
     function addParked(s){
-        const b=new C.Body({mass:carMass[s.model]||1200,linearDamping:.9,angularDamping:.9});
+        // Земли не касается: высоту ставит pushCars, а на склоне ящик сам сползал вниз на десяток метров.
+        const b=new C.Body({mass:carMass[s.model]||1200,linearDamping:.9,angularDamping:.9,collisionFilterMask:~LAND});
         b.addShape(new C.Box(new C.Vec3(s.hw,.55,s.hd)));
         b.linearFactor.set(1,0,1);b.angularFactor.set(0,1,0);
         b.position.set(s.x,ground(s.x,s.z)+.85,s.z);
