@@ -164,3 +164,24 @@ test('A plain jersey replaces the logo before tinting without changing the atlas
     }
     p.dispose();
 });
+
+test('Shoe socks tuck under slim jeans without narrowing the shoes or bare calves',async()=>{
+    const p=await Person.create('resident');
+    async function shoes(bottom){
+        await p.dress({mh:['toigo_basic_tucked_t-shirt',bottom,'shoes01']});
+        return garments(p).find(m=>m.userData.garment==='shoes01').geometry.attributes.position;
+    }
+    const visible=await shoes('cortu_jeans_shorts'),tucked=await shoes('elvs_jeans_straight_leg');
+    await p.dress({mh:['female_casualsuit02','shoes01']}); // The second casual suit has shorts.
+    assert.deepEqual(garments(p)[1].geometry.attributes.position.array,visible.array);
+    const ring=new THREE.Box3(),narrow=new THREE.Box3();
+    for(let i=0;i<visible.count;i++){
+        const a=new THREE.Vector3().fromBufferAttribute(visible,i);
+        const b=new THREE.Vector3().fromBufferAttribute(tucked,i);
+        if(a.y<.10)assert.deepEqual(a,b);
+        if(a.y>.18&&a.x>0){ring.expandByPoint(a);narrow.expandByPoint(b);}
+    }
+    const width=box=>box.max.x-box.min.x;
+    assert.ok(width(ring)>.06&&width(narrow)>.03&&width(narrow)<width(ring)*.65);
+    p.dispose();
+});

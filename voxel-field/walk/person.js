@@ -99,6 +99,25 @@ const Person=(()=>{
         return G.loops=loops;
     }
 
+    // shoes01 includes long socks. Draw their two upper rings inwards
+    // under slim jeans, leaving the shoe and the visible ankle untouched.
+    function tuckSocks(P){
+        for(const side of [-1,1]){
+            let top=0,x=0,z=0,count=0;
+            for(let i=0;i<P.length;i+=3)if(side*P[i]>0)top=Math.max(top,P[i+1]);
+            for(let i=0;i<P.length;i+=3)if(side*P[i]>0&&P[i+1]>top*.73){
+                x+=P[i];z+=P[i+2];count++;
+            }
+            if(!count)continue;
+            x/=count;z/=count;
+            for(let i=0;i<P.length;i+=3)if(side*P[i]>0){
+                const tuck=.48*smooth(P[i+1]/top,.52,.82);
+                P[i]+=(x-P[i])*tuck;
+                P[i+2]+=(z-P[i+2])*tuck;
+            }
+        }
+    }
+
     function finishSleeves(G,P,si,sw,sk,joints){
         const shoulder=joints.uSh,axis=joints.uEl.clone().sub(shoulder);
         const length=axis.length();
@@ -111,7 +130,7 @@ const Person=(()=>{
             if(Math.abs(center.x)<.05){
                 // Ease the neck opening over the collarbones.
                 for(const i of ring){
-                    P[3*i]*=1.05;P[3*i+1]+=.004;
+                    P[3*i]*=1.09;P[3*i+1]+=.009;
                     P[3*i+2]+=.005*Math.sign(P[3*i+2]-.025);
                 }
                 continue;
@@ -144,7 +163,7 @@ const Person=(()=>{
         }
     }
 
-    // The walk clip swings the hand close to the hip. Compress padded
+    // The walk clip swings the hand close to the hip. Compress the
     // side panels locally, without moving the hand or changing the gait.
     function handContact(mesh,bones){
         const material=mesh.material,compile=material.onBeforeCompile,key=material.customProgramCacheKey();
@@ -858,6 +877,8 @@ bool covers(vec3 p,vec4 g){
                 }
                 if(/crude_t-shirt|female_casualsuit0[12]|female_sportsuit01|male_casualsuit0[46]/.test(slug))
                     finishSleeves(G,P,SI,SW,sk,joints);
+                if(slug==='shoes01'&&slugs.some(s=>!skirted(s)&&!/short/.test(s)&&/jeans|trouser|pants|female_casualsuit01|^male_casualsuit|worksuit/.test(s)))
+                    tuckSocks(P);
                 // разворачиваем по вершинам с разной развёрткой
                 const nr=J.nr,g=new THREE.BufferGeometry(),pos=new Float32Array(nr*3),si=new Uint16Array(nr*4),sw=new Float32Array(nr*4),mt=M.map(()=>new Float32Array(nr*3));
                 for(let v=0;v<nr;v++){const i=rv[v];pos.set(P.subarray(i*3,i*3+3),v*3);si.set(SI.subarray(i*4,i*4+4),v*4);sw.set(SW.subarray(i*4,i*4+4),v*4);for(let t=0;t<M.length;t++)mt[t].set(M[t].subarray(i*3,i*3+3),v*3);}
@@ -867,7 +888,8 @@ bool covers(vec3 p,vec4 g){
                 g.morphAttributes.position=mt.map((a,t)=>{const b=new THREE.BufferAttribute(a,3);b.name=names[t>>1]+(t%2?'+':'-');return b;});g.morphTargetsRelative=true;
                 const mat=finishFabric(slug,G,tint,hip.y);
                 const mesh=new THREE.SkinnedMesh(g,mat);mesh.name='worn-mh';mesh.userData.garment=slug;mesh.frustumCulled=false;mesh.castShadow=true;
-                if(slug==='winter_parka'||slug==='winter_trousers')handContact(mesh,bones);
+                if(slug==='winter_parka'||slug==='winter_trousers'||(G.tex&&/casualsuit/.test(slug)))
+                    handContact(mesh,bones);
                 mesh.bind(sk,skin.bindMatrix);dressGroup.add(mesh);mesh.updateMorphTargets();worn.push(mesh);
                 let minY=Infinity;for(let i=0;i<n;i++)minY=Math.min(minY,P[i*3+1]);
                 if(head||minY>joints.uNeck.y-.02)continue; // очки и шляпы кожу не прячут
