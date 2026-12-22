@@ -1283,7 +1283,9 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     html body #act-status.cooking:not([hidden]){display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;border-radius:16px;padding-left:12px}
     #act-status.cooking span{font-size:13px;white-space:normal;align-self:end}
     #object-acts.recipes>button img{width:72px;height:66px;object-fit:contain}
-    #object-acts.recipes small b,#act-status .kitchen-step b{display:inline-flex;width:42px;height:40px;align-items:end;justify-content:end;--icon-size:32px;font-size:17px;color:#146230;text-shadow:0 1px 3px white}
+    #object-acts.recipes small b,#act-status .kitchen-step b{display:inline-flex;white-space:nowrap;width:42px;height:40px;align-items:end;justify-content:end;--icon-size:32px;font-size:17px;color:#146230;text-shadow:0 1px 3px white}
+    #object-acts.recipes small:has(b){display:flex;flex-wrap:wrap;gap:4px 8px}
+    #object-acts.recipes small b{width:auto;min-width:50px}
     #object-acts.recipes small b.need{color:#b42819}
     html body #act-status.cooking .kitchen-step{grid-column:1/-1;grid-row:3;justify-content:center;color:white;background:#236a49;min-height:54px}
     #act-status .kitchen-step:before{display:none}
