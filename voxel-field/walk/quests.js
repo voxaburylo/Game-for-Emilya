@@ -50,7 +50,7 @@ const questChains=[
         {title:'Купи топор',hint:'Предметы → Инструменты → Топор.',count:'axeOwned',need:1,coins:10,xp:10,open:'tools'},
         {title:'Сруби дерево',hint:'Коснись дерева и выбери «Срубить дерево».',count:'felled',need:1,coins:15,xp:15},
         {title:'Подбери брёвна',hint:'Коснись брёвен на земле.',count:'logsGot',need:3,coins:10,xp:10},
-        {title:'Продай брёвна',hint:'Меню → Телефон → Бревно.',count:'logsSold',need:3,coins:15,xp:15,open:'phone'}]},
+        {title:'Сделай мебель из брёвен',hint:'Подойди к пеньку у дома, коснись значка и выбери картинку.',count:'crafted',need:1,coins:15,xp:15,pic:'icons/furniture/wooden_stool_01.webp'}]},
     {id:'mushrooms',icon:'🍄',name:'Грибная гора',steps:[
         {title:'Поднимись на Грибную гору',hint:'Карта районов → «Грибная гора». Или иди по дороге на Северные холмы и сверни на тропу в гору.',count:'onMountain',need:1,coins:15,xp:15,open:'map'},
         {title:'Собери 5 грибов',hint:'Грибы прячутся под ёлками на склонах. Коснись гриба — житель срежет его.',count:'mushrooms',need:5,coins:20,xp:20},
@@ -231,7 +231,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     try{state=JSON.parse(localStorage.getItem(questStorage)||'null');}catch{state=null;}
     if(!state||typeof state!=='object')state={};
     state.counts={caught:0,cooked:0,ate:0,sold:0,soldVeg:0,soldFish:0,jobs:0,travels:0,slept:0,
-        logsGot:0,logsSold:0,feeds:0,saved:0,bills:0,piggyGrew:0,dreams:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,amanitaSeen:0,snowmen:0,firTrees:0,iceFish:0,raceRuns:0,raceVs:0,racePodium:0,raceWins:0,...state.counts};
+        logsGot:0,logsSold:0,crafted:0,feeds:0,saved:0,bills:0,piggyGrew:0,dreams:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,amanitaSeen:0,snowmen:0,firTrees:0,iceFish:0,raceRuns:0,raceVs:0,racePodium:0,raceWins:0,...state.counts};
     state.got={...state.got};state.soldItems={...state.soldItems};
     state.story={step:0,base:null,...state.story};
     if(!Array.isArray(state.story.early))state.story.early=[];
@@ -539,6 +539,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     addEventListener('mushroom',e=>{if(e.detail?.kind==='amanita'){state.counts.amanitaSeen++;save();}});
     // Зимний праздник (winter-fest.js): снеговик, ёлка, рыба из лунки.
     addEventListener('winter-fest',e=>{const k={snowman:'snowmen',tree:'firTrees',catch:'iceFish'}[e.detail?.type];if(k){state.counts[k]++;save();}});
+    addEventListener('wood-craft',()=>{state.counts.crafted++;save();});
     addEventListener('walk-gifts',()=>{lastKey='';});
     // События кошелька (economy.js).
     addEventListener('economy',e=>{

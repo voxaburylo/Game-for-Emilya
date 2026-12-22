@@ -279,7 +279,7 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
         }
     }
     wear(game.uniform);
-    return {update};
+    return {update,get uniform(){return game.uniform;}};
 }
 // A removable work vest follows the same bones, morphs and folds as the clothes.
 // Sample in bind space so changing clothes during a turn cannot bake in the pose.
