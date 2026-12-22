@@ -137,7 +137,7 @@ const SocialTalk=(()=>{
     return {residents,actions,puzzles,guestMood,pick,connect,focus,eyePoint};
 })();
 
-function createSocial(THREE,{scene,camera,person,chosen,family,net,citizens=()=>[],collision,floor,riverLevel,limit,load,shadow,blocked,leaving,stop}){
+function createSocial(THREE,{scene,camera,person,chosen,family,net,dine,citizens=()=>[],collision,floor,riverLevel,limit,load,shadow,blocked,leaving,stop}){
     const {residents,guestMood,actions}=SocialTalk;
     const hero=person.body,p=hero.position,point=new THREE.Vector3(),eye=new THREE.Vector3();
     const localPerson={body:hero,actor:person,height:person.height};
@@ -275,7 +275,7 @@ function createSocial(THREE,{scene,camera,person,chosen,family,net,citizens=()=>
     function update(dt){
         if(guest){
             const q=guest.body.position,d=Math.hypot(q.x-p.x,q.z-p.z);
-            if(leaving()||d>16||Math.abs(q.y-floor(q.x,q.z))>.35)goodbye();
+            if(leaving()||d>16||(!guest.dining&&Math.abs(q.y-floor(q.x,q.z))>.35))goodbye();
         }
         if(active){
             if((lastCheck-=dt)<=0){
@@ -290,6 +290,8 @@ function createSocial(THREE,{scene,camera,person,chosen,family,net,citizens=()=>
         }
         if(!guest){if(!pin.hidden)pin.hidden=true;return;}
         const q=guest.body.position;
+        guest.dining=dine?.(guest.actor,guest.body,dt);
+        if(guest.dining){pin.hidden=true;return;}
         face(guest.body,p,dt);
         if(guest.actor.life){
             guest.actor.life.lookAt(SocialTalk.eyePoint(localPerson,eye));guest.actor.life.mood=(guest.joy()-55)/50;

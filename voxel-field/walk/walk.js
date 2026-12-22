@@ -2177,7 +2177,7 @@ ${bedLight('terrainPoint.y')}
         self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:selfAnim,rate:selfRate,model:chosen})});
     globalThis.walkFriendIds=()=>net.friendIds;   // object-acts.js: в доме друга можно всё, кроме перестановки
     // Семьи и дети (family.js): дети живут у кроватки, ходят по дому и сами выбирают, чем заняться.
-    const family=typeof createFamily==='function'?createFamily(THREE,scene,{earth,floor,collision,heights,
+    const family=typeof createFamily==='function'?createFamily(THREE,scene,{dine:acts.dine,earth,floor,collision,heights,
         approachPartner(x,z){
             if(acts.busy||garden.action||garden.building||ride.riding||tractor.driving||autos.active||
                 fishing.cast||city.busy||!collision.free(x,z)||Math.abs(resident.position.y-floor(x,z))>.4)return;
@@ -3026,7 +3026,7 @@ ${bedLight('terrainPoint.y')}
         person.gesture(anim==='dig'?'harvest':anim)||person.gesture('happy');
         person.react?.('smile');
     };
-    const social=createSocial(THREE,{scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit:field.limit,
+    const social=createSocial(THREE,{dine:acts.dine,scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit:field.limit,
         load:model=>loadForestActor('resident',heights.resident,model),
         shadow:peopleShadow,citizens:()=>[...town.targets(),...(crowd?.targets()||[]),...(country?.targets()||[])],
         leaving,blocked:()=>leaving()||garden.enabled||garden.action||city.busy||cityDev.active||farm.active||
