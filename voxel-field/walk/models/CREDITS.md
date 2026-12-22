@@ -197,3 +197,8 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 - city/fun/paint.webp — blue_metal_plate (обесцвечена), rubber.webp — rubberized_track, sand.webp — playground_sand, wood.webp — wood_floor_worn: текстуры Poly Haven, CC0.
 - city/fun/icons/{popcorn,cocoa}.webp — [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), MIT, Microsoft; остальные значки — снимки самих аттракционов.
 - Карусель, колесо обозрения, качели, горка, качалка и батуты собраны для игры из труб и досок (`fun-park.js`). Зимой карусель играет «Щедрик» М. Леонтовича (1916, общественное достояние).
+
+## Парк по сезонам (22.12.2026)
+Poly Haven, лицензия CC0 (https://polyhaven.com/license):
+- park/goods.glb — CoffeeCart_01 (кофейная тележка) и barrel_stove (печка-бочка), упрощены, KTX2 (`tools/season-park-goods.mjs`).
+- Площадка, бортики, домик, коньки и ролики построены в `walk/season-park.js`; картинки `icons/park/*.webp` сняты с моделей из `tools/icon-studio/park.js`.
