@@ -3826,6 +3826,7 @@ ${bedLight('terrainPoint.y')}
         autos.view();
         globalThis.carGarage?.farmView(camera);
         camp?.cameraView(camera,dt);
+        globalThis.townLook?.(camera);   // бинокль на горе (town-rope.js)
         camera.updateMatrixWorld();
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView(dt);

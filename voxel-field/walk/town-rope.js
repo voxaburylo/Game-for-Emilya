@@ -216,8 +216,13 @@ function createTownRope(kit){
     const ready=(end,u,y)=>()=>shown>=P.cabins[1]?{...ropeWorld(end,u,0),y:R[end].floor+y}:null;
     pins.add('city/town-cabin.webp','Канатная дорога',ready('a',-1.6,2),4.5,()=>ride.start(trip('a')));
     pins.add('city/town-cabin.webp','Канатная дорога',ready('b',1.6,2),3.2,()=>ride.start(trip('b')));
-    pins.add('icons/pics/magnifier.webp','Бінокль',()=>shown>=P.view[1]&&look<=0?{...ropeWorld('b',5.95,0),y:R.b.floor+1.9}:null,1.9,()=>{look=9;});
-    // Бинокль: круглая рамка и приближение, пока герой стоит у него.
+    pins.add('icons/pics/magnifier.webp','Бінокль',()=>shown>=P.view[1]&&look<=0?{...ropeWorld('b',5.95,0),y:R.b.floor+1.9}:null,1.9,()=>{look=10;});
+    // Бинокль: круглая рамка, взгляд с горы медленно проходит по городу, пока герой стоит у него.
+    const eye=[187,46,-28],sights=[[139,12,-4],[160,11,2],[172,14,38],[160,11,2]],aim=new THREE.Vector3();let gaze=0;
+    function gazeView(cam){
+        const k=(gaze/2.6)%sights.length,i=Math.floor(k),a=sights[i],b=sights[(i+1)%sights.length],e=grow.smooth(k-i);
+        cam.position.set(...eye);cam.lookAt(aim.set(...a.map((v,j)=>v+(b[j]-v)*e)));
+    }
     const frame=document.createElement('div');frame.className='town-lens';frame.hidden=true;frame.onclick=()=>{look=Math.min(look,.3);};document.body.append(frame);
     let fov=0;
     function lens(dt,p){
@@ -225,8 +230,9 @@ function createTownRope(kit){
         if(look>0)look=near?look-dt:0;
         const on=look>0;if(frame.hidden===on)frame.hidden=!on;
         if(!cam)return;
-        if(on&&!fov)fov=cam.fov;
-        if(fov){const want=on?fov*.32:fov;cam.fov+=(want-cam.fov)*-Math.expm1(-dt*6);if(!on&&Math.abs(cam.fov-fov)<.2){cam.fov=fov;fov=0;}cam.updateProjectionMatrix();}
+        if(on&&!fov){fov=cam.fov;gaze=0;}
+        if(on){gaze+=dt;globalThis.townLook=gazeView;}else if(globalThis.townLook===gazeView)globalThis.townLook=null;
+        if(fov){const want=on?fov*.5:fov;cam.fov+=(want-cam.fov)*-Math.expm1(-dt*6);if(!on&&Math.abs(cam.fov-fov)<.2){cam.fov=fov;fov=0;}cam.updateProjectionMatrix();}
     }
     const p0=ropeWorld('a',R.board.u,R.board.v);
     const view=townSite(kit,tools,{index:4,steps:grow.steps(extra),place:{...p0,rot:R.yaw},wood:mat.wood,solid:step=>ropeSolids(step,globalThis.walkResident?.position.y??R.a.floor),
@@ -241,7 +247,7 @@ function createTownRope(kit){
             lampGlass.color.setRGB(.55+.45*night,.5+.32*night,.4+.1*night);
             if(p){const b=Math.round(p.y*5);if(b!==bucket&&bucket!==null)view.obstacles.splice(0,Infinity,...ropeSolids(now,p.y));bucket=b;}
         }});
-    return {...view,get obstacles(){return view.obstacles;},grow,ride,trip,dispose(){if(fov&&kit.camera){kit.camera.fov=fov;kit.camera.updateProjectionMatrix();}frame.remove();tools.dispose();pins.dispose();view.dispose();}};
+    return {...view,get obstacles(){return view.obstacles;},grow,ride,trip,dispose(){if(globalThis.townLook===gazeView)globalThis.townLook=null;if(fov&&kit.camera){kit.camera.fov=fov;kit.camera.updateProjectionMatrix();}frame.remove();tools.dispose();pins.dispose();view.dispose();}};
 }
 if(typeof CityParts!=='undefined')CityParts.add('rope',createTownRope);
 if(typeof townClears!=='undefined')townClears.push(townRopeClear);
