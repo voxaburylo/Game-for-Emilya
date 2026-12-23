@@ -193,7 +193,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
     const terrain=ground;
     ground=(x,z)=>Math.max(terrain(x,z),earth.foundationAt?.(x,z)?.deck??-Infinity);
-    let spray=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,dark=false,time=0,clock=0,info='',until=0;
+    let spray=null,driftFx=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,dark=false,time=0,clock=0,info='',until=0;
     let panel;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
     let audioThrottle=0;
@@ -270,6 +270,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     const clearPad=bindDrivePad(pad,pedals,locked);
     let reversing=false,stopping=false,braked=false,leaving=false;
     const backKey=createBackKey();
+    let tapped=0,yank=0;   // короткое касание «назад» в повороте — срыв в занос
     function release(){clearPad();reversing=braked=false;backKey.reset();}
     function interrupt(){
         release();
@@ -525,6 +526,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         time+=dt;
         if(wanted&&car&&city.cars.some(o=>o.key===wanted))swap(wanted);
         spray?.update(dt);
+        driftFx?.update(dt);if(!car)driftFx?.lift();
         offroadLot();
         if(!car)rentLot();
         if(time>=nextDetail){
@@ -562,7 +564,12 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         if(forward||slow)leaving=false;   // передумал выходить — едем дальше
         if(leaving&&go&&Math.abs(c.v)<=.3)leave.click();
         if(go&&(forward||back||Math.abs(c.v)<.15))stopping=false;
-        const braking=!go||stopping||braked||slow&&!backKey.active||(forward&&back);
+        // Срыв в занос без отдельной кнопки: руль в сторону и коротко тронуть «назад» — как дёрнуть ручник.
+        // Держит «назад» дольше — это обычное торможение, оно зад не срывает.
+        if(go&&slow&&!back)tapped+=dt;
+        else{if(tapped>0&&tapped<.3&&go&&!back&&Math.abs(turn)>.3&&c.v>4.5)yank=.45;tapped=0;}
+        yank=go&&turn&&!slow?Math.max(0,yank-dt):0;
+        const braking=!go||stopping||braked||yank>0||slow&&!backKey.active||(forward&&back);
         const gas=braking?0:Number(forward)-Number(back);
         const height=(x,z)=>{const a=carPoint(c,x,z);return ground(a.x,a.z);};
         const grade=(height(0,1.3)-height(0,-1.3))/2.6;
@@ -572,7 +579,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         const real=physics?.active;
         if(real){
             // Машина стоит, пока житель садится/выходит, но физика идёт (подвеска, горка).
-            distance=physics.step(dt,gas,turn,braking,go&&braked&&!stopping&&!(slow&&!backKey.active));
+            distance=physics.step(dt,gas,turn,braking,go&&(braked||yank>0)&&!stopping&&!(slow&&!backKey.active));
             if((clock+=dt)>4&&distance){save();clock=0;}
         }else if(go){
             const steps=Math.ceil(dt/.016);
@@ -600,6 +607,9 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
                 mudFx(w,s,spin,loose,dt,m);
             }
             tracks(q,dt,gas,distance);
+            if(c.skid>.15&&!driftFx&&globalThis.createDriftFx)driftFx=createDriftFx(T,city.root.parent||city.root,ground,
+                {coarse:matchMedia?.('(pointer:coarse)').matches,light:()=>night?.()?.25:1});
+            driftFx?.drive(c,q.wheels,c.rot+(carSpec(c).flip?Math.PI:0),c.tune?.race?.12:[.09,.11,.13][c.tune?.tyre||0],dt);
             // Удар: камера вздрагивает, телефон коротко вибрирует, слышен стук.
             if(c.hit){
                 shake=Math.max(shake,Math.min(1,(c.hit-1)/6));bang=c.hit;bangId++;
@@ -694,10 +704,13 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         const cab=inside&&phase===1,at=car.mesh.position,yaw=car.rot+(carSpec(car).flip?Math.PI:0);
         const step=chase?Math.max(0,Math.min(.15,time-chase.time)):0;
         const nose=noseOf(car),slope=Math.max(-.6,Math.min(.6,nose.y/Math.max(.3,Math.hypot(nose.x,nose.z))));
-        if(!chase||chase.car!==car||Math.hypot(at.x-chase.x,at.z-chase.z)>4)chase={car,yaw,y:at.y,slope,rev:0,pull:1,look:0,speed:0};
-        const ease=k=>1-Math.exp(-k*step),turn=wrapAngle(yaw-chase.yaw);
+        if(!chase||chase.car!==car||Math.hypot(at.x-chase.x,at.z-chase.z)>4)chase={car,yaw,y:at.y,slope,rev:0,pull:1,look:0,speed:0,side:0};
+        const ease=k=>1-Math.exp(-k*step);
+        // В заносе камера смотрит туда, куда машина едет, а не куда повёрнут нос: видно, что идём боком, и видно дорогу.
+        chase.side+=((car.sliding&&physics?.active?car.slideAngle||0:0)*.7-chase.side)*ease(5);
+        const turn=wrapAngle(yaw+chase.side-chase.yaw);
         chase.time=time;chase.x=at.x;chase.z=at.z;
-        chase.yaw=yaw-Math.max(-.6,Math.min(.6,turn*(1-ease(6))));
+        chase.yaw=yaw+chase.side-Math.max(-.6,Math.min(.6,turn*(1-ease(6))));
         chase.y+=(at.y-chase.y)*ease(9);chase.slope+=(slope-chase.slope)*ease(4);
         chase.rev+=((car.v<-.8?1:0)-chase.rev)*ease(2.5);
         // В узком окне оставляем место по бокам автомобиля. На скорости
