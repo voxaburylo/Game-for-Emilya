@@ -18,7 +18,12 @@ test('Усі 44 майданчики нової долини і восьми с�
     verify(world,field);
     for(const e of vm.runInContext('homeEstates',ctx)){
         const w=structuredClone(world);ctx.expandHomeWorld(w,e);ctx.shapeEstatePads(w);
-        verify(w,ctx.createFrontier(w));
+        const f=ctx.createFrontier(w);
+        verify(w,f);
+        assert.ok(!w.plants.some(([x,z])=>x>=e.x0&&x<=e.x1&&z>=e.z0&&z<=e.z1),e.id);
+        const drive=plan.drives.find(r=>r.to===e.id);
+        const [route]=require('../tools/landscape-audit').survey({world:w,field:f},[drive]);
+        assert.deepEqual(route.issues,[],e.id);
     }
     assert.equal(ids.size,44);
     for(const lot of ctx.allHomeLots(world)){

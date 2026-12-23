@@ -127,7 +127,9 @@ function expandHomeWorld(world,estate){
         for(const t of p?[p,...probe.extras(gx,gz)]:probe.extras(gx,gz))
             if(t.x>=estate.x0+1&&t.x<=estate.x1-1&&t.z>=estate.z0+1&&t.z<=estate.z1-1)plants.push([t.x,t.z,t.type,t.turn]);
     }
-    for(let cz=estate.z0+1;cz<estate.z1;cz++)for(let cx=estate.x0+1;cx<estate.x1;cx++){
+    // Legacy saves retain their original forage. New estates reserve all
+    // four plots and the shared drive, including after switching districts.
+    if(!world.accessTerrain)for(let cz=estate.z0+1;cz<estate.z1;cz++)for(let cx=estate.x0+1;cx<estate.x1;cx++){
         const r=probe.hash(cx,cz,77)%100,y=probe.mapHeight(cx,cz);
         if(y<riverLevel+.5||y>35||r>=14)continue;
         const kind=r<6?'wild_grass':r<9?'wild_heather':r<11?'wild_fern':r<13?'wild_flowers':'wild_rock';
