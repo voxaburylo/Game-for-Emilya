@@ -516,34 +516,45 @@ function createFunPark(kit){
 
     // ---------- модели Poly Haven ----------
     const loadModel=path=>new Promise((ok,no)=>new THREE.GLTFLoader().load(path,g=>ok(g.scene),undefined,no));
-    const ready=(o,add)=>Promise.resolve(globalThis.prepareForScreen?.(o)).catch(()=>{}).then(()=>{if(!gone)add();});
-    function many(source,list,shadow=true,lift=.03){
+    // Модели рисуются «пачками» (InstancedMesh) — у пачки своя программа, не та, что у самой
+    // модели. Раньше готовилась модель, а пачки ставились сразу и собирались в кадре, где
+    // парк впервые виден (стенд 22.12: лошадки, сёдла, стёкла фонарей). Теперь пачки
+    // ставятся спрятанными, готовятся (gpu-warm.js) и только потом показываются.
+    const hidden=parent=>{const h=new THREE.Group();h.visible=false;parent.add(h);return h;};
+    const ready=(o,add)=>{
+        if(gone)return;
+        const holders=[];add(parent=>{const h=hidden(parent);holders.push(h);return h;});
+        return Promise.all(holders.map(h=>Promise.resolve(globalThis.prepareForScreen?.(h)).catch(()=>{})))
+            .then(()=>{for(const h of holders)h.visible=true;});
+    };
+    function many(source,list,shadow=true,lift=.03,into=G){
         source.updateMatrixWorld(true);
         source.traverse(m=>{
             if(!m.isMesh)return;
             snowy(m.material);
             const o=new THREE.InstancedMesh(m.geometry,m.material,list.length),local=m.matrixWorld;
             list.forEach(([x,z,r=0,s=1],i)=>{dummy.position.set(x,high(x,z)+lift,z);dummy.rotation.set(0,r,0);dummy.scale.setScalar(s);dummy.updateMatrix();o.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(dummy.matrix,local));});
-            dummy.scale.setScalar(1);o.castShadow=shadow;o.receiveShadow=true;o.computeBoundingSphere();G.add(o);
+            dummy.scale.setScalar(1);o.castShadow=shadow;o.receiveShadow=true;o.computeBoundingSphere();into.add(o);
         });
     }
     loadModel('city/fun/models.glb?v=2').then(scene=>{
         if(gone)return;
-        return ready(scene,()=>{
+        return ready(scene,hold=>{
+            const ride=hold(spin),stand=hold(G);
             const get=n=>{const o=scene.getObjectByName(n);return o.isMesh?o:o.children[0];};
             const horse=get(mobile?'horseLite':'horse');cosy(horse.material,.38);
             horseMesh=new THREE.InstancedMesh(horse.geometry,horse.material,F.horses.length);
             const tint=[0xffffff,0xb98a5e,0xe9dcc6,0x8a5a3c,0xffffff,0xc9b8a4,0x6e4a36,0xf3e6d2,0xd9b48c,0xffffff,0x9a6a48,0xe9dcc6];
-            tint.forEach((c,i)=>horseMesh.setColorAt(i,new THREE.Color(c)));horseMesh.castShadow=horseMesh.receiveShadow=true;horseMesh.frustumCulled=false;horseMesh.count=herd;spin.add(horseMesh);
+            tint.forEach((c,i)=>horseMesh.setColorAt(i,new THREE.Color(c)));horseMesh.castShadow=horseMesh.receiveShadow=true;horseMesh.frustumCulled=false;horseMesh.count=herd;ride.add(horseMesh);
             // Седло и уздечка с золотой каймой.
             const b=funBatch(THREE,mobile);
             b.put(new THREE.SphereGeometry(.2,mobile?8:12,mobile?4:8,0,TAU,0,Math.PI*.55),C.red,0,0,0);
             const g=b.mesh(paint).geometry;g.scale(1.05,.62,1.12);
             sattel=new THREE.InstancedMesh(g,cosy(new THREE.MeshStandardMaterial({map:wear,roughness:.5}),.4),F.horses.length);
-            F.horses.forEach((_,i)=>sattel.setColorAt(i,new THREE.Color([C.red,C.blue,C.green,C.gold][i%4])));sattel.castShadow=true;sattel.frustumCulled=false;sattel.count=herd;spin.add(sattel);
+            F.horses.forEach((_,i)=>sattel.setColorAt(i,new THREE.Color([C.red,C.blue,C.green,C.gold][i%4])));sattel.castShadow=true;sattel.frustumCulled=false;sattel.count=herd;ride.add(sattel);
             const c=at.cart;
-            for(const n of ['cart','goods']){const m=get(n);many(m,[[c.x,c.z,Math.PI*.5]]);}
-            for(const n of ['tableLegs','tableTop'])many(get(n),[[at.table.x,at.table.z,.2],[at.table2.x,at.table2.z,-.5]]);
+            for(const n of ['cart','goods']){const m=get(n);many(m,[[c.x,c.z,Math.PI*.5]],true,.03,stand);}
+            for(const n of ['tableLegs','tableTop'])many(get(n),[[at.table.x,at.table.z,.2],[at.table2.x,at.table2.z,-.5]],true,.03,stand);
         });
     }).catch(e=>console.warn('fun-park models',e));
     solid(at.cart.x,at.cart.z,{hw:.75,hd:1.2});for(const t of [at.table,at.table2])solid(t.x,t.z,{r:.95});
@@ -555,7 +566,7 @@ function createFunPark(kit){
     G.add(soil.mesh(snowy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}))));
     if(!winter)loadModel('city/fun/flowers.glb').then(s=>{
         s.traverse(m=>{if(m.isMesh)Object.assign(m.material,{transparent:false,depthWrite:true,alphaTest:.42,side:THREE.DoubleSide});});
-        if(!gone)return ready(s,()=>many(s,planters.flatMap(([x,z,r],k)=>[-.24,.2].map((d,i)=>[x+Math.cos(r)*d,z-Math.sin(r)*d,k*1.3+i*2,2.5])),false,.4));}).catch(e=>console.warn('fun-park flowers',e));
+        return ready(s,hold=>many(s,planters.flatMap(([x,z,r],k)=>[-.24,.2].map((d,i)=>[x+Math.cos(r)*d,z-Math.sin(r)*d,k*1.3+i*2,2.5])),false,.4,hold(G)));}).catch(e=>console.warn('fun-park flowers',e));
     if(mobile)lamps.splice(4,3);
     const props=[['furniture/painted_wooden_bench/painted_wooden_bench.glb',benches,o=>({hw:.6,hd:.28,rot:o[2]})],
         ['city/street-lamp.glb',lamps,()=>({r:.18})],
@@ -566,7 +577,7 @@ function createFunPark(kit){
         const list=mobile&&/bench/.test(path)?all.slice(0,4):all;
         if(mobile&&/planter/.test(path)){for(const [x,z,r] of list){stillWood.box(.97,.4,.42,0xb08a62,x,high(x,z)+.2,z,0,r);solid(x,z,shape([x,z,r]));}continue;}
         for(const o of list)solid(o[0],o[1],shape(o));
-        loadModel(path).then(s=>{if(!gone)return ready(s,()=>many(s,list,!mobile));}).catch(e=>console.warn('fun-park',path,e));
+        loadModel(path).then(s=>ready(s,hold=>many(s,list,!mobile,.03,hold(G)))).catch(e=>console.warn('fun-park',path,e));
     }
     G.add(still.mesh(paint),stillWood.mesh(wood),stillSteel.mesh(steel));
     // Стёкла фонарей светятся вечером вместе с лампочками.
@@ -599,6 +610,7 @@ function finishFunPark(kit,park){
     const THREE=kit.THREE,F=funPark,{at,TAU,smooth}=F,{G,world,high,mobile,winter,dummy}=park;
     const v=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z),quat=()=>new THREE.Quaternion(),UP=v(0,1,0);
     const S={time:0,angle:0,omega:0,turn:.12,roll:0,see:0,hop:0};
+    let heroAt=null;   // где герой: шатёр прозрачен, когда он у карусели
     const flip=quat().setFromAxisAngle(UP,Math.PI);
     const P=v(),Q=quat(),A=v(),B=v(),D=v(),fwd=v(),side=v(),top=v();
     // Место для седока: предмет-якорь на движущейся части. Седок смотрит в его +Z.
@@ -660,7 +672,9 @@ function finishFunPark(kit,park){
         cart:{x:at.cart.x+1.35,z:at.cart.z-.35,yaw:-Math.PI/2}
     };
     const lotYaw=park.lot.r||0;
-    const key='riverside.funpark.v1';
+    // Ключ riverside.walk.*: progress.js хранит его отдельно для каждого аккаунта и отправляет на сервер.
+    const key='riverside.walk.funpark.v1';
+    try{const old=localStorage.getItem('riverside.funpark.v1');if(old&&!localStorage.getItem(key))localStorage.setItem(key,old);localStorage.removeItem('riverside.funpark.v1');}catch{}
     let day=F.progress(null);
     const store=()=>{try{localStorage.setItem(key,JSON.stringify(day));}catch{}};
     function refresh(){let s=null;try{s=JSON.parse(localStorage.getItem(key)||'null');}catch{}day=F.progress(s);}
@@ -990,7 +1004,8 @@ function finishFunPark(kit,park){
     let noteWait=0,note=0;
     function music(dt,p){
         const c=world(at.carousel.x,at.carousel.z),d=run?.ride==='carousel'?0:Math.hypot(p.x-c.x,p.z-c.z);
-        if(d>30||S.omega<.12){noteWait=0;return;}
+        // Кнопка «Музика» выключает и мелодию карусели (это музыка, а не звук аттракциона).
+        if(d>30||S.omega<.12||globalThis.GameAudio?.music===false){noteWait=0;return;}
         if((noteWait-=dt)>0)return;
         noteWait=Math.max(0,noteWait+tune.beat);
         const s=note%tune.steps,bar=Math.floor(note/tune.steps)%tune.bars.length,loud=.03*Math.pow(1-d/30,1.6),play=globalThis.GameAudio?.burst;note++;
@@ -1046,8 +1061,9 @@ function finishFunPark(kit,park){
         // Без героя ребёнок ждёт внизу: пустой конец доски вверху… герой садится — и поехали.
         if(active){S.see+=dt;S.tilt+=(F.seesawTilt(S.see)-S.tilt)*(1-Math.exp(-dt*9));}
         else{const rest=run?.ride==='seesaw'?-.28:partner?.28:-.28;S.see=0;S.tilt=(S.tilt??rest)+(rest-(S.tilt??rest))*(1-Math.exp(-dt*3));}
-        // Камера выше шатра: на время катания он прозрачен, иначе героя под ним не видно.
-        park.tent.visible=!(run?.ride==='carousel'&&run.stage!=='wait'&&kit.camera&&kit.camera.position.y>park.spin.position.y+3.6);
+        // Камера выше шатра: пока герой катается или стоит у карусели, шатёр прозрачен, иначе героя под ним не видно.
+        const c=world(at.carousel.x,at.carousel.z),beside=!!heroAt&&Math.hypot(heroAt.x-c.x,heroAt.z-c.z)<at.carousel.r+1.2;
+        park.tent.visible=!((run?.ride==='carousel'&&run.stage!=='wait'||beside)&&kit.camera&&kit.camera.position.y>park.spin.position.y+3.6);
         park.seesaw.rotation.z=-S.tilt;
         const q0=run?.ride==='jump'&&run.stage==='go'?F.jumpAt(run.t):null,k1=people.find(p=>p.id==='jump');
         park.sagMat(park.mats[0],q0&&!q0.air?-q0.y:0);park.sagMat(park.mats[1],k1?.actor?.body.visible&&k1.hop&&!k1.hop.air?-k1.hop.y:0);
@@ -1060,7 +1076,7 @@ function finishFunPark(kit,park){
     }
     function update(dt,p,{minute,night}={}){
         dt=Math.min(dt,.1);
-        release();move(dt);park.sway(S.time);lightsUp(dt,night);updatePeople(dt,p,minute);updatePins(dt,p);nameTreat();music(dt,p);updateGift(dt);
+        heroAt=p;release();move(dt);park.sway(S.time);lightsUp(dt,night);updatePeople(dt,p,minute);updatePins(dt,p);nameTreat();music(dt,p);updateGift(dt);
         if(confetti){
             const c=confetti;c.t+=dt;
             c.bits.forEach((b,i)=>{b.vy-=5*dt;b.vx*=1-dt;b.vz*=1-dt;b.vy=Math.max(-1.3,b.vy);b.x+=b.vx*dt;b.y=Math.max(.05,b.y+b.vy*dt);b.z+=b.vz*dt;b.r+=dt*6;

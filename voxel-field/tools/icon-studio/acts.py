@@ -19,7 +19,7 @@ from urllib.parse import urlsplit
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'graphics-check'))
 from capture import SETUP, QuietServer, instrument  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
-from PIL import Image  # noqa: E402
+from PIL import Image, ImageDraw  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'walk' / 'icons'
@@ -47,6 +47,23 @@ ACTS = {
     'warm': ['Погреться у печи', 'scandinavian_masonry_heater', [], 50, [2.2, .8, 1.4, 1.0, .5, .8]],
     'dress': ['Переодеться', 'painted_wooden_cabinet', [], 30, [1.5, .8, 1.9, 1.1]],
 }
+
+# Сон и дрёма на снимках почти одинаковые: в углу значок — луна (ночной сон) или солнце (днём).
+MARKS = {'sleep': 'moon', 'nap': 'sun'}
+
+
+def mark(im, key):
+    if key not in MARKS:
+        return im
+    im = im.convert('RGB')
+    pic = Image.open(OUT / 'pics' / f'{MARKS[key]}.webp').convert('RGBA').resize((78, 78), Image.LANCZOS)
+    disc = Image.new('L', (4 * 100, 4 * 100), 0)
+    ImageDraw.Draw(disc).ellipse((0, 0, 399, 399), fill=255)
+    disc = disc.resize((100, 100), Image.LANCZOS)
+    im.paste('#fbfaf3', (6, 150), disc)
+    im.paste(pic, (17, 161), pic)
+    return im
+
 
 HOOK = r"""
 let actClock=1000;
@@ -130,6 +147,7 @@ def main():
                 print('  пропуск', key, r['err'], flush=True)
                 continue
             im = Image.open(BytesIO(base64.b64decode(r['url'].split(',', 1)[1]))).convert('RGB').resize((256, 256), Image.LANCZOS)
+            im = mark(im, key)
             im.save(OUT / 'acts' / f'{key}.webp', quality=88)
             index['acts'][key] = {'name': spec[0], 'file': f'icons/acts/{key}.webp'}
             shots.append((spec[0], im))

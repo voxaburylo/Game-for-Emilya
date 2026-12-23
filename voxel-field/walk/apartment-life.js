@@ -99,7 +99,7 @@ function createApartmentLife({earth,sites,book:property,travel,blocked,openAsset
         while(pins.length<list.length){const b=el('button');b.type='button';b.hidden=true;b.onclick=()=>{if(!moving&&!blocked()&&!dlg.open)b._act?.();};document.body.append(b);pins.push(b);}
         list.forEach((p,i)=>{
             const b=pins[i];b._act=p.act;
-            WorldPins.set(b,{icon:p.icon||'',img:p.img||(p.svg?liftImage():''),label:p.label,badge:p.badge||'',soft:!!p.soft,help:!!p.help,at:p.at});b.classList.toggle('main',!!p.main);b.hidden=false;
+            WorldPins.set(b,{icon:p.icon||'',img:p.img||(p.svg?liftImage():''),label:p.label,badge:p.badge||'',soft:!!p.soft,help:!!p.help,room:true,at:p.at});b.classList.toggle('main',!!p.main);b.hidden=false;
         });
     }
     const liftImage=()=>'data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40"><rect x="5" y="3" width="30" height="34" rx="4" fill="#dfe6e8"/><path d="M20 5v30" stroke="#7a868b" stroke-width="1.6"/><path d="M12.5 13l5 7h-10zM27.5 27l5-7h-10z" fill="#1d6e4c"/></svg>');
@@ -185,7 +185,9 @@ function createApartmentLife({earth,sites,book:property,travel,blocked,openAsset
         const have=q.kind==='goods'?(earth.family.harvest?.[q.item]||0):t?.who===n.id&&t.have?1:0,need=q.kind==='goods'?q.n:1;
         const started=t?.who===n.id,ok=have>=need;
         const pay=8+(q.kind==='goods'?q.n*4:0);
-        const where=q.kind==='mail'?'<span class="apt-need">'+pic('mail')+'</span><b>1</b>':q.kind==='cat'?'<span class="apt-need">'+pic('icons/pics/cat.webp')+'</span><b>?</b>':
+        // Нашёл письмо или кота — галочка вместо «1» и «?».
+        const mark=t=>ok?'<b class="apt-ok">✓</b>':'<b>'+t+'</b>';
+        const where=q.kind==='mail'?'<span class="apt-need">'+pic('mail')+'</span>'+mark('1'):q.kind==='cat'?'<span class="apt-need">'+pic('icons/pics/cat.webp')+'</span>'+mark('?'):
             '<span class="apt-need">'+pic(askPic(q))+'</span><b>'+Math.min(have,need)+'/'+need+'</b>';
         show('apt-talk','<div class="apt-who">'+pic('models/look-'+n.face+'.jpg')+heartsHtml(book.hearts(n.id))+'</div><div class="apt-ask">'+where+'</div>'+
             '<button type="button" class="apt-yes" '+(ok||q.kind!=='goods'&&!started?'':'disabled')+' aria-label="'+(ok?'Віддати':'Допомогти')+'">'+pic('cheer')+(ok?coinHtml('+'+pay):'')+'</button>');
@@ -204,7 +206,8 @@ function createApartmentLife({earth,sites,book:property,travel,blocked,openAsset
         const r=active(),t=book.task();
         if(!r?.hall||t?.kind!=='cat'||t.have||t.floor!==r.floor||A.neighbours[t.who].block!==r.plan.block.id)return;
         const C=cat={here:true,x:-1.35,z:.7};
-        new T.GLTFLoader().loadAsync('models/pet-cat.glb').then(g=>{
+        // Кот соседа пушистый, как на его значке (models/shop-pets/kitten.glb), а не сфинкс игрока.
+        new T.GLTFLoader().loadAsync('models/shop-pets/kitten.glb').then(g=>{
             if(cat!==C||active()!==r)return;
             const o=g.scene;C.mixer=new T.AnimationMixer(o);
             const clip=g.animations.find(c=>/sit/i.test(c.name))||g.animations.find(c=>/idle/i.test(c.name))||g.animations[0];
@@ -264,7 +267,17 @@ function createApartmentLife({earth,sites,book:property,travel,blocked,openAsset
         if(decor?.editing&&!r?.mine())decor.edit(false);
         if(r?.hall&&!dlg.open){const s=A.today(Date.now());if(update.day!==s){update.day=s;refresh();}}
     }
-    return {update,enterHall:(...a)=>go(()=>enterHall(...a)),enterFlat:key=>go(()=>enterFlat(key)),get room(){return active();},
+    // Старое сохранение изнутри многоэтажки (до 22.12 запоминалась точка внутри дома):
+    // вернуть место у подъезда этого дома, иначе null.
+    function outside(p){
+        for(const b of A.blocks){
+            const o=item(b.id);if(!o)continue;
+            const {w,d}=P.dims(o),s=Math.sin(o.r||0),c=Math.cos(o.r||0),dx=p.x-o.x,dz=p.z-o.z;
+            if(Math.abs(dx*c-dz*s)<w/2&&Math.abs(dx*s+dz*c)<d/2){const depth=d/2+2;return {x:o.x+s*depth,z:o.z+c*depth};}
+        }
+        return null;
+    }
+    return {outside,update,enterHall:(...a)=>go(()=>enterHall(...a)),enterFlat:key=>go(()=>enterFlat(key)),get room(){return active();},
         leave:()=>active()?.leave(),get flat(){const r=active();return r?.flat?r.key:null;},book,get decor(){return decor;},
         useDoor,openLift,refresh,get moving(){return moving;}};
 }

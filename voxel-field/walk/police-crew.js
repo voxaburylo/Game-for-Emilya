@@ -47,6 +47,11 @@ function createPoliceCrew(THREE,{inside,plan,details}){
             mesh.matrixAutoUpdate=true;
             mesh.position.set(-.1,height*.76,-.15);mesh.rotation.y=.2;
             actor.joints.chest.attach(mesh);
+            // Форма (новый материал) и жетон появились после подготовки жителя в actors.js:
+            // готовим их до показа, как в больнице (clinic-staff.js). Иначе программа формы
+            // собиралась в кадре, где дежурный впервые виден (стенд 22.12, 45,2).
+            if(typeof globalThis.prepareForScreen==='function')await Promise.resolve(globalThis.prepareForScreen(body)).catch(()=>{});
+            if(disposed){release(body);return;}
             body.position.set(spot.x,0,spot.z);body.rotation.y=spot.yaw;
             inside.add(body);
             people.push({actor,spot,role,timer:4+Math.random()*6,greeted:false,call:0});

@@ -7,6 +7,29 @@ const CityParts=(()=>{
     const makers=new Map();
     return {add(id,create){makers.set(id,create);},makers};
 })();
+// Столб или балка между камерой и жителем целиком становятся полупрозрачными — то же правило, что у
+// деревьев (treeFade в walk.js). low, high — концы вещи в её координатах; вещи только пачкой (InstancedMesh).
+// sight — {target,room} из walk.js; без него (проверки) материал остаётся обычным.
+function sightFade(material,low,high,sight,reach=.5){
+    if(!sight)return material;
+    const v=p=>`vec4(${p.map(n=>n.toFixed(3)).join()},1.)`,before=material.onBeforeCompile,key=low+':'+high+':'+reach;
+    material.onBeforeCompile=(shader,renderer)=>{
+        before?.call(material,shader,renderer);
+        Object.assign(shader.uniforms,{sightTarget:sight.target,sightRoom:sight.room});
+        shader.vertexShader='uniform vec3 sightTarget;varying float treeFade;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+            {
+                vec3 low=(modelViewMatrix*instanceMatrix*${v(low)}).xyz,high=(modelViewMatrix*instanceMatrix*${v(high)}).xyz;
+                vec2 a=low.xy/max(.3,-low.z),b=high.xy/max(.3,-high.z),s=-sightTarget.xy/max(.3,sightTarget.z),ab=b-a;
+                float t=clamp(dot(s-a,ab)/max(1e-5,dot(ab,ab)),0.,1.),depth=-mix(low.z,high.z,t);
+                float miss=length(s-a-ab*t)*max(.3,depth);
+                treeFade=(1.-smoothstep(${(reach*.7).toFixed(3)},${(reach*1.25).toFixed(3)},miss))*smoothstep(.2,.8,sightTarget.z-depth);
+            }`);
+        shader.fragmentShader='uniform float sightRoom;varying float treeFade;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
+            if(treeFade>.01&&fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))<treeFade*(.8+9.*sightRoom))discard;`);
+    };
+    material.customProgramCacheKey=()=>'sight-fade:'+key+':'+before;
+    return material;
+}
 function createCityParts(THREE,{scene,mobile,shared,lots=cityLots,makers=CityParts.makers,onChange,...kit}){
     const near=mobile?80:110,live=new Map(),failed=new Set();
     const gap=(l,p)=>Math.hypot(Math.max(Math.abs(p.x-l.x)-l.w/2,0),Math.max(Math.abs(p.z-l.z)-l.d/2,0));

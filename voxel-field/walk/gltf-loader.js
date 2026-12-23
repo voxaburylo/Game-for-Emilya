@@ -1298,6 +1298,21 @@ class GLTFMaterialsSheenExtension {
  * Specification: https://github.com/KhronosGroup/glTF/tree/master/extensions/2.0/Khronos/KHR_materials_transmission
  * Draft: https://github.com/KhronosGroup/glTF/pull/1698
  */
+// Стекло без второго прохода сцены: прозрачное, с той же гладкостью и бликами.
+function plainGlass( material ) {
+
+	if ( ! ( material.transmission > 0 ) || material.transmissionMap || globalThis.GLTF_KEEP_TRANSMISSION ) return material;
+
+	const amount = Math.min( 1, material.transmission );
+	material.transmission = 0;
+	material.transparent = true;
+	material.depthWrite = false;
+	material.opacity = Math.min( material.opacity, 1 - 0.75 * amount );
+	material.userData.plainGlass = amount;
+	return material;
+
+}
+
 class GLTFMaterialsTransmissionExtension {
 
 	constructor( parser ) {
@@ -3877,6 +3892,13 @@ class GLTFParser {
 		return Promise.all( pending ).then( function () {
 
 			const material = new materialType( materialParams );
+
+			// Игра (hitch3, 22.12): стекло с «transmission» (часы, лампа, генератор) заставляет
+			// three.js r160 каждый кадр рисовать всю сцену ещё раз в отдельную картинку,
+			// а все программы видеокарты собирать второй раз (телефон у карьера: 40 программ
+			// в одном кадре, 3 с). Такое стекло рисуем обычным прозрачным: на мелкой вещи
+			// разница не видна. globalThis.GLTF_KEEP_TRANSMISSION=true оставляет как было.
+			plainGlass( material );
 
 			if ( materialDef.name ) material.name = materialDef.name;
 

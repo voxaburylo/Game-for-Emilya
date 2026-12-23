@@ -135,7 +135,7 @@ function tableOrder(earth,hero,index,valid){
         }};
 }
 
-function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
+function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
     ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered,brighten={}}){
     const cache=new Map();
     const goods=createVenueGoods(THREE,{tex,shared,mobile,gltf});
@@ -170,7 +170,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const plaster=lambert({map:tex('decor/'+wall+'.jpg'),...relief(wall,1.4),color:brighten[wall]||0xffffff});
         if(weathered)weathered(plaster,base);
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
-        const cream=lambert({color:style.trim}),accent=lambert({color:ink});
+        const cream=paint?paint(style.trim):lambert({color:style.trim}),accent=paint?paint(ink):lambert({color:ink});
         const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
         const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',culture:'decor/herringbone_parquet.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp',candy:'decor/floor_tiles_08.jpg',toys:'decor/laminate_floor_03.jpg',florist:'decor/herringbone_parquet.jpg'}[s]||floor;
         merger().box(w,.535,d,0,-.3275,0,0,2).mesh(mat.stone,obj);
@@ -260,7 +260,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             for(const m of [-1,1])frame.box(.055,2.56,.09,m*half,1.28,0);
             for(const y of [.08,2.48])frame.box(plan.gap,.16,.09,0,y,0);
             frame.box(.045,.43,.15,-dir*(half-.12),1.12,0);
-            frame.mesh(mat.iron,leaf);
+            frame.mesh(mat.iron,leaf).userData.mergeStatic=true;   // сдвинутая створка рисуется сама (static-merge.js)
             merger().box(plan.gap,2.4,.015,0,1.28,0).mesh(glass,leaf);
             leaf.position.set(dir*half,0,Z+.015);
             front.add(leaf);leaves.push({leaf,dir});

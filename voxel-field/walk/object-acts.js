@@ -874,11 +874,36 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         });
         for(const child of pan.children)child.visible=child===pan.userData.spoon?t>=3:!child.userData.ingredient||u>=.95;
     }
-    function kitchen(item,x=innerWidth/2,y=innerHeight/2){
+    // Рыбу готовят на плите, а не в рюкзаке. Плита рядом — открываем рецепты этой рыбы,
+    // далеко — ведём к ней стрелками, нет плиты — показываем её на полке магазина.
+    const cookers=()=>(furniture?.items||[]).filter(o=>['stove','microwave'].includes(groupOf(o.id)));
+    function cookPlace(){
+        const p=resident.position,far=o=>dist(o,p)+(sameFloor(p,o)?0:20)+(kitchenReady(o)?0:40);
+        return cookers().sort((a,b)=>far(a)-far(b))[0]||null;
+    }
+    function cookHelp(food){
+        const p=resident.position,near=items().filter(o=>['stove','microwave'].includes(groupOf(o.id))&&dist(o,p)<8&&sameFloor(p,o));
+        near.sort((a,b)=>Number(kitchenReady(b))-Number(kitchenReady(a))||dist(a,p)-dist(b,p));
+        if(near[0]){kitchen(near[0],innerWidth/2,innerHeight/2,food);return 'open';}
+        if(cookPlace()){dispatchEvent(new CustomEvent('quest-guide',{detail:{count:'cooked'}}));return 'guide';}
+        globalThis.buildMenu?.shelf('kitchen','electric_stove');return 'shop';
+    }
+    function repairRow(item){
+        const A=globalThis.Appliances,price=A.repairCost();
+        return {label:'Починить'+(price?' · ₵\u00a0'+price:''),icon:'🔧',shot:'../ui/toys/tools.webp',fn:()=>schedule('Починить',()=>
+            go('switch',item,{spot:faceSpot(standSpot(item),item),approach:standIn(item),seconds:2,label:'Чинит',done:()=>{A.fix(item);}}),item)};
+    }
+    function kitchen(item,x=innerWidth/2,y=innerHeight/2,food=null){
         if(!['stove','microwave'].includes(groupOf(item.id)))return;
-        if(!kitchenReady(item)){globalThis.GameAudio?.cue?.('error');message('Проверь прибор и почини его перед готовкой.');return;}
+        if(!kitchenReady(item)){
+            // Сломана: вместо слов — круг с картинкой плиты и гаечным ключом, касание чинит.
+            globalThis.GameAudio?.cue?.('error');
+            if(available(item)&&globalThis.Appliances?.broken?.(item))card(item.name,item.id,[repairRow(item)],x,y,{item});
+            else message('Проверь прибор и почини его перед готовкой.');
+            return;
+        }
         const microwave=groupOf(item.id)==='microwave';
-        const dishes=Object.entries(kitchenRecipes).map(([id,recipe])=>{
+        const dishes=Object.entries(kitchenRecipes).filter(([,recipe])=>!food||recipe.ingredients[food]).map(([id,recipe])=>{
             const seconds=microwave?Math.ceil(recipe.seconds*.65):recipe.seconds;
             const locked=(recipe.level||1)>(globalThis.Skills?.level?.('cooking')??1);
             const parts=Object.entries(recipe.ingredients).map(([key,n])=>foodStock[key].name+' '+earth.quantity(key)+'/'+n);
@@ -946,7 +971,14 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             add('Почитать книгу','📖',()=>{const seat=nearestSeat(item,6);
                 go('read',seat||item,{via:item,spot:seat?seatSpot(seat):faceSpot(standSpot(item,.55),item),approach:seat?standIn(seat):standIn(item,.55),seconds:18,prop:'book'});});
         }
-        if(g==='stove'||g==='microwave')add('Выбрать рецепт','🍳',()=>kitchen(item),true);
+        if(g==='stove'||g==='microwave'){
+            const A=globalThis.Appliances;
+            if(A?.broken?.(item))out.push(repairRow(item));
+            else{
+                add('Выбрать рецепт','🍳',()=>kitchen(item),true);
+                if(A?.worn?.(item))out.push(repairRow(item));
+            }
+        }
         if(g==='fridge'){
             add('Перекусить','🥪',()=>visitFridge(item,true));
             add('Заглянуть внутрь','🧊',()=>visitFridge(item,false));
@@ -1018,7 +1050,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const approach=standIn(item,.53),r=side(item);
         approach.x+=r.x*.32;approach.z+=r.z*.32;
         const spot=faceSpot({...approach,pose:'stand'},item);
-        go('fridge',item,{spot,approach,seconds:4.7,food,after,ingredients,
+        go('fridge',item,{spot,approach,seconds:4.7,food,after,ingredients,blocked:!snack&&after?after:null,
             done:()=>{if(!snack&&!after)message(foodToEat()?'Есть чем перекусить.':'Готовой еды нет.');}});
     }
     function serveSnack(item,food,dinner=false){
@@ -1542,7 +1574,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         '←':'<path d="M19 12H6M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
         '✋':'<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'};
     function ringPicture(o,info){
-        const shot=shotList?.acts?.[actShots[o.label]]?.file;
+        const shot=o.shot||shotList?.acts?.[actShots[o.label]]?.file;
         if(shot)return shot;
         if(ringSvg[o.icon])return null;
         const thing=shotList?.furniture?.[info.picture]?.file;
@@ -1577,7 +1609,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             if(src){
                 const img=document.createElement('img');img.alt='';img.src=src;face.append(img);
                 // Нет снимка дела — на снимке вещи маленький значок, чтобы дела у одной вещи различались.
-                if(!shotList?.acts?.[actShots[o.label]]&&o.icon){const tag=document.createElement('em');tag.textContent=o.icon;face.append(tag);}
+                if(!o.shot&&!shotList?.acts?.[actShots[o.label]]&&o.icon){const tag=document.createElement('em');tag.textContent=o.icon;face.append(tag);}
             }else face.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+ringSvg[o.icon]+'</svg>';
             // Подпись — просто мелкий текст кнопки под картинкой.
             b.setAttribute?.('aria-label',o.label);b.append(face,o.label);
@@ -1609,7 +1641,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             if(o.ghost)b.className='ghost';b.disabled=!!o.disabled;
             if(o.dish){
                 const pic=document.createElement('img'),label=document.createElement('span');
-                pic.src='icons/dishes/'+(o.recipe.fish?'fishCooked':o.dish)+'.webp';pic.alt='';
+                pic.src='icons/dishes/'+o.dish+'.webp';pic.alt='';
                 label.textContent=o.label;
                 const row=document.createElement('small');
                 if(o.locked)row.textContent='🔒 ⭐ '+o.recipe.level;
@@ -1722,7 +1754,10 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         plan={kind,item,...o,spot,owner:hero?.()};
         if(item?.obj&&(groupOf(item.id)||o.outdoorSeat)&&!homePlan(plan)){
             const who=plan.chairItem&&occupant(plan.chairItem);
-            plan=null;if(!o.quiet)message(who?'Здесь сидит '+who:'С этой стороны тесно. Освободи проход или выбери другое место');return;
+            plan=null;
+            // Холодильник по дороге к плите заставлен: готовим сразу, без него (o.blocked).
+            if(!who&&o.blocked)return o.blocked();
+            if(!o.quiet)message(who?'Здесь сидит '+who:'С этой стороны тесно. Освободи проход или выбери другое место');return;
         }
         if(plan.door||plan.targets)walking();
         if(o.prop==='can')wateringCan(); // загружаем уже по дороге
@@ -1790,7 +1825,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         if(act.stage!=null){kitchenStep(act);if(act.propObj)prepBoard(act);}
         status.hidden=false;status.className=act.recipe?'cooking':'';
-        status.querySelector('span').textContent=act.order?'Накрываем на стол':act.recipe?.name||act.careLabel||labels[act.kind]||'';
+        status.querySelector('span').textContent=act.order?'Накрываем на стол':act.recipe?.name||act.label||act.careLabel||labels[act.kind]||'';
         status.querySelector('button').textContent=act.recipe?'Скасувати':act.spot.pose==='stand'?'Хватит':'Встать';
         status.querySelector('i').hidden=!act.seconds;
         emit(act.kind,act.item,'start',act.seconds);
@@ -2238,6 +2273,32 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
+    // Готовку видно: камера заходит сбоку, житель не закрывает доску и сковороду.
+    function cookView(yaw,pitch){
+        if(!act?.recipe||!act.item||!act.spot)return null;
+        if(!act.view){
+            // Камера стоит напротив того, куда смотрит, поэтому к стороне добавляется пол-оборота.
+            const angle=act.spot.yaw,turn=side=>{const a=angle+Math.PI+side*1.15-yaw;return Math.atan2(Math.sin(a),Math.cos(a));};
+            // С какой стороны нет холодильника или шкафа, а если свободно с обеих — откуда ближе повернуть.
+            const cost=side=>{
+                const sx=Math.sin(angle+side*1.15),sz=Math.cos(angle+side*1.15);
+                const wall=items().some(o=>{
+                    if(o===act.item||!(o.size?.y>1.2))return false;
+                    const dx=o.x-act.spot.x,dz=o.z-act.spot.z,along=dx*sx+dz*sz;
+                    return along>.3&&along<4&&Math.abs(dx*sz-dz*sx)<1.6;
+                });
+                return (wall?10:0)+Math.abs(turn(side));
+            };
+            const right=cost(1),left=cost(-1);
+            // Тесно с обеих сторон — смотрим повыше, поверх шкафов.
+            act.view={frames:0,heading:angle+Math.PI+(right<left?1.15:-1.15),yaw:0,pitch:(Math.min(right,left)>=10?.9:.42)-pitch,
+                x:-.3*Math.sin(angle),z:-.3*Math.cos(angle),k:0};
+        }
+        // Первую секунду камера ещё сама доворачивается после ходьбы; дальше слушается пальца.
+        if(act.view.frames++<60){const turn=act.view.heading-yaw;act.view.yaw=Math.atan2(Math.sin(turn),Math.cos(turn));}
+        act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
+        return act.view;
+    }
     return {carryPose,schedule,dine,fireLight,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,eatAtTable,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
         get soundKind(){
             if(!act||act.leaving||act.k<.48)return null;
@@ -2245,7 +2306,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             if(act.stage!=null&&(act.stage<3||act.t>=act.until))return null;
             return act.recipe?(groupOf(act.item?.id)==='microwave'?'microwave':'cook'):act.kind;
         },
-        get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
+        get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;},cookHelp,cookPlace,cookView};
 }
 
 // A phone is placed from the achieved grip, including during pickup and release.

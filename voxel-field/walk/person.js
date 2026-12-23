@@ -523,7 +523,7 @@ const Person=(()=>{
 
     const loader=new THREE.GLTFLoader();
     loader.partsOnly=true;                       // см. gpu-warm.js: заготовки не идут в видеокарту
-    const cache=new Map(),colors=new Map(),packs=new Map(),garments=new Map(),atlases=new Map();
+    const cache=new Map(),colors=new Map(),packs=new Map(),garments=new Map(),atlases=new Map(),poseBoxes=new Map();
     // Картинка в видеокарте одна на всех, кто её носит. У каждого своя обёртка
     // (Texture) с общим Source: можно спокойно освобождать свою, three.js считает
     // пользователей сам. Когда не осталось ни одного, забываем картинку совсем.
@@ -748,8 +748,12 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         const clips=new Map(gltf.animations.map(c=>[c.name,c]));
         const bones={};scene.traverse(o=>{if(o.isBone)bones[o.name]=o;});
         // Рост по сцене: измеряем в позе «Idle».
+        // Точная рамка считает каждую вершину с костями (50–160 мс на горожанина).
+        // Для одного тела в позе «Idle» она всегда одна и та же (формы ещё не включены):
+        // считаем один раз на тело.
         mixer.clipAction(clips.get('Idle')).play();mixer.update(.01);scene.updateMatrixWorld(true);
-        const box=new THREE.Box3().setFromObject(scene,true);
+        let box=poseBoxes.get(id)?.clone();
+        if(!box){box=new THREE.Box3().setFromObject(scene,true);poseBoxes.set(id,box.clone());}
         mixer.stopAllAction();
         const root=new THREE.Group();const holder=new THREE.Group();root.add(holder);holder.add(scene);
         const natural=box.max.y-box.min.y;
@@ -1060,13 +1064,16 @@ bool covers(vec3 p,vec4 g){
             const garment=await entry.ready;
             return {...garment,own:()=>({...garment,tex:borrow(garments,slug,entry,garment.tex),nrm:borrow(garments,slug,entry,garment.nrm)})};
         }
+        // 130–250 мс одним куском на телефоне (22.12): отдаём кадр каждые ~8 мс.
         async function nearestIndex(points,dressPieces){ // ближайшая вершина тела для каждой точки
             const cell=.03,grid=new Map(),pts=[];
             dressPieces.concat([skin]).forEach((m,mi)=>{const q=m.geometry.attributes.position;for(let i=0;i<q.count;i++){
                 const k=personCellKey(Math.floor(q.getX(i)/cell),Math.floor(q.getY(i)/cell),Math.floor(q.getZ(i)/cell));
                 if(!grid.has(k))grid.set(k,[]);grid.get(k).push(pts.length);pts.push([m,i,q.getX(i),q.getY(i),q.getZ(i)]);}});
-            const out=[];
-            for(let j=0;j<points.length;j+=3){if(j%6000===0)await personBreathe();
+            const clock=typeof performance==='object'&&typeof setTimeout==='function'?performance:null;
+            const out=[];let slice=clock?clock.now():0;
+            for(let j=0;j<points.length;j+=3){
+                if(clock&&(j&255)===0&&clock.now()-slice>8){await new Promise(r=>setTimeout(r,0));slice=clock.now();}
                 const x=points[j],y=points[j+1],z=points[j+2];let bd=Infinity,bp=null;
                 for(let r=0;r<4&&!bp;r++){const cx=Math.floor(x/cell),cy=Math.floor(y/cell),cz=Math.floor(z/cell);
                     for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){const s=grid.get(personCellKey(cx+a,cy+b,cz+c));if(!s)continue;
