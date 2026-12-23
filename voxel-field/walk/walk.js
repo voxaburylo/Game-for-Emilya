@@ -3825,6 +3825,13 @@ ${bedLight('terrainPoint.y')}
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
     if(lost)return;
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
+    // Первый кадр сам достраивал землю под грядками, свалку и двор домика: на iPhone 310 мс
+    // в «Персонаж и действия» (чёрный ящик 23.12), и их программы и картинки ещё не были
+    // готовы. Делаем это здесь, до прогрева видеокарты: кадр игры потом только рисует.
+    try{
+        const p=resident.position;
+        soilVisual.update(garden,spade,joints);cottage.update(p.x,p.z);litter.update(p,0,true);
+    }catch(e){console.warn('prime',e);}
     loadingStep(52,'Готовим картинку…');window.walkDiagnostics?.mark?.(2);
     camera.updateMatrixWorld();await hd.warm(graphics.mode);window.walkDiagnostics?.mark?.(3);await gpuWarm.now();window.walkDiagnostics?.mark?.(4);
     // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
