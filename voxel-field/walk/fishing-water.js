@@ -68,9 +68,14 @@ function fishingWaveHeight(x,z,t,wind){
     return y;
 }
 
-function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/',shore=4,land=false}){
+function createFishingWorld(THREE,{renderer,scene,camera,weather,images,base='fishing/',shore=4,land=false}){
     const W=weather;
-    const loader=new THREE.TextureLoader();
+    const source=new THREE.TextureLoader();
+    const loader={load(url){
+        const image=images?.get(url);
+        if(!image?.naturalWidth||!image.complete)return source.load(url);
+        const tex=new THREE.Texture(image);tex.needsUpdate=true;return tex;
+    }};
     const skyMap=loader.load(base+'sky-'+W.sky+'.jpg');
     skyMap.wrapS=THREE.RepeatWrapping;skyMap.minFilter=THREE.LinearMipmapLinearFilter;skyMap.anisotropy=4;
     const normals=loader.load('models/water-normals.jpg');
@@ -218,6 +223,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
                 float sceneZ=linearDepth(texture2D(depthMap,suv+off).r);
                 if(sceneZ<surfaceZ){off=vec2(0.);sceneZ=linearDepth(texture2D(depthMap,suv).r);}
                 float thick=max(sceneZ-surfaceZ,0.);
+                off*=smoothstep(0.,.34,thick);
                 `:`
                 // Без текстуры глубины используем средний профиль bedHeight.
                 float bankDistance=max(${shore.toFixed(2)}-vWorld.z,0.);
@@ -226,20 +232,20 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
                 off*=smoothstep(0.,.35,localDepth);
                 `}
                 // Над пойманной рыбой вода светлее: видно, как она бьётся.
-                float cs=clearSpot.w*(1.-smoothstep(clearSpot.z*.3,clearSpot.z,distance(vWorld.xz,clearSpot.xy)));
+                float cs=clearSpot.w*(1.-smoothstep(clearSpot.z*.3,max(.001,clearSpot.z),distance(vWorld.xz,clearSpot.xy)));
                 thick*=1.-.92*cs;off*=1.-.6*cs;
                 vec3 below=texture2D(refractMap,suv+off).rgb*(1.+.35*cs);
                 // Чем толще слой воды, тем меньше видно: красный гаснет быстрее (зеленовато-бурая речная вода).
-                vec3 absorb=exp(-thick*vec3(1.1,.62,.55));
+                vec3 absorb=exp(-thick*vec3(1.1,.62,.55)*mix(.64,1.,smoothstep(.12,1.35,thick)));
                 vec3 deep=tint*lightLevel*(.55+.45*clamp(sunDir.y*2.,0.,1.));
                 vec3 water=below*absorb+deep*(1.-absorb);
                 // Мутность у самой поверхности при взгляде вскользь.
                 water=mix(water,deep,clamp(1.-facing,0.,1.)*.35*(1.-cs));
                 vec3 color=mix(water,refl,fresnel*(1.-.65*cs))+sunColor*spec;
                 // Пена у кромки и у опор (там, где вода тонкая).
-                float foamEdge=1.-smoothstep(.02,.22,thick);
+                float foamEdge=1.-smoothstep(.015,.16,thick);
                 float foamNoise=texture2D(normalMap,uv*.9+time*.03).r;
-                color=mix(color,vec3(.9,.92,.9)*lightLevel,foamEdge*smoothstep(.35,.75,foamNoise)*.55);
+                color=mix(color,vec3(.9,.92,.9)*lightLevel,foamEdge*smoothstep(.35,.75,foamNoise)*.32);
                 // Даль тонет в дымке у горизонта.
                 float haze=clamp(1.-exp(-dist*(.002+.012*fogAmount)),0.,1.);
                 color=mix(color,skyAt(vec3(-V.x,.02,-V.z)),haze*.85);
@@ -310,7 +316,8 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
         for(let i=0;i<lp.count;i++){
             const x=lp.getX(i),z=lp.getZ(i),b=bedHeight(x,z);
             // Ниже уровня воды трава прячется под илистое дно: у воды видна полоска мокрой земли.
-            const y=b>.05?landHeight(x,z):b-.06;lp.setY(i,y);
+            const blend=THREE.MathUtils.smoothstep(b+landNoise(x,z)*.6,-.06,.14);
+            const y=THREE.MathUtils.lerp(b-.06,landHeight(x,z),blend);lp.setY(i,y);
             const wet=Math.min(1,Math.max(0,(y-.05)/.18));
             colors[i*3]=.55+.45*wet;colors[i*3+1]=.5+.5*wet;colors[i*3+2]=.42+.58*wet;
         }
@@ -320,6 +327,21 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
         const grass=loader.load('models/ground-grass.webp');grass.wrapS=grass.wrapT=THREE.RepeatWrapping;grass.colorSpace=THREE.SRGBColorSpace;grass.anisotropy=4;
         landMesh=new THREE.Mesh(lg,new THREE.MeshStandardMaterial({map:grass,vertexColors:true,roughness:.95}));
         landMesh.receiveShadow=true;landMesh.layers.enable(UNDER);scene.add(landMesh);
+        // Rounded river stones along the wet contour, one instanced draw call.
+        const stones=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,2),
+            new THREE.MeshStandardMaterial({roughness:.74}),36);
+        const pebble=new THREE.Object3D(),shade=new THREE.Color();
+        for(let i=0;i<stones.count;i++){
+            const x=(i%2?1:-1)*(.79+Math.pow(i/36,1.6)*8+.18*Math.sin(i*5));
+            const z=-.19+.24*Math.sin(i*3.7)+.17*Math.cos(i*.62);
+            const radius=.046+.119*Math.pow(Math.cos(i*3.8),4);
+            pebble.position.set(x,Math.max(landHeight(x,z),bedHeight(x,z))-.025,z);
+            pebble.scale.set(radius*1.38,radius*.65,radius);
+            pebble.rotation.set(.08,i*1.27,.22);pebble.updateMatrix();
+            stones.setMatrixAt(i,pebble.matrix);
+            stones.setColorAt(i,shade.setHex(i%3?0x978d7b:0x77736c).multiplyScalar(.58+.33*Math.sin(i)));
+        }
+        stones.receiveShadow=true;stones.layers.enable(UNDER);landMesh.add(stones);
     }
 
     // Свет: солнце из панорамы + мягкий свет неба.
@@ -355,10 +377,10 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
         clearSpot(x,z,r,strength){waterUniforms.clearSpot.value.set(x,z,r,strength);},
         ring(x,z,strength=1,t=waterUniforms.time.value){rings[ringIndex].set(x,z,t,strength);ringIndex=(ringIndex+1)%RINGS;},
         resize(w,h){refraction.setSize(Math.max(2,w*.5|0),Math.max(2,h*.5|0));waterUniforms.screen.value.set(w,h);},
-        update(t){
+        update(t,reflect=true){
             // PMREM сам рисует сцену. Вызов из Texture.onUpdate менял активный
             // шейдер посреди отрисовки неба. Готовим отражения до обоих проходов.
-            if(!skyReady&&skyMap.image){
+            if(reflect&&!skyReady&&skyMap.image){
                 skyReady=true;
                 sampleSky(skyMap.image);
                 useEnvironment();
@@ -379,6 +401,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
             refraction.dispose();sun.shadow.dispose();
             for(const tex of [skyMap,normals,bedMap,bedMat.normalMap,landMesh?.material.map])tex?.dispose();
             for(const mat of [skyMat,waterMat,bedMat,landMesh?.material])mat?.dispose();
+            for(const m of landMesh?.children||[]){m.dispose();m.material.dispose();}
             scene.traverse(o=>{o.geometry?.dispose();});
         }
     };
