@@ -379,12 +379,12 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
         if(!managed)return;
         let last=0;
         async function visit(){
-            if(document.hidden||Date.now()-last<300000)return;
+            if(document.hidden||Date.now()-last<240000)return;
             last=Date.now();
             try{await call('seen');}
             catch(e){if(e.reason==='session')await signOut(true);}
         }
-        visit();document.addEventListener('visibilitychange',visit);setInterval(visit,300000);
+        visit();document.addEventListener('visibilitychange',visit);if(globalThis.Calm)Calm.every(300000,visit);else setInterval(visit,300000);
     }
     return {attach,recover:open};
 }

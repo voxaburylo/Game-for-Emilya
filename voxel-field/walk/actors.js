@@ -191,7 +191,8 @@ function girlSecondaryMotion(scene,body,joints){
         }};
 }
 
-async function loadForestActor(type, height, model=type, look=null, {savedFace=true,shapes=[],portraitKey}={}) {
+async function loadForestActor(type, height, model=type, look=null, {savedFace=true,shapes=[],portraitKey,built}={}) {
+    const breathe=()=>typeof personBreathe==='function'?personBreathe():null;   // шаги сборки (person.js)
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
     // У Элины свой рост, UV, мимика и костюмы. Атлас обычных жителей
@@ -266,6 +267,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             }
         }
     }
+    await breathe();
     const body=new THREE.Group();
     body.name=type;
     body.add(scene);
@@ -288,6 +290,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     // Под костюмом или платьем часть тела жителя из редактора спрятана (ноги — в «worn-…» одежде),
     // поэтому низ ищем по всему видимому: обувь и брюки тоже стоят на земле.
     if(person){
+        await breathe();
         const v=new THREE.Vector3();let low=Infinity;
         person.root.traverse(o=>{
             if(!o.isMesh||!o.geometry?.attributes.position)return;
@@ -305,6 +308,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             ResidentFace.prepare(scene,model)?.apply(face,sheet,images);
         }
     }
+    await breathe();
     if(type==='resident'&&!girl&&!elina&&!person)lightResidentFace(scene,traits?.eyeColor);
     const expression=girl?girlSecondaryMotion(scene,body,joints):elina?portrait:person?.expression??(type==='resident'&&typeof residentExpressions==='function'?residentExpressions(scene):null);
     scene.scale.setScalar(scale);
@@ -318,7 +322,9 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     // Живой слой (дыхание, взгляд, эмоции) только у жителей.
     const life=type==='resident'&&typeof AnimLayers!=='undefined'?AnimLayers.attach(scene,joints,model,expression):null;
     // После подбора век и взгляда: они ищут кромки на исходной, ещё не изменённой сетке.
+    await breathe();
     person?.freeze(shapes);
+    await breathe();
     // Плавное смешивание: у каждого клипа свой вес, веса плавно перетекают к выбранному клипу.
     // Ходьба, бег и стойка смешиваются дольше, чтобы шаг начинался и останавливался мягко.
     const loco=new Set(['idle','walk','run','sprint']);
@@ -363,8 +369,29 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     // (gpu-warm.js). Иначе кадр, где он впервые виден, замирал на 0,06–0,15 с
     // на каждую часть тела (ПК пользователя 19.12, больница). До входа в игру
     // prepareForScreen ещё нет — там всё готовит экран загрузки.
+    built?.();   // дальше только ждём видеокарту: можно собирать следующего (net-crowd.js)
     if(typeof globalThis.prepareForScreen==='function')await Promise.resolve(globalThis.prepareForScreen(body)).catch(()=>{});
-    return {body,joints,life,height,model,plantFeet,expression,rideFeet,
+    // Чужой игрок ушёл (net-crowd.js): отпускаем его сетки, кости и обёртки картинок. Сами картинки
+    // (Source), одежда и движения общие, ими пользуются другие: видеокарта ведёт им счёт сама.
+    function dispose(){
+        mixer.stopAllAction();mixer.uncacheRoot(scene);
+        body.removeFromParent();
+        if(person){person.dispose();return;}
+        portrait?.dispose?.();
+        const own=new Set();
+        scene.traverse(m=>{
+            if(!m.isMesh)return;
+            own.add(m.geometry);
+            if(m.skeleton)own.add(m.skeleton);
+            if(m.isInstancedMesh)own.add(m);
+            for(const material of [].concat(m.material)){
+                own.add(material);
+                for(const v of Object.values(material))if(v?.isTexture)own.add(v);
+            }
+        });
+        for(const x of own)x.dispose();
+    }
+    return {body,joints,life,height,model,plantFeet,expression,rideFeet,dispose,
         get stridePhase(){return running.time/running.getClip().duration;},
         get strideFrequency(){return running.timeScale/running.getClip().duration;},
         get grip(){return getGrip();},morph:person&&shapes.length?((k,v)=>person.set(k,v)):null,

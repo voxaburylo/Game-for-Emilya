@@ -286,7 +286,11 @@ function createClinic(services,{city,earth,message,react,player,move}){
             const A=ailments[W.state];
             services.progress('🚑 Скорая приехала','Врач скорой помощи осматривает тебя…',2.5,()=>{
                 W.cure('ambulance');react?.('smile');
-                services.show('💚 Тобі краще!',A.doctor,[['Спасибо, доктор! 👋',()=>{services.close();done();},true]],`<p class="svc-tip">${A.tip}</p>`);
+                services.show('💚 Тобі краще!',A.doctor,[['Спасибо, доктор! 👋',()=>{
+                    services.close();
+                    const pets=sickPets();   // скорая уже здесь: заодно лечит и питомца
+                    if(pets.length)treatPets(pets,'Врач скорой осмотрел','ambulance',done);else done();
+                },true]],`<p class="svc-tip">${A.tip}</p>`);
             });
         });
     }

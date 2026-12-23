@@ -94,7 +94,7 @@ test('Шутка меняет Mood адресата, третий игрок н�
         const ctx=vm.createContext({URLSearchParams,location:{search:''},window:{},setInterval(){},addEventListener(){},
             document:{createElement:el,head:el(),body:el()},performance:{now:()=>2000},supabase:{},MutationObserver:class{observe(){}},
             Account:{client:{channel:()=>channel,from:()=>({select:()=>({eq:()=>({maybeSingle:()=>new Promise(()=>{})})})})}}});
-        vm.runInContext(read('net')+'\n'+read('mood'),ctx);
+        vm.runInContext(read('net-crowd')+'\n'+read('net')+'\n'+read('mood'),ctx);
         const net=ctx.createNet(THREE,new THREE.Scene(),{earth:{},furniture:{},floor:()=>0,names:Talk.residents,
             loadResident:async()=>({body:new THREE.Group(),height:1.76,play(){}}),
             self:()=>({x,y:0,z:0,yaw:0,anim:'idle',rate:24,model})});

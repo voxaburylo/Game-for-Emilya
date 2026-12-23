@@ -79,7 +79,7 @@ function room({blocked=null}={}){
         document:{createElement:()=>({getContext:()=>pen}),head:{append:noop},body:{append:noop}},
         window:{},setInterval:noop,addEventListener:noop,Account:{client,id:'me-uid'},supabase:{},console,
         createFriends:()=>({isBlocked:uid=>uid===blocked,isFriend:()=>false,friendIds:new Set()})});
-    vm.runInContext(read('walk/net.js'),ctx);
+    for(const f of ['walk/net-crowd.js','walk/net.js'])vm.runInContext(read(f),ctx);
     const net=ctx.createNet(THREE,scene,{earth:{},furniture:{},floor:()=>0,self:()=>player,names:{mark:'Марк'},
         loadResident:async()=>({body,play:noop,height:1.7})});
     return {net,events,sent,body,scene,step(dt=.13){clock+=dt*1000;net.update(dt);}};
@@ -90,7 +90,7 @@ const pos=(r,uid,id='other')=>r.events.pos({payload:{x:1,y:0,z:1,yaw:0,anim:'idl
 test('Заблокированный 🚫 игрок не виден в мире, не подходит и не в списке «Сейчас в игре»',async()=>{
     const r=room({blocked:BAD});
     pos(r,BAD);await new Promise(res=>setTimeout(res,5));r.step();pos(r,BAD);r.step();
-    assert.equal(r.body.visible,false,'обидчик виден');
+    assert.ok(!r.body.parent||!r.body.visible,'обидчик виден');
     assert.equal(r.net.people.length,0,'обидчик в списке');
     assert.equal(r.net.socialTargets().length,0,'обидчик может подойти');
     // Ему уходит «не показывай меня», чтобы и он меня не видел.
@@ -105,7 +105,7 @@ test('Тот, кого заблокировали, тоже больше не в
     r.events.shun({payload:{to:r.sent.find(m=>m.event==='pos')?.payload.id,from:'other'}});
     pos(r,'cccccccc-cccc-cccc-cccc-cccccccccccc');r.step();
     assert.equal(r.net.people.length,0);
-    assert.equal(r.body.visible,false);
+    assert.ok(!r.body.parent||!r.body.visible);
 });
 
 test('Без связи окно друзей не висит на «Загружаем…»: есть значок и кнопка «ещё раз»',()=>{

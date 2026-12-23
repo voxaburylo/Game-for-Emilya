@@ -104,3 +104,19 @@ test('Модуль безпеки видно іншим скриптам як gl
     assert.equal(typeof vm.runInContext('globalThis.Safety&&globalThis.Safety.allowed',ctx),'function');
     assert.equal(vm.runInContext('globalThis.Safety.allowed()',ctx),false);
 });
+
+test('Дозвіл дорослого запам’ятовується для гравця з акаунта (Account — const, не globalThis)',()=>{
+    const vm=require('node:vm');
+    const el=()=>({style:{},append(){},appendChild(){},setAttribute(){},addEventListener(){},classList:{add(){}}});
+    const store=new Map();
+    const ctx=vm.createContext({console,document:{createElement:el,head:el(),body:el(),documentElement:el(),addEventListener(){},getElementById:()=>null},
+        localStorage:{getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)}});
+    vm.runInContext("const Account={id:'u1',user:{id:'u1',user_metadata:{}},client:null};",ctx);
+    vm.runInContext(read('walk/safety.js'),ctx);
+    assert.equal(vm.runInContext('Safety.allowed()',ctx),false);
+    store.set('riverside.adult.u1','1');
+    assert.equal(vm.runInContext('Safety.allowed()',ctx),true);
+    vm.runInContext('Safety.revoke()',ctx);
+    assert.equal(store.get('riverside.adult.u1'),'0');
+    assert.equal(vm.runInContext('Safety.allowed()',ctx),false);
+});
