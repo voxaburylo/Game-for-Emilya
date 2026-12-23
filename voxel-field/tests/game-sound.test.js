@@ -115,3 +115,30 @@ test('Три удара топором за движение. Нет шагов 
     for(let i=0;i<55;i++)tick(null);
     assert.equal(steps(),n);
 });
+
+test('Обороты, передачу и тягу от физики берём как есть, у каждой машины свой предел',()=>{
+    const {ctx}=simulate();
+    for(const [model,{idle,limit}] of Object.entries(vm.runInContext('engineSpecs',ctx))){
+        const m=ctx.engineMotion();let s;
+        for(let i=0;i<60;i++)s=m.update({model,v:3,throttle:1,rpm:limit,gear:2,load:.2},1/30);
+        assert.ok(Math.abs(s.rpm-limit)<limit*.01,model);assert.equal(s.gear,2);assert.ok(Math.abs(s.load-.2)<.02);
+        for(let i=0;i<90;i++)s=m.update({model,v:0,throttle:0,rpm:idle,gear:1,load:0},1/30);
+        assert.ok(s.rev<.02,model);
+    }
+});
+test('Гибрид тихо едет на электромоторе, под полным газом включается бензиновый',()=>{
+    const {ctx}=simulate(),m=ctx.engineMotion();let s;
+    for(let i=0;i<60;i++)s=m.update({model:'Hybrid',v:3,throttle:.3},1/30);
+    assert.ok(s.electric>.95);
+    for(let i=0;i<60;i++)s=m.update({model:'Hybrid',v:12,throttle:1},1/30);
+    assert.ok(s.electric<.05);
+    assert.equal(ctx.engineMotion().update({model:'niva',v:3,throttle:.3},.05).electric,0);
+});
+test('Переход между петлями разных оборотов без провала громкости и без скачка высоты',()=>{
+    const {ctx}=simulate(),sheet={on:[[1000,0,1],[2000,1,1],[4000,2,1]],off:[[1000,3,1],[3000,4,1]]};
+    for(let rpm=800;rpm<4500;rpm+=50)for(const load of [0,.3,1]){
+        const mix=ctx.engineMix(sheet,rpm,load);
+        assert.ok(Math.abs(mix.reduce((a,m)=>a+m.gain**2,0)-1)<.02);
+        for(const m of mix)assert.ok(Math.abs(m.rate*m.loop[0]-rpm)<1e-6);
+    }
+});

@@ -1,10 +1,18 @@
 'use strict';
 
+// Холостые обороты и предел каждого мотора, об/мин.
+const engineSpecs={hatchback:{idle:860,limit:6700},Hybrid:{idle:1000,limit:5400,electric:1},niva:{idle:850,limit:5600},
+    suv:{idle:730,limit:4950},zhiguli:{idle:880,limit:6000},muscle:{idle:720,limit:6500},
+    coupe:{idle:920,limit:8400},supercar:{idle:1000,limit:8700},
+    tractor:{idle:680,limit:2350},jcb:{idle:760,limit:2300},tipper:{idle:600,limit:2200}};
+globalThis.engineSpecs=engineSpecs;
+
 // The gearbox is acoustic only. The car physics remains the authority on
-// wheel speed, applied throttle, traction and braking.
+// wheel speed, applied throttle, traction and braking. When the physics
+// reports its own rpm and gear, they are used as they are.
 function engineMotion(){
     const redline=[5.35,8.65,12.45,16.9,21.6,27.5];
-    let gear=1,rpm=840,load=0,cut=0,lock=0,model=null;
+    let gear=1,rpm=840,load=0,cut=0,lock=0,electric=0,model=null;
     function reset(){model=null;gear=1;cut=lock=load=0;rpm=840;}
     function update(car,dt){
         const first=model!==car.model;
@@ -12,11 +20,11 @@ function engineMotion(){
         const speed=Math.abs(car.v),reverse=car.v<-.18;
         const gas=car.brake?0:Math.min(1,Math.abs(car.throttle??car.gas??0));
         const slip=Math.min(1,Math.abs(car.slip||0));
-        const diesel=model==='suv';
-        const idle=diesel?730:860,limit=diesel?4950:6700;
+        const {idle,limit}=engineSpecs[model]||engineSpecs.hatchback;
         const old=gear;
         lock=Math.max(0,lock-dt);cut=Math.max(0,cut-dt);
-        if(reverse)gear=-1;
+        if(Number.isFinite(car.gear)&&Number.isFinite(car.rpm))gear=reverse?-1:Math.max(1,car.gear);
+        else if(reverse)gear=-1;
         else if(speed<.45)gear=1;
         else{
             gear=Math.max(1,gear);
@@ -31,10 +39,14 @@ function engineMotion(){
         const wheel=speed/(reverse?7:redline[gear-1]);
         const clutch=Math.max(0,1-wheel*1.6);
         const flare=gas*(.235*clutch+.51*slip);
-        const target=idle+(limit-idle)*Math.min(1,wheel+flare+(shift<0?.05:0));
+        const target=Number.isFinite(car.rpm)?Math.max(idle*.8,Math.min(limit*1.03,car.rpm)):idle+(limit-idle)*Math.min(1,wheel+flare+(shift<0?.05:0));
         rpm=first?target:rpm+(target-rpm)*(1-Math.exp(-dt/(cut?.052:.108)));
-        load+=((cut?.045:gas)-load)*(1-Math.exp(-dt/(cut?.026:.085)));
-        return {rpm,gear,load,shift,speed,slip,reverse,rev:(rpm-idle)/(limit-idle),cut};
+        const pull=Number.isFinite(car.load)?Math.max(0,Math.min(1,car.load)):cut?.045:gas;
+        load+=(pull-load)*(1-Math.exp(-dt/(cut?.026:.085)));
+        // Гибрид трогается и медленно едет на электромоторе: бензиновый молчит.
+        const calm=engineSpecs[model]?.electric&&speed<6&&gas<.55&&slip<.2?1:0;
+        electric+=((engineSpecs[model]?.electric?calm:0)-electric)*(first?1:1-Math.exp(-dt/.25));
+        return {rpm,gear,load,shift,speed,slip,reverse,rev:Math.max(0,Math.min(1,(rpm-idle)/(limit-idle))),cut,electric};
     }
     return {update,reset};
 }
@@ -78,4 +90,65 @@ function exhaustBuffer(ctx,model){
     for(const v of d)peak=Math.max(peak,Math.abs(v-mean));
     for(let i=0;i<d.length;i++)d[i]=(d[i]-mean)*.88/peak;
     return b;
+}
+
+// Плавные переходы между записями одного мотора на разных оборотах. sheet — где в файле
+// лежит каждая петля: on — под газом, off — без газа, строки [обороты, начало, длина] в секундах.
+// Соседние петли звучат вместе, каждая подстроена под текущие обороты.
+function engineMix(sheet,rpm,load){
+    const out=[];
+    for(const [set,share] of [['on',load],['off',1-load]]){
+        const loops=sheet[set];
+        if(!loops?.length||share<.004)continue;
+        let i=0;while(i<loops.length-2&&rpm>loops[i+1][0])i++;
+        const a=loops[i],b=loops[i+1]||a;
+        const k=a===b?0:Math.max(0,Math.min(1,Math.log(rpm/a[0])/Math.log(b[0]/a[0])));
+        for(const [loop,part] of [[a,1-k],[b,k]])
+            if(part>.004)out.push({key:set+loop[0],loop,gain:Math.sqrt(part*share),rate:rpm/loop[0]});
+    }
+    return out;
+}
+function engineVoice(ctx,out,sheet,buffer,pan=0){
+    const bus=ctx.createGain(),filter=ctx.createBiquadFilter(),side=ctx.createStereoPanner?.(),live=new Map();
+    bus.gain.value=0;filter.type='lowpass';filter.frequency.value=9000;filter.Q.value=.4;
+    filter.connect(bus);
+    if(side){side.pan.value=pan;bus.connect(side).connect(out);}else bus.connect(out);
+    function set(rpm,load,level,{cut=9000,pan=0}={}){
+        const now=ctx.currentTime,mix=engineMix(sheet,rpm,load),wanted=new Set();
+        for(const {key,loop,gain,rate} of mix){
+            wanted.add(key);
+            let v=live.get(key);
+            if(!v){
+                const s=ctx.createBufferSource(),g=ctx.createGain();
+                s.buffer=buffer;s.loop=true;s.loopStart=loop[1];s.loopEnd=loop[1]+loop[2];
+                s.playbackRate.value=rate;g.gain.value=0;s.connect(g).connect(filter);
+                s.start(now,loop[1]+Math.random()*loop[2]);
+                live.set(key,v={s,g});
+            }
+            v.idle=null;
+            v.g.gain.setTargetAtTime(gain,now,.035);
+            v.s.playbackRate.setTargetAtTime(rate,now,.03);
+        }
+        for(const [key,v] of live)if(!wanted.has(key)){
+            if(v.idle==null){v.idle=now;v.g.gain.setTargetAtTime(0,now,.035);}
+            else if(now-v.idle>.3){v.s.stop();v.g.disconnect();live.delete(key);}
+        }
+        bus.gain.setTargetAtTime(level,now,.05);
+        filter.frequency.setTargetAtTime(cut,now,.06);
+        side?.pan.setTargetAtTime(pan,now,.1);
+    }
+    // Разовый звук из того же файла: запуск мотора, сброс турбины, хлопки в выхлопе.
+    function shot(name,level=1){
+        const part=sheet[name];if(!part)return false;
+        const s=ctx.createBufferSource(),g=ctx.createGain();
+        s.buffer=buffer;g.gain.value=level;s.connect(g).connect(side||out);
+        s.start(ctx.currentTime,part[0],part[1]);return true;
+    }
+    function stop(){
+        const now=ctx.currentTime;
+        bus.gain.setTargetAtTime(0,now,.07);
+        for(const v of live.values())v.s.stop(now+.45);
+        live.clear();
+    }
+    return {set,shot,stop,get size(){return live.size;}};
 }

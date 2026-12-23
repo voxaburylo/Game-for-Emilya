@@ -112,7 +112,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     }
     function layer(id,name,level,freq,pan=0,rate=1){
         const song=id.startsWith('music-');
-        const fast=id.startsWith('exhaust:')||['engine','skid','rubber','intake','reverse'].includes(id);
+        const fast=id.startsWith('exhaust:')||['engine','skid','rubber','intake','reverse','electric'].includes(id);
         let b=tracks.get(id);
         const now=audio.currentTime;
         if(!b&&(level<.002||now<(retryAt.get(name)||0)))return;
@@ -290,7 +290,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         }
     }
     const gearbox=typeof engineMotion==='function'?engineMotion():null;
-    let engine=null,lastHit,previousModel;
+    let engine=null,lastHit,previousModel,rivalLayer='';
     function vehicle(car,dt,p){
         if(!car&&!engine)return;
         const speed=Math.abs(car?.v||0),cab=car?.cab;
@@ -300,6 +300,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             gearbox?.reset();lastHit=undefined;
             layer('intake','noise',0,500);
             layer('reverse','whine',0,500);
+            layer('electric','whine',0,500);
         }
         if(previousModel&&previousModel!==car?.model)layer('exhaust:'+previousModel,'',0,700);
         previousModel=car?.model;
@@ -309,10 +310,10 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         const mud=Math.min(1,Math.max(0,car?.mud||0));
         const roll=Math.min(1,speed/21),drive=cab?.72:1;
         if(state){
-            const {rpm,rev,load,shift,reverse}=state;
+            const {rpm,rev,load,shift,reverse,electric=0}=state;
             const hybrid=car.model==='Hybrid',sport=!!race?.active||car.race;
             const exhaust=hybrid?.66:car.model==='niva'?.92:1;
-            const level=(.062+.037*rev+.103*load)*(sport?1.08:1)*exhaust*drive;
+            const level=(.062+.037*rev+.103*load)*(sport?1.08:1)*exhaust*drive*(1-electric);
             const wobble=1+(.003+.012*(1-rev))*Math.sin(audio.currentTime*16.3);
             const rate=rpm/2400*wobble;
             // Fundamental and overtones share crank speed. A separate filtered
@@ -321,23 +322,30 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
                 (580+rev*1150+load*1900)*(cab?.48:1),0,rate);
             layer('intake','noise',(.01+.086*load)*rev*drive,480+rev*1900,0,1);
             layer('reverse','whine',reverse?.029*Math.min(1,speed/4)*drive:0,2200,0,.46+speed*.16);
+            // Тихий свист электромотора гибрида, растёт со скоростью.
+            layer('electric','whine',electric*.034*Math.min(1,speed/2.5)*(.55+.45*load)*drive,2600,0,.5+speed*.21);
             if(shift){
                 fx?.burst(146,63,.115,.072*drive,{delay:.035});
                 fx?.burst(940,320,.14,.068*drive,{type:'noise',delay:.04});
             }
         }
         // Low mechanical texture, deliberately quieter than the firing pulses.
-        layer('engine','motor',car?(.029+.025*(state?.load||0))*drive:0,cab?360:720,0,
+        layer('engine','motor',car?(.029+.025*(state?.load||0))*drive*(1-(state?.electric||0)):0,cab?360:720,0,
             .66+1.34*(state?.rev||0));
-        const friction=Math.min(1,Math.max(0,((car?.drift||0)-.065)*4.7)*Math.min(1,speed/6)
-            +(state?.slip||0)*.72+(car?.brake?.13:0)*roll);
+        // Визг бывает только на твёрдом. Физика знает это точно (skid), иначе считаем по заносу.
+        const loose=Math.min(1,Math.max(mud,car?.soft||0)),slip=state?.slip||0;
+        const friction=Number.isFinite(car?.skid)?Math.max(0,Math.min(1,car.skid)):
+            Math.min(1,Math.max(0,(Math.abs(car?.drift||0)-.065)*4.7)*Math.min(1,speed/6)
+            +slip*.72+(car?.brake?.13:0)*roll);
         layer('tyres','noise',Math.sqrt(roll)*(.064+.135*damp+.07*mud)*drive,
             (480+roll*1750+1800*damp)*(cab?.58:1),0,.88+.3*roll);
         layer('air','wind-loop',roll*roll*(cab?.073:.19),580+roll*1260,0,.82+roll*.61);
         layer('skid','noise',friction*.165*drive,1450+roll*1800,0,1);
-        layer('rubber','squeal',friction*(1-mud)*(1-.72*damp)*(1-.93*snow)*.083*drive,
+        layer('rubber','squeal',friction*(1-loose)*(1-.72*damp)*(1-.93*snow)*.083*drive,
             1850,0,.73+roll*.28+friction*.18);
-        layer('mud','river-loop',mud*Math.min(1,speed/3+(state?.slip||0))*.22*drive,760,0,.55);
+        layer('mud','river-loop',mud*Math.min(1,speed/3+slip)*.22*drive,760,0,.55);
+        // Буксующие колёса на рыхлом: комья земли шуршат и бьют по аркам.
+        layer('clods','noise',loose*slip*.15*drive,420+slip*760,0,.42+slip*.3);
         if(car&&car.hitId!==lastHit){
             if(lastHit!==undefined&&car.hit){
                 const force=Math.min(1,.18+car.hit*.09);
@@ -357,7 +365,12 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             nearest=d;rival=bot;
             pan=axis?Math.max(-.84,Math.min(.84,(x*axis[0]+z*axis[2])/Math.max(3,d))):0;
         }
-        layer('rival','pulse:hatchback',rival?.136*drive*(1-nearest/26)**2:0,
+        // У соперника звук его собственной машины.
+        const voice=rival?.model||(typeof raceBotCars==='object'&&raceBotCars[rival?.t?.kind==='dirt'?'dirt':'asphalt']?.model)||'hatchback';
+        const name='rival:'+voice;
+        if(rivalLayer&&rivalLayer!==name)layer(rivalLayer,'',0,540);
+        if(rival)rivalLayer=name;
+        layer(rivalLayer||name,'pulse:'+voice,rival?.136*drive*(1-nearest/26)**2:0,
             540+(26-nearest)*43,pan,.52+(rival?.v||0)*.1);
     }
     function start(){
