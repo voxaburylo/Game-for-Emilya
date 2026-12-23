@@ -94,14 +94,14 @@ function createFrontier(world){
         }
         h=Math.max(h,mountLift(x,z));
         h+=.65*Math.sin(x*.11+z*.047)+.36*Math.cos(z*.131-x*.065);
-        const u=z-10;
-        const channel=2.3*Math.sin(u*.058)+.9*Math.sin(u*.12)+smooth(24,64,Math.abs(u))*(7*Math.sin(u*.027)+2*Math.sin(u*.063));
+        const channel=riverAxis(z);
         // Repeating tributaries cut side valleys and meet the main channel.
         const side=z-.27*Math.abs(x)-24*Math.sin(x*.014);
         const creek=Math.abs(side-320*Math.round((side-160)/320)-160);
         // Русло и ручьи с пологими берегами (riverBank в river.js); урез воды прежний.
         const keep=bridgeKeep(x,z),steep=keep>0?Math.min(h,1.8+.91*Math.max(0,Math.abs(x-channel)-2.4),2.8+creek*.74):0;
-        h=Math.min(h,riverBank(Math.abs(x-channel)-2.4-(riverLevel-1.8)/.91,x,z,.91,riverLevel-1.8),
+        const cut=riverBank(Math.abs(x-channel)-2.4-(riverLevel-1.8)/.91,x,z,.91,riverLevel-1.8);
+        h=Math.min(h,riverSection(x,z,channel,cut),
             riverBank(creek-(riverLevel-2.8)/.74,x,z,.74,riverLevel-2.8));
         if(keep>0)h+=(steep-h)*keep;
         const rimX=Math.max(vw,Math.min(ve,x)),rimZ=Math.max(vn,Math.min(vs,z));
@@ -553,8 +553,23 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             }
             const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
             wg.setAttribute('riverBed',new THREE.Float32BufferAttribute(clearance,1));
-            wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();
-            c.water=new THREE.Mesh(wg,waterMat);c.water.rotation.x=-Math.PI/2;c.water.position.y=riverLevel;scene.add(c.water);
+            wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));
+            // A single index allocation holds both distances. No seam vertices are removed.
+            const far=riverFarIndices(wet,n,clearance);
+            wg.setIndex(far.length<wet.length?wet.concat(far):wet);
+            wg.setDrawRange(0,wet.length);
+            wg.userData.nearCount=wet.length;
+            const box=new THREE.Box3(),point=new THREE.Vector3();
+            for(const i of wet)box.expandByPoint(point.fromBufferAttribute(wg.attributes.position,i));
+            wg.boundingSphere=box.expandByScalar(1.25).getBoundingSphere(new THREE.Sphere());
+            // Both levels are flat in local XY. Avoid accumulating normals twice.
+            const up=new Float32Array(points.length);
+            for(let i=2;i<up.length;i+=3)up[i]=1;
+            wg.setAttribute('normal',new THREE.BufferAttribute(up,3));
+            if(waterMat.transparent)riverFlowMap(THREE,wg,0,0);
+            c.water=new THREE.Mesh(wg,waterMat);c.water.rotation.x=-Math.PI/2;c.water.position.y=riverLevel;
+            trimLandscapeRows(THREE,c.water,1.25);
+            scene.add(c.water);
         }
     }
     function detail(c){
@@ -630,6 +645,11 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     const distant=new Map();
     function populate(c){
         c.near=detail(c);c.models=[];c.keys=[];
+        if(c.water){
+            const g=c.water.geometry,n=g.userData.nearCount;
+            if(c.near||g.index.count===n)g.setDrawRange(0,n);
+            else g.setDrawRange(n,g.index.count-n);
+        }
         const pos=[],uv=[];
         for(const [kind,type] of field.types.entries()){
             // Far away the dense forest keeps one tree in three (none extra on phones): the

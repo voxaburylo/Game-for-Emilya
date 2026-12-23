@@ -28,7 +28,7 @@ The lawn, garden soil, path earth and gravel textures (`ground-grass.webp`, `gro
 
 # River water
 
-`water-normals.jpg` is the `waternormals.jpg` ripple normal map from the three.js examples, resized to 512 px. The river shader scrolls three copies of it at different scales and directions. [three.js examples](https://github.com/mrdoob/three.js/blob/r160/examples/textures/waternormals.jpg) · [MIT licence](../THREE-LICENSE.txt)
+`water-normals.jpg` is the `waternormals.jpg` ripple normal map from the three.js examples, resized to 512 px. The river shaders reuse it at different scales and directions with the existing [sky cubemap](../sky/CREDITS.md) (Greg Zaal and Jarod Guest, Poly Haven, CC0), without a reflection render pass. [three.js examples](https://github.com/mrdoob/three.js/blob/r160/examples/textures/waternormals.jpg) · [MIT licence](../THREE-LICENSE.txt)
 
 # Farm hens
 

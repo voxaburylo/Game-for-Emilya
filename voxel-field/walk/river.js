@@ -54,6 +54,70 @@ function bankHeight(old,e,x,z,slope=1){
 function riverBank(e,x,z,slope,maxDepth){
     return e>=0?riverLevel+bankRise(e,x,z):riverLevel-Math.min(maxDepth,bankDepth(-e,slope));
 }
+// Keep the valley survey intact. The two unbuilt reaches are outside the
+// estates, road network, piers and the transition to valley.json.
+function riverAxis(z){
+    const u=z-10,t=clamp((Math.abs(u)-24)/40,0,1);
+    return 2.3*Math.sin(u*.058)+.9*Math.sin(u*.12)+t*t*(3-2*t)*(7*Math.sin(u*.027)+2*Math.sin(u*.063));
+}
+function riverLobe(d,r){
+    if(Math.abs(d)>=r)return 0;
+    const k=1-d*d/(r*r);
+    return k*k;
+}
+function riverReach(x,z){
+    const a=Math.abs(z);
+    if(a<=320||a>=462||Math.abs(x)>=32)return 0;
+    const t=Math.min(1,(a-320)/18,(462-a)/18,(32-Math.abs(x))/9);
+    return t*t*(3-2*t);
+}
+function riverBend(z){
+    return 2.65*Math.sin((Math.abs(z)-336)*.096);
+}
+function riverShoal(z){
+    return riverLobe(Math.abs(z)-365,13);
+}
+function riverWidth(z){
+    const a=Math.abs(z);
+    return 5.24+3.1*riverLobe(a-402,25)+1.4*riverLobe(a-343,12)-1.38*riverShoal(z);
+}
+function riverSection(x,z,axis,old){
+    const blend=riverReach(x,z);
+    if(!blend||Math.abs(x-axis)>23||bridgeKeep(x,z)>0)return old;
+    if(typeof cityPlan!=='undefined'&&cityPlan.clear(x,z))return old;
+    const bend=riverBend(z)*blend,d=x-axis-bend,side=clamp(d/.62,-1,1);
+    const inner=Math.max(0,-side*bend/2.65);
+    const spit=riverLobe(Math.abs(z)-386,10)*inner;
+    const e=Math.abs(d)-riverWidth(z)+2.95*spit+.75*inner;
+    // frontier adds half a metre after cutting the channels.
+    const riffle=riverShoal(z);
+    const depth=2.65-.88*inner-1.94*riffle;
+    const slope=.93-.41*inner-.31*riffle;
+    // A recessed clay shelf starts behind the shallow exit apron.
+    const ledge=d<0?riverLobe(z-392,8)*riverLobe(e-5.1,2.1):0;
+    const bed=riverBank(e,x,z,slope,depth)-.5+.76*ledge;
+    const fade=clamp((23-Math.abs(x-axis))/7,0,1);
+    return old+(bed-old)*blend*fade*fade*(3-2*fade);
+}
+
+// Reuse the garden's pebble and willow instance pools. These locations
+// are also the obstacles in the flow map. No new physics blockers.
+const riverRocks=[
+    [-2.8,363,.77],[-2.1,363.5,.42],[-2.9,364.4,.38],
+    [.7,366,1.08],[1.5,365.8,.60],[2.1,367,.42],
+    [3.8,364,.72],[4.6,364.7,.54],[5.4,365.1,.41]
+];
+const riverWillows=[[-20,392],[-18,402],[-17,405],[1,409],[0,396]];
+function riverPlantZone(x,z){
+    if(Math.abs(x)>24||z<332||z>430)return '';
+    if(z<349)return 'beach';
+    if(z<359)return 'meadow';
+    if(z<372)return 'shingle';
+    if(z<385)return 'reed';
+    if(x< -11&&z<400)return 'clay';
+    return 'willow';
+}
+
 // Сгладить берега реки у дома (сетка valley.json, шаг 1 м). Ищем линию уреза
 // между соседними клетками и для каждой клетки считаем расстояние до неё.
 function softenBanks(world){
@@ -99,8 +163,8 @@ function surveyHeight(world, x, z) {
 }
 
 // Вода: цвет мелководья и глубины, прозрачность по глубине (0 — берег, 1 — глубоко).
-const riverShallow=0x5c9980, riverDeep=0x105268;
-const riverAlpha=depth=>.20+.74*Math.pow(depth,.64);
+const riverShallow=0x739d87, riverDeep=0x144758;
+const riverAlpha=depth=>.15+.79*Math.pow(depth,.83);
 // Пологая зыбь: четыре маленькие волны в разные стороны, а не две большие.
 // Одна и та же формула в JS (поплавок) и в шейдере (сетка воды).
 const riverSwellWaves=[[.018,.83,.56,1.5],[.012,-.52,1.42,1.8],[.008,1.37,-.71,2.3],[.006,.31,2.17,2.9]];
@@ -113,17 +177,151 @@ const riverSwellShader=`
         return `+riverSwellWaves.map(([a,kx,kz,w])=>`${a.toFixed(3)}*sin(dot(p,vec2(${kx.toFixed(2)},${kz.toFixed(2)}))-${w.toFixed(2)}*t)`).join('+')+`;
     }
 `;
-// Рябь из карты нормалей (waternormals из примеров three.js, MIT): три масштаба,
-// течение вдоль реки. Возвращает наклон (xy) и пересечение гребней (z).
-const riverRippleShader=`
-    vec3 riverRipples(vec2 p,float t){
-        vec2 flow=vec2(.02,.11)*t;
-        vec3 a=texture2D(waterNormals,p*.085+flow).rgb*2.-1.;
-        vec3 b=texture2D(waterNormals,mat2(.8,-.6,.6,.8)*p*.23-flow*1.7+vec2(.37,.11)).rgb*2.-1.;
-        vec3 c=texture2D(waterNormals,mat2(-.44,.9,-.9,-.44)*p*.031+vec2(-.008,.035)*t).rgb*2.-1.;
-        vec2 slope=a.xy*.55+b.xy*.35+c.xy*.6;
-        return vec3(slope,a.x-b.y+.4*c.x);
+// Pack current and turbulent water into three signed bytes per grid point.
+// The bed remains the authority for depth (including subsequent earthworks).
+function riverFlowMap(T,g,x0,z0){
+    const p=g.attributes.position,flow=new Int8Array(p.count*3);
+    const centre=z=>riverAxis(z)+riverBend(z)*riverReach(0,z);
+    let row,axis,dx,speed;
+    for(let i=0;i<p.count;i++){
+        const x=x0+p.getX(i),z=z0-p.getY(i);
+        if(row!==z){
+            row=z;axis=centre(z);
+            dx=(centre(z+1)-centre(z-1))*.5;
+            speed=.36+(2.5/riverWidth(z)-.36+.32*riverShoal(z))*riverReach(0,z);
+        }
+        let u=dx*speed,v=speed,white=0;
+        if(Math.abs(x-axis)>12){
+            // Tributaries drain toward the channel along the same curve as frontier.
+            u=x<axis?.38:-.38;
+            v=u*(.27*Math.sign(x)+.336*Math.cos(x*.014));
+        }else if(Math.abs(z-365)<10){
+            white=.29*riverShoal(z);
+            for(const [rx,rz,r] of riverRocks){
+                const a=(x-rx)/r,b=(z-rz)/r;
+                const wrap=riverLobe(a,2.5)*riverLobe(b,2.8);
+                u+=.62*a*wrap;
+                v*=1-.62*wrap;
+                white+=.95*riverLobe(a,1.8)*riverLobe(b-.9,3.2);
+            }
+        }
+        flow[i*3]=Math.round(127*clamp(u,-1,1));
+        flow[i*3+1]=Math.round(127*v);
+        flow[i*3+2]=Math.round(127*Math.min(1,white));
     }
+    g.setAttribute('riverFlow',new T.BufferAttribute(flow,3,true));
+}
+
+// Analytic derivatives of the same wave table used by swimmers and floats.
+const riverGradientShader=`
+    vec3 riverGradient(vec2 p,float t){
+        vec3 h=vec3(0.);
+        ${riverSwellWaves.map(([a,x,z,w])=>`{
+            vec2 k=vec2(${x.toFixed(2)},${z.toFixed(2)});
+            float phase=dot(p,k)-${w.toFixed(2)}*t;
+            h+=${a.toFixed(3)}*vec3(sin(phase),k*cos(phase));
+        }`).join('\n')}
+        return h;
+    }
+`;
+const riverRippleShader=`
+    varying vec3 current;
+    uniform float riverRain;
+    vec3 riverRipples(vec2 p,float t){
+        // Two overlapping advection phases prevent a permanent stretch at bends.
+        float a=fract(t*.146),b=fract(a+.5);
+        vec2 d=current.xy*6.85;
+        vec2 q=p*.152;
+        vec2 slope=mix(texture2D(waterNormals,q-d*.152*a).xy,
+            texture2D(waterNormals,q-d*.152*b+vec2(.31,.57)).xy,abs(2.*a-1.))*2.-1.;
+        vec2 fine=texture2D(waterNormals,mat2(.8,-.6,.6,.8)*p*.37+vec2(-.017,.048)*t).xy*2.-1.;
+        vec2 swell=texture2D(waterNormals,mat2(-.44,.9,-.9,-.44)*p*.042-vec2(.008,.035)*t).xy*2.-1.;
+        if(riverRain>.02){
+            vec2 grid=p*2.7,cell=floor(grid);
+            vec2 hash=fract(sin(vec2(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3))))*43758.54);
+            vec2 delta=fract(grid)-.5+(hash-.5)*.24;
+            float phase=fract(2.16*t+hash.x),r=length(delta)-phase*.39;
+            slope+=delta*(1.-smoothstep(.0,.064,abs(r)))*riverRain*4.2*(1.-phase);
+        }
+        return vec3(slope*.71+fine*.44+swell*.46,slope.x-fine.y+.36*swell.x);
+    }
+`;
+
+// Preserve the exact shoreline, chunk border and one-metre edges. In each
+// submerged 4×4 block replace 32 triangles by a fan sharing its 16 rim vertices.
+function riverFarIndices(wet,n,depth){
+    const stride=n+1,far=[],blocks=new Set();
+    const cells=new Uint8Array(n*n);
+    for(let i=0;i<wet.length;i+=6)cells[wet[i]-Math.floor(wet[i]/stride)]=1;
+    for(let i=0;i<wet.length;i+=6){
+        const k=wet[i],x=k%stride,z=Math.floor(k/stride);
+        const start=k-x%4-(z%4)*stride;
+        if(blocks.has(start))continue;
+        if(k===start&&x+4<=n&&z+4<=n){
+            let full=true;
+            for(let j=0;j<=4&&full;j++)for(let a=0;a<=4;a++)
+                if(depth[k+j*stride+a]<.24||(a<4&&j<4&&!cells[(z+j)*n+x+a])){full=false;break;}
+            // Home-valley cells are omitted from wet even below water.
+            if(full){
+                const centre=k+2*stride+2;
+                for(let j=0;j<4;j++){
+                    const a=k+j*stride,b=k+4*stride+j,c=k+4+(4-j)*stride,d=k+4-j;
+                    far.push(centre,a,a+stride,centre,b,b+1,centre,c,c-stride,centre,d,d-1);
+                }
+                blocks.add(start);
+                continue;
+            }
+        }
+        for(let j=0;j<6;j++)far.push(wet[i+j]);
+    }
+    return far;
+}
+
+const riverMobileShader=`
+        // Compact mobile path. No extra pass, depth texture or scene copy.
+        #if RIVER_TIER < 2
+        {
+            vec3 eye=normalize(vViewPosition);
+            float nearWater=1.-smoothstep(8.,34.,length(vViewPosition));
+            vec2 slope;
+            vec2 uv=riverXZ*.136;
+            float phase=fract(forestTime*.125);
+            vec2 drift=current.xy*1.088;
+            vec2 a=texture2D(waterNormals,uv-phase*drift).xy;
+            vec2 b=texture2D(waterNormals,uv-fract(phase+.5)*drift+.41).xy;
+            slope=2.*mix(a,b,abs(2.*phase-1.))-1.;
+            if(RIVER_TIER==1){
+                vec2 fine=texture2D(waterNormals,mat2(.8,-.6,.6,.8)*riverXZ*.37+vec2(-.017,.048)*forestTime).xy;
+                slope+=(fine-.5)*nearWater;
+            }
+            vec3 n=normalize(vNormal+mat3(viewMatrix)*vec3(slope.x,0.,slope.y)*(.09+.24*nearWater+.13*current.z));
+            vec3 ray=inverseTransformDirection(reflect(-eye,n),viewMatrix);
+            float f=1.-clamp(dot(n,eye),0.,1.);
+            float reflectance=.07+.81*f*f*f*f;
+            vec3 tint=vColor.rgb*(.19+.96*wxDay);
+            #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE)
+                vec3 cloud=textureCube(envMap,vec3(flipEnvMap*ray.x,abs(ray.y),ray.z)).rgb;
+                cloud=mix(cloud*riverSun*(.16+.73*wxDay),riverSky,.19+.51*riverRain);
+                tint=mix(tint,cloud,reflectance);
+            #endif
+            float spark=pow(max(0.,dot(n,normalize(sunView+eye))),570.);
+            tint+=riverSun*spark*.54*(1.-riverRain);
+            float crest=abs(slope.x+.64*slope.y);
+            float edge=1.-smoothstep(.01,.068,abs(waterColumn-.08+slope.x*.073));
+            float foam=max(edge,current.z)*smoothstep(.11,.47,crest)*nearWater;
+            if(RIVER_TIER==1){
+                float pattern=1.-smoothstep(.003,.055,abs(slope.x-.51*slope.y));
+                tint+=vec3(.19,.21,.12)*pattern*nearWater*wxDay*(1.-smoothstep(.13,1.4,waterColumn));
+            }
+            float alpha=max(vColor.a,reflectance)+spark+.45*foam;
+            tint=mix(tint,vec3(.7,.82,.76)*(.2+.8*wxDay),foam*.6);
+            gl_FragColor=vec4(tint,clamp(alpha,0.,1.)*smoothstep(.0,.145,waterColumn));
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            #include <fog_fragment>
+            return;
+        }
+        #endif
 `;
 
 // Keep shoreline triangles in their original order. Wave crests (0.044 m
@@ -399,6 +597,20 @@ const riverSandShader=`
             float h=shore.g*1.45-.45;
             float quick=smoothstep(.56,.99,field+.10*relief)*smoothstep(-.05,.10,h)*(1.-smoothstep(.40,1.05,h));
             sand*=mix(vec3(1.),vec3(.74,.72,.69),quick);
+        }
+        // Use the same soil grain on both sides of the wet line.
+        if(shore.g<.46){
+            float algae=smoothstep(.38,.79,sandVariation+relief*.54+speckle*.19);
+            sand=mix(sand,sand*vec3(.43,.75,.39),algae*(1.-smoothstep(.06,.38,strand)));
+        }
+        if(p.y>330.&&p.y<408.&&abs(p.x)<28.){
+            float bank=1.-smoothstep(19.,27.,abs(p.x));
+            float grassEdge=1.-smoothstep(2.,6.,abs(p.y-354.+relief*2.));
+            m+=2.55*bank*grassEdge*smoothstep(.19,.45,strand);
+            float clayFace=(1.-smoothstep(3.,8.,abs(p.y-392.)))*smoothstep(14.,19.,-p.x)*bank;
+            vec3 ochre=vec3(.245,.114,.052)*(.95+relief*.56+speckle*.68);
+            sand=mix(sand,ochre,clayFace*smoothstep(.37,.88,strand));
+            m-=1.12*clayFace;
         }
         return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.66+relief*.63));
     }
