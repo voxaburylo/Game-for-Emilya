@@ -1201,7 +1201,8 @@ ${paint.bedShader}
     scene.add(land);
     const waterNormals={value:null};
     textureLoader.loadAsync('models/water-normals.jpg').then(t=>{
-        t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+        t.wrapS=t.wrapT=THREE.RepeatWrapping;// Fine ripples use mip filtering on mobile, with no extra anisotropic taps.
+        t.anisotropy=mobile?1:Math.min(4,renderer.capabilities.getMaxAnisotropy());
         waterNormals.value=t;
     });
     const water = new THREE.Mesh(new THREE.PlaneGeometry(valley.width-1,valley.depth-1,valley.width-1,valley.depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
@@ -1313,6 +1314,7 @@ ${paint.bedShader}
     const disturbances=waves.ripples.map(()=>new THREE.Vector4(0,0,-100,0));
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
     const riverRain={value:0};
+    water.material.defines={...water.material.defines,RIVER_TIER:riverQuality(graphics,mobile)};
     water.material.onBeforeCompile=shader=>{
         shader.uniforms.riverRain=riverRain;
         shader.uniforms.riverSky={value:scene.fog.color};
@@ -1322,7 +1324,7 @@ ${paint.bedShader}
         shader.uniforms.disturbances={value:disturbances};
         // Evaluate ripples per vertex. Their slopes bend the surface normals even
         // when the only moving object in frame is a single bobber.
-        const riverShader=riverSwellShader+`
+        const riverShader=riverGradientShader+`
             attribute float riverBed;
             attribute vec3 riverFlow;
             varying vec3 current;
@@ -1330,14 +1332,19 @@ ${paint.bedShader}
             uniform float forestTime;
             uniform vec4 disturbances[6];
             varying vec2 riverXZ;
-            float riverWave(vec2 p){
+            vec3 riverWave(vec2 p){
                 float t=forestTime;
-                float h=riverSwell(p,t);
+                vec3 h=riverGradient(p,t);
                 for(int i=0;i<6;i++){
                     vec4 r=disturbances[i];float age=t-r.z;
                     if(age>=0. && age<3.){
-                        float front=length(p-r.xy)-2.35*age;
-                        h+=r.w*exp(-2.6*front*front-.9*age)*cos(5.8*front);
+                        vec2 delta=p-r.xy;
+                        float radius=length(delta),front=radius-2.35*age;
+                        if(abs(front)>2.)continue;
+                        float amp=r.w*exp(-2.6*front*front-.9*age);
+                        float c=cos(5.8*front);
+                        h.x+=amp*c;
+                        h.yz-=amp*(5.2*front*c+5.8*sin(5.8*front))*delta/max(radius,.001);
                     }
                 }
                 return h;
@@ -1349,17 +1356,19 @@ ${paint.bedShader}
             current=riverFlow;
             surfaceWind=length(airAt(riverXZ));
             // На сухій кромці сітки frontier хвиля має згаснути за 12 см.
-            float rawElevation=riverWave(riverXZ);
+            vec3 wave=riverWave(riverXZ);
+            float rawElevation=wave.x;
             float elevation=rawElevation*(1.-smoothstep(0.,.12,-riverBed));
             waterColumn=riverBed+elevation;
-            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-rawElevation)/.13;
-            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-rawElevation)/.13;
-            objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
+            objectNormal=normalize(vec3(-wave.y,wave.z,1.));
         `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
         shader.uniforms.sunView=sunView;
         fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
         shader.uniforms.waterNormals=waterNormals;
-        shader.fragmentShader='uniform vec3 riverSky,riverSun;uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        shader.fragmentShader='uniform vec3 riverSky,riverSun;uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader
+        .replace('#include <envmap_fragment>','') // reflectivity is zero, use the single custom sky lookup
+        .replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\n'+riverMobileShader)
+        .replace('#include <normal_fragment_maps>',`
             #include <normal_fragment_maps>
             // Мелкая рябь: три слоя карты нормалей плывут в разные стороны, поэтому нет полос.
             float gust=clamp(surfaceWind,0.,1.);
@@ -3565,7 +3574,7 @@ ${bedLight('terrainPoint.y')}
                 lastStroke=elapsed;
             }
             aboveSurface=(onFoot||swimming>0)&&body.falling&&p.y>riverLevel+.02;
-            if(elapsed-lastWake>.58){
+            if(water.material.defines.RIVER_TIER>0&&elapsed-lastWake>.58){
                 lastWake=elapsed;
                 if(crocodile?.visible)waves.disturb(crocodile.state.x,crocodile.state.z,elapsed,.055);
                 const flock=birds.birds;
@@ -3641,6 +3650,11 @@ ${bedLight('terrainPoint.y')}
             else if(body===resident&&shadow.visible&&poseShade&&!acts.acting&&!editing)poseShade(shadow,now);
         }
         waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
+        const tier=riverQuality(graphics,mobile);
+        if(!frozen&&water.material.defines.RIVER_TIER!==tier){
+            water.material.defines.RIVER_TIER=tier;
+            water.material.needsUpdate=true;
+        }
         riverRain.value=weather?.state.w.rain||0;
         breeze.value=elapsed;
         if(editing!==freeCam){

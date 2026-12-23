@@ -212,6 +212,18 @@ function riverFlowMap(T,g,x0,z0){
     g.setAttribute('riverFlow',new T.BufferAttribute(flow,3,true));
 }
 
+// Analytic derivatives of the same wave table used by swimmers and floats.
+const riverGradientShader=`
+    vec3 riverGradient(vec2 p,float t){
+        vec3 h=vec3(0.);
+        ${riverSwellWaves.map(([a,x,z,w])=>`{
+            vec2 k=vec2(${x.toFixed(2)},${z.toFixed(2)});
+            float phase=dot(p,k)-${w.toFixed(2)}*t;
+            h+=${a.toFixed(3)}*vec3(sin(phase),k*cos(phase));
+        }`).join('\n')}
+        return h;
+    }
+`;
 const riverRippleShader=`
     varying vec3 current;
     uniform float riverRain;
@@ -233,6 +245,83 @@ const riverRippleShader=`
         }
         return vec3(slope*.71+fine*.44+swell*.46,slope.x-fine.y+.36*swell.x);
     }
+`;
+
+// Preserve the exact shoreline, chunk border and one-metre edges. In each
+// submerged 4×4 block replace 32 triangles by a fan sharing its 16 rim vertices.
+function riverFarIndices(wet,n,depth){
+    const stride=n+1,far=[],blocks=new Set();
+    const cells=new Uint8Array(n*n);
+    for(let i=0;i<wet.length;i+=6)cells[wet[i]-Math.floor(wet[i]/stride)]=1;
+    for(let i=0;i<wet.length;i+=6){
+        const k=wet[i],x=k%stride,z=Math.floor(k/stride);
+        const start=k-x%4-(z%4)*stride;
+        if(blocks.has(start))continue;
+        if(k===start&&x+4<=n&&z+4<=n){
+            let full=true;
+            for(let j=0;j<=4&&full;j++)for(let a=0;a<=4;a++)
+                if(depth[k+j*stride+a]<.24||(a<4&&j<4&&!cells[(z+j)*n+x+a])){full=false;break;}
+            // Home-valley cells are omitted from wet even below water.
+            if(full){
+                const centre=k+2*stride+2;
+                for(let j=0;j<4;j++){
+                    const a=k+j*stride,b=k+4*stride+j,c=k+4+(4-j)*stride,d=k+4-j;
+                    far.push(centre,a,a+stride,centre,b,b+1,centre,c,c-stride,centre,d,d-1);
+                }
+                blocks.add(start);
+                continue;
+            }
+        }
+        for(let j=0;j<6;j++)far.push(wet[i+j]);
+    }
+    return far;
+}
+
+const riverMobileShader=`
+        // Compact mobile path. No extra pass, depth texture or scene copy.
+        #if RIVER_TIER < 2
+        {
+            vec3 eye=normalize(vViewPosition);
+            float nearWater=1.-smoothstep(8.,34.,length(vViewPosition));
+            vec2 slope;
+            vec2 uv=riverXZ*.136;
+            float phase=fract(forestTime*.125);
+            vec2 drift=current.xy*1.088;
+            vec2 a=texture2D(waterNormals,uv-phase*drift).xy;
+            vec2 b=texture2D(waterNormals,uv-fract(phase+.5)*drift+.41).xy;
+            slope=2.*mix(a,b,abs(2.*phase-1.))-1.;
+            if(RIVER_TIER==1){
+                vec2 fine=texture2D(waterNormals,mat2(.8,-.6,.6,.8)*riverXZ*.37+vec2(-.017,.048)*forestTime).xy;
+                slope+=(fine-.5)*nearWater;
+            }
+            vec3 n=normalize(vNormal+mat3(viewMatrix)*vec3(slope.x,0.,slope.y)*(.09+.24*nearWater+.13*current.z));
+            vec3 ray=inverseTransformDirection(reflect(-eye,n),viewMatrix);
+            float f=1.-clamp(dot(n,eye),0.,1.);
+            float reflectance=.07+.81*f*f*f*f;
+            vec3 tint=vColor.rgb*(.19+.96*wxDay);
+            #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE)
+                vec3 cloud=textureCube(envMap,vec3(flipEnvMap*ray.x,abs(ray.y),ray.z)).rgb;
+                cloud=mix(cloud*riverSun*(.16+.73*wxDay),riverSky,.19+.51*riverRain);
+                tint=mix(tint,cloud,reflectance);
+            #endif
+            float spark=pow(max(0.,dot(n,normalize(sunView+eye))),570.);
+            tint+=riverSun*spark*.54*(1.-riverRain);
+            float crest=abs(slope.x+.64*slope.y);
+            float edge=1.-smoothstep(.01,.068,abs(waterColumn-.08+slope.x*.073));
+            float foam=max(edge,current.z)*smoothstep(.11,.47,crest)*nearWater;
+            if(RIVER_TIER==1){
+                float pattern=1.-smoothstep(.003,.055,abs(slope.x-.51*slope.y));
+                tint+=vec3(.19,.21,.12)*pattern*nearWater*wxDay*(1.-smoothstep(.13,1.4,waterColumn));
+            }
+            float alpha=max(vColor.a,reflectance)+spark+.45*foam;
+            tint=mix(tint,vec3(.7,.82,.76)*(.2+.8*wxDay),foam*.6);
+            gl_FragColor=vec4(tint,clamp(alpha,0.,1.)*smoothstep(.0,.145,waterColumn));
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+            #include <fog_fragment>
+            return;
+        }
+        #endif
 `;
 
 // Keep shoreline triangles in their original order. Wave crests (0.044 m

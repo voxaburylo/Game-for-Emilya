@@ -61,3 +61,33 @@ test('Сітка долини та тайл фронтиру мають іден
         assert.deepEqual([f.getX(i),f.getY(i),f.getZ(i)],flow(3+p.getX(i),34-p.getY(i)));
     }
 });
+
+test('Далека вода зберігає периметр, площу, мілини та відсутні клітини',()=>{
+    const n=4,depth=new Float32Array(25).fill(2),wet=[];
+    for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+        const k=z*5+x;
+        wet.push(k,k+5,k+1,k+1,k+5,k+6);
+    }
+    const far=ctx.riverFarIndices(wet,n,depth);
+    assert.equal(far.length,wet.length/2);
+    for(let i=0;i<25;i++)if(i<5||i>=20||i%5===0||i%5===4)assert.ok(far.includes(i));
+    let area=0;
+    for(let i=0;i<far.length;i+=3){
+        const [a,b,c]=far.slice(i,i+3),x=k=>k%5,y=k=>Math.floor(k/5);
+        const d=(y(b)-y(a))*(x(c)-x(a))-(x(b)-x(a))*(y(c)-y(a));
+        assert.ok(d>0);area+=d/2;
+    }
+    assert.equal(area,n*n);
+    const hole=wet.slice(0,-6);
+    assert.deepEqual([...ctx.riverFarIndices(hole,n,depth)],hole);
+    depth[17]=.15;
+    assert.deepEqual([...ctx.riverFarIndices(wet,n,depth)],wet);
+});
+test('Вода реагує на налаштування без зміни роздільності',()=>{
+    const {riverQuality}=vm.runInNewContext(require('node:fs').readFileSync(
+        require('node:path').join(__dirname,'../walk/render-quality.js'),'utf8')+';({riverQuality})');
+    assert.equal(riverQuality({mode:"auto",enhanced:true,fastMobile:true},true),2);
+    for(const [mode,enhanced,mobile,tier] of [['eco',true,false,0],['auto',false,true,0],
+        ['auto',true,true,1],['auto',true,false,2],['high',true,true,2],['ultra',true,true,2]])
+        assert.equal(riverQuality(Object.freeze({mode,enhanced}),mobile),tier);
+});

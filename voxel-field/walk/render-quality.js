@@ -226,6 +226,15 @@ function worldOverlay(){
     return globalThis.FishingGame?.open_?'loading':null;
 }
 
+// The same mobile limits and preference as the main renderer. Select a variant
+// on startup or explicit preference change, never on a distance transition.
+function riverQuality(graphics,mobile){
+    if(graphics.mode==='eco')return 0;
+    if(graphics.mode==='ultra'||graphics.mode==='high')return 2;
+    if(!graphics.enhanced)return 0;
+    return mobile&&!graphics.fastMobile?1:2;
+}
+
 function attachRenderQuality(renderer,host,mobile){
     const select=document.getElementById('graphics-mode'),menu=document.getElementById('life-menu');
     const info=document.getElementById('graphics-size');
@@ -250,7 +259,8 @@ function attachRenderQuality(renderer,host,mobile){
     });
     menu.addEventListener('toggle',describe);
     document.addEventListener('visibilitychange',display.reset);
-    return {resize,get mode(){return display.mode;},pace(dt,paused){
+    const fastMobile=mobile&&navigator.deviceMemory>=8&&navigator.hardwareConcurrency>=8;
+    return {resize,enhanced:display.ultra,fastMobile,get mode(){return display.mode;},pace(dt,paused){
         if(paused||document.hidden){display.reset();return;}
         if(display.pace(dt))describe();
     }};
