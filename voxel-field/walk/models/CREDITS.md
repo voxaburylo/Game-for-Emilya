@@ -222,6 +222,12 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 
 `city/town-ship.glb` holds `dutch_ship_medium`, one barrel of `wooden_barrels_01`, `treasure_chest` and `wooden_lantern_01` from Poly Haven (CC0), simplified, sorted in building order and packed by `tools/town-ship.mjs`, then `tools/ktx2-compress.sh` and `tools/meshopt-compress.mjs`. [Poly Haven licence](https://polyhaven.com/license). The gangplank, stairs, wheel, benches, life rings and flag are original game geometry.
 
+# City castle, tree house, cable car and observatory builds
+
+`city/town-castle.glb`, `city/town-tree.glb`, `city/town-sky.glb` (`tools/town-models.mjs`, then `tools/ktx2-compress.sh` and `tools/meshopt-compress.mjs`) — Poly Haven, CC0 (https://polyhaven.com/license), simplified: `modular_fort_01`, `large_castle_door`, `cannon_01`, `kite_shield` (red paint recoloured to blue), `gothic_statue`, `ArmChair_01`, `treasure_chest`, `wooden_lantern_01`, `wooden_barrels_01`, `old_tyre`, `wooden_crate_02`, `wicker_basket_01`, `throw_pillows_01`, `binoculars`, `moon_rock_01`, `moon_rock_03`, `vintage_spacecraft_instrument`, `vintage_telephone_wall_clock`. The tree is the game's own `forest_oak`; the cable car, cabin, slide, dome and telescope are original game geometry.
+
+`city/sky/planets.webp` — maps of Jupiter, Saturn, Mars, Venus, Neptune and Earth and a photo of the Moon from [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) (free and without copyright, see its readme).
+
 ## Мастерская у пенька (22.12.2026, `walk/wood-shop.js`)
 Poly Haven, лицензия CC0 (https://polyhaven.com/license): models/wood-shop.glb — tree_stump_01, handsaw_wood, wooden_hammer_01, wooden_axe_03, упрощены и сжаты (`tools/woodshop.mjs`, `tools/ktx2-compress.sh`). Кора и доски — bark_brown_02 и brown_planks_09 из furniture/tex. Верстак и поленница — собственная геометрия игры.
 

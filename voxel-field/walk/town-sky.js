@@ -9,7 +9,7 @@ const TOWN_SKY={
     plan:townPlanOf([['base',10],['walls',36],['ring',6],['dome',30],['scope',14],['door',4],['inside',8],['solar',8],['lanterns',3],['flags',1]])
 };
 function townPlanOf(list){return (typeof townPlan==='function'?townPlan:require('./town-grow.js').townPlan)(list);}
-// Клетки картинки с картами: 2 столбца, 4 ряда.
+// Клетки картинки с картами: 2 столбца, 4 ряда. Луна — снимок одной стороны, поэтому не вертится.
 const SKY_CELL={jupiter:0,saturn:1,mars:2,venus:3,neptune:4,earth:5,moon:6,sun:7};
 function skyFloor(x,z,step){const S=TOWN_SKY,d=Math.hypot(x-S.x,z-S.z);return step>=S.plan.base[1]&&d<S.r+.25?S.floor:null;}
 function skyObstacles(step){
@@ -28,7 +28,7 @@ function townSkyClear(x,z,m=0){const S=TOWN_SKY;return Math.hypot(x-S.x,z-S.z)<S
 // ---------- окно телескопа ----------
 // Планета рисуется на холсте как шар: каждая точка круга берёт цвет с карты.
 const SkyView=(()=>{
-    const list=[['moon',.74,0,.012],['saturn',.42,.42,.09],['jupiter',.66,.05,.1],['mars',.56,.42,.05],['venus',.6,.1,-.02],['neptune',.5,.5,.06]],SIZE=360;
+    const list=[['moon',.74,0,0],['saturn',.42,.42,.09],['jupiter',.66,.05,.1],['mars',.56,.42,.05],['venus',.6,.1,-.02],['neptune',.5,.5,.06]],SIZE=360;
     let box=null,ctx=null,map=null,at=0,turn=0,fade=0,frame=0,last=0,seen=new Set(),stars=null,shot=null;
     const globe=new Map();
     // Для каждой точки шара — место на карте и свет; один раз на планету.

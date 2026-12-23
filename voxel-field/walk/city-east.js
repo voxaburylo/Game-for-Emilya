@@ -161,9 +161,10 @@ function extendCityEast(l,{dims,smoothLine,styles,has=()=>true}){
         road('rope','path',[[165.2,6.4],[162,5],[159.6,3],[158.4,1.5]]);
         for(const [x,z] of [[97,153.6],[105,149.8],[111.6,157.2],[120.4,156.8]])add('lamp',x,z);
         road('tree','path',[[143.6,9.6],[143.2,5.4],[142.4,2.4],[142.2,.6]]);
-        // Напротив обсерватории аллея расступается: дуб и куст стояли бы прямо на тропинке.
+        // Напротив обсерватории аллея расступается: дуб, куст и урна стояли бы прямо на тропинке.
         for(let i=plants.length-1;i>=0;i--)if(plants[i][0]!=='flowers'&&Math.hypot(plants[i][1]-245.6,plants[i][2]-65.8)<1.6)plants.splice(i,1);
-        road('sky','path',[[246.8,68.4],[246.6,66],[246,63.4]]);
+        const bin=items.findIndex(o=>o.t==='bin'&&Math.hypot(o.x-245.4,o.z-67.5)<.2);if(bin>=0)items[bin]={...items[bin],x:242.5};
+        road('sky','path',[[246.55,68.4],[246.5,66.4],[246,63.4]]);
         add('bench',101.6,153.9,Math.PI);add('bin',103.2,154);
     }
     return {...l,items,plants,east:(l.east|0)|want};
