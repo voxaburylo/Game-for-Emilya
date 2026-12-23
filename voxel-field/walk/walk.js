@@ -1208,6 +1208,7 @@ ${paint.bedShader}
     water.rotation.x=-Math.PI/2; water.position.set(vx0+(valley.width-1)/2,riverLevel,vz0+(valley.depth-1)/2); scene.add(water);
     if(typeof createFishingPiers==='function')globalThis.fishingPiers=createFishingPiers(THREE,scene,world);
     const waterVerts=water.geometry.getAttribute('position');
+    if(!frozen)riverFlowMap(THREE,water.geometry,water.position.x,water.position.z);
     const updateWaterCells=riverCoverage(water.geometry,valley);
     let shoreRevision=null;
     function updateShore(){
@@ -1311,7 +1312,11 @@ ${paint.bedShader}
     globalThis.walkCrocodile=crocodile;
     const disturbances=waves.ripples.map(()=>new THREE.Vector4(0,0,-100,0));
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
+    const riverRain={value:0};
     water.material.onBeforeCompile=shader=>{
+        shader.uniforms.riverRain=riverRain;
+        shader.uniforms.riverSky={value:scene.fog.color};
+        shader.uniforms.riverSun={value:sun.color};
         shader.uniforms.forestTime=breeze;
         shader.uniforms.wxDay=globalThis.WorldWeather?.uniforms.wxDay||{value:1};   // ночью нет солнечных бликов
         shader.uniforms.disturbances={value:disturbances};
@@ -1319,6 +1324,8 @@ ${paint.bedShader}
         // when the only moving object in frame is a single bobber.
         const riverShader=riverSwellShader+`
             attribute float riverBed;
+            attribute vec3 riverFlow;
+            varying vec3 current;
             varying float waterColumn;
             uniform float forestTime;
             uniform vec4 disturbances[6];
@@ -1339,6 +1346,7 @@ ${paint.bedShader}
         shader.vertexShader=riverShader+shader.vertexShader.replace('#include <beginnormal_vertex>',`
             #include <beginnormal_vertex>
             riverXZ=(modelMatrix*vec4(position,1.)).xz;
+            current=riverFlow;
             surfaceWind=length(airAt(riverXZ));
             // На сухій кромці сітки frontier хвиля має згаснути за 12 см.
             float rawElevation=riverWave(riverXZ);
@@ -1351,12 +1359,12 @@ ${paint.bedShader}
         shader.uniforms.sunView=sunView;
         fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
         shader.uniforms.waterNormals=waterNormals;
-        shader.fragmentShader='uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        shader.fragmentShader='uniform vec3 riverSky,riverSun;uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
             #include <normal_fragment_maps>
             // Мелкая рябь: три слоя карты нормалей плывут в разные стороны, поэтому нет полос.
             float gust=clamp(surfaceWind,0.,1.);
             vec3 ripple=riverRipples(riverXZ,forestTime);
-            float rippleScale=(.19+.26*gust)*mix(1.,.32,smoothstep(8.,40.,length(vViewPosition)));
+            float rippleScale=(.29+.19*gust+.22*current.z)*mix(1.,.23,smoothstep(8.,40.,length(vViewPosition)));
             normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*rippleScale);
         `).replace('#include <opaque_fragment>',`
             // Вода как в жизни: под прямым взглядом видно дно и толщу,
@@ -1375,7 +1383,8 @@ ${paint.bedShader}
             vec2 treeUV=(treeXZ-gardenBounds.xy)*gardenBounds.zw;
             vec2 edge=abs(treeUV-.5);
             float shelter=texture2D(gardenShade,treeUV).r*(1.-smoothstep(.38,.49,max(edge.x,edge.y)));
-            vec3 reflection=mix(skyColor*.66,vec3(.025,.089,.047),shelter);
+            vec3 skyTint=mix(skyColor*riverSun*(.11+.74*wxDay),riverSky,.16+.51*riverRain);
+            vec3 reflection=mix(skyTint,vec3(.025,.089,.047)*wxDay,shelter);
             outgoingLight=mix(outgoingLight,reflection,clamp(.055+fresnel*.85,0.,.9));
             #endif
             vec3 halfDir=(sunView+toEye)/max(length(sunView+toEye),.001);
@@ -1386,7 +1395,7 @@ ${paint.bedShader}
             exponent=2600./(1.+2600.*fwidth(sunCos));
             #endif
             float sunGlint=pow(sunCos,exponent)*(exponent/2600.);
-            outgoingLight+=vec3(1.,.93,.8)*(sunGlint*.9+pow(sunCos,130.)*.04)*wxDay;
+            outgoingLight+=riverSun*(sunGlint*.69+pow(sunCos,130.)*.072)*(.29+.71*wxDay)*(1.-.88*riverRain);
             // Signed water depth interpolates across the dry part of a shore triangle.
             // A narrow, broken line follows the swell instead of tinting a full grid cell.
             float waterDepth=max(0.,waterColumn);
@@ -1400,11 +1409,13 @@ ${paint.bedShader}
             float waveDepth=waterColumn+(.068*ripple.x+.032*ripple.z)*smoothstep(0.,.14,waterColumn);
             float lace=1.-smoothstep(.006,.036,abs(waveDepth-.073));
             float foam=lace*smoothstep(.08,.32,abs(ripple.y)+.12*gust)*closeWater;
-            outgoingLight+=vec3(.012,.106,.092)*shallow*sunlit;
+            float rapids=current.z*smoothstep(.19,.85,abs(ripple.z)+.24*ripple.x)*closeWater;
+            foam=max(foam,rapids);
+            outgoingLight+=vec3(.018,.075,.064)*shallow*sunlit;
             outgoingLight+=vec3(.34,.35,.204)*caustic*shallow*sunlit*closeWater;
             outgoingLight=mix(outgoingLight,vec3(.72,.87,.80)*(.38+.62*sunlit),foam*.49);
             float coverage=smoothstep(0.,.16,waveDepth)*smoothstep(0.,.06,waterColumn);
-            diffuseColor.a+=.09*shallow;
+            diffuseColor.a+=.035*shallow;
             diffuseColor.a=clamp((max(diffuseColor.a,fresnel*.85)+sunGlint)*coverage+
                 foam*.46*smoothstep(0.,.064,waterColumn),0.,1.);
             #include <opaque_fragment>
@@ -2251,6 +2262,7 @@ ${bedLight('terrainPoint.y')}
     ripple.rotation.x=-Math.PI/2; scene.add(float,rod,thread,ripple);ripple.renderOrder=2;thread.renderOrder=3;
     const up=new THREE.Vector3(0,1,0),hand=new THREE.Vector3(),tip=new THREE.Vector3(),along=new THREE.Vector3();
 
+    let lastWake=-1,duckIndex=0,aboveSurface=false;
     let buoySpeed=0,floatSpeed=0,lastCast=null,lastStroke=-1,lastBite=false;
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
     const homestead=createHomestead({world});globalThis.Homestead=homestead;earth.bindPlots(homestead);
@@ -3547,6 +3559,25 @@ ${bedLight('terrainPoint.y')}
             points.needsUpdate=true;thread.frustumCulled=false;
         }
         lastCast=cast;lastBite=fishing.biting;
+        if(!frozen){
+            if(aboveSurface&&(onFoot||swimming>0)&&depthHere>.18&&p.y<=riverLevel+.02){
+                waves.disturb(p.x,p.z,elapsed,.24);
+                lastStroke=elapsed;
+            }
+            aboveSurface=(onFoot||swimming>0)&&body.falling&&p.y>riverLevel+.02;
+            if(elapsed-lastWake>.58){
+                lastWake=elapsed;
+                if(crocodile?.visible)waves.disturb(crocodile.state.x,crocodile.state.z,elapsed,.055);
+                const flock=birds.birds;
+                for(let i=0;i<flock.length;i++){
+                    duckIndex=(duckIndex+1)%flock.length;
+                    const b=flock[duckIndex];
+                    if(b.state!=='swim'||b.dab>0||Math.abs(b.x-p.x)+Math.abs(b.z-p.z)>27)continue;
+                    waves.disturb(b.x-.25*Math.sin(b.yaw),b.z-.25*Math.cos(b.yaw),elapsed,.032);
+                    break;
+                }
+            }
+        }
         if(depthHere>.12 && pace>.16 && elapsed-lastStroke>.46){
             waves.disturb(p.x,p.z,elapsed,.11);lastStroke=elapsed;
         }
@@ -3610,6 +3641,7 @@ ${bedLight('terrainPoint.y')}
             else if(body===resident&&shadow.visible&&poseShade&&!acts.acting&&!editing)poseShade(shadow,now);
         }
         waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
+        riverRain.value=weather?.state.w.rain||0;
         breeze.value=elapsed;
         if(editing!==freeCam){
             freeCam=editing;

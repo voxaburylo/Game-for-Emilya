@@ -507,6 +507,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
             wg.setAttribute('riverBed',new THREE.Float32BufferAttribute(clearance,1));
             wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();
+            riverFlowMap(THREE,wg,0,0);
             c.water=new THREE.Mesh(wg,waterMat);c.water.rotation.x=-Math.PI/2;c.water.position.y=riverLevel;scene.add(c.water);
         }
     }

@@ -163,8 +163,8 @@ function surveyHeight(world, x, z) {
 }
 
 // Вода: цвет мелководья и глубины, прозрачность по глубине (0 — берег, 1 — глубоко).
-const riverShallow=0x5c9980, riverDeep=0x105268;
-const riverAlpha=depth=>.20+.74*Math.pow(depth,.64);
+const riverShallow=0x739d87, riverDeep=0x144758;
+const riverAlpha=depth=>.15+.79*Math.pow(depth,.83);
 // Пологая зыбь: четыре маленькие волны в разные стороны, а не две большие.
 // Одна и та же формула в JS (поплавок) и в шейдере (сетка воды).
 const riverSwellWaves=[[.018,.83,.56,1.5],[.012,-.52,1.42,1.8],[.008,1.37,-.71,2.3],[.006,.31,2.17,2.9]];
@@ -177,16 +177,61 @@ const riverSwellShader=`
         return `+riverSwellWaves.map(([a,kx,kz,w])=>`${a.toFixed(3)}*sin(dot(p,vec2(${kx.toFixed(2)},${kz.toFixed(2)}))-${w.toFixed(2)}*t)`).join('+')+`;
     }
 `;
-// Рябь из карты нормалей (waternormals из примеров three.js, MIT): три масштаба,
-// течение вдоль реки. Возвращает наклон (xy) и пересечение гребней (z).
+// Pack current and turbulent water into three signed bytes per grid point.
+// The bed remains the authority for depth (including subsequent earthworks).
+function riverFlowMap(T,g,x0,z0){
+    const p=g.attributes.position,flow=new Int8Array(p.count*3);
+    const centre=z=>riverAxis(z)+riverBend(z)*riverReach(0,z);
+    let row,axis,dx,speed;
+    for(let i=0;i<p.count;i++){
+        const x=x0+p.getX(i),z=z0-p.getY(i);
+        if(row!==z){
+            row=z;axis=centre(z);
+            dx=(centre(z+1)-centre(z-1))*.5;
+            speed=.36+(2.5/riverWidth(z)-.36+.32*riverShoal(z))*riverReach(0,z);
+        }
+        let u=dx*speed,v=speed,white=0;
+        if(Math.abs(x-axis)>12){
+            // Tributaries drain toward the channel along the same curve as frontier.
+            u=x<axis?.38:-.38;
+            v=u*(.27*Math.sign(x)+.336*Math.cos(x*.014));
+        }else if(Math.abs(z-365)<10){
+            white=.29*riverShoal(z);
+            for(const [rx,rz,r] of riverRocks){
+                const a=(x-rx)/r,b=(z-rz)/r;
+                const wrap=riverLobe(a,2.5)*riverLobe(b,2.8);
+                u+=.62*a*wrap;
+                v*=1-.62*wrap;
+                white+=.95*riverLobe(a,1.8)*riverLobe(b-.9,3.2);
+            }
+        }
+        flow[i*3]=Math.round(127*clamp(u,-1,1));
+        flow[i*3+1]=Math.round(127*v);
+        flow[i*3+2]=Math.round(127*Math.min(1,white));
+    }
+    g.setAttribute('riverFlow',new T.BufferAttribute(flow,3,true));
+}
+
 const riverRippleShader=`
+    varying vec3 current;
+    uniform float riverRain;
     vec3 riverRipples(vec2 p,float t){
-        vec2 flow=vec2(.02,.11)*t;
-        vec3 a=texture2D(waterNormals,p*.085+flow).rgb*2.-1.;
-        vec3 b=texture2D(waterNormals,mat2(.8,-.6,.6,.8)*p*.23-flow*1.7+vec2(.37,.11)).rgb*2.-1.;
-        vec3 c=texture2D(waterNormals,mat2(-.44,.9,-.9,-.44)*p*.031+vec2(-.008,.035)*t).rgb*2.-1.;
-        vec2 slope=a.xy*.55+b.xy*.35+c.xy*.6;
-        return vec3(slope,a.x-b.y+.4*c.x);
+        // Two overlapping advection phases prevent a permanent stretch at bends.
+        float a=fract(t*.146),b=fract(a+.5);
+        vec2 d=current.xy*6.85;
+        vec2 q=p*.152;
+        vec2 slope=mix(texture2D(waterNormals,q-d*.152*a).xy,
+            texture2D(waterNormals,q-d*.152*b+vec2(.31,.57)).xy,abs(2.*a-1.))*2.-1.;
+        vec2 fine=texture2D(waterNormals,mat2(.8,-.6,.6,.8)*p*.37+vec2(-.017,.048)*t).xy*2.-1.;
+        vec2 swell=texture2D(waterNormals,mat2(-.44,.9,-.9,-.44)*p*.042-vec2(.008,.035)*t).xy*2.-1.;
+        if(riverRain>.02){
+            vec2 grid=p*2.7,cell=floor(grid);
+            vec2 hash=fract(sin(vec2(dot(cell,vec2(127.1,311.7)),dot(cell,vec2(269.5,183.3))))*43758.54);
+            vec2 delta=fract(grid)-.5+(hash-.5)*.24;
+            float phase=fract(2.16*t+hash.x),r=length(delta)-phase*.39;
+            slope+=delta*(1.-smoothstep(.0,.064,abs(r)))*riverRain*4.2*(1.-phase);
+        }
+        return vec3(slope*.71+fine*.44+swell*.46,slope.x-fine.y+.36*swell.x);
     }
 `;
 
