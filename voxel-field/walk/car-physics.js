@@ -42,10 +42,10 @@ const RACE=globalThis.RACE_TUNE||{grip:1.16,power:97,top:20.6,pull:5.4,first:1.8
 const gearsOf=c=>carSpec(c).gears||carSpecs.hatchback.gears;
 function shiftGear(c,v,dt,ease=0){
     const G=gearsOf(c),up=(carSpec(c).up||.92)*(1-.32*ease);
-    c.gear=Math.min(G.length,Math.max(1,c.gear||1));c.shift=Math.max(0,(c.shift||0)-dt);
+    c.gear=Math.min(G.length,Math.max(1,c.gear||1));c.shift=Math.max(0,(c.shift||0)-dt);c.settled=(c.settled||0)+dt;
     if(c.shift<=0){
-        if(c.gear<G.length&&v>G[c.gear-1]*up){c.gear++;c.shift=.13;}
-        else if(c.gear>1&&v<G[c.gear-2]*up*.78)c.gear--;
+        if(c.gear<G.length&&v>G[c.gear-1]*up){c.gear++;c.shift=.13;c.settled=0;}
+        else if(c.gear>1&&c.settled>.7&&v<G[c.gear-2]*up*.78)c.gear--;
     }
     return c.shift>0?.35:1;
 }

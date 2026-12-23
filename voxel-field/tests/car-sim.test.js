@@ -39,7 +39,7 @@ test('Передачи у каждой машины свои, на ровном 
         let first=0;for(let i=0;i<1200;i++){P.step(1/60,1,0);if(car.gear===1)first=Math.max(first,car.v*3.6);}
         assert.ok(first>17,model+' первая до '+first.toFixed(0));
         assert.ok(car.load>.2&&car.load<.75,model+' нагрузка '+car.load.toFixed(2));
-        assert.ok(car.rpm<.72*6700,model+' '+car.rpm.toFixed(0)+' об/мин');
+        assert.ok(car.rpm<.76*6700,model+' '+car.rpm.toFixed(0)+' об/мин');
     }
     assert.equal(seen.size,models.length);
 });

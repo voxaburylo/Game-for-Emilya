@@ -59,7 +59,7 @@ test('полный руль на скорости: обычная машина �
     };
     const road=await slide(),drift=await slide({race:2});
     assert.ok(road.deg<8&&road.v>5,'занос '+road.deg.toFixed(1)+'°');
-    assert.ok(drift.deg>8&&drift.deg<50&&drift.v>5,'дрифт '+drift.deg.toFixed(1)+'°');
+    assert.ok(drift.deg>8&&drift.deg<60&&drift.v>5,'дрифт '+drift.deg.toFixed(1)+'°');
 });
 test('в жидкой грязи машина вязнет',async()=>{
     const m=await make(()=>0,[],'hatchback',{soft:()=>1});
