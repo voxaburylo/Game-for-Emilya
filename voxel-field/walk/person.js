@@ -694,7 +694,9 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         });
         await personBreathe();
         refineResident(scene,id);
-        await personBreathe();
+        // Новый горожанин собирается кусками: между большими шагами отдаём кадр
+        // (телефон 22.12: create одним куском 150–580 мс).
+        if(typeof setTimeout==='function')await new Promise(r=>setTimeout(r,0));
         // Ориентиры лица в позе привязки.
         const eyeL=new THREE.Vector3(),eyeR=new THREE.Vector3();let nl=0,nr=0;
         for(const e of eyes){const p=e.geometry.attributes.position;for(let i=0;i<p.count;i++){if(p.getX(i)>0){eyeL.x+=p.getX(i);eyeL.y+=p.getY(i);eyeL.z+=p.getZ(i);nl++;}else{eyeR.x+=p.getX(i);eyeR.y+=p.getY(i);eyeR.z+=p.getZ(i);nr++;}}}
