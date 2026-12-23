@@ -90,11 +90,10 @@ test('На межі d7 і на решті під’їздів немає авт�
     const {world,ctx,plan}=load({access:true});
     vm.runInContext(fs.readFileSync(WALK+'/land.js','utf8'),ctx);
     const gap=ctx.plotRoadGap;
-    assert.ok(gap(world,-55.5,-120.5));
-    assert.ok(!gap({},-55.5,-120.5));
-    assert.ok(!gap(world,-70,-130));
+    assert.ok(gap(-55.5,-120.5));
+    assert.ok(!gap(-70,-130));
     for(const lane of plan.drives)for(const {x,z} of lane.samples)
-        assert.ok(gap(world,x,z),lane.to);
+        assert.ok(gap(x,z),lane.to);
 });
 
 test('Земля в общем мире одна для старых и новых игроков',()=>{
