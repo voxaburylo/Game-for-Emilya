@@ -297,6 +297,8 @@ const cityPlan=(()=>{
             h[j*W+i]=(y-.5)*2;
         }
         // На заездах к участкам в долине не растут деревья, кусты и трава.
+        if(drives.length&&world.turf)world.turf=Array.from(world.turf,(cell,k)=>
+            near(world.x+k%W,world.z+Math.floor(k/W)).some(r=>r.road.access&&r.d<r.road.half+.5)?'0':cell).join('');
         if(drives.length&&world.plants)world.plants=world.plants.filter(([x,z,type])=>{
             const r=near(x,z).find(r=>r.road.access);
             return !r||r.d>r.road.half+(/^(forest_|wild_rock)/.test(type)?1.4:.5);
@@ -2774,7 +2776,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const s=r.samples;let run=[];
         // Under asphalt, paving and the parent dirt road (at least 35 cm in from their edge) the
         // dirt is sunk 30 cm below the ground: they cover it, and the dirt starts at their kerb.
-        const parent=P.dirt.find(q=>q.to===r.from);
+        const parent=P.dirt.find(q=>q.to===r.from)||P.drives.find(q=>q!==r&&q.to===r.from);
         const parentBox=parent&&boxOf(parent.samples,parent.half);
         dirtTuck=(x,z)=>{
             const m=-.35;
@@ -2795,12 +2797,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             run.push(p);
         });
         flush();
-        if(r.access)continue;
         // A road leaving the asphalt starts at its kerb; one leaving a dirt road gets a small
         // rounded flare there, so the corners are not cut square.
         if(s.length>1&&parent){
             const ux=s[1].x-s[0].x,uz=s[1].z-s[0].z,ul=Math.hypot(ux,uz)||1;
             groundFan(s[0],ux/ul,uz/ul,r.half*1.25,.035,dirtMat,3,trails,0,Math.PI);
+        }
+        if(r.access){   // заезд к участку кончается полукругом, без указателя
+            const e=s.at(-1),q=s.at(-2),l=Math.hypot(e.x-q.x,e.z-q.z)||1;
+            groundFan(e,(e.x-q.x)/l,(e.z-q.z)/l,r.half,.035,dirtMat,3,trails,0,Math.PI);
+            dirtTuck=null;continue;
         }
         const a=s[Math.min(4,s.length-1)],b=s[Math.min(6,s.length-1)],ang=Math.atan2(b.x-a.x,b.z-a.z);
         const nx=Math.cos(ang),nz=-Math.sin(ang);
