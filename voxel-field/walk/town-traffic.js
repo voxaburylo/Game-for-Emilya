@@ -248,8 +248,8 @@ function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacle
         for(const o of bodies)add(o.x,o.z,o.r);
         for(const o of cars)if(o!==c&&o.path&&o.mesh?.visible){
             const face=Math.cos(o.yaw-c.yaw);
-            // Встречная едет по своей полосе. Застряли друг перед другом — через 20 с разъезжаются.
-            if(face<-.5||c.wait>20)continue;
+            // Встречная едет по своей полосе. Застряли на перекрёстке нос к боку — через 20 с разъезжаются.
+            if(face<-.5||c.wait>20&&face<.7)continue;
             for(const k of [-.7,0,.7])add(o.x+Math.sin(o.yaw)*o.hd*k,o.z+Math.cos(o.yaw)*o.hd*k,.8,Math.max(0,o.v*face));
         }
         let best=null;

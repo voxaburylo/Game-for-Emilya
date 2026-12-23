@@ -82,3 +82,18 @@ test('Человек на полосе: машина останавливает�
     for(let i=0;i<5/dt;i++)t.update(dt);
     assert.ok(c.v>1);
 });
+test('Кто-то долго стоит на дороге: машины ждут в очереди и не проезжают друг сквозь друга',()=>{
+    const people=[],t=rig({x:64,z:-3},()=>people),dt=1/20;
+    for(let i=0;i<30/dt;i++)t.update(dt);
+    const main=net.lanes.filter(l=>l.pts.some(p=>p.x>70&&p.x<85&&p.z>4&&p.z<10));
+    for(const l of main)people.push(l.pts.find(p=>p.x>72&&p.x<90));
+    let closest=99,waited=0;
+    for(let i=0;i<240/dt;i++){
+        t.update(dt);
+        for(const c of t.cars)if(c.path){
+            waited=Math.max(waited,c.wait);
+            for(const o of t.cars)if(o!==c&&o.path)closest=Math.min(closest,Math.hypot(o.x-c.x,o.z-c.z));
+        }
+    }
+    assert.ok(waited>30);assert.ok(closest>1.95,closest.toFixed(2));
+});
