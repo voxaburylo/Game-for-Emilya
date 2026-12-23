@@ -96,3 +96,8 @@ test('На межі d7 і на решті під’їздів немає авт�
     for(const lane of plan.drives)for(const {x,z} of lane.samples)
         assert.ok(gap(world,x,z),lane.to);
 });
+
+test('Земля в общем мире одна для старых и новых игроков',()=>{
+    const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../walk/walk.js'),'utf8');
+    assert.doesNotMatch(src,/prepareAccess\(world\)/);
+});

@@ -884,7 +884,8 @@ async function play() {
     // Площадки под дома на участках игроков (homestead.js): плавно, но не идеально ровно.
     if(typeof shapeHomePlots==='function')shapeHomePlots(world);
     // Дороги у края долины лежат на ровном, а не на склоне (city.js).
-    if(typeof prepareAccess==='function'&&freshTerrain())prepareAccess(world);
+    // prepareAccess (homestead.js) здесь не зовём: новый игрок получил бы долину на 1–33 м ниже,
+    // чем старые соседи в том же мире, и они видели бы друг друга в воздухе или под землёй.
     if(typeof cityPlan!=='undefined')cityPlan.levelHomeRoads(world);
     // Кто живёт в районе, тому к долине добавляется его усадьба: там тоже можно строить (homestead.js).
     if(typeof expandHomeWorld==='function'){expandHomeWorld(world,savedHomeEstate());shapeEstatePads(world);}
