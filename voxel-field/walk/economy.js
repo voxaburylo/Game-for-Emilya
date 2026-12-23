@@ -105,17 +105,18 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         return out;
     }
     const baseId=id=>String(id).replace(/Cooked$/,'');
-    function factor(id){
-        let f=Math.max(economyRules.lowest,1-economyRules.dropPerSale*Math.max(0,recent(id)-economyRules.freeSales+1));
+    // ahead — сколько таких же штук уже продано в этой же продаже (earth.saleTotal).
+    function factor(id,ahead=0){
+        let f=Math.max(economyRules.lowest,1-economyRules.dropPerSale*Math.max(0,recent(id)+ahead-economyRules.freeSales+1));
         if(hotGoods().includes(baseId(id)))f*=economyRules.hotBonus;
         return f;
     }
-    function price(id,base){
-        return Math.max(1,Math.round(base*factor(id)*(globalThis.Skills?.bonus('trade')??1)));
+    function price(id,base,ahead=0){
+        return Math.max(1,Math.round(base*factor(id,ahead)*(globalThis.Skills?.bonus('trade')??1)));
     }
-    function sold(id){
+    function sold(id,count=1){
         recent(id);const m=market[id]||(market[id]={n:0,t:Date.now()});
-        if(!m.n)m.t=Date.now();m.n++;save();
+        if(!m.n)m.t=Date.now();m.n+=count;save();
     }
     function note(id){
         const hot=hotGoods().includes(baseId(id)),n=recent(id),low=n>=economyRules.freeSales;

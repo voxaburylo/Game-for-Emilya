@@ -34,10 +34,12 @@
     dlg.setAttribute('aria-labelledby','item-heading');
     dlg.innerHTML='<header><h2 id="item-heading"></h2><button type="button" aria-label="Закрыть" autofocus>×</button></header>'+
         '<div class="item-model"><img alt=""><canvas hidden width="392" height="284" tabindex="0" aria-label="Повернуть предмет пальцем или стрелками"></canvas></div>'+
+        '<div class="item-amount" hidden><input type="range" min="1" step="1" aria-label="Сколько продать"></div>'+
         '<p role="status"></p><footer><button type="button">Назад</button><button class="accept" type="button"></button></footer>';
     document.body.append(dlg);
     const canvas=dlg.querySelector('canvas'),photo=dlg.querySelector('img'),note=dlg.querySelector('p');
-    const [close,cancel,accept]=dlg.querySelectorAll('button');
+    const close=dlg.querySelector('header button'),[cancel,accept]=dlg.querySelectorAll('footer button');
+    const amount=dlg.querySelector('.item-amount'),range=amount.querySelector('input');
     let current=null,stop;
     function finish(ok=false){
         const was=current;
@@ -53,7 +55,7 @@
     function confirmItem({label,image,art,action,detail='',run,danger=false,model}){
         if(current)return;
         const request=current={run};
-        dlg.classList.toggle('danger',danger);
+        amount.hidden=true;dlg.classList.toggle('danger',danger);
         byId('item-heading').textContent=label;
         const slot=photo.parentElement;
         if(art)slot.dataset.art=art;else slot.removeAttribute('data-art');
@@ -69,4 +71,23 @@
         }).catch(()=>{if(current===request)note.textContent='Показана картинка из каталога';});
     }
     globalThis.confirmItem=confirmItem;
+
+    // Продать сразу много (22.12): то же окно с ползунком количества.
+    // На зелёной кнопке всегда вся сумма. run(штук, сумма).
+    function sellAmount({label,art,have,left=have,total,run}){
+        if(current||have<1)return;
+        let n=1,sum=0;
+        confirmItem({label,art,action:'',run:()=>run(n,sum)});
+        function set(value){
+            n=Math.max(1,Math.min(have,Math.round(value)||1));sum=total(n);
+            range.value=n;
+            byId('item-heading').textContent=label+' × '+n;
+            accept.textContent='Продать за ₵ '+sum;
+            note.textContent='Останется '+(left-n);
+        }
+        range.max=have;amount.hidden=have<2;
+        range.oninput=()=>set(+range.value);
+        set(1);
+    }
+    globalThis.sellAmount=sellAmount;
 })();
