@@ -185,9 +185,9 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now(),allow
             for(const {side,end,bulb} of c.rig?.lamps||[]){
                 const blink=s.blink&&s.blink===side&&(performance.now()/1000)%.8<.4;
                 bulb.visible=blink||s.lights||end<0&&s.brake;
-                bulb.material.color.setHex(blink?0xff9900:end>0?(c.look?.headlight??0xfff6d2):s.brake?0xff1710:0x801008);
+                bulb.material.emissive.setHex(blink?0xff9900:end>0?(c.look?.headlight??0xfff6d2):s.brake?0xff1710:0x801008);
             }
-            if(c.rig?.beam)c.rig.beam.visible=!!s.lights;
+            globalThis.VehicleFinish?.distance(c.mesh,globalThis.walkResident?.position);
             ruts(c,s);
         }
         rutClock+=dt;

@@ -2455,7 +2455,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
     const lockers=createLockers({plan:cityPlan,jobs:oddJobs,height:ground,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
-    const services=createServices(THREE,scene,{city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
+    const services=createServices(THREE,scene,{night:()=>!!weather?.night,city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
@@ -2525,7 +2525,7 @@ ${bedLight('terrainPoint.y')}
     },cancel=>{if(cancel&&!ride.riding)motionState.stop();});
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const drivingBlocked=()=>!camPanel.hidden||!!document.querySelector('dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#life-menu[open]');
-    const tractor=createTractor(THREE,scene,{boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground:terrainSurface,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
+    const tractor=createTractor(THREE,scene,{night:()=>!!weather?.night,boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground:terrainSurface,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         hitWall:(contacts,height,mass,dx,dz,speed)=>{
@@ -3141,7 +3141,7 @@ ${bedLight('terrainPoint.y')}
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
     globalThis.walkCrowd=crowd;   // для проверки
     // Машины горожан на асфальтовых улицах «Центра» (town-traffic.js): тормозят перед людьми.
-    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{scene,player:resident,collision,mobile,
+    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{night:()=>!!weather?.night,scene,player:resident,collision,mobile,
         surface:(x,z)=>city.surface(x,z),
         obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?[autos.car]:[])}):null;
     globalThis.walkTraffic=traffic;
@@ -3439,6 +3439,7 @@ ${bedLight('terrainPoint.y')}
             }
         }
         else if(tractor.driving)tractor.poseDriver(person,dt,armView);
+        else if(autos.active&&autos.poseDriver(person,dt)){}
         else if(acts.pose(dt)){}
         else if(litter.picking)poseFieldPickup(person,litter.picking,dt,ground);
         else if(mushrooms.picking)poseFieldPickup(person,mushrooms.picking,dt,ground);

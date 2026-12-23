@@ -65,8 +65,16 @@ function partBox(T,m){
     for(const o of m.children)if(o.isMesh){o.geometry.computeBoundingBox();o.updateMatrix();box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrix));}
     return box;
 }
+// Factory lenses on curved bumpers are well behind the extreme tip of the bonnet.
+const stockLenses={
+    Hybrid:[[.68,.67,1.974,1.35,.59,.65],[.7,.82,-2.12,1.1,.72,.59]],
+    hatchback:[[.68,.70,1.69,1.32,.58,.62],[.74,.89,-1.7,1.12,.66,.5]],
+    suv:[[.69,.86,-2.124,1.5,.88,.48],[.76,.88,2.024,.68,1.2,.54]],
+    niva:[[.59,.72,1.588,1,1,.45],[.64,.74,-1.843,1.16,.6,.43]]
+};
 function carRig(T,c){
     const mesh=c.mesh,spec=carSpec(c),sign=spec.flip?-1:1;
+    globalThis.VehicleFinish?.apply(mesh,c.model);
     const door=new T.Group(),wheels=[],lamps=[];
     door.position.set(sign*.84,.5,sign*(sign<0?.87:.81));
     // У новых моделей петля двери — по её рамке: передний край, ближе к наружной стороне.
@@ -84,17 +92,16 @@ function carRig(T,c){
     }
     mesh.add(door);
     for(const side of [-1,1])for(const end of [-1,1]){
-        const bulb=new T.Mesh(new T.SphereGeometry(.085,10,6),new T.MeshBasicMaterial());
+        const bulb=new T.Mesh(new T.SphereGeometry(.085,10,6),new T.MeshStandardMaterial({color:0x050505,emissive:end<0?0xff1710:0xfff6d2,roughness:.2}));
         bulb.position.set(side*(spec.lampX||.69)*sign,spec.lampY||(sign<0?.86:.65),sign*end*(c.hd-.08));
         bulb.scale.set(1.6,.7,1.5);
-        const own=spec.lamps?.[end>0?0:1];
+        const own=(spec.lamps||stockLenses[c.model])?.[end>0?0:1];
         if(own){bulb.position.set(side*own[0],own[1],own[2]);bulb.scale.set(own[3]||1,own[4]||.5,own[5]||.6);}
         mesh.add(bulb);bulb.visible=false;
         lamps.push({side,end,bulb});
     }
-    const beam=new T.SpotLight(0xffefcb,3,24,.56,.55,1);
-    beam.position.set(0,.78,sign*c.hd);beam.target.position.set(0,-.6,sign*12);
-    beam.visible=false;mesh.add(beam,beam.target);
+    // Garage colour swatch only. Switching the lenses never changes the light count.
+    const beam={color:new T.Color(0xffefcb)};
     return {wheels,door,beam,lamps};
 }
 globalThis.carPoint=carPoint;
@@ -138,6 +145,49 @@ function lotCarShadow(o){
     if(o.material.transparent||/cabin|doorcard|interior|leather|seat|stitch|speaker|screen|badge|logo|engine|floor|kovr/i.test(o.material.name))return false;
     if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
     return o.geometry.boundingSphere.radius>.24;
+}
+// Use the same cushion and floor as the workshop covers. Keep the navigation
+// point at the car centre: the skeleton alone moves to the driver's seat.
+function streetDriver(T){
+    const grip=farmDriverGrip(T),frame=new T.Group(),rim=new T.Group();
+    const wheel={r:.163,up:.88};
+    frame.add(rim);frame.userData={rim,carWheel:wheel};
+    const axis=new T.Vector3(0,-Math.sqrt(1-wheel.up**2),wheel.up);
+    const seat=new T.Vector3(),angles=new T.Euler();
+    const roof={Hybrid:1.365,niva:1.49,zhiguli:1.35,muscle:1.31,coupe:1.205,supercar:1.09};
+    let body;
+    const savedScale=new T.Vector3();
+    function reset(detach=true){
+        if(body){body.scale.copy(savedScale);body=null;}
+        if(detach)frame.removeFromParent();
+    }
+    const leather=new T.MeshStandardMaterial({color:0x171819,roughness:.62});
+    const ring=new T.Mesh(new T.TorusGeometry(wheel.r,.016,6,24),leather);
+    ring.rotation.x=Math.acos(wheel.up);rim.add(ring);
+    const pose=(person,c,dt)=>{
+        reset(false);
+        const fit=globalThis.CarStyle?.fit[c.model];
+        if(!fit||fit.shell||!person.grip)return false;
+        const [x,y,z,floor]=fit.seat,rise=c.look?.rise||0;
+        if(frame.parent!==c.mesh)c.mesh.add(frame);
+        const child=person.height<1.45;
+        const clearance=roof[c.model]-y;
+        // Recessed cushions on low sports seats. Fit only the seated visual
+        // to the available space. Restore the walking scale before simulation.
+        const base=y+rise+(child?Math.min(.065,clearance-.72):-Math.min(.12,Math.max(0,1-clearance)*.56));
+        const size=Math.min(1,(roof[c.model]+rise-base)/(person.height*(child?.64:.61)));
+        body=person.body;savedScale.copy(body.scale);body.scale.multiplyScalar(size);
+        const slide=T.MathUtils.clamp((1.76-person.height*size)*.29,-.05,.18);
+        rim.position.set(x,base+Math.min(.345,clearance*.44),z+.418);
+        rim.quaternion.setFromAxisAngle(axis,-c.steer*.85);
+        seat.set(x,base,z+slide);frame.localToWorld(seat);
+        const a=angles.setFromQuaternion(c.mesh.quaternion,'YXZ');
+        const s={x:seat.x,y:seat.y,z:seat.z,pitch:a.x,yaw:a.y,roll:a.z,seatY:base,carFloor:floor+rise,
+            size,frame};
+        poseTractorDriver(person,s,{pitch:0,roll:0,compression:0},dt,()=>grip(person,frame));
+        return true;
+    };
+    return {pose,frame,rim,wheel,reset};
 }
 function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
@@ -266,6 +316,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     function wheelIn(c){if(c.berth?.parent&&city.root.visible)c.berth.add(c.mesh);}
     function drive(c){
         if(car||blocked())return;
+        globalThis.VehicleFinish?.detail(c.mesh,0);
         release();reset();car=c;exit=null;leaving=false;chase=null;phase=0;until=0;
         c.rig??=carRig(T,c);wheelOut(c);
         garage()?.dress(c);
@@ -410,7 +461,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         const m=c.mesh;m.visible=true;wheelIn(c);
         m.position.set(at.x,ground(at.x,at.z)+.02,at.z);m.rotation.set(0,at.rot,0);
         for(const w of c.rig?.wheels||[]){w.pivot.position.y=w.hub;w.pivot.rotation.set(0,0,0);}
-        if(c.rig){c.rig.beam.visible=false;c.rig.lamps.forEach(l=>l.bulb.visible=false);c.rig.door.rotation.y=0;}
+        if(c.rig){c.rig.lamps.forEach(l=>l.bulb.visible=false);c.rig.door.rotation.y=0;}
         if(!c.rent)earth.family.cars[c.key]={...earth.family.cars[c.key],...pose(c)};
     }
     function swap(key){
@@ -436,12 +487,27 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         return true;
     }
     globalThis.carSwap=swap;
+    let nextDetail=0,driver;
+    function poseDriver(person,dt){
+        if(!car||inside||phase<1||exit||!globalThis.CarStyle?.fit[car.model]||CarStyle.fit[car.model].shell)return false;
+        driver??=streetDriver(T);
+        resident.visible=driver.pose(person,car,dt);
+        return resident.visible;
+    }
     function update(dt){
+        driver?.reset(!car||inside||phase<1||!!exit);
         time+=dt;
         if(wanted&&car&&city.cars.some(o=>o.key===wanted))swap(wanted);
         spray?.update(dt);
         offroadLot();
         if(!car)rentLot();
+        if(time>=nextDetail){
+            nextDetail=time+.25;
+            for(const c of city.cars)if(c.mesh?.visible){
+                globalThis.VehicleFinish?.apply(c.mesh,c.model);
+                globalThis.VehicleFinish?.detail(c.mesh,c===car?0:(c.x-p.x)**2+(c.z-p.z)**2);
+            }
+        }
         if(!car){
             near=null;let best=3.65;
             if(!blocked())for(const c of city.cars){
@@ -552,12 +618,11 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         resident.visible=t>.76;resident.rotation.y=c.rot+sign*Math.PI/2;
         // Стемнело — фары включаются сами (на телефоне клавиши L нет), рассвело — гаснут.
         if(!!night?.()!==dark){dark=!dark;lights=dark;}
-        r.beam.visible=lights;
         c.lightsOn=lights;c.blink=-Math.sign(turn);   // для других игроков (net-cars.js)
         for(const {side,end,bulb} of r.lamps){
             const blink=turn*-side>.35&&time%.8<.4;
             bulb.visible=blink||lights||end<0&&c.brake;
-            bulb.material.color.setHex(blink?0xff9900:end>0?(c.look?.headlight??0xfff6d2):c.brake?0xff1710:0x801008);
+            bulb.material.emissive.setHex(blink?0xff9900:end>0?(c.look?.headlight??0xfff6d2):c.brake?0xff1710:0x801008);
         }
         pad.hidden=dash.hidden=false;
         rim.style.transform='rotate('+(c.steer/(c.steerMax||.52)*95)+'deg)';
@@ -565,7 +630,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         if(speed.textContent!==label)speed.textContent=label;
         if(exit&&phase===1){
             physics?.detach();tyres?.save();
-            m.visible=true;r.beam.visible=false;r.lamps.forEach(l=>l.bulb.visible=false);
+            m.visible=true;r.lamps.forEach(l=>l.bulb.visible=false);
             c.driven=false;delete c.c;delete c.s;wheelIn(c);
             car=null;pad.hidden=dash.hidden=true;document.body.classList.remove('in-car');
             resident.visible=true;reset();p.set(exit.x,floor(exit.x,exit.z),exit.z);
@@ -651,7 +716,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
             panel.wheel.rotation.z=-car.steer*3;
         }
     }
-    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,throttle:audioThrottle,brake:car.brake,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},swap,interrupt,note,
+    return {update,poseDriver,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,throttle:audioThrottle,brake:car.brake,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},swap,interrupt,note,
         // Своя машина для сети (net.js → net-cars.js): пока сидим в ней.
         get net(){return car&&phase===1&&!exit&&typeof netCarState==='function'?netCarState(car,owned(car)):null;},
         get car(){return car;},   // машина, за рулём которой житель (автодром race-track.js)
