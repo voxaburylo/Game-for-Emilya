@@ -130,8 +130,12 @@ function createGoalTrail(THREE,scene,ground,{count=14,collision=null}={}){
     function hide(){target=way=null;arrows.count=0;pin.visible=ring.visible=false;}
     const m=new THREE.Matrix4(),q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),pos=new THREE.Vector3(),one=new THREE.Vector3(1,1,1);
     // lane — готовый путь по дорогам (way-guide.js); за рулём стрелки крупнее, реже и дальше.
+    // Внутри магазина, подъезда или квартиры стрелки по улице не рисуем; цель помним (indoors).
+    let indoors=false;
+    function setIndoors(on){indoors=!!on;if(indoors){arrows.count=0;pin.visible=ring.visible=false;}}
     function update(p,time=performance.now(),lane=null){
         if(!target){if(arrows.count)hide();return;}
+        if(indoors)return;
         const y=Number.isFinite(target.y)?target.y:ground(target.x,target.z);
         ring.visible=pin.visible=true;
         ring.position.set(target.x,y+.06,target.z);
@@ -150,5 +154,5 @@ function createGoalTrail(THREE,scene,ground,{count=14,collision=null}={}){
         arrows.count=list.length;
         arrows.instanceMatrix.needsUpdate=true;arrows.instanceColor.needsUpdate=true;
     }
-    return {show,hide,update,get target(){return target;},arrows,pin,ring};
+    return {show,hide,update,setIndoors,get target(){return target;},arrows,pin,ring};
 }

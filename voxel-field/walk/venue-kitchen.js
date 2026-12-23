@@ -346,7 +346,14 @@ const VenueKitchen=(()=>{
             if(w.path.length){
                 const p=w.path[0],dx=p.x-w.x,dz=p.z-w.z,d=Math.hypot(dx,dz);
                 const step=Math.min(d,w.speed*dt);
-                if(d>.02){w.x+=dx/d*step;w.z+=dz/d*step;w.yaw=Math.atan2(-dx,-dz);anim='walk';}
+                // Герой на пути (например, в дверях): человек ждёт, а не проходит сквозь него.
+                // Через 3 с идёт дальше, чтобы стоящий герой не запер его навсегда.
+                const nx=w.x+dx/(d||1)*step,nz=w.z+dz/(d||1)*step;
+                const hero=eye?Math.hypot(w.x-eye.x,w.z-eye.z):9,next=eye?Math.hypot(nx-eye.x,nz-eye.z):9;
+                const blocked=next<.55&&next<hero&&(w.blockedFor=(w.blockedFor||0)+dt)<3;
+                if(!blocked&&next>=.55)w.blockedFor=0;
+                if(blocked){w.yaw=Math.atan2(-dx,-dz);}
+                else if(d>.02){w.x=nx;w.z=nz;w.yaw=Math.atan2(-dx,-dz);anim='walk';}
                 if(d<=.03){w.x=p.x;w.z=p.z;w.path.shift();if(!w.path.length){const t=w.then;w.then=null;t?.();}}
             }
             body.position.set(w.x,0,w.z);

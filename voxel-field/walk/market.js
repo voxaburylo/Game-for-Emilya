@@ -34,14 +34,14 @@ const MarketDays=(()=>{
     const treats=[
         {id:'taste',name:'Проба',price:0,gain:6,img:pics+'heart.webp'},
         {id:'apple',name:'Яблоко',price:5,gain:8,img:'models/harvest-apple.png'},
-        {id:'pear',name:'Груша',price:6,gain:9,img:'models/harvest-pear.png'},
+        {id:'pear',name:'Груша',price:6,gain:9,img:pics+'pear.webp'},
         {id:'banana',name:'Банан',price:6,gain:9,img:pics+'banana.webp'},
         {id:'croissant',name:'Круассан',price:6,gain:12,img:food+'croissant.webp'},
         {id:'bun',name:'Булочка',price:4,gain:8,img:food+'bun.webp'},
         {id:'pirozhok',name:'Пирожок с яблоком',price:7,gain:15,img:food+'pirozhok.webp'},
         {id:'pie',name:'Пирог с малиной',price:10,gain:22,img:food+'berry_cake.webp'},
         {id:'honey',name:'Мёд',price:6,gain:11,img:pics+'honey.webp'},
-        {id:'tea',name:'Горячий чай',price:5,gain:9,img:'icons/furniture/tea_set_01.webp'},
+        {id:'tea',name:'Горячий чай',price:5,gain:9,img:'icons/park/tea.webp'},
         {id:'cheese',name:'Сыр',price:8,gain:16,img:pics+'cheese.webp'}
     ];
     const kinds={
@@ -50,7 +50,7 @@ const MarketDays=(()=>{
         bakery:{name:'Выпечка',pic:food+'croissant.webp',treats:['croissant','bun','pirozhok','pie'],cloth:'#b04a3c',look:0},
         honey:{name:'Мёд',pic:pics+'honey.webp',treats:['honey','tea'],cloth:'#c9932e',look:2},
         cheese:{name:'Сыр',pic:pics+'cheese.webp',treats:['cheese'],cloth:'#3d6a8c',look:4},
-        tea:{name:'Горячий чай',pic:'icons/furniture/tea_set_01.webp',treats:['tea','bun'],crafts:['tea_set_01'],cloth:'#7c3b52',look:6},
+        tea:{name:'Горячий чай',pic:'icons/park/tea.webp',treats:['tea','bun'],crafts:['tea_set_01'],cloth:'#7c3b52',look:6},
         pottery:{name:'Посуда',pic:'icons/furniture/ceramic_vase_02.webp',crafts:['ceramic_vase_02','ceramic_vase_04','jug_01'],cloth:'#8a5a3c',look:3},
         brass:{name:'Старина',pic:'icons/furniture/brass_vase_02.webp',crafts:['brass_vase_02','wooden_lantern_01'],cloth:'#5b4a78',look:7},
         plants:{name:'Растения',pic:'icons/furniture/potted_plant_04.webp',crafts:['potted_plant_04'],cloth:'#5c8a3a',look:1}
@@ -149,7 +149,10 @@ const CityMarket=(()=>{
     const tasted=(day=D.dayNumber())=>get().taste===day;
     function eat(id,hero){
         const i=D.treats.findIndex(t=>t.id===id);
-        return i>0&&!!earth()?.orderMeal('market',i,hero,D.treats[i].price);
+        const e=earth();if(!(i>0)||!e)return false;
+        if(e.orderMeal('market',i,hero,D.treats[i].price))return true;
+        // Сытый герой тоже может полакомиться: тогда просто платим, как у тележки в парке.
+        return e.satiety(hero)>=100&&!!e.pay(D.treats[i].price);
     }
     // Бесплатная проба раз в день: сытому герою тоже дают, просто для радости.
     function taste(hero,day=D.dayNumber()){
@@ -215,7 +218,7 @@ const MarketMap=(()=>{
 globalThis.MarketMap=MarketMap;
 
 // ---------- 3D ----------
-function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketDays.plan()}){
+function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,sight,plan=MarketDays.plan()}){
     const D=MarketDays,M=MarketMap,group=new THREE.Group();
     group.name='city-market';group.position.set(lot.x,ground(lot.x,lot.z),lot.z);group.rotation.y=lot.r||0;root.add(group);group.updateMatrixWorld(true);
     let disposed=false;
@@ -235,6 +238,9 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
         // Ковёр и кайма лежат почти вровень с плиткой: сдвиг глубины, чтобы издалека она их не закрывала.
         rug:lambert({map:tex('market/canvas.jpg'),color:0x8c2f35,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-12}),
         edge:lambert({map:tex('market/canvas.jpg'),polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-20})};
+    // Зимой плитка поднимается над снегом: ковёр, кайма и пятно света поднимаются вместе с ней.
+    const overSnow=m=>globalThis.WorldWeather?.liftOverSnow?.(m)||m;
+    mats.carpet=overSnow(mats.rug.clone());overSnow(mats.edge);
     const e=new THREE.Euler(),q=new THREE.Quaternion(),v=new THREE.Vector3(),k1=new THREE.Vector3(1,1,1);
     const matrix=(x,y,z,ry=0,rx=0,rz=0,s=1)=>new THREE.Matrix4().compose(v.set(x,y,z),q.setFromEuler(e.set(rx,ry,rz,'YXZ')),k1.set(s,s,s));
     // Склейка простых форм в одну сетку. Текстура лежит по метрам, а не растянута на доску.
@@ -483,8 +489,8 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
         const c=gather();c.box(1.1,.012,.9,G.x,.832,G.z);
         for(const z of [-.45,.45])c.box(1.1,.34,.012,G.x,.665,G.z+z);
         const rug=new THREE.BoxGeometry(4.4,.02,3.4);const uv=rug.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*4.4,uv.getY(i)*3.4);
-        c.add(rug,matrix(G.x,.055,G.z));
         c.mesh(mats.rug,false);
+        gather().add(rug,matrix(G.x,.055,G.z)).mesh(mats.carpet,false).name='market-rug';
         // Светлая кайма ковра.
         const edge=gather();
         for(const z of [-1.5,1.5])edge.box(4.1,.004,.1,G.x,.068,G.z+z);for(const x of [-2,2])edge.box(.1,.004,3.1,G.x+x,.068,G.z);
@@ -507,10 +513,10 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
     const bulbs=[];
     let bulbGlow=null,pool=null,bulbMat=null;
     {
-        const p=gather();for(const [x,z] of M.poles)p.box(.11,3.9,.11,x,1.95,z);
-        // Ворота: поперечина над входом.
-        p.box(6.4,.12,.12,0,3.86,8.4);
-        p.mesh(mats.dark);
+        // Столбы и ворота (поперечина над входом) не закрывают героя от камеры.
+        const see=(a,b)=>{const m=mats.dark.clone();return typeof sightFade==='function'?sightFade(m,a,b,sight):m;};
+        instances(gather().box(.11,3.9,.11,0,0,0).geometry(),see([0,-1.95,0],[0,1.95,0]),M.poles.map(([x,z])=>matrix(x,1.95,z))).name='market-poles';
+        instances(gather().box(6.4,.12,.12,0,0,0).geometry(),see([-3.2,0,0],[3.2,0,0]),[matrix(0,3.86,8.4)]).name='market-gate';
         const H=3.8,A=M.poles,lines=[[0,1],[1,2],[2,3],[4,5],[6,7],[0,4],[3,7],[1,5],[2,6],[1,6],[2,5]],wire=[],flags=[];
         lines.forEach(([a,b],n)=>{
             const [x0,z0]=A[a],[x1,z1]=A[b],L=Math.hypot(x1-x0,z1-z0),count=Math.round(L/(mobile?1.1:.75)),sag=.055*L;
@@ -546,8 +552,8 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
         const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.Float32BufferAttribute(bulbs.flatMap(b=>[b[0],b[1]-.05,b[2]]),3));
         bulbGlow=new THREE.Points(bg,new THREE.PointsMaterial({map:halo,size:.55,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0}));
         bulbGlow.raycast=()=>{};bulbGlow.visible=false;group.add(bulbGlow);
-        pool=new THREE.Mesh(new THREE.PlaneGeometry(lot.w+4,lot.d+4).rotateX(-Math.PI/2),new THREE.MeshBasicMaterial({map:halo,transparent:true,depthWrite:false,
-            blending:THREE.AdditiveBlending,opacity:0,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-8}));
+        pool=new THREE.Mesh(new THREE.PlaneGeometry(lot.w+4,lot.d+4).rotateX(-Math.PI/2),overSnow(new THREE.MeshBasicMaterial({map:halo,transparent:true,depthWrite:false,
+            blending:THREE.AdditiveBlending,opacity:0,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-24})));
         pool.position.y=.09;pool.raycast=()=>{};pool.visible=false;group.add(pool);
     }
     // Вечером прилавки освещены гирляндами: их цвет становится теплее и ярче, рисунок и полоски остаются.
@@ -674,14 +680,13 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
     function openStall(s){
         const k=kitchen();if(!k?.showCard)return;
         const p=people.find(q=>q.stall===s),kind=D.kinds[s.kind],hero=who(),have=coins(),tiles=[];
-        const full=!!hero&&globalThis.walkEarth?.satiety?.(hero)>=100;
         if(s.taste&&!CityMarket.tasted(plan.day)){
             const t=D.treats.find(t=>t.id===s.tasteOf);
             tiles.push({img:pics.gift,label:'Проба: '+t.name,fn:()=>{if(CityMarket.taste(hero,plan.day)){k.closeCard();k.eatHere();done(p);say('Угощайся!','Завтра угостят снова.');}}});
         }
         for(const id of s.treats){
             const t=D.treats.find(t=>t.id===id);
-            tiles.push({img:t.img,label:t.name,price:t.price,coins:have,locked:full,fn:()=>{if(CityMarket.eat(id,hero)){k.closeCard();k.eatHere();done(p);}else openStall(s);}});
+            tiles.push({img:t.img,label:t.name,price:t.price,coins:have,fn:()=>{if(CityMarket.eat(id,hero)){k.closeCard();k.eatHere();done(p);}else openStall(s);}});
         }
         for(const id of s.crops)tiles.push({img:'models/harvest-'+id+'.png',label:gardenCrops[id].name,price:CityMarket.cropCost(id),coins:have,
             fn:()=>{if(CityMarket.buyCrop(id)){done(p);say('Куплено: '+gardenCrops[id].name);}openStall(s);}});
@@ -704,28 +709,72 @@ function createCityMarket(THREE,{root,lot,ground,mobile,gltf,shared,plan=MarketD
         }}];
         if(!mine){
             const have=globalThis.walkEarth?.quantity?.(need.id)||0;
-            tiles.push({img:need.id==='egg'?pics.egg:'models/harvest-'+need.id+'.png',label:'Обмен',locked:have<need.n,swap:need.n,have,
-                fn:()=>{if(CityMarket.swap(r)){cheer(r.id,p);openGuest();}}});
+            tiles.push({img:need.id==='egg'?pics.egg:'models/harvest-'+need.id+'.png',label:'Обмен',swap:need.n,have,
+                fn:()=>{if(CityMarket.swap(r)){cheer(r.id,p);openGuest();}else shake();}});
         }
         tiles.push({img:itemPic(plan.tomorrow.id),label:'Завтра',moon:true,fn:()=>{}});
         tiles.push({img:pics.star,label:'Коллекция',count:D.rares.filter(x=>CityMarket.owned(x.id)).length+'/'+D.rares.length,fn:openShelf});
         k.showCard(pics.star,'Редкая вещь',tiles,null);decorate(tiles);opened={x:G.x,z:G.z};
     }
     pics.egg='icons/pics/egg.webp';
+    // Полка находок: чего ещё нет — бледный силуэт, внизу — подарок за все двенадцать.
     function openShelf(){
-        kitchen().showCard(pics.star,'Коллекция',D.rares.map(r=>({img:itemPic(r.id),label:r.name,owned:CityMarket.owned(r.id),locked:!CityMarket.owned(r.id),fn:()=>{}})),openGuest);
+        const have=D.rares.filter(r=>CityMarket.owned(r.id)).length,all=D.rares.length;
+        const card=kitchen().showCard(pics.star,'Коллекция',D.rares.map(r=>({img:itemPic(r.id),label:r.name,size:'s',owned:CityMarket.owned(r.id),fn:()=>{}})),openGuest);
+        card?.classList?.add('market-shelf');
         opened={x:G.x,z:G.z};
+        const tiles=card?.querySelectorAll?.('.kc-row .ui-tile')||[];
+        D.rares.forEach((r,i)=>{if(!CityMarket.owned(r.id))tiles[i]?.classList.add('market-miss');});
+        const goal=document.createElement('div');goal.className='market-goal'+(have===all?' done':'');
+        goal.setAttribute('role','img');goal.setAttribute('aria-label','Подарок за всю коллекцию');
+        goal.innerHTML=`<img alt="" src="${pics.star}"><span><i style="width:${Math.round(have/all*100)}%"></i></span><b><img alt="" src="${itemPic(D.page.gift)}"><img alt="" src="${pics.gift}"></b>`;
+        card?.append?.(goal);
     }
-    // Пометки на плитках гостя: «сколько штук», луна «завтра», счёт коллекции.
+    function css(){
+        if(document.getElementById('market-css'))return;
+        const s=document.createElement('style');s.id='market-css';s.textContent=`
+#kitchen-card.market-shelf .ui-tile{width:78px}#kitchen-card.market-shelf .kc-row{max-width:350px;margin:0 auto}
+#kitchen-card .market-miss{background:#f4efe2;box-shadow:none}#kitchen-card .market-miss img{filter:grayscale(1);opacity:.4}
+#kitchen-card .market-miss .ui-tile-name{color:#6d736e}
+#kitchen-card .market-need{display:flex;flex-wrap:wrap;justify-content:center;gap:2px;margin-top:auto;max-width:84px}
+#kitchen-card .market-need img{width:19px;height:19px;object-fit:contain}
+#kitchen-card .market-need .no{filter:grayscale(1);opacity:.35}
+#kitchen-card .market-swap .ui-tile-name{display:none}
+#kitchen-card .market-swap .ui-tile-pic{background:#e2f1df}
+#kitchen-card .market-swap .market-arrow{position:absolute;top:3px;right:3px;width:26px;height:26px;padding:3px;box-sizing:border-box;border-radius:50%;background:#fff}
+#kitchen-card .market-goal{display:flex;align-items:center;gap:10px;margin-top:10px;padding:6px 10px;border-radius:16px;background:#fff6d8}
+#kitchen-card .market-goal>img{width:36px;height:36px}
+#kitchen-card .market-goal span{flex:1;height:14px;border-radius:7px;background:#e6dcc3;overflow:hidden}
+#kitchen-card .market-goal i{display:block;height:100%;border-radius:7px;background:#2f7a52}
+#kitchen-card .market-goal b{position:relative;width:64px;height:64px;border:3px solid #f2b417;border-radius:16px;background:#fff;box-sizing:border-box}
+#kitchen-card .market-goal b img:first-child{width:100%;height:100%;object-fit:contain}
+#kitchen-card .market-goal b img+img{position:absolute;right:-10px;top:-12px;width:28px;height:28px}
+#kitchen-card .market-goal.done b{border-color:#2f7a52;background:#e1f0e3}`;
+        document.head.append(s);
+    }
+    css();
+    // Пометки на плитках гостя: сколько чего принести, луна «завтра», счёт коллекции.
     function decorate(tiles){
         const row=document.querySelectorAll('#kitchen-card .kc-row .ui-tile');
         tiles.forEach((t,i)=>{
-            const text=t.swap?Math.min(t.have,t.swap)+'/'+t.swap:t.count||(t.moon?'🌙':'');
-            if(!text||!row[i])return;
-            const b=document.createElement('span');b.className='kc-earn market-mark';b.innerHTML=t.swap?swapArrow:'';b.append(text);
-            const svg=b.querySelector('svg');if(svg){svg.style.width='18px';svg.style.height='18px';svg.style.verticalAlign='middle';}
+            if(!row[i])return;
+            if(t.swap){
+                // Ряд картинок вместо «0/5»: цветные уже есть в рюкзаке, бледные ещё нужно принести.
+                const need=document.createElement('span');need.className='market-need';
+                need.innerHTML=Array.from({length:t.swap},(_,n)=>`<img alt="" src="${t.img}"${n<t.have?'':' class="no"'}>`).join('');
+                const arrow=document.createElement('span');arrow.className='market-arrow';arrow.innerHTML=swapArrow;
+                row[i].classList.add('market-swap');row[i].append(need,arrow);
+                row[i].setAttribute('aria-label',t.label+' '+Math.min(t.have,t.swap)+'/'+t.swap);
+                return;
+            }
+            const text=t.count||(t.moon?'🌙':'');if(!text)return;
+            const b=document.createElement('span');b.className='kc-earn market-mark';b.append(text);
             row[i].append(b);if(t.moon)row[i].style.filter='saturate(.5) brightness(.9)';
         });
+    }
+    // Не хватает для обмена: ряд картинок качается, показывая, чего не хватает.
+    function shake(){
+        document.querySelector('#kitchen-card .market-need')?.animate?.([{transform:'none'},{transform:'translateX(-6px) scale(1.15)'},{transform:'translateX(6px) scale(1.15)'},{transform:'none'}],{duration:360});
     }
 
     // ---------- значки над прилавком и гостем ----------

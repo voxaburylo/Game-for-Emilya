@@ -431,14 +431,14 @@ const CultureHouse=(()=>{
             const kids=people.filter(w=>w.role==='player'&&w.actor).map(w=>({x:w.x,z:w.z,moving:(time+w.seed)%6<1.4}));
             live.room?.balls.update(dt,[hero,...kids]);
             // Мелодия дня: один раз, как вошёл, потом изредка.
-            if(inHall&&!CultureGames.open&&(tune-=dt)<=0){tune=38;p.show.tune.forEach((f,i)=>GameAudio?.burst(f,f*.997,.42,.028,{type:'triangle',delay:i*.3,attack:.012}));}
+            if(inHall&&!CultureGames.open&&globalThis.GameAudio?.music!==false&&(tune-=dt)<=0){tune=38;p.show.tune.forEach((f,i)=>GameAudio?.burst(f,f*.997,.42,.028,{type:'triangle',delay:i*.3,attack:.012}));}
             const busy=CultureGames.open||!inHall||!!waiting||globalThis.objectActs?.acting;
             const done=CultureGames.load().done;
             for(const q of pins){
-                const near=!busy&&Math.hypot(q.x-u,q.z-v)<(q.id==='board'?4.5:7.5);q.el.hidden=!near;
+                const near=!busy&&Math.hypot(q.x-u,q.z-v)<(q.id==='board'?4.5:13);q.el.hidden=!near;   // от двери видны все занятия
                 if(!near||!globalThis.WorldPins)continue;
                 const at=inside.localToWorld(head.set(q.x,q.y,q.z));
-                WorldPins.set(q.el,{img:q.id==='board'?p.show.icon:q.id==='stage'?p.show.icon:CultureGames.icons[q.id],label:CultureGames.names[q.id]||'Афиша',badge:done[q.id]?'✓':'',soft:true,at:{x:at.x,y:at.y,z:at.z}});
+                WorldPins.set(q.el,{img:q.id==='board'?p.show.icon:q.id==='stage'?p.show.icon:CultureGames.icons[q.id],label:CultureGames.names[q.id]||'Афиша',badge:done[q.id]?'✓':'',soft:true,room:true,at:{x:at.x,y:at.y,z:at.z}});
             }
         }
         function pick(caster,limit=Infinity){

@@ -15,3 +15,6 @@
 }
 #pine-menu button:focus-visible,#pine-menu button:active{border-color:#0c846c;background:#ffebb8;color:#164838}
 #pine-menu img{width:100%;aspect-ratio:1;object-fit:contain;pointer-events:none}
+#pine-menu div button{position:relative}
+#pine-menu img.over{position:absolute;left:16%;top:4%;width:68%;height:52%;aspect-ratio:auto;filter:drop-shadow(0 2px 3px #0007)}
+#pine-menu img.go{position:absolute;right:-3px;bottom:-3px;width:40%;filter:drop-shadow(0 1px 2px #0005)}

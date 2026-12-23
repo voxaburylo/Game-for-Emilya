@@ -115,11 +115,28 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
     const makeBlobMaterial=()=>new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,
         polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
     const blobs=new THREE.Group();blobs.name='furniture-contact';scene.add(blobs);
-    const pool=[],box=new THREE.Box3(),size=new THREE.Vector3();
+    // Все пятна — одна пачка (InstancedMesh), одна команда рисования вместо одной на вещь
+    // (22.12.2026: дома 14–37 команд за кадр). Пятна чёрные: при наложении друг на друга
+    // результат не зависит от порядка, поэтому картинка та же, что у отдельных пятен.
+    const box=new THREE.Box3(),size=new THREE.Vector3(),at=new THREE.Matrix4();
+    // Программу пачки собираем заранее (gpu-warm.js), чтобы не собирать её посреди кадра.
+    let pack=null,shown=-1,ready=false,preparing=false;
+    function packFor(n){
+        if(pack&&pack.instanceMatrix.count>=n)return pack;
+        const old=pack;
+        blobMaterial??=makeBlobMaterial();
+        pack=new THREE.InstancedMesh(blobGeometry,blobMaterial,Math.max(16,n*2));
+        pack.name='furniture-contact';pack.raycast=()=>{};pack.renderOrder=1;pack.matrixAutoUpdate=false;pack.count=0;
+        if(old){pack.instanceMatrix.array.set(old.instanceMatrix.array.subarray(0,old.instanceMatrix.count*16));blobs.remove(old);old.dispose();}
+        blobs.add(pack);shown=-1;
+        if(typeof globalThis.prepareForScreen!=='function')ready=true;
+        if(!ready&&!preparing){preparing=true;Promise.resolve(globalThis.prepareForScreen(pack)).catch(()=>{}).then(()=>{ready=true;shown=-1;});}
+        return pack;
+    }
     let furniture=null;const castShadows=!!sun?.castShadow;
     function updateBlobs(){
         furniture??=scene.getObjectByName('furniture');
-        let used=0;
+        let used=0,changed=false;
         for(const obj of furniture?.children||[]){
             if(!obj.visible)continue;
             if(castShadows&&!obj.userData.shadowsSet){
@@ -130,14 +147,15 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
             box.getSize(size);
             const thin=Math.min(size.x,size.z);
             if(thin<.22||size.y<.05||(size.y>1.5&&thin<.4))continue;   // doors and windows sit in walls
-            let blob=pool[used];
-            if(!blob){blobMaterial??=makeBlobMaterial();blob=new THREE.Mesh(blobGeometry,blobMaterial);blob.raycast=()=>{};blob.renderOrder=1;pool.push(blob);blobs.add(blob);}
-            blob.visible=true;
-            blob.position.set((box.min.x+box.max.x)/2,box.min.y+.004,(box.min.z+box.max.z)/2);
-            blob.scale.set(size.x*1.3+.1,1,size.z*1.3+.1);
+            const p=packFor(used+1),a=p.instanceMatrix.array,j=used*16;
+            at.makeScale(size.x*1.3+.1,1,size.z*1.3+.1).setPosition((box.min.x+box.max.x)/2,box.min.y+.004,(box.min.z+box.max.z)/2);
+            for(let k=0;k<16;k++){const e=Math.fround(at.elements[k]);if(a[j+k]!==e){a[j+k]=e;changed=true;}}
             used++;
         }
-        for(let i=used;i<pool.length;i++)pool[i].visible=false;
+        if(!pack)return;
+        if(used!==shown)changed=true;
+        pack.count=used;pack.visible=ready&&used>0;shown=used;
+        if(changed){pack.instanceMatrix.needsUpdate=true;if(used)pack.computeBoundingSphere();}
     }
 
     let scan=0,blobTime=0;

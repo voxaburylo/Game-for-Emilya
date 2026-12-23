@@ -145,6 +145,12 @@ const CultureGames=(()=>{
 #culture .cu-moves button{aspect-ratio:1;border:0;border-radius:20px;background:var(--c);padding:10px;min-width:0;min-height:0;box-sizing:border-box;transition:transform .12s,filter .12s;max-height:120px;width:100%}
 #culture .cu-moves img{width:100%;height:100%;object-fit:contain;pointer-events:none}
 #culture .cu-moves button.on{transform:scale(1.1);filter:brightness(1.25);box-shadow:0 0 0 5px #ffc445}
+#culture .cu-moves:not(.mine) button:not(.on){filter:saturate(.35) opacity(.6)}
+#culture .cu-turn{width:58px;height:58px;margin:0 auto 8px;border-radius:50%;background:#e9e5d8;display:grid;place-items:center}
+#culture .cu-turn img{width:42px;height:42px;object-fit:contain;pointer-events:none}
+#culture .cu-turn.mine{background:#ffc445;box-shadow:0 0 0 5px #ffc44566;animation:cu-turn .8s ease-in-out infinite alternate}
+#culture .cu-turn.no{animation:cu-no .35s}
+@keyframes cu-turn{to{transform:scale(1.14)}}@keyframes cu-no{25%{transform:translateX(-9px)}75%{transform:translateX(9px)}}
 #culture .cu-dots i{width:15px;height:15px;border-radius:50%;background:#d9d3c2}#culture .cu-dots i.on{background:#2f7a52}
 #culture canvas.cu-art{display:block;width:min(100%,58dvh);aspect-ratio:1;margin:0 auto;border-radius:16px;border:2px solid #dcd5c3;box-sizing:border-box;touch-action:none}
 #culture .cu-paints{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:10px auto 0;max-width:420px}
@@ -241,22 +247,30 @@ const CultureGames=(()=>{
     function stage({lead,hero,cheer,closed,random=Math.random}={}){
         visit();const {mid,body}=frame('stage',{low:true,closed}),row=el('div','cu-moves'),GOAL=5,timers=new Set();
         mid.classList.add('cu-dots');for(let i=0;i<GOAL;i++)mid.append(el('i'));
+        // Чья очередь: ухо — смотри и слушай артиста, ладонь — теперь повторяй ты.
+        const turn=el('div','cu-turn');turn.setAttribute('role','status');
+        function whose(mine){
+            row.classList.toggle('mine',mine);turn.classList.toggle('mine',mine);
+            turn.innerHTML=`<img alt="" src="icons/pics/${mine?'hands':'ear'}.webp">`;turn.setAttribute('aria-label',say(mine?'Теперь ты':'Смотри и слушай'));
+            if(mine)sound(880,.22,.05);
+        }
         const later=(f,ms)=>{const t=setTimeout(()=>{timers.delete(t);f();},ms);timers.add(t);};
         cleanup=()=>timers.forEach(clearTimeout);
         let chain=[],step=0,listen=false;
         const buttons=moves.map(([id,pic,c],i)=>{
             const b=el('button','',`<img alt="" src="${toy(pic)}">`);b.style.setProperty('--c',c);b.dataset.move=id;b.onclick=()=>press(i);row.append(b);return b;
         });
-        body.append(row);
+        body.append(turn,row);
         function light(i){buttons[i].classList.add('on');sound(moves[i][3]);later(()=>buttons[i].classList.remove('on'),420);}
-        function show(){listen=false;step=0;chain.forEach((m,i)=>later(()=>{light(m);lead?.(moves[m][0]);},700+i*900));later(()=>{listen=true;},700+chain.length*900);}
+        function show(){listen=false;whose(false);step=0;chain.forEach((m,i)=>later(()=>{light(m);lead?.(moves[m][0]);},700+i*900));later(()=>{listen=true;whose(true);},700+chain.length*900);}
         function grow(){let n;do n=Math.floor(random()*moves.length);while(chain.length&&n===chain[chain.length-1]);chain.push(n);show();}
         function press(i){
-            if(!listen)return;
+            // Рано: ухо качнётся — сначала досмотри показ.
+            if(!listen){turn.classList.remove('no');void turn.offsetWidth;turn.classList.add('no');return;}
             light(i);hero?.(moves[i][0]);
             if(chain[step]!==i){sound(170,.35,.06);cheer?.(false);show();return;}   // ошибка: показать ещё раз
             if(++step<chain.length)return;
-            listen=false;mid.children[chain.length-1].classList.add('on');cheer?.(true);
+            listen=false;row.classList.remove('mine');turn.classList.remove('mine');mid.children[chain.length-1].classList.add('on');cheer?.(true);
             if(chain.length>=GOAL)later(()=>won(body,'stage'),900);else later(grow,1100);
         }
         grow();

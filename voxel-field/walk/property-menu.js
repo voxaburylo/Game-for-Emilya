@@ -666,7 +666,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         lastNearCheck=0;
         sites.tick?.();
         const room=sites.homes?.active;
-        exitFlat.hidden=!room||room.hall||blocked();
+        exitFlat.hidden=!room||room.hall||!!life?.room||blocked();   // в квартире многоэтажки выход — значок двери (apartment-life.js)
         const key=blocked()?null:room?(room.hall?null:room.key):(sites.vetNear?.()?'vet':keys.find(k=>!catalog[k].block&&sites.near(k)));
         if(key===near)return;
         near=key;local.hidden=!near;
@@ -690,5 +690,5 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         if(globalThis.BizLadder?.register)globalThis.BizLadder.register(step,api);
         else (globalThis.__bizLadderQueue||=[]).push([step,api]);
     }
-    return {open,update};
+    return {open,update,outside:p=>life?.outside?.(p)||null};
 }
