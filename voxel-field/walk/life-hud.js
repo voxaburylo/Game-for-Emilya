@@ -293,8 +293,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
     const stockItems={...foodStock,...handTools,log:{name:'Бревно',sale:logSale}};
     const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(wildGoods)].map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
-        egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal',bream:'catch-bream',carp:'catch-carp',pike:'catch-pike',zander:'catch-zander',roach:'catch-roach',crucian:'catch-crucian',roachCooked:'kitchen-meal',crucianCooked:'kitchen-meal',breamCooked:'kitchen-meal',carpCooked:'kitchen-meal',pikeCooked:'kitchen-meal',zanderCooked:'kitchen-meal'};
-    for(const id of Object.keys(family.cooked||{}))art[id]??=foodStock[id]?.art||'kitchen-meal';
+        egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',bream:'catch-bream',carp:'catch-carp',pike:'catch-pike',zander:'catch-zander',roach:'catch-roach',crucian:'catch-crucian'};
+    // Готовые блюда — те же картинки, что в книге рецептов (icons/dishes, tools/icon-studio/dishes.py).
+    for(const id of Object.keys(family.cooked||{}))art[id]='dish-'+id;
     // Та же картинка товара для окна «Рынок» в кошельке (economy.js).
     const sellPrice=id=>earth.sellPrice?earth.sellPrice(id):salePrice(id);
     globalThis.goodArt=id=>art[id]||foodStock[id]?.art||'kitchen-meal';
@@ -454,13 +455,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function use(id,action,count=1,paid=0){
         const before=earth.satiety(hero),ok=action==='sell'?earth.sellMany(id,count,hero,paid):earth.useFood(id,action,hero);
         if(!ok)globalThis.GameAudio?.cue?.('error');
-        else if(action==='cook')globalThis.GameAudio?.cue?.('item');
         if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
         const result=action==='sell'?'Продано'+(count>1?' × '+count:'')+' · +₵ '+paid:
-            action==='cook'?'Блюдо готово.':
             'Сытость +'+(earth.satiety(hero)-before);
         (action==='sell'?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
-        if(ok&&action==='cook'){selected=id+'Cooked';bagGroup='Готовые блюда';}
         inventory();
         if(action==='sell'){
             (sales.querySelector('[data-sale="'+id+'"]')||sales.querySelector('button')||find('phone-close')).focus();
@@ -479,9 +477,11 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         fav.setAttribute('aria-pressed',String(favourites.has(id)));
         fav.textContent=favourites.has(id)?'★ В избранном':'☆ В избранное';
         fav.onclick=()=>pin(id);actions.append(fav);
-        function action(label,fn,primary=false,disabled=false){
+        function action(label,fn,primary=false,disabled=false,picture=''){
             const button=document.createElement('button');button.type='button';button.className=primary?'food-primary':'food-secondary';
-            button.textContent=label;button.disabled=disabled;button.onclick=fn;actions.append(button);
+            button.textContent=label;
+            if(picture){const img=document.createElement('img');img.src=picture;img.alt='';button.classList.add('food-pic');button.prepend(img);}
+            button.disabled=disabled;button.onclick=fn;actions.append(button);
         }
         if(Object.hasOwn(handTools,id)){
             action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
@@ -489,10 +489,15 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(id==='log'){
             action('Сделать мебель',()=>{hidePantry();globalThis.woodShop?.open();},true,!globalThis.woodShop);
             const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
-        if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
+        // Рыбу готовят на плите (22.12: раньше она жарилась прямо в рюкзаке). Нет плиты — вот она в магазине.
+        if(isRaw&&globalThis.objectActs?.cookHelp){
+            const have=globalThis.objectActs.cookPlace(),price=globalThis.furnitureShop?.priceOf?.('electric_stove');
+            action('Приготовить'+(have||price==null?'':' · ₵ '+price),()=>{hidePantry();globalThis.objectActs.cookHelp(id);},true,false,
+                have?'icons/acts/cook.webp':'icons/furniture/electric_stove.webp');
+        }
         if(earth.nutrition(id)>0){
             const gain=Math.min(100-visibleSatiety,earth.nutrition(id));
-            action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
+            action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain,'icons/acts/eat.webp');
             if(Object.hasOwn(wildGoods,id)||Object.hasOwn(gardenCrops,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);}
         }else{
             const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);
@@ -564,6 +569,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             }
             pantry.className=bagGroup===null?'bag-groups':'';
             if(!hasSales)sales.textContent='Пока нечего продать.';
+            const saleInfo=find('sale-info');if(saleInfo)saleInfo.hidden=!hasSales;   // «выбери, что продать» — только когда есть что
         }
         if(!selected||satietyChanged||detail.hidden||find('food-name').textContent!==stockItems[selected].name||
             find('food-count').textContent!==(globalThis.ukTr||String)('В запасе: '+earth.quantity(selected)))renderDetail();

@@ -172,14 +172,17 @@ function createCityTree(THREE,scene,{spot,height,spruce,collision,hero,camera,re
     for(let s=1;s<=5;s++)tree.part(s);
     tree.group.position.set(spot.x,height(spot.x,spot.z),spot.z);tree.group.name='city-tree';scene.add(tree.group);
     // Коробки с лентами вокруг ствола.
-    const mat=(c,r=.55)=>new THREE.MeshStandardMaterial({color:c,roughness:r}),box=new THREE.BoxGeometry(1,1,1);
+    // Один материал на цвет и одна форма банта (кольцо, растянутое под коробку): одинаковые куски
+    // соберутся ниже в одну пачку (together) — 24 вызова коробок стали 12, вид тот же.
+    const mats=new Map(),mat=(c,r=.55)=>{const k=c+'|'+r;if(!mats.has(k))mats.set(k,new THREE.MeshStandardMaterial({color:c,roughness:r}));return mats.get(k);};
+    const box=new THREE.BoxGeometry(1,1,1),bowRing=new THREE.TorusGeometry(.13,.035,8,18);
     const boxes=new THREE.Group();tree.group.add(boxes);
     [[1.25,.2,.5,.42,0x9e2331,0xe9d9a8],[.5,1.3,.42,.36,0x2d6a4a,0xb5182a],[-.8,1.15,.62,.3,0x234f86,0xdfe3ea],[-1.35,-.1,.4,.5,0xc79a3a,0x9e2331],[-.4,-1.35,.52,.38,0x9e2331,0xdfe3ea],[.9,-1,.36,.32,0x2d6a4a,0xe9d9a8]]
         .forEach(([x,z,w,h,color,band],i)=>{
             const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=i*1.3;
             const put=(sx,sy,sz,y,m)=>{const o=new THREE.Mesh(box,m);o.scale.set(sx,sy,sz);o.position.y=y;o.castShadow=o.receiveShadow=true;g.add(o);};
             const ribbon=mat(band,.35);put(w,h,w,h/2,mat(color));put(w*1.02,h*1.01,w*.16,h/2,ribbon);put(w*.16,h*1.01,w*1.02,h/2,ribbon);
-            for(const s of [-1,1]){const bow=new THREE.Mesh(new THREE.TorusGeometry(w*.13,w*.035,8,18),ribbon);bow.position.set(s*w*.12,h+w*.08,0);bow.rotation.y=s*.5;bow.castShadow=true;g.add(bow);}
+            for(const s of [-1,1]){const bow=new THREE.Mesh(bowRing,ribbon);bow.scale.setScalar(w);bow.position.set(s*w*.12,h+w*.08,0);bow.rotation.y=s*.5;bow.castShadow=true;g.add(bow);}
             boxes.add(g);
         });
     // Одинаковые шары и коробки одного цвета рисуются одним вызовом (InstancedMesh):
@@ -390,10 +393,11 @@ function createWinterFest(THREE,scene,{ground,riverbed,riverLevel,limit=Infinity
         }
         return null;
     }
-    function act(kind,at,gap,seconds,label,done){
+    // as: своё имя дела для walk:act, чтобы снеговик и лунка не качали огород (skills.js) и не шли за посадку.
+    function act(kind,at,gap,seconds,label,done,as){
         const spot=beside(at,gap);if(!spot)return;
         busy=true;busyAt=Date.now();
-        acts.perform(kind,{spot,approach:spot,seconds,label,done:()=>{busy=false;done();}});
+        acts.perform(kind,{spot,approach:spot,seconds,label,as,done:()=>{busy=false;done();}});
     }
     function manAt(i){
         const [dx,dz]=family[i],yaw=toward(snowSpot);
@@ -404,22 +408,22 @@ function createWinterFest(THREE,scene,{ground,riverbed,riverLevel,limit=Infinity
         act('plant',manAt(i),1.05,2.2,'Лепит снеговика',()=>{
             const step=fest.snow%4+1,r=fest.roll();if(!r)return;
             snowPart(i,step,true);react?.('smile');if(r==='done'){tell('snowman');festCheer('icons/pics/snowman.webp');}
-        });
+        },'snowman');
     };
     pins.firTree.onclick=()=>{
         if(busy||fest.treeDone||!treeSpot)return;
         act('pick',treeSpot,1.75,2,'Наряжает ёлку',()=>{
             const step=fest.tree+1,r=fest.dress();if(!r)return;
             treePart(step,true);react?.('smile');if(r==='done'){tell('tree');festCheer('icons/album/fir-tree.webp');}
-        });
+        },'fir-tree');
     };
     pins.iceFish.onclick=()=>{
         if(busy||fest.fishDone||!hole)return;
         act('plant',hole,1,3.4,'Рыбачит',()=>{
             const id=WinterFest.pickFish(Math.random());
             if(!(earth.family.tools.rod&&earth.recordCatch(id))&&!earth.receive(id,1))return;
-            fest.fishOut();react?.('smile');tell('catch');leap(id);festCheer('models/catch-'+id+'.webp');
-        });
+            fest.fishOut();globalThis.Skills?.addXp?.('fishing',6);react?.('smile');tell('catch');leap(id);festCheer('models/catch-'+id+'.webp');
+        },'ice-fish');
     };
     function leap(id){
         new THREE.TextureLoader().load('models/catch-'+id+'.webp',t=>{

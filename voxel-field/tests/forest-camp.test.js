@@ -57,7 +57,7 @@ test('Багаття приймає тільки рибу й лисички та
     assert.equal(meal(inv,recipes).ready,undefined);
 });
 
-function visit(){
+function visit(more={}){
     let panel,job,portions=0,woke=0,goal;
     class Element{
         constructor(){this.children=[];}
@@ -74,7 +74,7 @@ function visit(){
     const scene=new T.Scene(),resident=new T.Group(),collision=ctx.createCollision();
     const weather={total:1100,night:true};
     const camp=ctx.createForestCamp(T,{scene,resident,collision,weather,ground:field.height,texture:async()=>null,
-        acts:{perform(k,o){job={k,...o};this.busy=true;this.soundKind=k;},wake(){this.busy=false;woke++;}},earth:{canCook:()=>true,quantity:()=>0,cook(){portions++;return true;}},
+        acts:{perform(k,o){job={k,...o};this.busy=true;this.soundKind=k;},wake(){this.busy=false;woke++;}},earth:{canCook:()=>true,quantity:()=>0,cook(){portions++;return true;},...more.earth},forage:more.forage,
         guide(q){goal=q;},blocked:()=>false,hero:()=>'resident',stop(){},message(){},react(){}});
     function step(){camp.update(1/30,1);scene.updateMatrixWorld(true);}
     function walk(x,z){resident.position.set(x,field.height(x,z),z);step();}
@@ -85,7 +85,7 @@ function visit(){
         const button=panel.find(b=>b['aria-label']===label);
         assert.ok(button,label);button.onclick();step();
     }
-    return {scene,collision,weather,camp,step,walk,tap,get goal(){return goal;},get woke(){return woke;},get job(){return job;},get portions(){return portions;}};
+    return {scene,collision,weather,camp,step,walk,tap,get goal(){return goal;},get woke(){return woke;},get job(){return job;},get panel(){return panel;},get portions(){return portions;}};
 }
 
 test('Спорядження не завантажується вдома, не дублюється і не залишає невидимих перешкод',()=>{
@@ -125,7 +125,8 @@ test('Вказівник лишається в лісі, вогонь гасне
     assert.ok(scene.getObjectByName('forest-owl').visible);
     tap('tent','Спати');
     assert.equal(game.job.k,'nap');
-    assert.ok(!game.job.seconds&&!camp.lit);
+    assert.equal(game.job.as,'sleep');
+    assert.ok(game.job.seconds<=20&&!camp.lit);   // не до 15 хвилин реального часу
     assert.equal(game.woke,0);
     weather.total+=1440;weather.night=false;step();step();
     assert.equal(game.woke,1);
@@ -159,4 +160,52 @@ test('Нічний огляд дуба показує сову в центрі �
     camera.position.set(1,2,3);
     camp.cameraView(camera,.033);
     assert.deepEqual(camera.position.toArray(),[1,2,3]);
+});
+
+test('Ніч у наметі минає за секунди, і новий вхід у гру не повертає її назад',()=>{
+    vm.runInContext(fs.readFileSync(path.join(WALK,'town-life.js'),'utf8'),ctx);
+    const Life=vm.runInContext('TownLife',ctx);
+    let real=1e12;const data={},store={getItem:k=>data[k]??null,setItem(k,v){data[k]=v;}};
+    ctx.localStorage=store;
+    const clock=Life.clock(store,()=>real),other=Life.clock(store,()=>real);
+    real+=(23*60-435)*1500;   // 23:00
+    const game=visit(),{walk,tap,camp,weather}=game;
+    const sync=()=>{weather.total=clock();const m=weather.total%1440;weather.night=m<373||m>1200;};
+    sync();walk(-193,-86);tap('pack','Поставити намет');tap('tent','Спати');
+    let t=0;
+    while(!game.woke&&t<30){real+=1000/30;t+=1/30;sync();camp.update(1/30,t);}
+    assert.ok(t<19,'сон '+t+' с');assert.equal(game.woke,1);
+    assert.ok(Math.abs(clock()%1440-373)<8,'ранок '+clock()%1440);
+    camp.update(1/30,t);
+    assert.ok(Math.abs(clock()-other())<1e-6,'годинники міста розійшлися');
+    // Час збережено: наступний вхід починає з того самого ранку.
+    assert.ok(Math.abs(Life.clock(store,()=>real)()-clock())<.01);
+    const later=(real-Number(Object.values(data)[0]))/1500+435;
+    assert.ok(Math.abs(later-clock())<.01);
+    delete ctx.localStorage;
+});
+
+test('Біля багаття без їжі немає плити: риба й лисички ведуть до місця',()=>{
+    const went=[],game=visit({earth:{canCook:()=>false},forage:k=>()=>went.push(k)}),{walk,tap}=game;
+    game.weather.night=false;walk(-193,-86);tap('pack','Поставити намет');
+    tap('fire','Спіймай рибу');tap('fire','Збери дві лисички');
+    assert.deepEqual(went,['fish','fungi']);
+    const src=fs.readFileSync(path.join(WALK,'forest-camp.js'),'utf8');
+    assert.ok(!src.includes('icons/acts/cook.webp'));
+    // Узимку грибів немає: плитки, яка нікуди не веде, теж немає.
+    const cold=visit({earth:{canCook:()=>false},forage:k=>k==='fish'?()=>{}:null});
+    cold.weather.night=false;cold.walk(-193,-86);cold.tap('pack','Поставити намет');
+    assert.throws(()=>cold.tap('fire','Збери дві лисички'),/лисички/);
+});
+
+test('Скриня із золотом дає монети, але не нескінченно',()=>{
+    vm.runInContext(fs.readFileSync(path.join(WALK,'prices.js'),'utf8'),ctx);
+    const rule=vm.runInContext('GameBalance',ctx).daily.treasure;
+    assert.ok(rule.full<=3&&rule.after<=2);
+    const paid=[],game=visit({earth:{earnDaily:(k,n)=>{paid.push([k,n]);return n;}}}),{scene,camp,walk}=game;
+    walk(-193,-86);
+    const q=scene.getObjectByName('forest-chest').position.clone();walk(q.x+.8,q.z+.8);
+    const ray=new T.Raycaster(q.clone().add(new T.Vector3(0,3,0)),new T.Vector3(0,-1,0));
+    for(let i=0;i<3;i++){camp.tap(ray,null,()=>true);game.step();}
+    assert.deepEqual(paid,[['treasure',10]]);
 });

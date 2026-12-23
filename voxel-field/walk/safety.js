@@ -37,7 +37,8 @@ const Safety=typeof document==='undefined'?null:(()=>{
     const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n;};
     const get=k=>{try{return localStorage.getItem(k);}catch{return null;}};
     const put=(k,v)=>{try{if(v==null)localStorage.removeItem(k);else localStorage.setItem(k,v);}catch{}};
-    const account=()=>globalThis.Account||null;
+    // Account (walk/account.js) is a top-level const: visible by name, but not as globalThis.Account.
+    const account=()=>typeof Account!=='undefined'?Account:globalThis.Account||null;
     const uid=()=>account()?.id||'';
     const say=text=>{if(typeof walkNotice==='function')walkNotice(text,'',5000);};
 
@@ -94,7 +95,7 @@ dialog.safety-box::backdrop{background:#0007}
                 d.append(el('div',{className:'row'},el('button',{type:'button',className:'main',textContent:'Понятно',onclick:()=>done(d,resolve,false)})));
                 d.addEventListener('cancel',()=>done(d,resolve,false));return;
             }
-            const a=11+Math.floor(Math.random()*8),b=3+Math.floor(Math.random()*6);
+            const a=6+Math.floor(Math.random()*4),b=3+Math.floor(Math.random()*7);
             const year=el('input',{type:'number',inputMode:'numeric',min:1920,max:2100,required:true});
             const sum=el('input',{type:'number',inputMode:'numeric',required:true});
             const agree=el('input',{type:'checkbox',required:true});
@@ -192,3 +193,6 @@ dialog.safety-box::backdrop{background:#0007}
 
     return {bad:SafetyWords.bad,shown:SafetyWords.shown,allowed,askAdult,revoke,remind,report,deleteAccount,links};
 })();
+
+// Other scripts look for globalThis.Safety: a top-level const alone is not a property of the global object.
+if(Safety)globalThis.Safety=Safety;

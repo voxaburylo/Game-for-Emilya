@@ -2278,7 +2278,7 @@ ${bedLight('terrainPoint.y')}
     }catch{}
     // Подъезд и квартиры многоэтажки — комнаты над улицей: после обновления страницы житель
     // встал бы на траву внутри дома. Поэтому запоминаем место у подъезда, где он стоял до входа.
-    let outdoors=null;
+    let outdoors=null,oldSaveChecked=false;
     const noteOutdoors=p=>{if(!city?.homes?.active)outdoors={x:p.x,z:p.z};};
     bindFrontierAtlas(world,()=>city?.homes?.active&&outdoors?outdoors:resident.position,(x,z)=>{
         garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
@@ -2394,6 +2394,7 @@ ${bedLight('terrainPoint.y')}
         case 'inPineForest':return at(place('Сосновый бор'),'map_pin');
         case 'inCity':return at(door('shop'),'map_pin');
         case 'atHome':return at(homestead.spawn(),'house');
+        case 'cooked':return at(acts.cookPlace(),'icons/furniture/electric_stove.webp');
         case 'crafted':return at(woodShop?.spot,'icons/furniture/wooden_stool_01.webp');
         case 'logsGot':return at(nearestTo([...earth.piles.values()]),'logs');
         case 'horseTrust':case 'horseTamed':return at(beasts(true),'paw');
@@ -2504,6 +2505,13 @@ ${bedLight('terrainPoint.y')}
         guide:(q,pic,r)=>{aimAt=q;guide(q,pic,r);},stop(){target=null;stopInput();},
         blocked:()=>!!(acts.busy||acts.queued||garden.enabled||garden.building||garden.action||freeCam||
             ride.riding||ride.boarding.state||tractor.driving||autos.active||fishing.cast||social.open||body.falling||body.climbing),
+        // Рыба или лисички для костра: дорога к мосткам (зимой к лунке) или к Грибной горе.
+        forage(kind){
+            const winter=!!globalThis.WorldWeather?.winter,near=list=>nearestTo(list);
+            const spot=kind==='fish'?(winter?winterFest?.spots?.iceFish:questSpot('caught')):
+                winter?null:near(mushrooms.spots.filter(s=>s.on&&s.kind==='chanterelle'))||questSpot('mushrooms');
+            return spot&&(()=>{wayGuide.go({x:spot.x,z:spot.z,icon:kind==='fish'?'🐟':'🍄'});wayTurn=true;});
+        },
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):null;
     const input=bindWalkStick(()=>{
         if(look)look.cameraOnly=true;
@@ -2541,6 +2549,13 @@ ${bedLight('terrainPoint.y')}
         const p=resident.position;p.set(spot.x,floor(spot.x,spot.z),spot.z);
         resident.rotation.set(0,resident.rotation.y,0);body.reset();motionState.stop();target=null;
     };
+    // Мебель дома рисуется пачками (furniture-batch.js): та же картинка, в разы меньше команд рисования.
+    // ?batch=0 — рисовать по-старому (для сравнения).
+    const furnitureBatch=typeof createFurnitureBatch==='function'&&new URLSearchParams(location.search).get('batch')!=='0'?
+        createFurnitureBatch(THREE,scene,scene.getObjectByName('furniture'),{
+            prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
+            programs:()=>renderer.info.programs?.length??0}):null;
+    globalThis.furnitureBatch=furnitureBatch;
     globalThis.walkTractor=tractor;globalThis.walkLitter=litter;globalThis.walkWildlife=wildlife;   // для проверки
     let driveCamHold=0,armView=0,armSide=0,trailerView=0;const armFocus=new THREE.Vector3();
     // Оставляем выбранный боковой ракурс на стоянке и при работе стрелой.
@@ -3108,7 +3123,7 @@ ${bedLight('terrainPoint.y')}
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     // Парки, рынок и новые улицы (city-parts.js) строятся, когда житель подходит: им нужны люди, часы и погода.
-    city.parts?.provide({scene,camera,guide:guideNow,tractor,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
+    city.parts?.provide({scene,camera,sight:{target:sightTarget,room:sightRoom},guide:guideNow,tractor,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
         time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
@@ -3319,6 +3334,7 @@ ${bedLight('terrainPoint.y')}
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p,!!guided||wayGuide.active);
         lockers.update(p,dt,tractor.driving||ride.riding||!!city.room||garden.building);
+        goalTrail?.setIndoors?.(!!city.room||!!city.homes?.active);
         if(wayGuide.active){
             wayGuide.update(p);
             // Камера один раз повернётся вдоль дороги: стрелки должны быть впереди.
@@ -3329,6 +3345,8 @@ ${bedLight('terrainPoint.y')}
         gate.update(p,tractor.driving,dt);
         quarryRooms.update(p,weather);
         noteOutdoors(p);
+        // Первый кадр: житель из старого сохранения стоит внутри многоэтажки — к подъезду.
+        if(!oldSaveChecked&&!city?.homes?.active){oldSaveChecked=true;const q=propertyMenu.outside?.(p);if(q){reset();resident.position.set(q.x,ground(q.x,q.z),q.z);wilderness.update(q.x,q.z);}}
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         perf?.part(2);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
@@ -3627,7 +3645,7 @@ ${bedLight('terrainPoint.y')}
         const aim=fishHeading-yaw;
         const cafe=!freeCam&&!cast&&!tractor.driving&&!ride.riding&&city.venue?.s==='cafe';
         const visitView=!freeCam&&!cast&&!ride.riding&&!tractor.driving&&clinic.view(yaw,pitch);
-        const closeView=cafe?acts.diningView(yaw,pitch):visitView;
+        const closeView=cafe?acts.diningView(yaw,pitch):visitView||(!freeCam&&!cast&&!ride.riding&&!tractor.driving?acts.cookView(yaw,pitch):null);
         const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim))+(closeView?closeView.yaw*closeView.k:0);
         // С места оператора кадрируем стрелу и точку реза. В широком
         // окне приближаем камеру. Свайп, наклон и масштаб остаются доступны.

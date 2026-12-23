@@ -497,6 +497,10 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         flock.push({body,left,right,home:[home[0],home[1]],x:home[0],z:home[1],y:1,phase:Math.random()*9,speed:.6+Math.random()*.5,goal:null,rest:0});
     }
     function updateButterflies(dt,t,p){
+        // Как и в butterflies.js: зимой, ночью и в дождь бабочек нет.
+        const W=globalThis.walkWeather,away=!!(globalThis.WorldWeather?.winter||W&&(W.night||W.raining||W.snowing||W.state.snow>.15));
+        for(const b of flock)b.body.visible=!away;
+        if(away)return;
         for(const b of flock){
             // Stay near the resident: pick flowers within reach so the meadow feels alive.
             if(Math.hypot(b.x-p.x,b.z-p.z)>30){

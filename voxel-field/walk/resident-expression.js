@@ -144,12 +144,24 @@ function residentExpressions(scene,skin){
         anchor.matrixWorldNeedsUpdate=true;
         dirty=false;
     }
+    const head=skin.skeleton.bones.findIndex(b=>b.name==='head');
+    // Зубы ставим сразу, спрятанными: житель готовится для видеокарты (gpu-warm.js)
+    // вместе с ними. Раньше они появлялись при первой улыбке или фразе, и программа
+    // зубов собиралась прямо в кадре — рывок, когда кто-то впервые открывал рот
+    // (стенд 22.12: «Dental arch» у самого героя после переноса). Подгонка по месту —
+    // как раньше, при первом показе (dirty), а сейчас только чтобы спрятанные зубы
+    // были внутри головы и не раздували её рамку (Box3.setFromObject их считает).
+    if(head>=0){
+        mouthMesh=residentMouth(style);
+        skin.skeleton.bones[head].add(mouthMesh.parent);
+        fit();dirty=true;
+        mouthMesh.visible=false;
+    }
     function eyelids(blink){
         if(!current)return;
         for(const s of slots)if(s.key==='winkL'||s.key==='winkR'||s.key==='squint')
             s.weights[s.index]=(1-blink)*current[s.key];
     }
-    const head=skin.skeleton.bones.findIndex(b=>b.name==='head');
     // Short dialogue, timed by the text rather than an audio clock. A pair
     // of existing lip/jaw weights per letter. No new morphs or frame timers.
     let speech=null;

@@ -102,3 +102,10 @@ test('Альбом: старые находки молча, новые с кар
     assert.ok(a.has('forest','amanita'));
     for(const p of albumPages)for(const id of p.items)assert.ok(fs.existsSync(path.join(WALK,p.art(id))),p.art(id));
 });
+
+test('Без лунки или места для ёлки у участка таких заданий нет',()=>{
+    const winter=quests(true);
+    const ids=plain(winter.availableDailies({fest:true,spots:{snowman:{x:0,z:0},firTree:{x:1,z:1},iceFish:null}}).map(t=>t.id));
+    assert.ok(ids.includes('snowman')&&ids.includes('firTree'));
+    assert.ok(!ids.includes('iceFish'),'лунки нет — рыбалки в лунке нет');
+});

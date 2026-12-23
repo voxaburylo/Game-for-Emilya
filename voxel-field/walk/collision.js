@@ -112,6 +112,37 @@ function createCollision(){
     }
     // Нет ли между двумя точками стены дома (мебель не считается).
     const noWall=(ax,az,bx,bz)=>clearLine(gather(Math.min(ax,bx)-1,Math.min(az,bz)-1,Math.max(ax,bx)+1,Math.max(az,bz)+1).filter(s=>s.wall),ax,az,bx,bz,.05);
+    // Корзины по 1 м для поиска пути: клетке сетки достаточно проверить фигуры,
+    // которые до неё дотягиваются (радиус фигуры + r), а не все фигуры квартала.
+    // Ответ тот же самый (тот же push), только без лишних проверок: в городе
+    // сотни фигур, и указатель к цели задания стоил 50–130 мс на кадр.
+    const tuning={binMin:24};
+    function shapeBins(shapes,x0,z0,x1,z1,r){
+        if(shapes.length<tuning.binMin)return null;
+        const B=1,bw=Math.max(1,Math.ceil((x1-x0)/B)),bh=Math.max(1,Math.ceil((z1-z0)/B));
+        const bins=new Array(bw*bh),always=[];
+        for(let n=0;n<shapes.length;n++){
+            const s=shapes[n];
+            const ext=(s.r!==undefined?s.r:s.hw!==undefined?Math.hypot(s.hw,s.hd||0):NaN)+r+.01;
+            if(!Number.isFinite(ext)||!Number.isFinite(s.x)||!Number.isFinite(s.z)){always.push(n);continue;}
+            const ia=Math.max(0,Math.floor((s.x-ext-x0)/B)),ib=Math.min(bw-1,Math.floor((s.x+ext-x0)/B));
+            const ja=Math.max(0,Math.floor((s.z-ext-z0)/B)),jb=Math.min(bh-1,Math.floor((s.z+ext-z0)/B));
+            for(let j=ja;j<=jb;j++)for(let i=ia;i<=ib;i++){const k=i+j*bw;(bins[k]||(bins[k]=[])).push(n);}
+        }
+        // фигуры «на всякий случай» (без понятного размера) проверяются везде, порядок прежний
+        const merged=new Map(),none=always.map(n=>shapes[n]);
+        return (x,z)=>{
+            const i=Math.floor((x-x0)/B),j=Math.floor((z-z0)/B);
+            if(i<0||j<0||i>=bw||j>=bh)return shapes;
+            const k=i+j*bw;let list=merged.get(k);
+            if(!list){
+                const own=bins[k];
+                list=!own?none:!always.length?own.map(n=>shapes[n]):[...own,...always].sort((a,b)=>a-b).map(n=>shapes[n]);
+                merged.set(k,list);
+            }
+            return list;
+        };
+    }
     // У маршрута всегда есть конечная точка. При касании препятствия
     // подходим к нему с текущей стороны, не целимся внутрь него.
     function route(fromX,fromZ,toX,toZ,r=BODY){
@@ -121,6 +152,13 @@ function createCollision(){
         const x0=Math.min(fromX,toX)-margin,z0=Math.min(fromZ,toZ)-margin,x1=Math.max(fromX,toX)+margin,z1=Math.max(fromZ,toZ)+margin;
         const shapes=gather(x0-1,z0-1,x1+1,z1+1);
         if(!shapes.length)return [{x:toX,z:toZ}];
+        const near=shapeBins(shapes,x0-1,z0-1,x1+1,z1+1,r);
+        const blocked=near?(x,z)=>hits(near(x,z),x,z,r):(x,z)=>hits(shapes,x,z,r);
+        const clear=(ax,az,bx,bz)=>{
+            const n=Math.ceil(Math.hypot(bx-ax,bz-az)/.1);
+            for(let i=1;i<=n;i++){const t=i/n;if(blocked(ax+(bx-ax)*t,az+(bz-az)*t))return false;}
+            return true;
+        };
         // Use the same body radius as move(), including at a narrow doorway.
         // Back out of a blocked endpoint along the approach, within the same
         // two-metre search radius used by the grid below.
@@ -138,10 +176,10 @@ function createCollision(){
             }
             if(!obstacle){toX=x;toZ=z;}
         }
-        if(clearLine(shapes,fromX,fromZ,toX,toZ,r))return [{x:toX,z:toZ}];
+        if(clear(fromX,fromZ,toX,toZ))return [{x:toX,z:toZ}];
         const W=Math.ceil((x1-x0)/CELL)+1,H=Math.ceil((z1-z0)/CELL)+1,N=W*H;
         const state=new Int8Array(N);              // 0 — не проверено, 1 — свободно, 2 — занято
-        const cellFree=i=>{if(!state[i]){const cx=x0+(i%W)*CELL,cz=z0+Math.floor(i/W)*CELL;state[i]=hits(shapes,cx,cz,r)?2:1;}return state[i]===1;};
+        const cellFree=i=>{if(!state[i]){const cx=x0+(i%W)*CELL,cz=z0+Math.floor(i/W)*CELL;state[i]=blocked(cx,cz)?2:1;}return state[i]===1;};
         const idx=(x,z)=>Math.max(0,Math.min(W-1,Math.round((x-x0)/CELL)))+Math.max(0,Math.min(H-1,Math.round((z-z0)/CELL)))*W;
         const start=idx(fromX,fromZ);
         // цель внутри препятствия (например, у ствола) — идём к ближайшей свободной клетке
@@ -190,10 +228,10 @@ function createCollision(){
         const out=[];let ax=fromX,az=fromZ,k=0;
         while(k<pts.length){
             let j=pts.length-1;
-            while(j>k&&!clearLine(shapes,ax,az,pts[j].x,pts[j].z,r))j--;
+            while(j>k&&!clear(ax,az,pts[j].x,pts[j].z))j--;
             out.push(pts[j]);ax=pts[j].x;az=pts[j].z;k=j+1;
         }
         return out;
     }
-    return {add,gather,move,slip,free,clearReach,clearInteraction,noWall,route,body:BODY,shapes:gather};
+    return {add,gather,move,slip,free,clearReach,clearInteraction,noWall,route,tuning,body:BODY,shapes:gather};
 }

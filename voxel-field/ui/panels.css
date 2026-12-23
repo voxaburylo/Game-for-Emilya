@@ -354,6 +354,11 @@ html body #object-acts.place-card>button:first-of-type:enabled{
 }
 html body #object-acts.place-card>button b{flex-shrink:0;color:#224734}
 html body #act-status{max-width:var(--hud-width);width:max-content;box-sizing:border-box}
+/* Телефон: плашка дела не заезжает на джойстик слева, длинное название переносится. */
+@media(max-width:460px){
+    html body #act-status:not(.cooking){max-width:calc(var(--hud-width) - 102px);flex-wrap:nowrap}
+    html body #act-status:not(.cooking)>span{min-width:0;overflow-wrap:anywhere;hyphens:auto;line-height:1.15}
+}
 html body #act-status button{flex-shrink:0}
 html body #act-status i{max-width:14vw}
 html body #object-acts.place-card button:not(.ghost){color:var(--ui-ink,#193e33)}

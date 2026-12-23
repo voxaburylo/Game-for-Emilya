@@ -29,7 +29,7 @@ const storySteps=[
     {id:'carrot',title:'Посади морковь',hint:'Коснись вскопанной грядки и выбери «Морковь».',count:'carrotSown',need:1,coins:12,xp:10},
     {id:'harvest',title:'Собери урожай',hint:'Подожди, пока вырастет, и коснись значка над грядкой.',count:'picked',need:1,own:true,coins:15,xp:15,gift:'rod'},
     {id:'fish',title:'Поймай 3 рыбы',hint:'Подойди к реке и коснись воды, чтобы забросить удочку.',count:'caught',need:3,own:true,coins:15,xp:15},
-    {id:'soup',title:'Приготовь блюдо',hint:'Открой рецепты на плите или выбери рыбу в рюкзаке и нажми «Приготовить».',count:'cooked',need:1,own:true,coins:15,xp:15,open:'bag'},
+    {id:'soup',title:'Приготовь блюдо',hint:'Коснись плиты и выбери картинку блюда.',count:'cooked',need:1,own:true,coins:15,xp:15,open:'cook'},
     {id:'eat',title:'Поешь',hint:'Открой рюкзак и выбери любую еду. В кафе тоже можно.',count:'ate',need:1,own:true,coins:10,xp:10,open:'bag'},
     {id:'sell',title:'Продай что-нибудь через телефон',hint:'Телефон → Продажа. Выбери овощ или рыбу и подтверди цену.',count:'sold',need:1,own:true,coins:10,xp:10,open:'phone'},
     {id:'job',title:'Выполни подработку в саду',hint:'Профессии → Сад: «Взять заказ», вскопай 3 клетки или собери 3 урожая и получи оплату.',count:'jobs',need:1,own:true,coins:15,xp:20,open:'work'},
@@ -121,7 +121,7 @@ const questChains=[
 const questGoals=[
     {id:'harvest',icon:'🥕',name:'Огородник',hint:'урожаев собрано',count:'picked',tiers:[50,200,1000]},
     {id:'fisher',icon:'🎣',name:'Рыбак',hint:'рыб поймано',count:'caught',tiers:[20,100,500]},
-    {id:'fishKinds',icon:'🐟',name:'Все виды рыбы',hint:'видов рыбы поймано',count:'fishKinds',tiers:[2,4,5]},
+    {id:'fishKinds',icon:'🐟',name:'Все виды рыбы',hint:'видов рыбы поймано',count:'fishKinds',tiers:[3,6,10]},
     {id:'travel',icon:'🧭',name:'Путешественник',hint:'районов посещено',count:'districts',tiers:[3,6,10]},
     {id:'tamer',icon:'🐾',name:'Друг зверей',hint:'зверей приручено',count:'tamed',tiers:[1,3,5]},
     {id:'rich',icon:'💰',name:'Богач',hint:'монет заработано',count:'earned',tiers:[1000,10000,50000]},
@@ -150,7 +150,7 @@ const dailyPool=[
     {id:'sellVeg',title:n=>'Продай '+n+' '+questWord(n,'овощ','овоща','овощей'),count:'soldVeg',needs:[5,8,10],pic:'../ui/toys/market.webp',open:'phone',sell:true},
     {id:'pick',title:n=>'Собери '+n+' '+questWord(n,'урожай','урожая','урожаев'),count:'picked',needs:[4,6,8],pic:'icons/garden/harvest.webp',open:'garden'},
     {id:'fish',title:n=>'Поймай '+n+' '+questWord(n,'рыбу','рыбы','рыб'),count:'caught',needs:[2,3,5],requires:'rod',pic:'../ui/toys/fish.webp',open:'home'},
-    {id:'cook',title:n=>'Приготовь '+n+' '+questWord(n,'блюдо','блюда','блюд'),count:'cooked',needs:[2,3],requires:'rod',pic:'../ui/toys/dish.webp',open:'bag'},
+    {id:'cook',title:n=>'Приготовь '+n+' '+questWord(n,'блюдо','блюда','блюд'),count:'cooked',needs:[2,3],requires:'stove',pic:'../ui/toys/dish.webp',open:'cook'},
     {id:'dig',title:n=>'Вскопай '+n+' '+questWord(n,'клетку','клетки','клеток'),count:'dug',needs:[4,6,8],requires:'dig',pic:'icons/garden/dug.webp',open:'garden'},
     {id:'sow',title:n=>'Посади '+n+' '+questWord(n,'растение','растения','растений'),count:'sown',needs:[4,6,8],pic:'../ui/toys/seeds.webp',open:'garden'},
     {id:'job',title:()=>'Выполни подработку в саду',count:'jobs',needs:[1],pic:'../ui/toys/spade.webp',open:'work'},
@@ -164,8 +164,8 @@ const dailyPool=[
     {id:'shopVisit',title:n=>n>1?'Зайди в '+n+' здания города':'Зайди в любое здание города',count:'insideVisits',needs:[1,2],pic:'../ui/toys/bag.webp',open:'map'},
     // Только зимой: зимний праздник у дома (winter-fest.js).
     {id:'snowman',title:()=>'Слепи снеговика',count:'snowmen',needs:[1],requires:'fest',pic:'icons/pics/snowman.webp',open:'fest'},
-    {id:'firTree',title:()=>'Наряди ёлку',count:'firTrees',needs:[1],requires:'fest',pic:'icons/album/fir-tree.webp',open:'fest'},
-    {id:'iceFish',title:n=>'Поймай '+n+' '+questWord(n,'рыбу','рыбы','рыб')+' в лунке',count:'iceFish',needs:[2,3],requires:'fest',pic:'icons/pics/fish.webp',open:'fest'}
+    {id:'firTree',title:()=>'Наряди ёлку',count:'firTrees',needs:[1],requires:'fest',spot:'firTree',pic:'icons/album/fir-tree.webp',open:'fest'},
+    {id:'iceFish',title:n=>'Поймай '+n+' '+questWord(n,'рыбу','рыбы','рыб')+' в лунке',count:'iceFish',needs:[2,3],requires:'fest',spot:'iceFish',pic:'icons/pics/fish.webp',open:'fest'}
 ];
 // В приключениях засчитывается всё, что уже сделано: дважды строить и кормить не просим.
 for(const chain of questChains)for(const step of chain.steps)step.own=true;
@@ -211,7 +211,7 @@ const seasonalCounters=new Set(['dug','carrotSown','picked','sown','jobs','caugh
     'got:bilberry','mushrooms','amanitaSeen','got:porcini','got:carrot']);
 const questPaused=step=>!!(globalThis.WorldWeather?.winter&&step&&seasonalCounters.has(step.count));
 function availableDailies(has){
-    return dailyPool.filter(t=>(!t.requires||has[t.requires])&&!questPaused(t)&&
+    return dailyPool.filter(t=>(!t.requires||has[t.requires])&&(!t.spot||!has.spots||!!has.spots[t.spot])&&!questPaused(t)&&
         !(globalThis.WorldWeather?.winter&&['soldVeg','soldFish','cooked'].includes(t.count)));
 }
 
@@ -484,10 +484,12 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         const today=questDay();
         if(state.daily?.day===today)return;
         const random=questRandom('daily:'+today);
-        const has={rod:family.tools.rod,axe:family.tools.axe,coop:counter('coops')>0,
+        const has={stove:(read('riverside.walk.furniture.v1')||[]).some(f=>['electric_stove','vintage_microwave'].includes(f.id)),rod:family.tools.rod,axe:family.tools.axe,coop:counter('coops')>0,
             dig:earth.canDig?.(8)??true,   // есть лопата, место для грядок и не зима
             // Праздник стоит в 3D-мире у дома, на простой карте его нет.
             fest:!!globalThis.WorldWeather?.winter&&location.hash!=='#map'};
+        // Не у каждого участка есть лунка или место для ёлки (winter-fest.js spots): там таких заданий нет.
+        has.spots=globalThis.winterFest?.spots;
         const yesterday=(state.daily?.tasks||[]).map(t=>t.id);
         const tasks=pickDailies(availableDailies(has),yesterday,random).map(t=>({id:t.id,need:t.need,base:counter(t.count)}));
         state.daily={day:today,tasks,opened:false};save();
@@ -600,7 +602,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
 .quest-path .on img,.quest-path .now img,.quest-path .gift img{filter:none;opacity:1}
 .quest-path .gift{width:46px;height:46px;border-radius:16px;background:#fff6d8}
 .quest-path .gift img{width:38px;height:38px}
-.quest-gifts{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.quest-gifts:empty{display:none}
+.quest-gifts{display:flex;flex-wrap:wrap;gap:10px;margin:14px 4px 12px}.quest-gifts[data-away]{display:none}.quest-gifts:empty{display:none}
 #goals-panel .quest-gifts button{position:relative;margin:0;padding:4px;width:76px;height:76px;border:3px solid #f2b417;border-radius:18px;background:#fff6d8!important}
 .quest-gifts img{width:100%;height:100%;object-fit:contain}
 .quest-gifts i{position:absolute;right:-8px;top:-10px;font-style:normal;font-size:24px}
@@ -637,11 +639,15 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
     const storyBox=document.createElement('section'),chainBox=document.createElement('section'),dailyBox=document.createElement('section');
     const goalBox=document.createElement('details');
     storyBox.className=chainBox.className=dailyBox.className=goalBox.className='quest-box';
-    heading.after(storyBox,dailyBox,chainBox,goalBox);
+    // Подарки — самыми первыми в окне: их не надо искать внизу.
+    const giftBox=document.createElement('section');giftBox.className='quest-gifts';
+    const badge=document.createElement('i');badge.id='goals-prize';badge.hidden=true;badge.setAttribute('aria-hidden','true');toggle.append(badge);
+    heading.after(giftBox,storyBox,dailyBox,chainBox,goalBox);
     const tasks=find('goals-panel');
     const road=globalThis.MyRoad?.mount({after:heading,open:openHelp});   // шесть картинок главной цели (my-road.js)
+    heading.after(giftBox);   // выше «Моей дороги»
     globalThis.WalkPanels?.pages(tasks,heading,[
-        ['flag','Сейчас',[road,storyBox,dailyBox]],['map_pin','Истории',[chainBox]],
+        ['flag','Сейчас',[giftBox,road,storyBox,dailyBox]],['map_pin','Истории',[chainBox]],
         ['medal','Награды',[goalBox,find('next-unlock')],()=>{goalBox.open=true;}]
     ]);
     // Вкладки «Работа» здесь больше нет: подработка в саду живёт в окне «Профессии» (profession-panel.js).
@@ -659,6 +665,7 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         if(kind==='wallet'){find('wallet').click();return;}
         if(kind==='work'){find('menu-professions').click();return;}
         if(kind==='bag'){if(openBag)openBag();else find('hero-toggle').click();return;}
+        if(kind==='cook'){globalThis.objectActs?.cookHelp();return;}
         if(kind==='furniture'){globalThis.furnitureShop.open();return;}
         if(kind==='fest'){globalThis.winterFest?.guide(id);return;}
         if(kind==='ladder'){BizLadder.open();return;}
@@ -671,8 +678,14 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
     function helpButton(step){
         // Сон — картинкой того, что нажать у кровати (тот же снимок, что в круглом меню).
         if(step.sleep)return el('img',{className:'quest-pic',src:'icons/acts/sleep.webp',alt:'Поспать'});
-        if(location.hash==='#map'&&['farm','furniture','wallet'].includes(step.open))
+        if(location.hash==='#map'&&['farm','furniture','wallet','cook'].includes(step.open))
             return el('small',{textContent:'Доступно в режиме 3D'});
+        // Готовка — картинкой: житель у плиты. Плиты ещё нет — касание открывает её на полке магазина.
+        if(step.open==='cook'){
+            const have=globalThis.objectActs?.cookPlace?.(),b=el('button',{type:'button',className:'quest-way',onclick:()=>openHelp('cook')},
+                el('img',{src:have?'icons/acts/cook.webp':'icons/furniture/electric_stove.webp',alt:''}),el('span',{textContent:'➜➜➜'}));
+            b.setAttribute('aria-label','Выбрать рецепт');return b;
+        }
         if(step.open)return el('button',{type:'button',textContent:helpLabels[step.open],onclick:()=>openHelp(step.open)});
         return '';
     }
@@ -685,7 +698,7 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
     }
     // «Показать дорогу»: стрелки на земле ведут к месту шага (questSpot в walk.js).
     function wayButton(step){
-        const spot=location.hash==='#map'?null:globalThis.questSpot?.(step.count);
+        const spot=location.hash==='#map'||step.open==='cook'?null:globalThis.questSpot?.(step.count);
         if(!spot)return '';
         const b=el('button',{type:'button',className:'quest-way',title:'Показать дорогу',onclick:()=>{
             find('goals-close').click();
@@ -710,8 +723,9 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
 
         // Строка на кнопке «Задачи»: шаг новичка, иначе задания дня, иначе ближайшее приключение.
         const near=chains.filter(x=>x.st&&!questPaused(x.st)).sort((a,b)=>b.have/b.st.need-a.have/a.st.need)[0];
-        const label=step&&!questPaused(step)?step.title+(step.need>1?' · '+have+'/'+step.need:''):
-            !state.daily.opened&&allDone?'Открой сундук дня 🎁':
+        const chestReady=!state.daily.opened&&allDone,presents=location.hash==='#map'?[]:globalThis.WalkGifts?.list()||[];
+        const label=chestReady?'Открой сундук дня 🎁':
+            step&&!questPaused(step)?step.title+(step.need>1?' · '+have+'/'+step.need:''):
             !state.daily.opened?'Задания дня · '+daily.filter(d=>d.have>=d.t.need).length+'/3':
             near?near.c.icon+' '+near.st.title:chains.some(x=>x.st)?'❄️ До весни':'Все приключения пройдены ✓';
         if(name.textContent!==label){
@@ -719,11 +733,15 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
             toggle.setAttribute('aria-label','Задачи. '+label);
             toggle.title=label;
         }
+        // Значок на кнопке: сундук открыть или вещь-подарок поставить дома.
+        const pic=chestReady?'../ui/toys/chest.webp':presents.length?WalkGifts.picture(presents[0]):'';
+        badge.hidden=!pic;
+        if(pic&&badge.dataset.pic!==pic){badge.dataset.pic=pic;badge.replaceChildren(el('img',{src:pic,alt:''}));}
         if(step){
             storyBox.hidden=false;
             storyBox.replaceChildren(
                 el('h3',{},'Новый житель',el('small',{textContent:'шаг '+(storySteps.indexOf(step)+1)+' из '+storySteps.length})),
-                el('p',{className:'quest-now',textContent:questPaused(step)?'❄️ '+step.title:label}),
+                el('p',{className:'quest-now',textContent:questPaused(step)?'❄️ '+step.title:step.title+(step.need>1?' · '+have+'/'+step.need:'')}),
                 el('p',{className:'quest-hint',textContent:questPaused(step)?'Продовжимо навесні. А поки обери завдання дня.':step.hint}),
                 el('progress',{className:'quest-bar',max:step.need,value:have}),
                 el('p',{className:'quest-reward',textContent:reward(step)}),questPaused(step)?'':helpButton(step),questPaused(step)?'':wayButton(step));
@@ -759,13 +777,17 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
             el('img',{src:'../ui/toys/chest.webp',alt:''}),opened?el('b',{textContent:'✓'}):r.gift?'':el('span',{},el('img',{src:'../ui/toys/coins.webp',alt:''}),'+'+r.coins));
         chest.setAttribute('aria-label',chest.title);
         // Подарки, которые ещё не поставили: коснись — и вещь в руках.
-        const gifts=el('div',{className:'quest-gifts'});
-        if(location.hash!=='#map')for(const id of globalThis.WalkGifts?.list()||[]){
+        const gifts=[];
+        for(const id of presents){
             const g=el('button',{type:'button',title:'Поставить подарок',onclick:()=>{find('goals-close').click();find('center').click();globalThis.furnitureShop?.pickGift(id);}},
                 el('img',{src:WalkGifts.picture(id),alt:''}),el('i',{textContent:'🎁'}));
-            g.setAttribute('aria-label',g.title);gifts.append(g);
+            g.setAttribute('aria-label',g.title);gifts.push(g);
         }
-        dailyBox.replaceChildren(el('h3',{},'Задания дня'),list,el('div',{className:'quest-chest-row'},chest,path),gifts);
+        giftBox.replaceChildren(...gifts);
+        // Сундук готов: коробка дня встаёт первой, и сундук в ней — над заданиями. Открыли — всё на своих местах.
+        const row=el('div',{className:'quest-chest-row'},chest,path),title=el('h3',{},'Задания дня');
+        dailyBox.replaceChildren(...(ready?[row,title,list]:[title,list,row]));
+        if(ready!==(giftBox.nextElementSibling===dailyBox)){if(ready)giftBox.after(dailyBox);else storyBox.after(dailyBox);}
 
         const rows=el('div',{className:'quest-chains'});
         for(const x of chains){
