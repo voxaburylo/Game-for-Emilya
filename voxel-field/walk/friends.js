@@ -13,7 +13,7 @@
 //    one browser to the other (WebRTC).
 //  - Calls only between friends, the other side has to press «Ответить», both have a
 //    microphone button and «Положить трубку». Guests without an account cannot do any of this.
-function createFriends({client,me,people}){
+function createFriends({client,me,people,onWhere=null}){
     // Ник — имя, его не переводят (ui/uk.js: «Лиса» не должна стать «Лисиця»).
     const safe=text=>{const n=String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Игрок';const shown=globalThis.Safety?.shown(n)||n;globalThis.ukKeep?.(shown);return shown;};
     // Друзья и звонки включает взрослый (safety.js).
@@ -68,12 +68,28 @@ function createFriends({client,me,people}){
     }
     function join(id,f){
         f.ch=client.channel(f.topic,{config:{private:true,broadcast:{self:false},presence:{key:me}}});
-        f.ch.on('broadcast',{event:'m'},({payload})=>{if(friends.get(id)===f)voiceMail({...(payload||{}),from:id});});
+        f.ch.on('broadcast',{event:'m'},({payload})=>{if(friends.get(id)!==f)return;if(payload?.t==='where')whereMail(id,payload);else voiceMail({...(payload||{}),from:id});});
         f.ch.on('presence',{event:'sync'},()=>{
             const on=Object.keys(f.ch.presenceState()).includes(id);
-            if(on!==f.online){f.online=on;paint();if(!on&&call?.with===id&&call.state!=='talking')endCall(`${f.nick} вышел из игры`);}
+            if(on!==f.online){f.online=on;if(on)tellWhere(id);else f.where=null;paint();if(!on&&call?.with===id&&call.state!=='talking')endCall(`${f.nick} вышел из игры`);}
         });
         f.ch.subscribe(status=>{if(status==='SUBSCRIBED')f.ch.track({at:Date.now()});});
+    }
+    // Где я сейчас (net-live.js): друзья попадают в одну копию города и видят друг друга на карте,
+    // даже если они в разных местах. Только друзьям, только через закрытый канал пары.
+    let spot=null,spotAt=0;
+    const tellWhere=id=>{if(spot&&allowed())toFriend(id,{t:'where',...spot});};
+    function tellAll(place){
+        if(place)spot=place;
+        spotAt=Date.now();
+        for(const [id,f] of friends)if(f.online)tellWhere(id);
+    }
+    function whereMail(id,m){
+        const f=friends.get(id);if(!f||!allowed()||blocked.has(id))return;
+        const n=v=>Number.isFinite(v)&&Math.abs(v)<2000;
+        if(!['city','home'].includes(m.zone)||typeof m.hood!=='string'||!Number.isInteger(m.copy)||m.copy<1||m.copy>999||!n(m.x)||!n(m.z))return;
+        f.where={zone:m.zone,hood:m.hood.slice(0,40),copy:m.copy,full:m.full===1,x:m.x,z:m.z,model:typeof m.model==='string'?m.model.slice(0,20):undefined,at:Date.now()};
+        onWhere?.(f.where);
     }
     const toFriend=(id,payload)=>{const f=friends.get(id);if(f?.ch)f.ch.send({type:'broadcast',event:'m',payload});};
 
@@ -83,7 +99,12 @@ function createFriends({client,me,people}){
         notices=client.channel('notice:'+me,{config:{private:true}});
         notices.on('broadcast',{event:'friends'},()=>load());
         notices.subscribe();
-        load();setInterval(load,60000);
+        load();
+        // О заявках сразу говорит канал notice. Пока он жив, список сверяем раз в 4 минуты, без него — раз в минуту.
+        if(globalThis.Calm){let at=Date.now();Calm.every(60000,async()=>{
+            if(notices.state==='joined'&&!failed&&Date.now()-at<230000)return true;
+            at=Date.now();await load();return !failed;
+        },{hidden:3});}else setInterval(load,60000);
     }
 
     // ---------- friend actions ----------
@@ -294,7 +315,24 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
     document.body.append(openBtn);
     const panel=el('dialog',{id:'friends-panel'});panel.setAttribute('aria-label','Друзья');
     document.body.append(panel);
-    openBtn.onclick=()=>{panel.showModal();paint(true);};
+    openBtn.onclick=()=>{panel.showModal();paint(true);loadHomes();};
+    // 🏠 — в гости к другу: его участок рядом или в другом районе (hood.js).
+    const homes=new Map();   // uid -> {room,plots}
+    async function loadHomes(){
+        try{
+            const list=await globalThis.HomeHood?.friends()||[];
+            homes.clear();for(const f of list)if(okId(f.friend)&&f.plots.length&&!homes.has(f.friend))homes.set(f.friend,f);
+            paint(true);
+        }catch(e){console.warn('friends homes',e);}
+    }
+    function visitFriend(id){
+        const h=homes.get(id),hood=globalThis.HomeHood,H=globalThis.Homestead;
+        if(!h||!hood)return;
+        const spot=h.room===hood.room&&H?.spotOf(h.plots[0]);
+        if(call&&!spot)hangUp();   // другой район — страница откроется заново
+        panel.close();globalThis.Skills?.visitGift();
+        if(spot)globalThis.walkTravel?.(spot.x,spot.z);else hood.visit(h.room,h.plots[0]);
+    }
     panel.addEventListener('click',e=>{if(e.target===panel)panel.close();});
     // keep the button next to the «В игре» badge whatever its width
     setInterval(()=>{const b=document.getElementById('net-badge');if(b)openBtn.style.setProperty('--net-w',b.offsetWidth+'px');},1000);
@@ -352,7 +390,8 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             const extra=()=>[btn('💔',()=>{openMore.delete(id);unfriend(id);},'','Удалить из друзей'),btn('🚫',()=>{openMore.delete(id);block(id,f.nick);},'warn','Заблокировать'),btn('⚠️',()=>{openMore.delete(id);report(id,f.nick);},'warn','Пожаловаться')];
             const more=btn('⋯',()=>{openMore.add(id);more.replaceWith(...extra());},'','Ещё');
             const callBtn=btn('📞',()=>{panel.close();ring(id);},'main','Позвонить');callBtn.disabled=!f.online||!!call;callBtn.dataset.act='call';
-            return row(face(id,f.nick),label,callBtn,...(globalThis.Family?.friendButtons?.(id,f.nick)||[]),...(openMore.has(id)?extra():[more]));
+            const visitBtn=homes.has(id)?[btn('🏠',()=>visitFriend(id),'','В гости')]:[];if(visitBtn[0])visitBtn[0].dataset.act='visit';
+            return row(face(id,f.nick),label,callBtn,...visitBtn,...(globalThis.Family?.friendButtons?.(id,f.nick)||[]),...(openMore.has(id)?extra():[more]));
         });
         const out=[...asked].map(([id,name])=>row(face(id,name),nickSpan(name),el('em',{className:'empty',title:'Ждём ответа'},'⏳')));
         const near=[];const seen=new Set();
@@ -430,5 +469,8 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
 
 
     paint();
-    return {get friendIds(){return new Set(friends.keys());},isFriend:id=>friends.has(id),isBlocked:id=>blocked.has(id),ask,ring};
+    return {get friendIds(){return new Set(friends.keys());},isFriend:id=>friends.has(id),isBlocked:id=>blocked.has(id),ask,ring,
+        tellWhere:tellAll,get toldAt(){return spotAt;},
+        // Друзья в игре, которые сказали, где они: [{uid,name,...where}]
+        wheres:()=>allowed()?[...friends].filter(([,f])=>f.online&&f.where).map(([uid,f])=>({uid,name:f.nick,...f.where})):[]};
 }

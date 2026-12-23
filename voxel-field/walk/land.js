@@ -183,7 +183,7 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
     }
     syncHome();
     H?.ready.then(()=>{if(!H.server)grantBuilt();});
-    const owns=(x,z)=>{const l=homeLotAt(x,z);return !l||owned.has(l.id);};
+    const owns=(x,z)=>{const l=homeLotAt(x,z);return l?owned.has(l.id):!H?.visiting;};   // в гостях чужая и ничья земля
     globalThis.landOwns=owns;
     // 20.12.2026 «диван и кровать в реке»: мебель можно ставить только на своём участке у дома.
     // Раньше новая вещь появлялась в точке (0,0) — это дно реки, ничей участок, — и если сразу
@@ -195,7 +195,7 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
     // Первый участок бесплатный, каждый следующий дороже.
     const homePrice=l=>homeOwnedCount()?Math.round(l.w*l.d*landRules.homePerSquareMetre*(1+landRules.homeGrowth*(homeOwnedCount()-1))/10)*10:0;
     const takenBy=l=>H?.ownerOf(l.id)||null;
-    const buyable=l=>!owned.has(l.id)&&!takenBy(l)&&(homeOwnedCount()===0||homeOwnedCount()<homePlotRules.maxPlots&&homeLots.some(o=>owned.has(o.id)&&neighbours(o,l)));
+    const buyable=l=>!H?.visiting&&!owned.has(l.id)&&!takenBy(l)&&(homeOwnedCount()===0||homeOwnedCount()<homePlotRules.maxPlots&&homeLots.some(o=>owned.has(o.id)&&neighbours(o,l)));
 
     // Одна покупка и единая проверка границ для таблички и кошелька.
     let claiming=false;
@@ -711,7 +711,10 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
     // ---------- лавки на сервере: их видят и в них покупают другие игроки ----------
     // Своя лавка: товар на прилавке и касса — как на сервере (сервер главный, устройство
     // только показывает и считает покупателей-жителей). Чужие — в others.
-    const net=typeof createShopNet==='function'?createShopNet({room:H?.room}):null;
+    // Лавки у каждого района свои (мест на карте 16 на 44 участка). Своя лавка всегда пишется в свой
+    // район; в гостях рядом видны лавки друга (street), и покупаем в них.
+    const net=typeof createShopNet==='function'?createShopNet({room:H?.visiting?globalThis.HomeHood.shops:H?.room}):null;
+    const street=H?.visiting&&net?createShopNet({room:H.room}):net;
     let synced=false,syncing=null;
     const serverOn=()=>!!(net?.on()&&synced);
     const isBiz=id=>bizLots.some(l=>l.id===id);
@@ -772,6 +775,7 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
                 if(owned.has(r.lot))lost.push(r.lot);
             }
         }
+        if(street!==net)for(const r of await street.list()||[])if(isBiz(r.lot))next[r.lot]=r;
         for(const id of lost)refundLost(id);
         for(const id of [...owned])if(isBiz(id)&&!mine.has(id)&&!next[id]){
             try{if(!await upload(id)){refundLost(id);}}catch(e){console.warn('land: shop upload',e);}
@@ -786,7 +790,14 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
         return syncing;
     }
     Promise.resolve(H?.ready).then(sync);
-    setInterval(()=>{if(!document.hidden&&net?.on())sync();},20000);
+    // Лавки рядом или открыто окно — раз в 20 с, как раньше. Далеко от всех лавок их не видно: раз в минуту.
+    let syncedAt=Date.now(),synced1=true;
+    const atShops=()=>dlg.open||!player||bizLots.some(l=>Math.hypot(player.x-l.x,player.z-l.z)<90);
+    const poll=async()=>{
+        if(document.hidden||!net?.on()||synced1&&!atShops()&&Date.now()-syncedAt<50000)return true;
+        syncedAt=Date.now();return synced1=await sync();
+    };
+    if(globalThis.Calm)Calm.every(20000,poll);else setInterval(poll,20000);
     // Значки товаров: в лавке у другого игрока всё понятно без чтения.
     const goodIcons={lettuce:'🥬',wheat:'🌾',tomato:'🍅',carrot:'🥕',cabbage:'🥬',eggplant:'🍆',strawberry:'🍓',raspberry:'🫐',
         pumpkin:'🎃',corn:'🌽',pepper:'🫑',sunflower:'🌻',beet:'🟣',cucumber:'🥒',peas:'🫛',zucchini:'🥒',garlic:'🧄',watermelon:'🍉',
@@ -800,7 +811,7 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
         if(earth.family.coins<price){globalThis.GameAudio?.cue?.('error');message?.('Не хватает монет.');return;}
         buying=true;render();
         try{
-            const r=await net.buy(l.id,id,price);
+            const r=await street.buy(l.id,id,price);
             if(!r.serverPaid&&!earth.pay(r.price))earth.family.coins=Math.max(0,earth.family.coins-r.price);
             toBag(id,1);
             globalThis.GameAudio?.cue?.('item');

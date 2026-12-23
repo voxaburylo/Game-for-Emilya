@@ -2,6 +2,9 @@
 // Подробный чёрный ящик (v50). Пишет игру посекундно и каждый медленный кадр целиком,
 // плюс события (удары, разрушения, тряска, деревья, погода, загрузки, ошибки, потеря
 // видеокарты) и раз в 30 секунд кладёт кусок в таблицу perf_log базы игры.
+// Когда игроков много, всё подробно пишут не все устройства (решает сервер: supabase/load.sql,
+// game_load), а остальные присылают только плохие отрезки. Включить полную запись на своём
+// устройстве при любом числе игроков: открыть игру с ?blackbox=full (выключить: ?blackbox=auto).
 // Имён, ников и чата нет: только числа, названия файлов игры и координаты в мире игры.
 // Подключается после diagnostics.js и оборачивает его begin/part/end.
 (function(){
@@ -16,6 +19,15 @@
     const t0=performance.now();
     const at=()=>r1(performance.now()-t0);
     const session=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>b.toString(16).padStart(2,'0')).join('');
+    // Плохой отрезок: рывок от BAD мс, ошибка или потеря видеокарты. Шлём их не чаще раза в REST мс.
+    const BAD=250,REST=300000,KEY='walk.blackbox.v1';
+    let full=null,forced=false,lastBad=-Infinity;
+    try{
+        const ask=new URLSearchParams(location.search).get('blackbox');
+        if(ask==='full')localStorage.setItem(KEY,'full');else if(ask==='auto')localStorage.removeItem(KEY);
+        forced=localStorage.getItem(KEY)==='full';
+    }catch{}
+    const bad=d=>d.slow.some(s=>s[1]>=BAD)||d.events.some(e=>/^(error|reject|gl-lost|gl-loss)$/.test(e[1]));
     let seq=0,deviceSent=false;
 
     // --- кадр ---
@@ -161,23 +173,36 @@
             longFrames:longFrames.splice(0),dissect:dissect.splice(0),};
         return data;
     }
-    let lastSend=performance.now(),sending=false;
+    let lastSend=performance.now(),sending=false,every=30000;
     async function send(final=false){
         if(!remote()||!sharing()||typeof NET_URL==='undefined'||typeof NET_KEY==='undefined'){chunk();return;}
         if(sending&&!final)return;
-        const data=chunk();
+        // Сервер ещё не ответил, кому писать подробно: пишем, как раньше. Спрашиваем перед первым куском.
+        const db=typeof Account!=='undefined'&&Account.client;
+        if(!forced&&!final&&globalThis.Calm&&db){sending=true;try{full=(await Calm.load(db)).perfFull;}finally{sending=false;}}
+        const hadDevice=deviceSent,data=chunk();
+        lastSend=performance.now();
         if(!data.sec.length&&!data.events.length&&!data.slow.length)return;
+        if(!forced&&full===false){
+            const now=performance.now();
+            if(!bad(data)||now-lastBad<REST){deviceSent=hadDevice;return;}
+            lastBad=now;
+        }
+        // Игру закрывают: у браузера на всю страницу 64 КБ, они нужнее монетам и прогрессу.
+        const most=final?15000:60000;
         let body=JSON.stringify({session,seq:seq++,data});
-        if(body.length>60000){data.loads.length=Math.min(data.loads.length,40);data.slow.length=Math.min(data.slow.length,80);
-            data.events.length=Math.min(data.events.length,120);body=JSON.stringify({session,seq:seq-1,data});}
-        if(body.length>60000)return;
-        sending=true;lastSend=performance.now();
+        if(body.length>most){data.loads.length=Math.min(data.loads.length,40);data.slow.length=Math.min(data.slow.length,80);
+            data.events.length=Math.min(data.events.length,120);if(final){data.loads=[];data.longFrames=[];data.sec=data.sec.slice(-20);data.slow=data.slow.slice(-30);data.events=data.events.slice(-40);}body=JSON.stringify({session,seq:seq-1,data});}
+        if(body.length>most)return;
+        sending=true;
         try{
-            await fetch(NET_URL+'/rest/v1/perf_log',{method:'POST',keepalive:true,credentials:'omit',referrerPolicy:'no-referrer',
+            const res=await fetch(NET_URL+'/rest/v1/perf_log',{method:'POST',keepalive:true,credentials:'omit',referrerPolicy:'no-referrer',
                 headers:{'Content-Type':'application/json',apikey:NET_KEY,Authorization:'Bearer '+NET_KEY,Prefer:'return=minimal'},body});
-        }catch{}finally{sending=false;}
+            every=res.ok?30000:Math.min(300000,every*2);
+        }catch{every=Math.min(300000,every*2);}finally{sending=false;}
     }
-    setInterval(()=>{if(!document.hidden&&performance.now()-lastSend>=30000)send();},5000);
+    // Раз в ~30 с, с разбросом: устройства не бьют в одну секунду. Сервер не принял — вдвое реже, до 5 минут.
+    setInterval(()=>{if(!document.hidden&&performance.now()-lastSend>=every*(.9+Math.random()*.2))send();},5000);
 
     globalThis.walkBlackbox={
         session,event,

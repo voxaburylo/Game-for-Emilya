@@ -38,6 +38,8 @@ const ResidentLOD=(()=>{
             sphere.anchor=anchor;
             view.hidden=!inside(renderer,camera,height*.75);
             if(view.hidden)return shadow?1:2;
+            // В толпе (net-crowd.js) полных людей немного, остальные лёгкие и вблизи.
+            if(anchor.userData.lodLight){view.distant=true;return 1;}
             const depth=Math.max(.05,-point.setFromMatrixPosition(anchor.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z);
             const pixels=renderer.domElement.height*camera.projectionMatrix.elements[5]*height/(2*depth);
             // Hysteresis prevents toggling while the camera follows a walk cycle.

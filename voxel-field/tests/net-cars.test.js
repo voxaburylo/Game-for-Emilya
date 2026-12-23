@@ -84,7 +84,7 @@ function room(drive){
         document:{createElement:()=>({getContext:()=>pen}),head:{append:noop},body:{append:noop}},
         window:{},setInterval:noop,addEventListener:noop,Account:{client},supabase:{},console,
         createNetCars:fakeCars,packNetCar:context.packNetCar});
-    vm.runInContext(read('net.js'),ctx);
+    for(const f of ['net-crowd.js','net.js'])vm.runInContext(read(f),ctx);
     const net=ctx.createNet(THREE,scene,{earth:{},furniture:{},floor:()=>0,self:()=>player,names:{mark:'Марк'},
         loadResident:async()=>({body,play:noop,height:1.7})});
     net.useCar(()=>drive.state);

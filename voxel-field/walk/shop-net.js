@@ -7,7 +7,7 @@ function createShopNet({room}={}){
     const acc=typeof Account!=='undefined'?Account:null;
     if(!room){
         const params=new URLSearchParams(location.search);
-        room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
+        room=globalThis.HomeHood?.shops||(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     }
     let missing=false;  // таблицы на сервере нет (SQL не вставлен)
     const on=()=>!missing&&!!(acc?.client&&acc.signedIn&&acc.id);

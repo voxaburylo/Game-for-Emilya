@@ -3,6 +3,11 @@
 // faster (fitting clothes on a new resident froze tablets for a moment).
 const personCellKey=(x,y,z)=>((x+1024)*2048+(y+1024))*2048+(z+1024);
 const personFitCache=new Map();
+// Сборка жителя посреди игры идёт шагами: проработали 8 мс — пропускаем кадр (иначе на планшете
+// подвисание до секунды). До входа в игру торопимся: там экран загрузки.
+let personPaused=0;
+const personBreathe=()=>typeof globalThis.prepareForScreen==='function'&&performance.now()-personPaused>8?
+    new Promise(r=>setTimeout(()=>{personPaused=performance.now();r();},0)):null;
 // Настраиваемый житель: формы тела и лица (цели MakeHuman, CC0), тон кожи,
 // цвет волос и макияж в одном материале, причёски и одежда из гардероба игры.
 const Person=(()=>{
@@ -670,6 +675,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
     async function create(id,options,{only=null}={}){
         if(id==='elina')return createElina(options);
         const [gltf,manifest,bin]=await fetchData(id);
+        await personBreathe();
         const scene=gltf.scene;
         const meshes=[];scene.traverse(o=>{if(o.isSkinnedMesh){meshes.push(o);o.frustumCulled=false;o.castShadow=true;}});
         // Готовому жителю нужны только формы, которые есть в его внешности: остальные
@@ -686,6 +692,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             if(x<.5&&y<.5)skin=mesh;
             if(x>=.5&&y>=.5&&x<.7&&y<.7)eyes.push(mesh);
         });
+        await personBreathe();
         refineResident(scene,id);
         // Новый горожанин собирается кусками: между большими шагами отдаём кадр
         // (телефон 22.12: create одним куском 150–580 мс).
@@ -862,6 +869,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             Object.assign(look,part);
             // Legacy avatars may refer to a cell outside the hair atlas.
             if(!Number.isInteger(look.hair)||look.hair<0||look.hair>=ResidentWardrobe.ranges.hair)look.hair=-1;
+            await personBreathe();
             wardrobeSetup();
             const images=await ResidentWardrobe.assets({...look,brows:-1,eyes:-1,nose:-1,lips:-1},id);
             if(request!==wardrobeRequest)return;
@@ -1394,7 +1402,9 @@ bool covers(vec3 p,vec4 g){
             let hide;
             if(mh){
                 try{
-                    pieces.push(...bindPiece('skinTop',next),...bindPiece('skinLegs',next));
+                    await personBreathe();
+                    pieces.push(...bindPiece('skinTop',next));await personBreathe();
+                    pieces.push(...bindPiece('skinLegs',next));
                     hide=await wearMH(completeOutfit(spec.mh),spec.tint,next,pieces);
                 }catch(error){release(next);throw error;}
             }
@@ -1438,7 +1448,8 @@ bool covers(vec3 p,vec4 g){
         }
         const expression=typeof residentExpressions==='function'?residentExpressions(scene,skin):null;
         function dispose(){
-            disposed=true;release(dressGroup);
+            // wardrobeRequest: причёска, которая ещё грузится, уже никому не нужна.
+            disposed=true;wardrobeRequest++;release(dressGroup);wear?.dispose();outfit?.dispose();
             mixer.stopAllAction();mixer.uncacheRoot(scene);
             expression?.dispose();
             // These are the editor's own cloned surfaces. Wardrobe textures

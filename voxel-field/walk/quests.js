@@ -221,7 +221,7 @@ function availableDailies(has){
 // Сравниваем и с русским именем из кода, и с его переводом.
 function questDistrictIs(shown,ru){return !!shown&&(shown===ru||shown===globalThis.ukTr?.(ru));}
 function questExtraLots(owned){
-    const count=globalThis.Homestead?.mine?.size??new Set(owned.filter(id=>/^(home|d\d+)-\d+-\d+$/.test(id))).size;
+    const count=(globalThis.Homestead?.visiting?globalThis.HomeHood.plots.length:globalThis.Homestead?.mine?.size)??new Set(owned.filter(id=>/^(home|d\d+)-\d+-\d+$/.test(id))).size;
     return Math.max(0,count-1);
 }
 
@@ -550,7 +550,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     });
     document.addEventListener('click',e=>{
         const b=e.target.closest?.('button');if(!b)return;
-        if(/^(В гости|У гості)/.test(b.textContent)){state.counts.visits++;save();}
+        if(/^(В гости|У гості)/.test(b.textContent)||b.dataset.act==='visit'&&!b.disabled){state.counts.visits++;save();}
         // По метке кнопки, а не по надписи: ui/uk.js переводит «Позвонить» в «Подзвонити» (T8, 21.12).
         if(b.dataset.act==='call'&&!b.disabled){state.counts.calls++;save();}
     },true);

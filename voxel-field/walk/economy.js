@@ -132,9 +132,21 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
 
     // ---------- что есть у семьи ----------
     function readJSON(key){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
+    function ownCells(){
+        const H=globalThis.Homestead,all=[...earth.landscape.values()];
+        if(H?.visiting){
+            // В гостях свой дом лежит в записи участка (hood.js).
+            const d=JSON.parse(globalThis.HomeHood.raw.getItem('riverside.walk.earth.v1')||'null'),mine=globalThis.HomeHood.plots.map(id=>H.byId.get(id)).filter(Boolean);
+            return (Array.isArray(d?.landscape)?d.landscape:[]).filter(c=>mine.some(l=>c?.x>=l.x0&&c.x<=l.x1&&c.z>=l.z0&&c.z<=l.z1));
+        }
+        if(!H?.lots)return all;
+        const other=H.lots.filter(l=>H.ownerOf(l.id));
+        return all.filter(c=>!other.some(l=>c?.x>=l.x0&&c.x<=l.x1&&c.z>=l.z0&&c.z<=l.z1));
+    }
     function assets(){
         let area=0;
-        for(const cell of earth.landscape.values())if(cell?.type==='foundation')area++;
+        // Счёт за свой дом, а не за дома соседей: в общем районе earth.landscape держит их все.
+        for(const cell of ownCells())if(cell?.type==='foundation')area++;
         const land=readJSON('riverside.walk.land.v1')||{},shops=Object.entries(land.shops||{}).filter(([id])=>id!=='basket').map(([,s])=>s);  // корзинка у калитки — не лавка
         const homeLots=globalThis.riversideLand?.lots?.().home;
         // Первый участок — свой дом, он бесплатный; «докупленные» — все остальные.

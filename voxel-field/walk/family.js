@@ -60,7 +60,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
     const A=typeof Account!=='undefined'?Account:null;
     const client=testClient||A?.client||null,me=testMe||(A?.signedIn&&A.id)||null;
     const params=new URLSearchParams(location.search);
-    const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
+    const room=globalThis.HomeHood?.room||(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     // Грубое слово или номер в фамилии и имени не показываем и не принимаем (safety.js).
     const safe=(t,n=16,d='')=>{const s=String(t||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,n);return (s&&!globalThis.Safety?.bad(s)?s:'')||d;};
     const okId=v=>typeof v==='string'&&/^[0-9a-f-]{36}$/.test(v);
@@ -203,7 +203,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
     }
 
     // Сохранить: перед записью берём то, что на сервере, и смешиваем (вдруг второй родитель тоже менял).
-    let writing=false;
+    let writing=false,misses=0;
     async function save(){
         if(writing)return;
         if(!fam||!dirty)return;
@@ -218,16 +218,17 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
             const {data:rev,error}=await client.rpc('save_family_kids',{p_kids:JSON.parse(JSON.stringify(body,(k,v)=>k==='live'?undefined:v))});
             if(fam?.id!==familyId)return;
             if(error||!Number.isInteger(rev)||rev<1)throw error||Error('family save rejected');
-            fam.rev=rev;
+            fam.rev=rev;misses=0;
             send('saved',{rev});
             if(dirty)Promise.resolve().then(save);
         }catch(e){
-            if(fam?.id===familyId)dirty=true;
+            // Сервер не отвечает: следующая попытка через 4, 8, 16… секунд, не реже раза в минуту.
+            if(fam?.id===familyId){dirty=true;misses++;}
             console.warn('family save',e);
         }finally{writing=false;}
     }
     const touch=k=>{if(k)k.t=Math.max(now(),(k.t||0)+1);dirty=true;};
-    setInterval(()=>{if(dirty&&now()-lastSave>4000)save();},2000);
+    setInterval(()=>{if(dirty&&now()-lastSave>Math.min(60000,4000*2**misses))save();},2000);
     addEventListener('pagehide',()=>{if(dirty)save();});
 
     // Свои черты (mood.js) и внешность — чтобы малыш был похож на обоих родителей.
@@ -294,7 +295,12 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
         const notices=client.channel('notice:'+me,{config:{private:true}});
         notices.on('broadcast',{event:'family'},()=>load());
         notices.subscribe();
-        load();setInterval(load,90000);
+        load();
+        // О переменах в семье сразу говорит канал notice. Пока он жив, сверяем раз в 5 минут.
+        if(globalThis.Calm){let at=Date.now();Calm.every(90000,()=>{
+            if(notices.state==='joined'&&loaded&&Date.now()-at<290000)return true;
+            at=Date.now();return load();
+        },{hidden:3});}else setInterval(load,90000);
         setInterval(()=>{if(fam)shareMe();},30000);
     }
 
