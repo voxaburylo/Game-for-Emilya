@@ -2,7 +2,7 @@
 // Loads the game's terrain, town plan and roads in Node, without a browser.
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const WALK=path.join(__dirname,'..','walk');
-function load({roads=true,access=false}={}){
+function load({roads=true,access=false,drainage=true}={}){
     const ctx={console,Math,JSON};vm.createContext(ctx);
     ctx.raceMud=require(path.join(WALK,'car-physics.js')).raceMud;   // общая формула грязи
     const run=f=>vm.runInContext(fs.readFileSync(path.join(WALK,f),'utf8'),ctx,{filename:f});
@@ -13,6 +13,7 @@ function load({roads=true,access=false}={}){
     run('city-east.js');
     run('city.js');
     if(fs.existsSync(path.join(WALK,'quarry-ground.js')))run('quarry-ground.js');
+    if(drainage)run('slope-grid.js');
     run('frontier.js');
     run('river.js');
     run('bog.js');

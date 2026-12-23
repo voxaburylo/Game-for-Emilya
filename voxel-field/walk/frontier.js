@@ -112,6 +112,15 @@ function createFrontier(world){
     // estates that belong to other districts. Inactive estates also use this
     // generator when they are opened for the first time.
     const estates=typeof homeEstates==='undefined'?[]:homeEstates;
+    function drainage(x,z){
+        if(typeof slopeGrid==='undefined')return 0;
+        const u=(x+300.5)/3,v=(z+300.5)/3;
+        if(u<=0||v<=0||u>=200||v>=200)return 0;
+        const i=Math.floor(u),j=Math.floor(v),a=slopeGrid[j],b=slopeGrid[j+1];
+        const top=mix(a.charCodeAt(i),a.charCodeAt(i+1),u-i);
+        const bottom=mix(b.charCodeAt(i),b.charCodeAt(i+1),u-i);
+        return (mix(top,bottom,v-j)-98)/12*smooth(0,5,Math.min(u,v,200-u,200-v));
+    }
     function mountainVertex(x,z){
         const y=heightVertex(x,z);
         // The highest road is below 23 m. Only sculpt the upper slopes, after
@@ -138,7 +147,7 @@ function createFrontier(world){
         const ridge=4.25*(.63-Math.abs(Math.sin(u)));
         const saddle=2.36*(.57-Math.abs(Math.sin(v)))+1.43*Math.sin(.59*v);
         const ledge=.27*Math.sin(2.4*u+1.72*v)+.11*Math.cos(5.1*u-1.2*v);
-        return y+strength*(ridge+saddle+ledge);
+        return y+strength*(ridge+saddle+ledge+drainage(x,z)*(1-.94*smooth(39,43,y)*(1-forest)));
     }
     // Streamed terrain has metre vertices at half-integer coordinates. Keep
     // its edits sparse and in world space, independent of loaded chunk IDs.
