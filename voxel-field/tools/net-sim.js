@@ -94,6 +94,7 @@ function createPlayers(sim,{live=true}={}){
         PersonLook:{clean:l=>l}});
     ctx.window=ctx;
     if(live)vm.runInContext(read('net-live.js'),ctx,{filename:'net-live.js'});
+    if(live)vm.runInContext(read('net-crowd.js'),ctx,{filename:'net-crowd.js'});
     vm.runInContext(read('net.js'),ctx,{filename:'net.js'});
     const look={base:'mark',hair:'x'.repeat(900)},players=[];   // размер внешности из редактора
     function add(at={},opts={}){

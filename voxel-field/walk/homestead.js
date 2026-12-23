@@ -396,8 +396,9 @@ function createHomestead({world}){
         }
     })();
     // Пока игра открыта, раз в минуту (а пока нет первого ответа — раз в 15 с) узнаём, кто ещё поселился.
-    setInterval(()=>{if(server&&!document.hidden&&loaded)load().catch(()=>{});},60000);
-    setInterval(()=>{if(server&&!loaded&&!document.hidden)load().catch(()=>{});},15000);
+    const again=()=>server&&!document.hidden?load().then(()=>true,()=>false):true;
+    if(globalThis.Calm)Calm.every(()=>loaded?60000:15000,again);   // с разбросом (calm.js)
+    else setInterval(again,30000);
     // Где на карте стоит свой 🏠: в гостях — на своём участке, нажатие ведёт домой.
     const pin=()=>visiting?spotOf([homeId,...(hood.plots||[])].find(id=>byId.has(id))||'home-1-0'):spawn();
     return {lots,byId,room,ready,visiting,pin,spotOf,load,claim,grantLocal,spawn,nearFriends,neighbours,ownerOf,taken,needsReload,rememberHome,
