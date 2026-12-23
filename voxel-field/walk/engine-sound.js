@@ -2,7 +2,7 @@
 
 // Холостые обороты и предел каждого мотора, об/мин.
 const engineSpecs={hatchback:{idle:860,limit:6700},Hybrid:{idle:1000,limit:5400,electric:1},niva:{idle:850,limit:5600},
-    suv:{idle:730,limit:4950},zhiguli:{idle:880,limit:6000},muscle:{idle:720,limit:6500},
+    suv:{idle:650,limit:3800},zhiguli:{idle:880,limit:6000},muscle:{idle:720,limit:6500},
     coupe:{idle:920,limit:8400},supercar:{idle:1000,limit:8700},
     tractor:{idle:680,limit:2350},jcb:{idle:760,limit:2300},tipper:{idle:600,limit:2200}};
 globalThis.engineSpecs=engineSpecs;
@@ -164,7 +164,7 @@ const engineBank=(()=>{
         if(f){files.delete(model);files.set(model,f);return f.buffer?f:null;}
         files.set(model,f={ctx,sheet,buffer:null});
         while(files.size>3)files.delete(files.keys().next().value);
-        fetch('sounds/engines/'+model+'.mp3').then(r=>r.ok?r.arrayBuffer():Promise.reject(r.status))
+        fetch('sounds/engines/'+model+'.mp3?v=2').then(r=>r.ok?r.arrayBuffer():Promise.reject(r.status))
             .then(data=>new Promise((ok,fail)=>ctx.decodeAudioData(data,ok,fail)))
             .then(b=>{f.buffer=b;},()=>{f.failed=true;f.retry=ctx.currentTime+15;});
         return null;
