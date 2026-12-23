@@ -24,6 +24,17 @@ test('Усі 44 майданчики нової долини і восьми с�
         const drive=plan.drives.find(r=>r.to===e.id);
         const [route]=require('../tools/landscape-audit').survey({world:w,field:f},[drive]);
         assert.deepEqual(route.issues,[],e.id);
+        if(e.id==='d7'){
+            vm.runInContext(fs.readFileSync(WALK+'/cottage-garden.js','utf8'),ctx);
+            const earth={revision:0,wildRevision:0,scraped:new Set(),landscape:new Map(),
+                landscapeAt:()=>null,bedAt:()=>null};
+            w.frontier=f;
+            const near=ctx.bankPlantPatch(w,earth,f.height);
+            const x=-56,z=-121;
+            assert.ok(!near(x,z,29).some(p=>plan.paved(p.x,p.z)));
+            earth.landscape.set('manual',{x,z,flowers:'tuft'});earth.revision++;
+            assert.ok(near(x,z,29).some(p=>p.planted&&p.x===x&&p.z===z));
+        }
     }
     assert.equal(ids.size,44);
     for(const lot of ctx.allHomeLots(world)){

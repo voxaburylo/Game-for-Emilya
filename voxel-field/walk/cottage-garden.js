@@ -228,7 +228,10 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         // Дикие розетки не должны «переезжать» на дно карьера или верх отвала.
         const available=p=>around(p)&&!earth.bedAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z)&&
             !earth.scraped.has(Math.round(p.x)+','+Math.round(p.z));
-        visible=wild.filter(available);
+        // Dry tufts are seeded separately from reeds. Apply the same road
+        // exclusion before selecting the closest 240. Keep hand-planted beds.
+        visible=wild.filter(p=>available(p)&&(p.kind!=='tuft'||
+            (!world.frontier?.reserved?.(p.x,p.z)&&(typeof cityPlan==='undefined'||!cityPlan.paved(p.x,p.z)))));
         if(chunks)for(const c of chunks.values()){
             const size=world.frontier.size;
             if(!c.water||x+radius<c.x||z+radius<c.z||x-radius>c.x+size||z-radius>c.z+size)continue;
