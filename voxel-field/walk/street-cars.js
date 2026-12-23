@@ -521,6 +521,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     }
     function update(dt){
         driver?.reset(!car||inside||phase<1||!!exit);
+        globalThis.carHeadlight=null;
         time+=dt;
         if(wanted&&car&&city.cars.some(o=>o.key===wanted))swap(wanted);
         spray?.update(dt);
@@ -631,6 +632,8 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         // Стемнело — фары включаются сами (на телефоне клавиши L нет), рассвело — гаснут.
         if(!!night?.()!==dark){dark=!dark;lights=dark;}
         c.lightsOn=lights;c.blink=-Math.sign(turn);   // для других игроков (net-cars.js)
+        // Круг света на дороге перед машиной рисует night-lamps.js.
+        if(lights&&!exit){const q=carPoint(c,0,c.hd+5.5);globalThis.carHeadlight={x:q.x,y:ground(q.x,q.z)+3.2,z:q.z};}
         for(const {side,end,bulb} of r.lamps){
             const blink=turn*-side>.35&&time%.8<.4;
             bulb.visible=blink||lights||end<0&&c.brake;

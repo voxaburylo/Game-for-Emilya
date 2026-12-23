@@ -1695,9 +1695,14 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
                     vec3 sand=texture2D(pitSand,uv*.28).rgb;
                     section=mix(section,sand*vec3(1.04,.99,.87),smoothstep(3.45,4.2,depth));
                 }
-                section=mix(section,gravel*vec3(.59,.64,.69),smoothstep(6.19,6.94,depth));
+                // The same broken rock face as on the hills around: the stone layer itself,
+                // and only its cracks in the softer layers above.
+                vec3 crag=groundTile(1.,sandMirror(uv*.13));
+                float ribs=clamp(dot(crag,vec3(.30,.55,.15))/.118,.5,1.55);
+                section*=mix(1.,ribs,bank*.55);
+                section=mix(section,mix(gravel*vec3(.62,.63,.63),crag*vec3(1.5,1.47,1.4),bank),smoothstep(6.19,6.94,depth));
                 float lamina=.5+.5*sin(depth*13.+wear*2.);
-                section*=1.+wear*.55-bank*(.07+.2*pow(lamina,6.));
+                section*=1.+wear*.55-bank*(.05+.08*pow(lamina,6.));
                 section=mix(section,mix(earth,gravel,.38),road);
                 bedGrit=texture2D(soilDetail,soilXZ*.47).r-.5;
                 diffuseColor.rgb=section*(1.+bedGrit*.32);
