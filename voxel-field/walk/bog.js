@@ -67,6 +67,7 @@ function createBog(THREE,scene,{ground,texture,skip}){
     Promise.all([texture('models/bog/bog-mud.webp'),texture('models/bog/bog-mud-nor.webp')]).then(([map,normal])=>{
         for(const t of [map,normal]){t.wrapS=t.wrapT=THREE.RepeatWrapping;}
         normal.colorSpace=THREE.NoColorSpace;
+        globalThis.bogArt={map,normal};   // та же грязь — в колее (tyre-tracks.js)
         material.map=map;material.normalMap=normal;material.normalScale.set(.9,.9);
         material.needsUpdate=true;
     }).catch(()=>{});
@@ -114,7 +115,7 @@ function createBog(THREE,scene,{ground,texture,skip}){
         g.setAttribute('color',new THREE.Float32BufferAttribute(col,4));
         g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
         const mesh=new THREE.Mesh(g,material);
-        mesh.receiveShadow=true;mesh.renderOrder=1;mesh.name='bog';
+        mesh.receiveShadow=true;mesh.renderOrder=-2;mesh.name='bog';
         scene.add(mesh);
         return mesh;
     }
