@@ -1439,7 +1439,7 @@ function forestEarth(world,{district=false,job=null}={}){
         // Limit plastic deformation locally. Even repeated traffic cannot
         // cut a deep trench into firm, dry ground.
         // На гоночной грунтовке колея мельче: машина не должна садиться на брюхо.
-        const limit=(.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55)))*(typeof raceDirtAt==='function'&&raceDirtAt(x,z)?.55:1);
+        const limit=Math.min(.22,.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55))+(soft>.35?.04*soaked():0))*(typeof raceDirtAt==='function'&&raceDirtAt(x,z)?.55:1);
         if(!(d>0)||!rutFree(x,z))return 0;
         if(outside(x,z))return wild.press(x,z,d,limit,rutFree);
         const u=(x-left)*2,v=(z-top)*2,c0=Math.floor(u),r0=Math.floor(v),fu=u-c0,fv=v-r0;
@@ -1528,10 +1528,17 @@ function forestEarth(world,{district=false,job=null}={}){
         if(loose[k]>.015)return densityOf(k);
         return disturb[k]>BARE.paint?layer(loose[k]-grades[k]).density:0;
     }
+    function soaked(){
+        const wx=globalThis.WorldWeather?.uniforms;
+        return wx?wx.wxWet.value*Math.max(0,1-3*wx.wxSnow.value):0;
+    }
     function wheelSoftness(x,z){
         const road=dirtRoad(x,z);
         if(!rutFree(x,z,road))return 0;
-        if(road)return .21+.79*road.wet;
+        // Дождь размачивает землю (weather.js): грунтовка и луг раскисают, но не больше .5 —
+        // иначе городская машина встанет посреди дороги. Под снегом земля мёрзлая.
+        const rain=soaked();
+        if(road)return Math.max(.21+.79*road.wet,Math.min(.5,.21+.79*road.wet+.27*rain));
         const k=rutKey(x,z),y=surveyHeight(world,x,z);
         // Estimate moisture from the undepressed surface. A rut is not
         // a source of water. Distinguish dry backfill from saturated banks.
@@ -1543,7 +1550,8 @@ function forestEarth(world,{district=false,job=null}={}){
         const compact=1-.65*Math.min(1,depth/.06);
         const looseFactor=broken&&loose[k]>.015?property(densityOf(k),'soft'):.36;
         const support=broken&&loose[k]<=.015?layer(loose[k]-grades[k]).hardness:1;
-        const base=Math.min(1,(.18+looseFactor*broken*compact*(1-wet))/support+.82*wet*wet);
+        const firm=Math.min(1,(.18+looseFactor*broken*compact*(1-wet))/support+.82*wet*wet);
+        const base=Math.max(firm,Math.min(.5,firm+.3*rain));
         // Сухой песок у реки: колёса проваливаются и буксуют (сырой у воды держит лучше).
         const sand=sandAt(x,z,surface)*(1-wet);
         return sand?Math.max(base,.4+.45*sand):base;
