@@ -127,7 +127,9 @@ function expandHomeWorld(world,estate){
         for(const t of p?[p,...probe.extras(gx,gz)]:probe.extras(gx,gz))
             if(t.x>=estate.x0+1&&t.x<=estate.x1-1&&t.z>=estate.z0+1&&t.z<=estate.z1-1)plants.push([t.x,t.z,t.type,t.turn]);
     }
-    for(let cz=estate.z0+1;cz<estate.z1;cz++)for(let cx=estate.x0+1;cx<estate.x1;cx++){
+    // Legacy saves retain their original forage. New estates reserve all
+    // four plots and the shared drive, including after switching districts.
+    if(!world.accessTerrain)for(let cz=estate.z0+1;cz<estate.z1;cz++)for(let cx=estate.x0+1;cx<estate.x1;cx++){
         const r=probe.hash(cx,cz,77)%100,y=probe.mapHeight(cx,cz);
         if(y<riverLevel+.5||y>35||r>=14)continue;
         const kind=r<6?'wild_grass':r<9?'wild_heather':r<11?'wild_fern':r<13?'wild_flowers':'wild_rock';
@@ -247,7 +249,8 @@ function shapeEstatePads(world){
     const at=(x,z)=>{const i=Math.round(x-world.x+.5),j=Math.round(z-world.z+.5);return .5+.5*h[j*W+i];};
     const pads=estateLots(E).map(l=>fitPad(at,l,l.pad.x,l.pad.z));
     const s=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
-    applyPads(world,pads,(x,z)=>s(Math.min(x-E.x0+.5,E.x1+.5-x,z-E.z0+.5,E.z1+.5-z)/7));
+    if(world.accessTerrain)levelLots(world,pads);
+    else applyPads(world,pads,(x,z)=>s(Math.min(x-E.x0+.5,E.x1+.5-x,z-E.z0+.5,E.z1+.5-z)/7));
     world.homePads={...world.homePads,...Object.fromEntries(pads.map(p=>[p.lot.id,{x:p.x,z:p.z}]))};
 }
 
@@ -660,4 +663,87 @@ body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;docume
     // Куда грузить лес и землю, пока открыт выбор (место может быть далеко от жителя).
     const focus=()=>open?{x:place.cx,z:place.cz}:null;
     return {show,close,view,chipState,focus,get open(){return open;}};
+}
+
+// The old ground is part of a saved house. Never infer an empty lot from a
+// missing avatar, a failed read, or an owner list which has not loaded yet.
+function freshTerrain(){
+    if(globalThis.HomeHood?.visiting)return false;
+    try{
+        const save=localStorage.getItem('riverside.walk.earth.v1');
+        if(save!=null)return JSON.parse(save)?.accessTerrain===1;
+        for(let i=0;i<localStorage.length;i++){
+            if(/^riverside\.walk\.(house\.|furniture\.|farm\.|stakes\.|homeplot\.)/.test(localStorage.key(i)))return false;
+        }
+        return true;
+    }catch{return false;}
+}
+function prepareAccess(world){
+    if(world.accessTerrain)return;
+    world.accessTerrain=1;
+    // Shared lanes follow plot boundaries. Approach the northern estates
+    // from the same bank, even if another district square looks closer.
+    function lane(id,start,waypoints){
+        const samples=cityPlan.smoothLine([[start.x,start.z],...waypoints]);
+        const rise=({d1:5,d2:2,d8:3.98})[id]||0;
+        for(const [i,q] of samples.entries()){
+            const t=Math.max(0,Math.min(1,(i-5)/(id==='d8'?48:68)));
+            q.y=start.y+rise*t*t*(3-2*t);q.wet=0;
+        }
+        if(id==='valley-east')for(const q of samples){
+            const t=Math.max(0,Math.min(1,(q.z-11)/7));q.y+=(9.3-q.y)*t*t*(3-2*t);
+        }
+        cityPlan.accessRoad({access:true,kind:'dirt',half:2.15,core:3.5,blend:8.5,to:id,samples});
+    }
+    const links=[[2,-1],[5,-1],[10,48],[1,-1],[7,143],[6,-1],[8,69],[2,-1]];
+    for(const [i,e] of homeEstates.entries()){
+        const [r,j]=links[i],p=cityPlan.roads[r].samples.at(j),x=e.cx-.5,z=e.cz-.5;
+        const east=Math.abs(p.x-x)>Math.abs(p.z-z);
+        const dx=east?Math.sign(p.x-x):0,dz=east?0:Math.sign(p.z-z);
+        // The southern pair in d8 already fronts north-4. Its occupied
+        // city block must not be crossed by the northern approach.
+        if(e.id==='d1')lane(e.id,p,[[67,-137],[65,-165],[70,-191],[68,-214],[59,-237],[42,-246],[x,-256],[x,-282]]);
+        else if(e.id==='d2')lane(e.id,p,[[-135,181],[-145,196],[-147,218],[-151,241],[-145,z],[-129,z],[-100,z]]);
+        else if(e.id==='d8')lane(e.id,p,[[51,-116],[30,-109],[24,-102],[28,-95],[40,-95],[60,-95]]);
+        else lane(e.id,p,[[x+30*dx,z+30*dz],[x-19*dx,z-19*dz]]);
+    }
+    // The last river lot was too steep for the old automatic pad search.
+    world.homePads['home-2-2']??={x:-16,z:102};
+    const west=cityPlan.samples[0];
+    for(const x of [-50.5,-25.5]){
+        const arc=Array.from({length:11},(_,i)=>[x+6-6*Math.sin(i*Math.PI/20),west.z+6-6*Math.cos(i*Math.PI/20)]);
+        lane('valley'+x,west,[...arc,[x,108]]);
+    }
+    lane('valley-east',cityPlan.samples.find(p=>p.x>=16.5),[[17,108]]);
+    // Round the foot of the western ridge outside the pads, leaving the
+    // river strip and the rim vertices shared with streamed chunks intact.
+    for(let j=1;j<world.depth-1;j++)for(let i=1;i<world.width-1;i++){
+        const x=world.x+i-.5,k=j*world.width+i;
+        if(x>-12)continue;
+        const t=Math.min(1,i/9,j/8,(world.depth-1-j)/9,(-12-x)/9);
+        hLower(world.heights,k,t*t*(3-2*t));
+    }
+    function hLower(h,k,w){
+        const y=.5+.5*h[k];if(y>10)h[k]-=2*w*(y-10)*.88;
+    }
+    levelLots(world,Object.entries(world.homePads).map(([id,p])=>({...p,lot:{id}})));
+    world.plants=world.plants.filter(([x,z])=>!cityPlan.paved(x,z));
+}
+function levelLots(world,pads){
+    const h=world.heights;
+    for(const p of pads){
+        const lane=cityPlan.drives.find(r=>r.to===p.lot.id.split('-')[0]);
+        const y=lane?.to==='d8'&&p.lot.r===1?9.3:(lane?.samples.at(-1).y??(p.x>0?9.3:9.1));
+        for(let dz=-16;dz<=16;dz++)for(let dx=-16;dx<=16;dx++){
+            const i=p.x+dx-world.x,j=p.z+dz-world.z;
+            if(i<0||j<0||i>=world.width||j>=world.depth)continue;
+            const x=i+world.x-.5,z=j+world.z-.5,e=world.estate;
+            const edge=e?Math.min(x-e.x0+.5,e.x1+.5-x,z-e.z0+.5,e.z1+.5-z):Math.min(i,j,world.width-1-i,world.depth-1-j);
+            const k=j*world.width+i,v=.5+.5*h[k];
+            if(v<riverLevel+.25||edge<=0)continue;
+            const d=Math.max(Math.abs(x-p.x),Math.abs(z-p.z));
+            const t=Math.max(0,Math.min(1,(15-d)/8.5,edge/1.5));
+            h[k]+=(y-v)*2*t*t*(3-2*t);
+        }
+    }
 }

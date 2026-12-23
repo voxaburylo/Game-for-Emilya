@@ -884,6 +884,7 @@ async function play() {
     // Площадки под дома на участках игроков (homestead.js): плавно, но не идеально ровно.
     if(typeof shapeHomePlots==='function')shapeHomePlots(world);
     // Дороги у края долины лежат на ровном, а не на склоне (city.js).
+    if(typeof prepareAccess==='function'&&freshTerrain())prepareAccess(world);
     if(typeof cityPlan!=='undefined')cityPlan.levelHomeRoads(world);
     // Кто живёт в районе, тому к долине добавляется его усадьба: там тоже можно строить (homestead.js).
     if(typeof expandHomeWorld==='function'){expandHomeWorld(world,savedHomeEstate());shapeEstatePads(world);}
@@ -1095,7 +1096,9 @@ async function play() {
             float relief=region*2.05+pocket*1.21+weathering*.32;
             float upland=smoothstep(19.,44.,terrainPoint.y+region*19.);
             float cliff=smoothstep(.105,.27,incline);
-            float exposure=cliff*.27+upland*.57+relief;
+            // Break talus into fans on steep faces, fading to grass at the toe.
+            float talus=smoothstep(.13,.41,incline+pocket*.19)*smoothstep(10.,26.,terrainPoint.y);
+            float exposure=cliff*.27+upland*.57+relief+talus*(.33-.24*upland);
             float stone=smoothstep(.34,.82,exposure);
             ${quarry?'stone=max(stone,smoothstep(1.,1.12,digMask));':''}
             float heath=smoothstep(.14,.58,exposure);
@@ -1131,7 +1134,9 @@ ${groveShader}
     const wildShoreShader=`
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
-            diffuseColor.rgb=riverSand(groundColor,soilXZ,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.));`;
+            diffuseColor.rgb=riverSand(groundColor,soilXZ,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.));
+            float dampBank=(1.-smoothstep(.02,.62,height+pocket*.27))*smoothstep(-.6,-.08,height);
+            diffuseColor.rgb*=mix(vec3(1.),vec3(.71,.68,.63),dampBank);`;
     // At a grazing angle the near ledge can hide several metres of riverbed.
     // Diffuse light under water softens that silhouette without changing the
     // terrain mesh used by the resident, earthworks or fishing.

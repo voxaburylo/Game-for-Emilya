@@ -228,7 +228,10 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         // Дикие розетки не должны «переезжать» на дно карьера или верх отвала.
         const available=p=>around(p)&&!earth.bedAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z)&&
             !earth.scraped.has(Math.round(p.x)+','+Math.round(p.z));
-        visible=wild.filter(available);
+        // Dry tufts are seeded separately from reeds. Apply the same road
+        // exclusion before selecting the closest 240. Keep hand-planted beds.
+        visible=wild.filter(p=>available(p)&&(p.kind!=='tuft'||
+            (!world.frontier?.reserved?.(p.x,p.z)&&(typeof cityPlan==='undefined'||!cityPlan.paved(p.x,p.z)))));
         if(chunks)for(const c of chunks.values()){
             const size=world.frontier.size;
             if(!c.water||x+radius<c.x||z+radius<c.z||x-radius>c.x+size||z-radius>c.z+size)continue;
@@ -1070,6 +1073,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         return mesh;
     });
     const [trunk,crown]=willow(),tw=pool(trunk,matte,low?9:20),canopy=pool(crown,foliage,low?9:20);
+    // Wild willows share the garden geometry, seasonal material and wind.
+    // Keep the whole planting allowance for player-owned trees.
+    world.wildWillow=[trunk,matte,crown,foliage];
     // A small, shared mineral-grain texture breaks up large flat colors without extra geometry.
     const grainCanvas=document.createElement('canvas');grainCanvas.width=grainCanvas.height=128;
     const grainCtx=grainCanvas.getContext('2d'),pixels=grainCtx.createImageData(128,128);

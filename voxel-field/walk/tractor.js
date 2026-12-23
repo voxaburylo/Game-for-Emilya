@@ -30,6 +30,19 @@ const tractorRules=Object.freeze({
     dealer:{x:-25,z:11,yaw:1.57}
 });
 
+// Off the pine road and both valley approaches. Only move the unpurchased
+// display stock. A saved machine or loan already in use keeps its position.
+function displayParking(which,stored){
+    const {x,z,yaw}=tractorRules.dealer,side=which==='jcb'?-5.5:-1.2;
+    if(stored&&[stored.x,stored.z,stored.yaw].every(Number.isFinite)){
+        const oldSide=which==='jcb'?-7.5:4.4;
+        if(stored.owned||stored.loan||which==='tractor'||stored.yaw!==yaw||
+            Math.hypot(stored.x-x+Math.cos(yaw)*oldSide,stored.z-z-Math.sin(yaw)*oldSide)>.02)return stored;
+    }
+    return {...stored,x:x-(which==='tractor'?0:7)-Math.cos(yaw)*side,
+        z:z+Math.sin(yaw)*side,yaw,owned:false};
+}
+
 // Wheel centres measured on the three GLBs, in game metres after centring.
 // +Z points forward. Keep these points even before streaming finishes so the
 // contact plane and the wheel tracks never jump when a model arrives.
@@ -675,20 +688,16 @@ function createTractor(THREE,scene,{night=()=>false,ground,collision,boarding,re
     const D=R.dealer;
     const fwd=(yaw,d)=>({x:Math.sin(yaw)*d,z:Math.cos(yaw)*d});
     const side=(yaw,d)=>({x:-Math.cos(yaw)*d,z:Math.sin(yaw)*d});   // вправо от направления yaw
-    function dealerSpot(which){
-        const s=side(D.yaw,which==='trailer'?4.4:which==='jcb'?-7.5:-1.2);
-        return {x:D.x+s.x,z:D.z+s.z,yaw:D.yaw};
-    }
     const okPos=o=>o&&[o.x,o.z,o.yaw].every(Number.isFinite);
-    st.tractor=okPos(st.tractor)?st.tractor:{...dealerSpot('tractor'),owned:false};
-    st.jcb=okPos(st.jcb)?st.jcb:{...dealerSpot('jcb'),owned:false};
+    st.tractor=displayParking('tractor',st.tractor);
+    st.jcb=displayParking('jcb',st.jcb);
     // Самосвал создаётся только по вызову из JCB. Старые сохранения
     // не получают новую машину посреди уже застроенного двора.
     if(!okPos(st.tipper)||!st.tipper.owned)st.tipper={owned:false,soil:0};
     if(st.tipper.owned)enableTruck();
     st.drive=st.drive==='tipper'&&st.tipper.owned?'tipper':st.drive==='jcb'&&st.jcb.owned?'jcb':'tractor';
     let cur=st[st.drive];T=machines[st.drive];
-    st.trailer=okPos(st.trailer)?st.trailer:{...dealerSpot('trailer'),owned:false};
+    st.trailer=displayParking('trailer',st.trailer);
     st.load=Array.isArray(st.load)?st.load.slice(0,R.capacity):[];
     // A shift may lend the two machines. Never persist a loan as ownership.
     let loan;
