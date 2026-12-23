@@ -135,15 +135,23 @@ const FishModels=(()=>{
         model.traverse(o=>{
             if(!o.isMesh)return;
             o.material=o.material.clone();
+            if(o.material.isMeshStandardMaterial&&o.material.map){
+                o.material.roughness=Math.min(.42,o.material.roughness);
+                o.material.metalness=Math.min(.09,o.material.metalness);
+            }
             o.material.onBeforeCompile=sh=>{
                 Object.assign(sh.uniforms,u);
                 sh.vertexShader='uniform float swimTime,swimAmp,swimRate,turn;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
                     {vec4 wp=modelMatrix*vec4(transformed,1.);
                      float along=clamp(.55-transformed.x,0.,1.2);// 0 у головы, ~1 у хвоста
-                     float wave=sin(transformed.x*7.5-swimTime*swimRate);
+                     float phase=swimTime*swimRate-along*5.6;
+                     float wave=.88*sin(phase)+.12*sin(phase*2.+.8);
                      transformed.z+=(swimAmp*along*along*1.4+.006)*wave+turn*along*along*.35;}`);
             };
-            o.frustumCulled=false;
+            // A shared model needs a conservative radius including the moving tail.
+            if(!o.geometry.boundingSphere)o.geometry.computeBoundingSphere();
+            o.boundingSphere=o.geometry.boundingSphere.clone();
+            o.boundingSphere.radius+=.56;
         });
         model.userData.swim=u;return model;
     }
