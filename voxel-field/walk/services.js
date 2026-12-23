@@ -274,7 +274,7 @@ function serviceRoadGraph(){
     const nodes=[],links=[],cell=new Map(),C=4;
     const put=(x,z,y)=>{const i=nodes.length;nodes.push({x,z,y});links.push([]);const k=Math.floor(x/C)+','+Math.floor(z/C);(cell.get(k)||cell.set(k,[]).get(k)).push(i);return i;};
     const join=(a,b)=>{const d=Math.hypot(nodes[a].x-nodes[b].x,nodes[a].z-nodes[b].z);links[a].push([b,d]);links[b].push([a,d]);};
-    const lines=[...cityPlan.roads.map(r=>r.samples),...(cityPlan.live?.roads||[]).filter(r=>r.kind!=='path').map(r=>r.samples)];
+    const lines=[...cityPlan.roads.filter(r=>!r.access).map(r=>r.samples),...(cityPlan.live?.roads||[]).filter(r=>r.kind!=='path').map(r=>r.samples)];
 
     for(const s of lines){
         let prev=-1;

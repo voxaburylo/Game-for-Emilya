@@ -115,7 +115,12 @@ const cityPlan=(()=>{
         ...r,kind:'dirt',half:2.4,core:3.65,blend:8,
         samples:r.pts.map(([x,z,y,b])=>({x,z,y,bridge:!!b})),
     }));
-    const roads=[{kind:'asphalt',to:'Центр',half:street.half,core:4.5,blend:7.5,samples},...dirt];
+    // Заезды от дорог к участкам игроков (plot-drives.js). Они вписаны в готовую землю: см. driveCut.
+    const drives=(typeof plotDrives==='undefined'?[]:plotDrives).map(r=>({
+        access:true,kind:'dirt',half:2.4,core:3,to:r.to,from:r.from,
+        samples:r.pts.map(([x,z,y])=>({x,z,y,bridge:false,wet:0,pool:0})),
+    }));
+    const roads=[{kind:'asphalt',to:'Центр',half:street.half,core:4.5,blend:7.5,samples},...dirt,...drives];
     // Bridges: the stone one into town and a small wooden one wherever a dirt road meets water.
     const bridges=[{a:B0,b:B1,y:deckY,half:bridge.half,rail:bridge.rail,stone:true}];
     for(const r of dirt){
@@ -145,14 +150,6 @@ const cityPlan=(()=>{
     }
     roads.forEach(indexRoad);
     const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,sinPad.x1,typeof cityEastPads==='undefined'?0:290)+reach+sinPad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1,south.z1)+reach+south.blend};
-    // Installed once, before the frontier, atlas and collision meshes exist.
-    const drives=[];
-    function accessRoad(r){
-        drives.push(r);
-        indexRoad(r,roads.length);roads.push(r);
-        bound.x0=Math.min(bound.x0,bx0-reach);bound.x1=Math.max(bound.x1,bx1+reach);
-        bound.z0=Math.min(bound.z0,bz0-reach);bound.z1=Math.max(bound.z1,bz1+reach);
-    }
     const eastLots=typeof cityLots!=='undefined';   // new quarters (city-east.js)
     const inBound=(x,z)=>x>=bound.x0&&x<=bound.x1&&z>=bound.z0&&z<=bound.z1;
     // Nearest point of each road near (x,z): [{road,d,y,bridge}], closest first.
@@ -191,7 +188,29 @@ const cityPlan=(()=>{
     // Shape the terrain: level ground for the town, a gentle bed for every road, flat
     // little squares at the road ends. homeGap is how far the point is from the home plot.
     function shape(x,z,h,homeGap){
-        if(!inBound(x,z))return h;
+        return inBound(x,z)?driveCut(x,z,shapeRoads(x,z,h,homeGap),1):h;
+    }
+    // Земля под заездами к участкам — одна для всех игроков. keep (0…1) гасит правку у площадок
+    // под дом; у построенных домов и на участках в районах (homestead.js driveKeep) её нет совсем.
+    function driveCut(x,z,h,keep){
+        if(!keep||!drives.length)return h;
+        const hits=near(x,z);
+        if(!hits.some(r=>r.road.access))return h;
+        if(typeof driveKeep==='function')keep*=driveKeep(x,z);
+        // Улица с гостиницей под холмом: заезд идёт по склону над ней и её землю не трогает.
+        keep*=smooth(0,1.5,outsideRect(x,z,{x0:40,x1:south.x1,z0:south.z0,z1:south.z1}));
+        if(typeof cityEastPads!=='undefined'&&x>78&&x<290)for(const p of cityEastPads)keep*=smooth(0,1.5,outsideRect(x,z,p));
+        // На самой дороге, от которой отходит заезд, её полотно не меняется.
+        for(const r of hits)if(!r.road.access)keep*=smooth(r.road.half,r.road.core+.5,r.d);
+        if(keep>0)for(const r of hits.filter(r=>r.road.access).reverse()){
+            const blend=Math.max(3.5,Math.min(9,1.8*Math.abs(r.y-h)));
+            // Насыпь не сползает к реке: берег остаётся пологим.
+            const bank=r.y>h?1-smooth(0,2,r.d-r.road.core)*(1-smooth(riverLevel+.5,riverLevel+4,h)):1;
+            h+=(r.y-h)*(1-smooth(0,blend,r.d-r.road.core))*keep*bank;
+        }
+        return h;
+    }
+    function shapeRoads(x,z,h,homeGap){
         const fade=smooth(0,6,homeGap);
         const p=outsideRect(x,z,pad);
         if(p<pad.blend)h+=(level-h)*(1-smooth(0,pad.blend,p))*fade;
@@ -228,7 +247,7 @@ const cityPlan=(()=>{
         if(layout?.east&&x>162&&x<182&&z>-11&&z<19)
             h+=(level-h)*(1-smooth(4,9,outsideRect(x,z,{x0:171,x1:173,z0:-1,z1:10})));
         // Dirt first, asphalt last: where they meet, the asphalt wins.
-        const hits=near(x,z).sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d);
+        const hits=near(x,z).filter(r=>!r.road.access).sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d);
         for(const r of hits){
             const R=r.road;
             if(r.d>=R.core+R.blend||r.bridge&&h<=r.y)continue;
@@ -260,21 +279,28 @@ const cityPlan=(()=>{
     function levelHomeRoads(world){
         const W=world.width,west=world.x-.5,north=world.z-.5,h=world.heights,pads=Object.values(world.homePads||{});
         for(let j=0;j<world.depth;j++)for(let i=0;i<W;i++){
-            const x=west+i,z=north+j,hits=near(x,z);
+            const x=west+i,z=north+j,around=near(x,z),hits=around.filter(r=>!r.road.access);
             let y=.5+.5*h[j*W+i];const y0=y;
             y=viaductGround(x,z,y);
-            if(!hits.length){if(y!==y0)h[j*W+i]=(y-.5)*2;continue;}
+            if(!around.length){if(y!==y0)h[j*W+i]=(y-.5)*2;continue;}
             for(const r of hits.sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d)){
-                const R=r.road,core=R.access?R.core:R.kind==='asphalt'?R.half+1.2:R.half+.8,blend=R.kind==='asphalt'?4:3;
+                const R=r.road,core=R.kind==='asphalt'?R.half+1.2:R.half+.8,blend=R.kind==='asphalt'?4:3;
                 if(r.d>=core+blend||r.bridge)continue;
                 let w=1-smooth(core,core+blend,r.d);
                 if(r.y>y)w*=smooth(riverLevel+.05,riverLevel+.45,y);
                 y+=(r.y-y)*w;
             }
             // A house pad of a player keeps its own height.
-            if(!world.accessTerrain)for(const p of pads){const g=Math.max(Math.abs(x-p.x),Math.abs(z-p.z))-6;if(g<3)y=y0+(y-y0)*smooth(0,3,g);}
+            let keep=1;
+            for(const p of pads){const g=Math.max(Math.abs(x-p.x),Math.abs(z-p.z))-6;if(g<3)y=y0+(y-y0)*smooth(0,3,g);keep*=smooth(1,2.5,g);}
+            y=driveCut(x,z,y,keep);
             h[j*W+i]=(y-.5)*2;
         }
+        // На заездах к участкам в долине не растут деревья, кусты и трава.
+        if(drives.length&&world.plants)world.plants=world.plants.filter(([x,z,type])=>{
+            const r=near(x,z).find(r=>r.road.access);
+            return !r||r.d>r.road.half+(/^(forest_|wild_rock)/.test(type)?1.4:.5);
+        });
     }
     const onBridge=(b,x,z)=>{const ox=x-b.a[0],oz=z-b.a[1];return [ox*b.dir.x+oz*b.dir.z,-ox*b.dir.z+oz*b.dir.x];};
     // Height of a bridge deck under (x,z), or null when not on one.
@@ -1116,7 +1142,7 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,drives,accessRoad,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
+    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,drives,driveCut,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         reliefKey,reliefPoint,reliefAt,setRelief,storeRelief,onRelief:fn=>reliefWatchers.push(fn),get relief(){return relief;},get reliefRevision(){return reliefRevision;},
         get layout(){return layout;},get revision(){return revision;}};

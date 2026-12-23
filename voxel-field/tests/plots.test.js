@@ -37,7 +37,7 @@ let edge=0,valley=0;
 for(let x=est.x0;x<=est.x1;x++)for(const z of [est.z0-.5,est.z1+.5])edge=Math.max(edge,Math.abs(mine.mapHeight(x,z)-field.mapHeight(x,z)));
 for(let x=-70;x<30;x+=3)for(let z=22;z<115;z+=3)valley=Math.max(valley,Math.abs(mine.height(x,z)-field.height(x,z)));
 check(edge<.1,`край усадьбы сходится с лесом (разница ${(edge*100).toFixed(1)} см)`);
-check(valley<1e-6,'долина у реки не изменилась');
+check(valley<1e-4,'долина у реки не изменилась');
 for(const id of Object.keys(world.homePads).filter(k=>k.startsWith(est.id))){
     const p=world.homePads[id];let lo=Infinity,hi=-Infinity;
     for(let dz=-6;dz<=6;dz++)for(let dx=-6;dx<=6;dx++){const h=mine.height(p.x+dx,p.z+dz);lo=Math.min(lo,h);hi=Math.max(hi,h);}

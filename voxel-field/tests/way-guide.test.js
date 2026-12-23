@@ -36,7 +36,7 @@ test('от дома до гонок, леса и города: сухая дор
     // На мосту под ногами настил: точки дорог с пометкой bridge сухие.
     const decks=[...plan.roads,...(plan.live?.roads||[])].flatMap(r=>r.samples).filter(p=>p.bridge);
     const wet=(x,z)=>field.mapHeight(x,z)<riverLevel+.04&&!decks.some(p=>Math.hypot(p.x-x,p.z-z)<3);
-    const roads=ctx.createRoadWay({wet,lines:()=>[...plan.roads,...(plan.live?.roads||[])].map(r=>r.samples).concat([spur.line])});
+    const roads=ctx.createRoadWay({wet,lines:()=>[...plan.roads.filter(r=>!r.access),...(plan.live?.roads||[])].map(r=>r.samples).concat([spur.line])});
     const home={x:-4,z:36};
     const goals=[{name:'гонки',x:gate.arrive.x,z:gate.arrive.z},...D.filter(d=>!d.home)];
     for(const to of goals){

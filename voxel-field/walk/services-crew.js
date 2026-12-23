@@ -79,7 +79,7 @@ function createServiceCrew(THREE,scene,{heightAt,collision,wet=()=>false}){
             }
         }
         const way=typeof createRoadWay==='function'&&typeof cityPlan!=='undefined'?
-            createRoadWay({lines:()=>[...cityPlan.roads,...(cityPlan.live?.roads||[])].map(r=>r.samples),wet}):null;
+            createRoadWay({lines:()=>[...cityPlan.roads.filter(r=>!r.access),...(cityPlan.live?.roads||[])].map(r=>r.samples),wet}):null;
         c.legs=way?.way(c,end)||[end];
         c.steps=[];c.recheck=.8;
     }

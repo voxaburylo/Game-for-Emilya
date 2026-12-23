@@ -81,5 +81,5 @@ function survey(game,roads=routes(game),placed=[]){
 module.exports={survey,routes,stock};
 if(require.main===module){
     const placed=process.argv[2]?JSON.parse(fs.readFileSync(process.argv[2],'utf8')):[];
-    console.log(JSON.stringify(survey(load({access:true}),undefined,placed)));
+    console.log(JSON.stringify(survey(load(),undefined,placed)));
 }
