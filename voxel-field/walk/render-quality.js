@@ -67,12 +67,34 @@ function fixedSceneResize(renderer,camera,host,maxPixels=Infinity){
 
 // All ratios refer to 3D pixels per CSS pixel. Actual canvas dimensions are
 // bounded by both axes of the GPU, panel density and a total pixel budget.
-function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
+function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},memory=null){
     let mode,scale=1,ceiling=1,floor=1,previousDpr,previousPixels,portrait;
     let seconds,frames,fast,slow,overloaded,recovered,warmup,worst,second,minimum;
     let restoreTo,trialFrom,stableLimit,trialAge,startup,proven=0,stable;
+    // A 60 Hz phone shows either 60 or 30 frames: one step too sharp halves the speed
+    // and the 30 Hz rules above then hold it there (iPhone black box 23.12: 55–60 fps,
+    // a step up, then 26–28 fps for half a minute, again and again). A step up is
+    // therefore a trial: if the fast windows stop right after it, step back and do
+    // not try that sharpness again for a while.
+    let upFrom=null,upAge=0,upMiss=0,fastCap=Infinity,capAge=0;
+    // Каждый шаг резкости пересоздаёт буфер кадра; на iPhone за ним кадр ждёт видеокарту
+    // 345–588 мс (чёрный ящик 23.12: 865→913→967→1021 точек за первые секунды игры).
+    // Резкость, которая продержалась 12 с, запоминаем, и в следующий раз игра начинает
+    // с неё, а не взбирается по ступенькам заново. Ниже обычного старта не начинаем.
+    let held=0,heldScale=null,written=null;
     function clearWindow(){seconds=frames=worst=second=0;}
-    function reset(){clearWindow();fast=slow=overloaded=recovered=stable=0;warmup=1.5;trialFrom=null;stableLimit=Infinity;}
+    function recall(dpr,pixels,tall){
+        let m=null;try{m=memory?.read();}catch{}
+        if(!m||m.dpr!==dpr||m.tall!==tall||!(m.pixels>0)||!Number.isFinite(m.scale))return null;
+        return pixels>m.pixels*1.25||pixels<m.pixels*.8?null:m.scale;
+    }
+    function remember(){
+        if(scale!==heldScale){heldScale=scale;held=0;return;}
+        if(slow||mode!=='auto'||!memory||++held<8||written===scale)return;
+        written=scale;
+        try{memory.write({scale,dpr:previousDpr,pixels:previousPixels,tall:portrait});}catch{}
+    }
+    function reset(){clearWindow();fast=slow=overloaded=recovered=stable=0;warmup=1.5;trialFrom=null;stableLimit=Infinity;upFrom=null;upMiss=0;}
     function configure(value,width,height,pixelRatio=deviceRatio){
         const dpr=Math.max(.5,Number(pixelRatio)||1);
         const oldMode=mode;
@@ -115,13 +137,15 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
         // A different viewport has a different workload. Keep the current
         // scale through rotation, but qualify a higher target in the new view.
         if(mode!==oldMode||previousDpr!==dpr||portrait!==(height>width)||
-            pixels>previousPixels*1.25||pixels<previousPixels*.8)proven=0;
+            pixels>previousPixels*1.25||pixels<previousPixels*.8){proven=0;fastCap=Infinity;}
         startup=initial;
         restoreTo=mode!=='auto'?floor:dense?Math.max(floor,Math.min(initial,proven)):initial;
         // Only sustained severe slowdown can cross the normal sharpness floor.
         minimum=mode==='auto'&&enhanced?Math.min(floor,dense?1.25:.9,budget(mobile?930000:2600000)):floor;
         if(mode!==oldMode||previousDpr!==dpr){
             scale=initial;reset();
+            const learned=mode==='auto'?recall(dpr,pixels,height>width):null;
+            if(learned!==null)scale=Math.min(ceiling,Math.max(initial,learned));
         }else{
             // Retain learned quality through browser toolbar changes and rotation.
             // A large jump to fullscreen must not multiply the old pixel workload.
@@ -166,6 +190,16 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
         const target=Math.min(restoreTo,stableLimit);
         recovered=scale<target&&steady?recovered+1:0;
         const step=Math.min(.125,ceiling*.09);
+        if(fastCap<Infinity&&++capAge>=120){fastCap=Infinity;}   // ~3 minutes later the scene may be lighter
+        if(upFrom!==null){
+            upAge++;
+            upMiss=fast?0:upMiss+1;
+            if(upMiss>=2){
+                scale=upFrom;fastCap=upFrom;capAge=0;upFrom=null;upMiss=0;fast=0;
+                clearWindow();return;
+            }
+            if(upAge>=4)upFrom=null;
+        }
         if(slow>=2&&trialFrom!==null){
             // The last increment may have been smaller than a full step.
             // Roll back exactly, even when it triggered the emergency path.
@@ -176,14 +210,16 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
             overloaded=slow=0;
         }else if(slow>=2){
             scale=Math.max(Math.min(scale,floor),scale-step);slow=0;
-        }else if(fast>=3){
+        }else if(fast>=3&&scale<Math.min(ceiling,fastCap)){
             stableLimit=Infinity;trialFrom=null;
-            scale=Math.min(ceiling,scale+step);fast=1;
+            if(mode==='auto'){upFrom=scale;upAge=upMiss=0;}
+            scale=Math.min(ceiling,fastCap,scale+step);fast=1;
         }else if(recovered>=4){
             // Do not penalise later unrelated slowdowns after a stable trial.
             if(scale>=floor){trialFrom=scale;trialAge=0;}
             scale=Math.min(scale<floor?floor:target,scale+step);recovered=0;
         }else if(trialFrom!==null&&!slow&&++trialAge>=2)trialFrom=null;
+        remember();
         clearWindow();
     }
     return {configure,sample,reset,get ratio(){return scale;},get mode(){return mode;}};
@@ -191,9 +227,9 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
 
 // The main world and fishing share preferences, but sample their own frames.
 // No window listeners here: a closed fishing scene must be collectible.
-function sceneResolution(renderer,host,mobile,mode){
+function sceneResolution(renderer,host,mobile,mode,memory=null){
     const limits=graphicsLimits(renderer);
-    const quality=renderQuality(window.devicePixelRatio,mobile,limits);
+    const quality=renderQuality(window.devicePixelRatio,mobile,limits,memory);
     let width=0,height=0,suspended=false;
     function apply(resized=false){
         if(!resized&&renderer.getPixelRatio()===quality.ratio)return false;
@@ -234,11 +270,18 @@ function riverQuality(graphics,mobile){
     if(!graphics.enhanced)return 0;
     return mobile&&!graphics.fastMobile?1:2;
 }
+// Запомненная резкость основного мира (renderQuality memory). Рыбалка не пишет сюда.
+function learnedResolution(key='riverside.graphics.learned.v1'){
+    return {
+        read(){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}},
+        write(v){try{localStorage.setItem(key,JSON.stringify(v));}catch{}}
+    };
+}
 
 function attachRenderQuality(renderer,host,mobile){
     const select=document.getElementById('graphics-mode'),menu=document.getElementById('life-menu');
     const info=document.getElementById('graphics-size');
-    const display=sceneResolution(renderer,host,mobile,savedGraphicsMode());
+    const display=sceneResolution(renderer,host,mobile,savedGraphicsMode(),learnedResolution());
     const gl=renderer.getContext();
     function describe(){
         if(menu.open)info.textContent=gl.drawingBufferWidth+' × '+gl.drawingBufferHeight;

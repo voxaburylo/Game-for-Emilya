@@ -73,7 +73,7 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
             if(want)load();
             // Тени от солнца вдвое подробнее (края мебели и листвы не «лесенкой»).
             const side=want&&!tablet?4096:2048;
-            if(sun&&sun.shadow.mapSize.x!==side){sun.shadow.mapSize.set(side,side);sun.shadow.map?.dispose();sun.shadow.map=null;}
+            if(sun&&!sun.userData?.phoneShadow&&sun.shadow.mapSize.x!==side){sun.shadow.mapSize.set(side,side);sun.shadow.map?.dispose();sun.shadow.map=null;}
         },
         // Перед первым кадром, за экраном загрузки: собрать программы видеокарты
         // для мягких теней. Иначе планшет замирает на 4–7 с в начале игры.

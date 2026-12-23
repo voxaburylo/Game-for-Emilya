@@ -2617,7 +2617,24 @@ function forestEarth(world,{district=false,job=null}={}){
     // Грядки соседей и друзей (net.js): только показать. Помечены remote — не сохраняются
     // на этом устройстве, не считаются в лимит, уход за ними делает лишь хозяин (landOwns).
     // На месте своей грядки чужая не ставится.
+    // Соседи присылают дом целиком при каждой правке (мебель, стены), с теми же грядками.
+    // Те же чужие грядки на тех же местах — ничего не меняем: иначе вся земля долины,
+    // маска огорода и берег пересчитывались заново (рывок 0,3 с на iPhone).
+    let remoteSeen=null;
+    function remoteSignature(list){
+        const keys=new Set(),out=[];
+        for(const raw of Array.isArray(list)?list:[]){
+            if(!Number.isInteger(raw?.x)||!Number.isInteger(raw.z)||Math.abs(raw.x)>=10000||Math.abs(raw.z)>=10000)continue;
+            const key=raw.x+','+raw.z,b=beds.get(key);
+            if(keys.has(key)||b&&!b.remote)continue;
+            keys.add(key);out.push(raw);
+        }
+        let remote=0;for(const b of beds.values())if(b.remote)remote++;
+        return remote+'|'+JSON.stringify(out);
+    }
     function setRemoteBeds(list){
+        const seen=remoteSignature(list);
+        if(seen===remoteSeen)return false;
         let changedAny=false;
         for(const [k,b] of beds)if(b.remote){beds.delete(k);changedAny=true;}
         for(const raw of Array.isArray(list)?list:[]){
@@ -2636,6 +2653,7 @@ function forestEarth(world,{district=false,job=null}={}){
             beds.set(key,bed);changedAny=true;
         }
         if(changedAny){revision++;terrainRevision++;}
+        remoteSeen=remoteSignature(list);
         return changedAny;
     }
     // Уход за грядкой (garden-care.js): сорняки, жуки, компост, здоровье, сухая земля.
@@ -4077,6 +4095,80 @@ function restTool(tool,body,pose){
     tool.quaternion.premultiply(body.quaternion);
 }
 
+// Земля долины целиком пересчитывается после каждой правки (колея затянулась, сосед
+// посадил грядку). THREE.computeVertexNormals/computeBoundingSphere читают каждую вершину
+// через getX/fromBufferAttribute: на iPhone это сотни миллисекунд (чёрный ящик 23.12,
+// «Персонаж и действия» 302 мс). Те же формулы в том же порядке прямо по массивам дают
+// побитно те же нормали и границы (tests/land-refresh.test.js).
+function attributeView(a){
+    if(!a||a.normalized)return null;
+    if(a.isInterleavedBufferAttribute)return {array:a.data.array,stride:a.data.stride,offset:a.offset};
+    return a.array?{array:a.array,stride:a.itemSize,offset:0}:null;
+}
+function landVertexNormals(geometry){
+    const position=geometry.attributes.position,index=geometry.index;
+    if(!position)return;
+    let normal=geometry.attributes.normal;
+    if(!normal){normal=new THREE.BufferAttribute(new Float32Array(position.count*3),3);geometry.setAttribute('normal',normal);}
+    const P=attributeView(position),N=attributeView(normal);
+    if(!P||!N||!index||normal.itemSize!==3){geometry.computeVertexNormals();return;}
+    const p=P.array,ps=P.stride,po=P.offset,n=N.array,ns=N.stride,no=N.offset,ix=index.array,count=index.count,total=normal.count;
+    for(let i=0;i<total;i++){const k=i*ns+no;n[k]=n[k+1]=n[k+2]=0;}
+    for(let i=0;i<count;i+=3){
+        const a=ix[i],b=ix[i+1],c=ix[i+2];
+        const ka=a*ps+po,kb=b*ps+po,kc=c*ps+po;
+        const bx=p[kb],by=p[kb+1],bz=p[kb+2];
+        const cbx=p[kc]-bx,cby=p[kc+1]-by,cbz=p[kc+2]-bz;
+        const abx=p[ka]-bx,aby=p[ka+1]-by,abz=p[ka+2]-bz;
+        const x=cby*abz-cbz*aby,y=cbz*abx-cbx*abz,z=cbx*aby-cby*abx;
+        // Как в three: сначала читаем все три нормали, потом пишем (вырожденный треугольник).
+        const na=a*ns+no,nb=b*ns+no,nc=c*ns+no;
+        const ax0=n[na]+x,ay0=n[na+1]+y,az0=n[na+2]+z;
+        const bx0=n[nb]+x,by0=n[nb+1]+y,bz0=n[nb+2]+z;
+        const cx0=n[nc]+x,cy0=n[nc+1]+y,cz0=n[nc+2]+z;
+        n[na]=ax0;n[na+1]=ay0;n[na+2]=az0;
+        n[nb]=bx0;n[nb+1]=by0;n[nb+2]=bz0;
+        n[nc]=cx0;n[nc+1]=cy0;n[nc+2]=cz0;
+    }
+    for(let i=0;i<total;i++){
+        const k=i*ns+no,x=n[k],y=n[k+1],z=n[k+2];
+        const s=1/(Math.sqrt(x*x+y*y+z*z)||1);
+        n[k]=x*s;n[k+1]=y*s;n[k+2]=z*s;
+    }
+    normal.needsUpdate=true;
+}
+function landBounds(geometry){
+    const position=geometry.attributes.position,P=attributeView(position);
+    if(!P||geometry.morphAttributes.position){geometry.computeBoundingSphere();geometry.computeBoundingBox();return;}
+    const p=P.array,ps=P.stride,po=P.offset,total=position.count;
+    let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+    for(let i=0;i<total;i++){
+        const k=i*ps+po,x=p[k],y=p[k+1],z=p[k+2];
+        x0=Math.min(x0,x);y0=Math.min(y0,y);z0=Math.min(z0,z);
+        x1=Math.max(x1,x);y1=Math.max(y1,y);z1=Math.max(z1,z);
+    }
+    const box=geometry.boundingBox||(geometry.boundingBox=new THREE.Box3());
+    box.min.set(x0,y0,z0);box.max.set(x1,y1,z1);
+    const sphere=geometry.boundingSphere||(geometry.boundingSphere=new THREE.Sphere());
+    const center=box.getCenter(sphere.center);
+    let radius=0;
+    for(let i=0;i<total;i++){
+        const k=i*ps+po,dx=center.x-p[k],dy=center.y-p[k+1],dz=center.z-p[k+2];
+        radius=Math.max(radius,dx*dx+dy*dy+dz*dz);
+    }
+    sphere.radius=Math.sqrt(radius);
+}
+// Новый список треугольников. Если длина и тип те же, пишем в старый буфер видеокарты
+// (без нового выделения). Иначе старые буферы освобождаем (dispose) и ставим новый индекс.
+function landIndex(geometry,indices){
+    const old=geometry.index;
+    let wide=false;for(let i=indices.length-1;i>=0;i--)if(indices[i]>=65535){wide=true;break;}
+    if(old&&!old.isInterleavedBufferAttribute&&old.count===indices.length&&(old.array instanceof Uint32Array)===wide&&
+        (wide||old.array instanceof Uint16Array)){
+        old.array.set(indices);old.needsUpdate=true;return false;
+    }
+    geometry.dispose();geometry.setIndex(indices);return true;
+}
 function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergrowth){
     const clods=createClodVisuals(THREE,scene);
     const toe=new THREE.Vector3(),bowl=new THREE.Vector3(),pinch=new THREE.Vector3();
@@ -4147,8 +4239,11 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         }
         const geometry=land.geometry,old=geometry.attributes.position;
         const total=baseCount+earth.beds.size*soilWidth*soilWidth;
-        geometry.dispose();
-        if(total!==old.count){
+        // Буферы видеокарты пересоздаём, только если меняется их размер: иначе после
+        // каждой правки вся земля заново выделялась и грузилась в видеокарту.
+        let rebuilt=total!==old.count;
+        if(rebuilt){
+            geometry.dispose();
             const xyz=new Float32Array(total*3),uv=new Float32Array(total*2);
             xyz.set(old.array.subarray(0,baseCount*3));uv.set(geometry.attributes.uv.array.subarray(0,baseCount*2));
             geometry.setAttribute('position',new THREE.BufferAttribute(xyz,3));
@@ -4250,10 +4345,11 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
                 for(let n=0;n<edge.length;n++)indices.push(k+stride+1,edge[n],edge[(n+1)%edge.length]);
             }
             offsets[w*h]=indices.length;land.userData.cellOffsets=offsets;
-            land.geometry.setIndex(indices);
+            if(landIndex(geometry,indices))rebuilt=true;
         }
-        geometry.attributes.soilChurn.needsUpdate=true;vertices.needsUpdate=true;land.geometry.computeVertexNormals();
-        land.geometry.computeBoundingSphere();land.geometry.computeBoundingBox();texture.needsUpdate=true;
+        if(!rebuilt&&earth.beds.size)geometry.attributes.uv.needsUpdate=true;
+        geometry.attributes.soilChurn.needsUpdate=true;vertices.needsUpdate=true;landVertexNormals(geometry);
+        landBounds(geometry);texture.needsUpdate=true;
     }
     function holeSurface(h){
         if(lastHole!==h){

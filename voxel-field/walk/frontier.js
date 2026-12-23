@@ -664,7 +664,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                     g=distant.get(type);
                 }
                 const mesh=new THREE.InstancedMesh(g,template.material,props.length);
-                mesh.castShadow=!mobile&&c.near;mesh.receiveShadow=true;
+                mesh.castShadow=(!mobile||!!globalThis.phoneSunShadow)&&c.near;mesh.receiveShadow=true;   // телефон: карта рисуется редко (phone-shadows.js)
                 const trunks=[];
                 for(let i=0;i<props.length;i++){
                     const p=props[i];
