@@ -1,7 +1,22 @@
 'use strict';
 // node tools/landscape-audit.js > survey.json. Coordinates in metres, slopes in %.
 // Sample the triangulated surface, not just the survey points in city-roads.js.
-const {load}=require('./harness');
+const {load,WALK}=require('./harness');
+const vm=require('node:vm'),fs=require('node:fs');
+function stock(){
+    const c=vm.createContext({console});
+    vm.runInContext(fs.readFileSync(WALK+'/tractor.js','utf8'),c);
+    return [['tractor',1.05,2.03],['jcb',1,2.7],['trailer',1.2325,1.8125]].map(([type,hw,hd])=>{
+        const {x,z,yaw}=c.displayParking(type);
+        return {x,z,rot:yaw,hw,hd,type};
+    });
+}
+function gap(p,x,z){
+    const dx=x-p.x,dz=z-p.z;
+    if(p.hw==null)return Math.hypot(dx,dz)-(p.r??p.radius??.45);
+    const a=Math.cos(p.rot||0),b=Math.sin(p.rot||0);
+    return Math.hypot(Math.max(0,Math.abs(a*dx-b*dz)-p.hw),Math.max(0,Math.abs(b*dx+a*dz)-p.hd));
+}
 function routes({plan}){
     const streets=plan.live.roads.filter(r=>['lane','asphalt','dirt'].includes(r.kind));
     return [...plan.roads,...streets];
@@ -9,13 +24,13 @@ function routes({plan}){
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
 function survey(game,roads=routes(game),placed=[]){
     const {field,world}=game;
-    const cells=new Map(),obstacles=[...placed];
+    const cells=new Map(),obstacles=[...stock(),...placed];
     for(const [x,z,type] of world.plants)if(/^(forest_|wild_rock)/.test(type))obstacles.push({x,z,type});
     const round=x=>Math.round(x*1000)/1000;
     function blockers(x,z){
         const i=Math.floor(x/8),j=Math.floor(z/8),k=i+8192*j;
         if(!cells.has(k)){
-            const list=obstacles.filter(o=>Math.abs(x-o.x)<12&&Math.abs(z-o.z)<12);
+            const list=obstacles.filter(o=>Math.abs(x-o.x)<12+(o.hw||0)+(o.hd||0)&&Math.abs(z-o.z)<12+(o.hw||0)+(o.hd||0));
             for(let u=i-1;u<=i+1;u++)for(let v=j-1;v<=j+1;v++){
                 const p=field.prop(u,v);
                 if(p)list.push(p);
@@ -41,7 +56,7 @@ function survey(game,roads=routes(game),placed=[]){
                 if(Math.abs(delta)>.06)flags.push('step');
                 if(Math.abs(offset)>.08)flags.push(offset>0?'above':'below');
                 if(side>6)flags.push('cross');
-                const hit=blockers(x,z).find(o=>Math.hypot(o.x-x,o.z-z)<1.1+(o.radius??.45));
+                const hit=blockers(x,z).find(o=>gap(o,x,z)<1.05);
                 if(hit)flags.push(hit.type||'obstacle');
                 const p={m:round(run+j*d/n),x:round(x),z:round(z),grade,side,offset,flags};
                 max=Math.max(max,grade);cross=Math.max(cross,side);points.push(p);
@@ -63,5 +78,8 @@ function survey(game,roads=routes(game),placed=[]){
         return {id:r.to||r.item?.id||index,limit,max,cross,issues,points};
     });
 }
-module.exports={survey,routes};
-if(require.main===module)console.log(JSON.stringify(survey(load({access:true}))));
+module.exports={survey,routes,stock};
+if(require.main===module){
+    const placed=process.argv[2]?JSON.parse(fs.readFileSync(process.argv[2],'utf8')):[];
+    console.log(JSON.stringify(survey(load({access:true}),undefined,placed)));
+}

@@ -1,7 +1,7 @@
 'use strict';
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {load}=require('../tools/harness');
-const {survey,routes}=require('../tools/landscape-audit');
+const {survey,routes,stock}=require('../tools/landscape-audit');
 const {createCarPhysics}=require('../walk/car-physics');
 const game=load({access:true});
 test('Ухил через кожні 25 см, стики, поперечний нахил, габарит та повороти',()=>{
@@ -12,12 +12,18 @@ test('Ухил через кожні 25 см, стики, поперечний �
 test('Хетчбек на чотирьох колесах проїжджає кожен маршрут в обидва боки',async()=>{
     const C=await import('../walk/vendor/cannon-es.min.js');
     const {field,plan}=game;
+    const objects=stock();
+    for(const [x,z,type] of game.world.plants)if(/^(forest_|wild_rock)/.test(type))objects.push({x,z,r:.46});
+    for(const {item:o} of plan.buildings)if(o.w&&o.d)objects.push({x:o.x,z:o.z,hw:o.w/2,hd:o.d/2,rot:o.r});
+    const collision={gather(x0,z0,x1,z1){
+        return objects.filter(o=>o.x>x0-3&&o.x<x1+3&&o.z>z0-3&&o.z<z1+3);
+    }};
     const wheels=[[.75,1.3,true],[-.75,1.3,true],[.75,-1.25,false],[-.75,-1.25,false]]
         .map(([x,z,front])=>({pivot:{position:{x,y:.31,z}},hub:.31,radius:.31,front}));
     const errors=[];
     for(const r of routes(game))for(const reverse of [false,true]){
         const s=reverse?r.samples.slice().reverse():r.samples;
-        const P=createCarPhysics(C,{ground:field.height,collision:{gather:()=>[]},
+        const P=createCarPhysics(C,{ground:field.height,collision,
             soft:(x,z)=>{const d=plan.dirtAt(x,z);return d ? .21+.79*d.wet : 0;}});
         const first=s[0],end=s.at(-1),c={model:'hatchback',x:first.x,z:first.z,
             rot:Math.atan2(s[1].x-first.x,s[1].z-first.z),hw:.85,hd:2.05,v:0,steer:0,slip:0};
@@ -37,4 +43,14 @@ test('Хетчбек на чотирьох колесах проїжджає к�
         P.detach();
     }
     assert.deepEqual(errors,[]);
+});
+test('Техніка власника лишається на місці, стара виставкова стоянка більше не перекриває дорогу',()=>{
+    const c=require('node:vm').createContext({});
+    require('node:vm').runInContext(require('node:fs').readFileSync(require.resolve('../walk/tractor.js'),'utf8'),c);
+    for(const [which,z] of [['jcb',3.5],['trailer',15.4]]){
+        const old={x:-25,z,yaw:1.57,owned:false};
+        assert.ok(c.displayParking(which,old).x<-30);
+        for(const saved of [{...old,owned:true},{...old,loan:true},{...old,x:-80}])
+            assert.equal(c.displayParking(which,saved),saved);
+    }
 });
