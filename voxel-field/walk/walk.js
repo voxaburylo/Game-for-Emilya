@@ -1746,10 +1746,21 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
 ${wildGroundShader(true)}
-            groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
+            // The valley map and sand mask only matter near the valley (blend<1). Farther
+            // away (most of the world: driving, the town) they add nothing: skip both reads.
+            // Derivatives are taken before the branch, the same a plain texture2D would use.
+            vec2 homeMapUV=sandMirror(vec2(homeUV.x,1.-homeUV.y));
+            vec3 homeColor=groundColor;vec2 homeShore=vec2(0.);
+#if __VERSION__ >= 300
+            vec2 homeDx=dFdx(homeMapUV),homeDy=dFdy(homeMapUV),edgeDx=dFdx(edge),edgeDy=dFdy(edge);
+            if(blend<1.){homeColor=textureGrad(map,homeMapUV,homeDx,homeDy).rgb;homeShore=textureGrad(sandMask,edge,edgeDx,edgeDy).rg;}
+#else
+            if(blend<1.){homeColor=texture2D(map,homeMapUV).rgb;homeShore=texture2D(sandMask,edge).rg;}
+#endif
+            groundColor=mix(homeColor,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
-            vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
+            vec2 shore=mix(homeShore,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
             // Карьер (quarry-ground.js): внизу не речной песок, а щебень и каменная пыль.
             float pit=step(300.,soilXZ.x)*step(12.,soilXZ.y)*step(soilXZ.x,480.)*step(soilXZ.y,160.);
             diffuseColor.rgb=mix(riverSand(groundColor,soilXZ,shore),groundColor,pit*smoothstep(.4,.9,digMask));
