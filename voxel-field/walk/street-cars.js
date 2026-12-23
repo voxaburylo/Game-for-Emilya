@@ -115,7 +115,7 @@ function createBackKey(){
         if(!down)reset();
         else if(!on){
             if(v>.4){rolled=true;held=0;}else held+=dt;
-            on=v<-.4||held>(rolled?.35:.05);
+            on=v<-.4||held>(rolled?.18:.05);
         }
         return on;
     }};
@@ -698,7 +698,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         const ease=k=>1-Math.exp(-k*step),turn=wrapAngle(yaw-chase.yaw);
         chase.time=time;chase.x=at.x;chase.z=at.z;
         chase.yaw=yaw-Math.max(-.6,Math.min(.6,turn*(1-ease(6))));
-        chase.y+=(at.y-chase.y)*ease(14);chase.slope+=(slope-chase.slope)*ease(4);
+        chase.y+=(at.y-chase.y)*ease(9);chase.slope+=(slope-chase.slope)*ease(4);
         chase.rev+=((car.v<-.8?1:0)-chase.rev)*ease(2.5);
         // В узком окне оставляем место по бокам автомобиля. На скорости
         // смотрим дальше по дороге, назад — выше и шире, чтобы видеть, куда сдаём.

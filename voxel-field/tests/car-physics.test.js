@@ -6,11 +6,11 @@ const path=require('node:path'),{pathToFileURL}=require('node:url');
 const {createCarPhysics}=require('../walk/car-physics.js');
 const cannon=import(pathToFileURL(path.join(__dirname,'../walk/vendor/cannon-es.min.js')).href);
 const ramp=g=>(x,z)=>{const u=z-3;return u<=0?0:u<6?g*u*u/12:g*(u-3);};
-async function make(ground,shapes=[],model='hatchback',extra={}){
+async function make(ground,shapes=[],model='hatchback',extra={},tune){
     const P=createCarPhysics(await cannon,{ground,collision:{gather:()=>shapes},soft:()=>.18,...extra});
     const wheels=[[.75,1.3,true],[-.75,1.3,true],[.75,-1.25,false],[-.75,-1.25,false]]
         .map(([x,z,front])=>({pivot:{position:{x,y:.31,z}},hub:.31,radius:.31,front}));
-    const car={model,x:0,z:0,rot:model==='suv'?Math.PI:0,hw:.85,hd:2.05,v:0,steer:0,slip:0};
+    const car={model,x:0,z:0,rot:model==='suv'?Math.PI:0,hw:.85,hd:2.05,v:0,steer:0,slip:0,tune};
     P.attach(car,wheels);
     // Після 30 додавань 1/30 виходить трохи менше ніж 1, тому лічимо кадри.
     const run=(sec,gas,turn=0,each)=>{
@@ -50,12 +50,16 @@ test('после удара в дерево назад выезжает сраз
     m.run(2,-1);assert.ok(m.car.z<z-3,'назад '+(z-m.car.z).toFixed(2));
 });
 
-test('лёгкий занос: на скорости зад уводит, но машина не крутится',async()=>{
-    const m=await make(()=>0);
-    while(m.car.v<14)m.run(1/30,1);
-    let beta=0;m.run(3,1,1,c=>beta=Math.max(beta,c.drift||0));
-    const deg=beta*57.3;
-    assert.ok(deg>8&&deg<35&&m.car.v>5,'занос '+deg.toFixed(1)+'°, v '+m.car.v.toFixed(1));
+test('полный руль на скорости: обычная машина держит дорогу, дрифт-машина идёт боком',async()=>{
+    const slide=async tune=>{
+        const m=await make(()=>0,[],'hatchback',{},tune);
+        while(m.car.v<14)m.run(1/30,1);
+        let beta=0;m.run(3,1,1,c=>beta=Math.max(beta,c.drift||0));
+        return {deg:beta*57.3,v:m.car.v};
+    };
+    const road=await slide(),drift=await slide({race:2});
+    assert.ok(road.deg<8&&road.v>5,'занос '+road.deg.toFixed(1)+'°');
+    assert.ok(drift.deg>8&&drift.deg<50&&drift.v>5,'дрифт '+drift.deg.toFixed(1)+'°');
 });
 test('в жидкой грязи машина вязнет',async()=>{
     const m=await make(()=>0,[],'hatchback',{soft:()=>1});
