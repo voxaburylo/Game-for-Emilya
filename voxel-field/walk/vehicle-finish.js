@@ -44,13 +44,13 @@ globalThis.VehicleFinish=(()=>{
         for(const done of jobs.values())done(null);
         jobs.clear();
     }
-    function reduce(g){
+    function reduce(g,mapped){
         if(copies.has(g))return copies.get(g);
         const task=new Promise(done=>{
             try{
                 clearTimeout(timer);
                 if(!worker){
-                    worker=new Worker('vehicle-lod-worker.js?v=1');
+                    worker=new Worker('vehicle-lod-worker.js?v=2');
                     worker.onerror=stop;
                     worker.onmessage=({data:{id,small}})=>{
                         jobs.get(id)?.(small);jobs.delete(id);
@@ -62,8 +62,14 @@ globalThis.VehicleFinish=(()=>{
                 for(let i=0;i<a.count;i++){
                     position[i*3]=a.getX(i);position[i*3+1]=a.getY(i);position[i*3+2]=a.getZ(i);
                 }
+                const send=[index.buffer,position.buffer],t=mapped&&g.attributes.uv;let uv;
+                if(t){
+                    uv=new Float32Array(2*t.count);
+                    for(let i=0;i<t.count;i++){uv[i*2]=t.getX(i);uv[i*2+1]=t.getY(i);}
+                    send.push(uv.buffer);
+                }
                 jobs.set(id,done);
-                worker.postMessage({id,index,position},[index.buffer,position.buffer]);
+                worker.postMessage({id,index,position,uv},send);
             }catch{stop();done(null);}
         }).then(small=>{
             if(!small)return null;
@@ -95,7 +101,7 @@ globalThis.VehicleFinish=(()=>{
                 const g=o.geometry;
                 if(!o.isMesh||o.isInstancedMesh||o.isSkinnedMesh||!g.index||g.index.count<900||
                    g.groups.length||g.drawRange.count!==Infinity||g.morphAttributes.position||o.userData.kit)return;
-                pending.push(reduce(g).then(far=>{
+                pending.push(reduce(g,!!o.material?.map).then(far=>{
                     if(!far||o.geometry!==g)return;
                     model.parts.push({o,near:g,far});
                     if(model.far)o.geometry=far;
