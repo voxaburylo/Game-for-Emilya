@@ -64,7 +64,8 @@ function route(g,lots,box,deep,closed,far=false){
         if(wet[k]<3.5||spots.some(p=>Math.hypot(p[0]-x,p[1]-z)<p[2]))room[k]=-1;
         // Город стоит на ровной площадке: заезд идёт по ней вровень и ничего не роет.
         if(Math.abs(h-plan.level)<.02&&plan.town(x,z)){flat[k]=1;room[k]=Math.min(room[k],.4);}
-        if(eastPads.some(p=>outside(x,z,p.x0,p.z0,p.x1,p.z1)<4.5))room[k]=Math.min(room[k],.3);
+        if(x>232&&x<288&&z>69&&z<115)room[k]=-1;   // детский парк
+        if(eastPads.some(p=>outside(x,z,p.x0,p.z0,p.x1,p.z1)<3))room[k]=Math.min(room[k],.3);
         if(!flat[k])for(const b of plan.buildings){
             // Насыпь или выемка не должна сдвинуть землю у стен больше чем на 2 см (см. blend в driveCut).
             const d=outside(x,z,b.x0,b.z0,b.x1,b.z1);if(d>=15)continue;
@@ -166,7 +167,7 @@ function finish(g,{lot,pts},far){
     p=resample(p,1.5);
     const last=p.at(-1);if(lot.group!=='home'&&!far)last[2]=field.height(last[0],last[1]);
     // У начала полотно вровень с дорогой или городской площадкой, от которой отходит заезд.
-    const join=p.map(([x,z])=>{const r=plan.near(x,z).find(r=>r.d<(r.road.access?r.road.core:r.road.core+1));return r?r.y:Math.abs(field.height(x,z)-plan.level)<.02&&plan.town(x,z)?plan.level:null;});
+    const join=p.map(([x,z])=>{const r=plan.near(x,z).find(r=>r.d<(r.road.access?r.road.core:r.road.core+1));return r?r.y:plan.town(x,z)&&(Math.abs(field.height(x,z)-plan.level)<.02||(g.get('cityEastPads')||[]).some(p=>outside(x,z,p.x0,p.z0,p.x1,p.z1)<1.6))?plan.level:null;});
     let head=0;while(head<p.length-3&&join[head]!==null){p[head][2]=join[head];head++;}
     const lock=i=>i<Math.max(1,head)||i===p.length-1;
     for(let pass=0;pass<8;pass++){

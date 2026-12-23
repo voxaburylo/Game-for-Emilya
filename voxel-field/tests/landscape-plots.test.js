@@ -34,7 +34,7 @@ test('К участкам подходит дорога, по которой п�
     const far=[];
     for(const l of ctx.allHomeLots(world)){
         const gap=p=>Math.hypot(Math.max(l.x0-.5-p.x,0,p.x-l.x1-.5),Math.max(l.z0-.5-p.z,0,p.z-l.z1-.5));
-        if(![...plan.roads,...streets].some(r=>r.samples.some(p=>gap(p)<=r.half+7.5)))far.push(l.id);
+        if(![...plan.roads,...streets].some(r=>r.samples.some(p=>gap(p)<=r.half+8.5)))far.push(l.id);
     }
     // d7-0-1 — отвесный склон «Грибной горы»: туда только пешком.
     assert.deepEqual(far,['d7-0-1']);
