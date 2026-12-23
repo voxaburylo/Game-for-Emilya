@@ -505,7 +505,7 @@ function bindDrivePad(pad,pedals,blocked){
     const contacts=new Map();
     function sync(){
         let steer=0;
-        pedals.gas=pedals.reverse=pedals.brake=false;
+        pedals.gas=pedals.reverse=false;
         for(const touch of contacts.values()){
             if(touch.turn)steer+=touch.axis;
             else if(touch.key)pedals[touch.key]=true;
@@ -544,9 +544,7 @@ function bindDrivePad(pad,pedals,blocked){
             if(turn){
                 const r=wheel.getBoundingClientRect();
                 touch.radius=r.width/2;touch.center=r.left+touch.radius;
-            }else touch.pedals=buttons.filter(b=>carPad
-                ?(key==='reverse'?b.dataset.k==='reverse':['gas','brake'].includes(b.dataset.k))
-                :['gas','reverse'].includes(b.dataset.k))
+            }else touch.pedals=buttons.filter(b=>['gas','reverse'].includes(b.dataset.k))
                 .map(b=>({key:b.dataset.k,r:b.getBoundingClientRect?.()}));
             contacts.set(e.pointerId,touch);
             try{b.setPointerCapture(e.pointerId);}catch{} // Отпускание также слушаем на окне.
@@ -1666,10 +1664,8 @@ body:has(#dig-pad:not([hidden])) #vehicle-center{right:calc(var(--hud-right,10px
 :is(#tractor-drive,#car-drive) .gas{height:calc(2*var(--k) + 8px);background:#145339ec;border-color:#b6ecc5}
 :is(#tractor-drive,#car-drive) .gas svg{height:calc(var(--k)*.93);width:calc(var(--k)*.58);color:#b2e9be}
 /* T5: у трактора и машины одни и те же педали на одних местах: справа газ, слева от него
-   сверху «назад» (стрелка вниз), снизу тормоз. Без слов, на компьютере — подписи клавиш. */
-:is(#tractor-drive,#car-drive) .reverse{right:calc(var(--right) + var(--pedal) + 9px);bottom:calc(var(--b) + var(--k) + 10px);height:calc(var(--k) - 2px);background:#483b25ee;border-color:#ffda84}
-:is(#tractor-drive,#car-drive) .brake{right:calc(var(--right) + var(--pedal) + 9px);background:#782e24f2;border-color:#ffc9b0;height:calc(var(--k) + 2px)}
-:is(#tractor-drive,#car-drive) .brake.on{background:#ffc1a8;color:#43180d}
+   «назад» (стрелка вниз): на ходу он тормозит, потом едет назад, отдельного тормоза нет (23.12.2026). */
+:is(#tractor-drive,#car-drive) .reverse{right:calc(var(--right) + var(--pedal) + 9px);height:calc(1.35*var(--k));background:#483b25ee;border-color:#ffda84}
 :is(#tractor-drive,#car-drive) kbd{font:600 12px system-ui;opacity:.82}
 @media(pointer:coarse),(max-width:600px){:is(#tractor-drive,#car-drive) kbd{display:none}}
 :is(#tractor-drive,#car-drive) .reverse svg{color:#ffda84}
@@ -1831,10 +1827,6 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         <button type="button" class="pedal reverse" data-k="reverse" aria-label="Назад (S или ↓)" title="Назад (S или ↓)">
           <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2v17m-8-8 8 8 8-8"/></svg>
           <kbd>S ↓</kbd>
-        </button>
-        <button type="button" class="pedal brake" data-k="brake" aria-label="Тормоз (пробел)" title="Тормоз (пробел)">
-          <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="13" cy="11" r="8"/><path d="M13 6v6m0 2v2M4 3Q-2 11 4 19M22 3Q28 11 22 19"/></svg>
-          <kbd>␣</kbd>
         </button>
         <button type="button" class="pedal gas" data-k="gas" aria-label="Газ (W или ↑)" title="Газ (W или ↑)">
           <svg viewBox="0 0 38 62" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2526,7 +2518,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if(locked)afterStop=null;
             if(locked)car.v=car.steer=car.accel=car.yawRate=car.shiftWait=0;
             const reverse=pedals.reverse||input.forward<0;
-            const brake=pedals.hand||pedals.brake||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
+            const brake=pedals.hand||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
                 ||(lowGear||hitchArmed)&&reverse&&car.v<=0&&assistReverse()||!!afterStop;
             car.braking=brake||car.shiftWait>0;
             if(locked)car.throttle=0;

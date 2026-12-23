@@ -112,6 +112,7 @@ test('Тонкий отбойник на 100 км/ч не пролетает н�
 test('Карта высот под машиной совпадает с землёй после переезда на 60 м',async()=>{
     const ground=(x,z)=>.25*Math.sin(x*.4)+.3*Math.sin(z*.3),m=await make({ground});
     m.run(7,1,.1);
+    for(let i=0;i<60&&!m.P.pose().wheels.every(w=>w.contact);i++)m.run(1/60,1,.1);   // на бугре машина подлетает — ждём, пока сядет
     const q=m.P.pose();
     assert.ok(m.car.z>50&&Math.abs(q.y-ground(m.car.x,m.car.z))<.35,'высота '+q.y.toFixed(2)+' земля '+ground(m.car.x,m.car.z).toFixed(2));
 });

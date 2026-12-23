@@ -7,9 +7,9 @@ function load(context,...scripts){
     for(const file of scripts)vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/'+file+'.js'),'utf8'),ctx);
     return ctx;
 }
-test('Автомобиль: съезд с педали отпускает газ, скольжение не включает R',()=>{
+test('Автомобиль: съезд с газа отпускает его, палец переходит на «назад» и обратно',()=>{
     const noop=()=>{},pedals={},buttons={};
-    for(const [k,x,y] of [['gas',200,80],['brake',130,80],['reverse',130,10],['left',0,80]]){
+    for(const [k,x,y] of [['gas',200,80],['reverse',130,80],['left',0,80]]){
         buttons[k]={dataset:{k},classList:{toggle:noop},setPointerCapture:noop,
             addEventListener(e,fn){this[e]=fn;},getBoundingClientRect:()=>({left:x,right:x+60,top:y,bottom:y+60})};
     }
@@ -22,10 +22,10 @@ test('Автомобиль: съезд с педали отпускает газ
     buttons.gas.pointermove(point(80));
     assert.ok(!pedals.gas&&pedals.steer<0);
     buttons.gas.pointermove(point(150));
-    assert.ok(pedals.brake&&!pedals.reverse);
-    buttons.gas.pointermove(point(150,30));assert.ok(!pedals.reverse&&!pedals.brake);
-    buttons.gas.pointerup(point(150,30));buttons.reverse.pointerdown(point(150,30));
-    assert.ok(pedals.reverse);release();assert.ok(!pedals.reverse&&!pedals.gas&&!pedals.brake&&!pedals.steer);
+    assert.ok(pedals.reverse&&!pedals.gas);
+    buttons.gas.pointermove(point(220));assert.ok(pedals.gas&&!pedals.reverse);
+    buttons.gas.pointerup(point(220));buttons.reverse.pointerdown(point(150));
+    assert.ok(pedals.reverse);release();assert.ok(!pedals.reverse&&!pedals.gas&&!pedals.steer);
 });
 test('Удержание тормоза не включает задний ход на 15, 30 и 60 Гц',async()=>{
     const {createCarPhysics}=require('../walk/car-physics.js'),C=await import('../walk/vendor/cannon-es.min.js');
