@@ -83,6 +83,10 @@ const cityPlan=(()=>{
         const end=src[src.length-1];if(Math.hypot(end.x-out[out.length-1].x,end.z-out[out.length-1].z)>.3)out.push(end);else out[out.length-1]=end;
         samples.push(...out);
     }
+    // Keep the approach tangent to the extended masonry deck, including
+    // the metre triangles that straddle its ends.
+    for(const p of samples)if(p.x<14)p.y=deckY+(p.y-deckY)*smoothRamp(p.x);
+    function smoothRamp(x){const t=Math.max(0,Math.min(1,Math.max(-11-x,x-13)/2.5));return t*t*(3-2*t);}
     const B0=key[bridge.a],B1=key[bridge.b],bx=B1[0]-B0[0],bz=B1[1]-B0[1],blen=Math.hypot(bx,bz);
     const bdir={x:bx/blen,z:bz/blen,len:blen};
     // The bridge into town is a brick bridge with three arches, the big one over the river
@@ -108,7 +112,7 @@ const cityPlan=(()=>{
     // All roads: the asphalt one and the dirt roads to the districts (city-roads.js).
     const dirt=(typeof cityDirtRoads==='undefined'?[]:cityDirtRoads).map(r=>({
         // 4.8 m wide: a car keeps both wheels on the road and two can pass slowly.
-        ...r,kind:'dirt',half:2.4,core:3.1,blend:5,
+        ...r,kind:'dirt',half:2.4,core:3.65,blend:8,
         samples:r.pts.map(([x,z,y,b])=>({x,z,y,bridge:!!b})),
     }));
     const roads=[{kind:'asphalt',to:'Центр',half:street.half,core:4.5,blend:7.5,samples},...dirt];
@@ -208,15 +212,25 @@ const cityPlan=(()=>{
             if(d<e.r+5)h+=(e.y-h)*(1-smooth(e.r,e.r+5,d));
         }
         h=viaductGround(x,z,h);
+        // Short street ends beyond the two quarter pads. The adjoining
+        // dirt road has the same level at these junctions.
+        if(layout?.sin&&x>84&&x<107&&z>32&&z<56)
+            h+=(level-h)*(1-smooth(4,9,outsideRect(x,z,{x0:93,x1:98,z0:41,z1:47})));
+        if(layout?.east&&x>162&&x<182&&z>-11&&z<19)
+            h+=(level-h)*(1-smooth(4,9,outsideRect(x,z,{x0:171,x1:173,z0:-1,z1:10})));
         // Dirt first, asphalt last: where they meet, the asphalt wins.
         const hits=near(x,z).sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d);
         for(const r of hits){
             const R=r.road;
             if(r.d>=R.core+R.blend||r.bridge&&h<=r.y)continue;
-            let w=1-smooth(R.core,R.core+R.blend,r.d);
+            // Flat verge, broad shallow drain and a rounded cut/fill tie-in.
+            const verge=r.d-R.core,drain=verge>0&&verge<2.35&&hits.length===1&&!town(x,z,3)?
+                .15*smooth(0,.95,verge)*(1-smooth(.95,2.35,verge)):0;
+            let w=1-smooth(1,R.blend,verge);
+            if(layout?.sin&&verge>0)w*=1-(1-smooth(0,5,outsideRect(x,z,sinPad)))*smooth(0,2.7,verge);
             // Never fill the river: bridges carry the roads over the water.
-            if(r.y>h)w*=smooth(riverLevel+.05,riverLevel+.45,h);
-            h+=(r.y-h)*w*fade;
+            if(r.y>h)w*=smooth(riverLevel+.05,riverLevel+.45,h)*(1-smooth(.3,2.7,verge)*(1-smooth(riverLevel+1,riverLevel+3,h)));
+            h+=(r.y-drain-h)*w*fade;
         }
         // Просёлок «Дальние луга» идёт сразу за Домом культуры: его насыпь не лезет сквозь пол.
         if(layout?.east)h=cityHallGround(x,z,h,level);
@@ -224,8 +238,10 @@ const cityPlan=(()=>{
         for(const b of bridges){
             if(b.stone)continue;
             const ox=x-b.a[0],oz=z-b.a[1],t=ox*b.dir.x+oz*b.dir.z,s=Math.abs(-ox*b.dir.z+oz*b.dir.x);
-            if(t>-.8&&t<b.dir.len+.8&&s>b.half-1&&s<b.half+.4)h=Math.min(h,b.y-.14);
-            else if(t>-.6&&t<b.dir.len+.6&&s<b.half)h=Math.min(h,b.y-.04);
+            // Support the last terrain triangle under each deck lip.
+            if(s<b.half-.45&&Math.min(Math.abs(t),Math.abs(t-b.dir.len))<.8)h=b.y;
+            if(t>0&&t<b.dir.len&&s>b.half-1&&s<b.half+.4)h=Math.min(h,b.y-.14);
+            else if(t>0&&t<b.dir.len&&s<b.half)h=Math.min(h,b.y-.04);
         }
         return h;
     }
