@@ -2,7 +2,7 @@
 // Loads the game's terrain, town plan and roads in Node, without a browser.
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const WALK=path.join(__dirname,'..','walk');
-function load({roads=true}={}){
+function load({roads=true,access=false}={}){
     const ctx={console,Math,JSON};vm.createContext(ctx);
     ctx.raceMud=require(path.join(WALK,'car-physics.js')).raceMud;   // общая формула грязи
     const run=f=>vm.runInContext(fs.readFileSync(path.join(WALK,f),'utf8'),ctx,{filename:f});
@@ -21,7 +21,8 @@ function load({roads=true}={}){
     run('homestead.js');
     const world=JSON.parse(fs.readFileSync(path.join(WALK,'valley.json'),'utf8'));
     vm.runInContext('shapeMeadow',ctx)(world);vm.runInContext('softenBanks',ctx)(world);
-    vm.runInContext('shapeHomePlots',ctx)(world);vm.runInContext('cityPlan',ctx).levelHomeRoads(world);
+    vm.runInContext('shapeHomePlots',ctx)(world);if(access)ctx.prepareAccess(world);
+    vm.runInContext('cityPlan',ctx).levelHomeRoads(world);
     const field=vm.runInContext('createFrontier',ctx)(world);
     const plan=vm.runInContext('cityPlan',ctx),riverLevel=vm.runInContext('riverLevel',ctx);
     // District centres exactly as districts.js places them (moved off water).

@@ -4,7 +4,7 @@
 const {load}=require('./harness');
 function routes({plan}){
     const streets=plan.live.roads.filter(r=>['lane','asphalt','dirt'].includes(r.kind));
-    return [...plan.roads,...streets,...(plan.drives||[])];
+    return [...plan.roads,...streets];
 }
 const distance=(a,b)=>Math.hypot(b.x-a.x,b.z-a.z);
 function survey(game,roads=routes(game),placed=[]){
@@ -64,4 +64,4 @@ function survey(game,roads=routes(game),placed=[]){
     });
 }
 module.exports={survey,routes};
-if(require.main===module)console.log(JSON.stringify(survey(load())));
+if(require.main===module)console.log(JSON.stringify(survey(load({access:true}))));

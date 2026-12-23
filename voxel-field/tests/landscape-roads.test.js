@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {load}=require('../tools/harness');
 const {survey,routes}=require('../tools/landscape-audit');
 const {createCarPhysics}=require('../walk/car-physics');
-const game=load();
+const game=load({access:true});
 test('Ухил через кожні 25 см, стики, поперечний нахил, габарит та повороти',()=>{
     for(const r of survey(game))assert.equal(r.issues.length,0,r.id+' '+JSON.stringify(r.issues[0]));
     const r=game.plan.roads[0];

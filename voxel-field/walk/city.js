@@ -134,7 +134,7 @@ const cityPlan=(()=>{
     // Spatial index of road pieces in 8 m cells so the ground can ask quickly.
     const CELL=8,index=new Map(),reach=12;
     let bx0=Infinity,bx1=-Infinity,bz0=Infinity,bz1=-Infinity;
-    roads.forEach((r,ri)=>{
+    function indexRoad(r,ri){
         for(let i=0;i<r.samples.length-1;i++){
             const a=r.samples[i],b=r.samples[i+1];
             const x0=Math.floor((Math.min(a.x,b.x)-reach)/CELL),x1=Math.floor((Math.max(a.x,b.x)+reach)/CELL);
@@ -142,8 +142,17 @@ const cityPlan=(()=>{
             for(let cz=z0;cz<=z1;cz++)for(let cx=x0;cx<=x1;cx++){const k=(cx+32768)*65536+cz+32768;if(!index.has(k))index.set(k,[]);index.get(k).push(ri,i);}
             bx0=Math.min(bx0,a.x);bx1=Math.max(bx1,a.x);bz0=Math.min(bz0,a.z);bz1=Math.max(bz1,a.z);
         }
-    });
+    }
+    roads.forEach(indexRoad);
     const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,sinPad.x1,typeof cityEastPads==='undefined'?0:290)+reach+sinPad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1,south.z1)+reach+south.blend};
+    // Installed once, before the frontier, atlas and collision meshes exist.
+    const drives=[];
+    function accessRoad(r){
+        drives.push(r);
+        indexRoad(r,roads.length);roads.push(r);
+        bound.x0=Math.min(bound.x0,bx0-reach);bound.x1=Math.max(bound.x1,bx1+reach);
+        bound.z0=Math.min(bound.z0,bz0-reach);bound.z1=Math.max(bound.z1,bz1+reach);
+    }
     const eastLots=typeof cityLots!=='undefined';   // new quarters (city-east.js)
     const inBound=(x,z)=>x>=bound.x0&&x<=bound.x1&&z>=bound.z0&&z<=bound.z1;
     // Nearest point of each road near (x,z): [{road,d,y,bridge}], closest first.
@@ -256,14 +265,14 @@ const cityPlan=(()=>{
             y=viaductGround(x,z,y);
             if(!hits.length){if(y!==y0)h[j*W+i]=(y-.5)*2;continue;}
             for(const r of hits.sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d)){
-                const R=r.road,core=R.kind==='asphalt'?R.half+1.2:R.half+.8,blend=R.kind==='asphalt'?4:3;
+                const R=r.road,core=R.access?R.core:R.kind==='asphalt'?R.half+1.2:R.half+.8,blend=R.kind==='asphalt'?4:3;
                 if(r.d>=core+blend||r.bridge)continue;
                 let w=1-smooth(core,core+blend,r.d);
                 if(r.y>y)w*=smooth(riverLevel+.05,riverLevel+.45,y);
                 y+=(r.y-y)*w;
             }
             // A house pad of a player keeps its own height.
-            for(const p of pads){const g=Math.max(Math.abs(x-p.x),Math.abs(z-p.z))-6;if(g<3)y=y0+(y-y0)*smooth(0,3,g);}
+            if(!world.accessTerrain)for(const p of pads){const g=Math.max(Math.abs(x-p.x),Math.abs(z-p.z))-6;if(g<3)y=y0+(y-y0)*smooth(0,3,g);}
             h[j*W+i]=(y-.5)*2;
         }
     }
@@ -1104,7 +1113,7 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
+    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,drives,accessRoad,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         reliefKey,reliefPoint,reliefAt,setRelief,storeRelief,onRelief:fn=>reliefWatchers.push(fn),get relief(){return relief;},get reliefRevision(){return reliefRevision;},
         get layout(){return layout;},get revision(){return revision;}};
@@ -2723,7 +2732,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const trails=new THREE.Group();trails.name='city-trails';scene.add(trails);
     const hard=['asphalt','lane','path'],boxOf=(pts,m)=>[Math.min(...pts.map(p=>p.x))-m,Math.max(...pts.map(p=>p.x))+m,Math.min(...pts.map(p=>p.z))-m,Math.max(...pts.map(p=>p.z))+m];
     const within=(b,x,z)=>!!b&&b[0]<=x&&x<=b[1]&&b[2]<=z&&z<=b[3],mainBox=boxOf(P.roads[0].samples,P.roads[0].half);
-    for(const r of P.dirt){
+    for(const r of [...P.dirt,...P.drives]){
         const s=r.samples;let run=[];
         // Under asphalt, paving and the parent dirt road (at least 35 cm in from their edge) the
         // dirt is sunk 30 cm below the ground: they cover it, and the dirt starts at their kerb.
@@ -2748,6 +2757,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             run.push(p);
         });
         flush();
+        if(r.access)continue;
         // A road leaving the asphalt starts at its kerb; one leaving a dirt road gets a small
         // rounded flare there, so the corners are not cut square.
         if(s.length>1&&parent){

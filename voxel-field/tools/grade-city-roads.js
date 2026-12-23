@@ -13,12 +13,17 @@ for(const r of roads){
     const s=r.pts,parent=roads.find(p=>p.to===r.from);
     for(const q of s)if(q[3])lock(r,q,q[2],4);
     // The two forks on the pine ridge are only 40 m apart. Share the cut and fill.
-    if(r.from==="Сосновый бор")s[0][2]=r.to==="Берег притока"?16.3:13.3;
     // Retain the surveyed wet hollow and the dry climb above it.
     if(r.to==="Горный перевал")for(const i of [15,16,17,18])lock(r,s[i],s[i][2],0);
     if(r.from==="Горный перевал")s[0][2]=9.94;
+    if(r.from==="Сосновый бор")s[0][2]=r.to==="Берег притока"?16.3:13.3;
     if(parent)lock(parent,s[0],s[0][2],6);
     lock(r,s[0],s[0][2],r.from==='asphalt-west'?11:6);
+    // Shared driveways meet the network on a short level landing.
+    for(const [x,z] of [[267.1,10],[52,242.3],[-23.4,-114.8]]){
+        const q=s.find(v=>v[0]===x&&v[1]===z);
+        if(q)lock(r,q,x===52?11.9:x<0?10.45:q[2],3);
+    }
     // Two narrow city streets join the old dirt network.
     for(const p of [[94,43],[173,-1]])lock(r,p,9.3,11);
     if(r.to==='Карьер')lock(r,s.at(-1),15,12);
