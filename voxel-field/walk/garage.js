@@ -164,6 +164,13 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
                     float n=fract(sin(dot(floor(${flat?'gl_FragCoord.xy*.5':'vMapUv*360.'}),vec2(12.9898,78.233)))*43758.5453);
                     diffuseColor.rgb*=1.-tuneDirt*(${rim?'.15':'.32'}+.25*step(.85,n));
                 }`);
+            if(!coat&&atlasGlass&&m&&ref===paintRef.hatchback){
+                // No environment cube in the workshop studio or on some devices.
+                sh.fragmentShader=sh.fragmentShader.replace('// style-paint',`
+                    if(k<.25&&l>.16&&abs(diffuseColor.r-diffuseColor.b)<.12)
+                        diffuseColor.rgb=mix(vec3(.018,.036,.052),vec3(.145,.21,.25),l);
+                    // style-paint`);
+            }
             if(coat){
                 // Берём уже загруженную панораму. Отражение лака усиливается на скользящих углах,
                 // в тени и ночью не светится. На старых моделях окна входят в атлас кузова.
@@ -204,7 +211,9 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     }
     function dress(c){
         if(c?.farm)return dressFarm(c);
-        if(!c?.mesh||!record(c))return;
+        if(!c?.mesh)return;
+        globalThis.VehicleFinish?.apply(c.mesh,c.model);
+        if(!record(c))return;
         const r=record(c),look=own(c);
         r.hp??=100;
         for(const u of look.body){u.on.value=r.paint!==undefined?1:0;if(r.paint!==undefined)u.color.value.setHex(r.paint);u.dirt.value=(1-r.hp/100)*.8;}

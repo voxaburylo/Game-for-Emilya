@@ -305,9 +305,9 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     const rubbleMaterial=new T.MeshStandardMaterial({map:gravel,color:0xa39b8f,roughness:1});
     const dumperScale=.85,loaderScale=.8;
     function dumper(gltf){
-        const g=new T.Group(),m=gltf.scene.clone(true),s=dumperScale;m.scale.setScalar(s);g.add(m);g.name='dumper';
+        const g=new T.Group(),m=gltf.scene.clone(true),s=dumperScale;m.scale.setScalar(s);g.add(m);g.name='dumper';globalThis.VehicleFinish?.apply(m,'dumper');
         m.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
-        const bed=m.getObjectByName('bed'),wheels=['wheelF','wheelR'].map(n=>m.getObjectByName(n));
+        const bed=m.getObjectByName('bed'),wheels=VehicleFinish.axle(T,m);
         bed.rotation.order='XYZ';
         // Груз: горка в кузове, растёт от дна.
         const geo=new T.PlaneGeometry(3.1,4.6,10,14).rotateX(-Math.PI/2),p=geo.attributes.position;
@@ -317,15 +317,15 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         }
         geo.computeVertexNormals();
         const load=new T.Mesh(geo,rubbleMaterial);load.castShadow=load.receiveShadow=true;load.position.set(.05,0,2.75);bed.add(load);
-        Object.assign(g.userData,{len:8.5*s,width:3.8*s,wheels,setLoad(fill,lift=0){
+        Object.assign(g.userData,{len:8.5*s,width:3.8*s,wheels,radius:1.074*s,setLoad(fill,lift=0){
             bed.rotation.x=-.82*lift;load.visible=fill>.01;load.scale.set(1,.35+.65*fill,1);load.position.y=-.45+.85*fill;load.position.z=2.75-.9*lift;
         }});
         g.userData.setLoad(0);return g;
     }
     function digger(gltf){
-        const g=new T.Group(),m=gltf.scene.clone(true);m.scale.setScalar(loaderScale);g.add(m);g.name='loader';
+        const g=new T.Group(),m=gltf.scene.clone(true);m.scale.setScalar(loaderScale);g.add(m);g.name='loader';globalThis.VehicleFinish?.apply(m,'loader');
         m.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
-        const arm=m.getObjectByName('arm'),bucket=m.getObjectByName('bucket'),wheels=['wheelF','wheelR'].map(n=>m.getObjectByName(n));
+        const arm=m.getObjectByName('arm'),bucket=m.getObjectByName('bucket'),wheels=VehicleFinish.axle(T,m);
         const load=new T.Mesh(new T.SphereGeometry(1,14,8),rubbleMaterial);load.scale.set(1.35,.55,.75);load.position.set(0,.05,.85);load.castShadow=true;bucket.add(load);load.visible=false;
         return {g,arm,bucket,wheels,load,t:0,last:0,moved:0};
     }
@@ -355,7 +355,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     load(dir+'excavator.glb').then(async g=>{
         await kit.prepare?.(g.scene);if(!alive)return;
         const E=Q.excavator,m=g.scene,n=k=>m.getObjectByName(k);
-        hoe.g=new T.Group();hoe.g.name='excavator';hoe.g.add(m);m.scale.setScalar(pitExcavator.scale);
+        hoe.g=new T.Group();hoe.g.name='excavator';hoe.g.add(m);m.scale.setScalar(pitExcavator.scale);globalThis.VehicleFinish?.apply(m,'excavator');
         m.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
         for(const k of ['tracks','house','boom','stick','bucket','ram','ram2'])hoe[k]=n(k);
         // Концы цилиндров: верх рукояти и тяга ковша, в осях той части, за которую держатся.
@@ -386,6 +386,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         if(!hoe.g)return;
         const here=Math.hypot(p.x-Q.excavator.x,p.z-Q.excavator.z);
         hoe.g.visible=hoe.box.on=here<(mobile?80:130);
+        if(hoe.g.visible)globalThis.VehicleFinish?.detail(hoe.g,here*here);
         // Человек пешком рядом со стрелой: машинист ждёт.
         if(!hoe.g.visible||!working&&hoe.t===0||here<8.5&&!kit.tractor?.driving)return;
         if(!hoe.t&&stockFill>=1&&(job?.id==='truck'||truck.state!=='load'))return;
@@ -424,7 +425,11 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         if(d.yard&&z<wedge.z0+2&&k.side>.5){const tilt=Math.max(0,Math.min(1,(wedge.z0+2-z)/3))*Math.max(0,Math.min(1,(z-wedge.z1-1.2)/3));d.g.rotateX(-.14*tilt);}
         d.arm.rotation.x=.02-1.1*k.arm;d.bucket.rotation.x=.62*k.arm+k.bucket;
         d.load.visible=k.full;
-        const roll=(drive-d.last)/(.83*loaderScale);d.last=drive;if(Math.abs(roll)<2)for(const w of d.wheels)w.rotation.x+=roll;
+        const roll=(drive-d.last)/(.83*loaderScale);d.last=drive;
+        if(Math.abs(roll)<2)d.moved+=roll;
+        const delta=yaw-(d.heading??yaw);d.heading=yaw;
+        d.wheels(d.moved,T.MathUtils.clamp(delta/Math.max(.05,dt)*.42,-.43,.43));
+        d.brake=Math.abs(roll)<.001;
         Object.assign(d.box,{x,z,rot:yaw,c:undefined,on:d.g.visible});
         return k;
     }
@@ -440,6 +445,10 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     function dig(d,dt,p){
         const here=Math.hypot(p.x-d.x,p.z-d.z),visible=here<(mobile?72:120);
         d.g.visible=visible;
+        if(visible){
+            globalThis.VehicleFinish?.distance(d.g,p);
+            globalThis.VehicleFinish?.lights(d.g,'loader',line.state.lights,!!d.brake&&working);
+        }
         const target=d.yard?{add(){if(rawFill>.18){rawFill-=.08;feed++;}}}:customer();
         if((!working||!target||d.yard&&(broken||rawFill<=.18))&&d.t===0||d.hold){d.box.on=visible;return;}   // начатый ковш доводит до конца
         if(d.t===0&&!d.yard)d.yaw[1]=Math.atan2(target.x-d.x,target.z-d.z);
@@ -476,8 +485,9 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
             const ahead=pitLineAt(leg.line,Math.min(end,truck.s+3)),bend=Math.abs(Math.atan2(Math.sin(ahead.yaw-q.yaw),Math.cos(ahead.yaw-q.yaw)));
             const top=(leg.dir<0?1.6:truck.load?4.6:6)*(1-Math.min(.55,bend*.8));
             const want=stop*Math.min(top,Math.sqrt(2*1.2*Math.max(.01,end-truck.s)));
+            truck.braking=want<truck.v-.05;
             truck.v+=Math.max(-5*dt,Math.min(1.4*dt,want-truck.v));
-            truck.s+=truck.v*dt;truck.spin+=leg.dir*truck.v*dt/(1.07*dumperScale);
+            truck.s+=truck.v*dt;truck.spin+=leg.dir*truck.v*dt/g.userData.radius;
             if(truck.v>1.5&&(truck.puff=(truck.puff||0)-dt)<0){truck.puff=mobile?.5:.28;const a=pitLineAt(leg.line,truck.s-3);dust(a.x,floor(a.x,a.z)+.3,a.z,1,1.8,1.6,.35,.3);}
             if(!stop&&!truck.honk&&Math.hypot(p.x-q.x,p.z-q.z)<9){truck.honk=6;boom(310,300,.35,.05,{type:'triangle'});}
             truck.honk=Math.max(0,(truck.honk||0)-dt);
@@ -497,6 +507,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
             if(w>7.4){truck.lift=0;truck.load=0;truck.state='go';truck.leg=2;truck.s=0;}
         }
         const far=Math.hypot(p.x-g.position.x,p.z-g.position.z);
+        globalThis.VehicleFinish?.detail(g,far*far);
         const q=pitLineAt(route[truck.leg].line,truck.s),yaw=q.yaw+(route[truck.leg].dir<0?Math.PI:0);
         if(truck.state==='load')Object.assign(q,Q.bay);
         let turn=(truck.state==='load'?Math.PI/2:yaw)-(truck.yaw??yaw);turn=Math.atan2(Math.sin(turn),Math.cos(turn));
@@ -504,7 +515,8 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         g.visible=far<(mobile?75:130);
         stand(g,q.x,q.z,truck.yaw,1.3,1.3);
         g.userData.setLoad(truck.load,truck.lift);
-        for(const w of g.userData.wheels)w.rotation.x=truck.spin;
+        g.userData.wheels(truck.spin,T.MathUtils.clamp(turn*route[truck.leg].dir,-.48,.48));
+        globalThis.VehicleFinish?.lights(g,'dumper',line.state.lights,working&&(truck.state!=='go'||truck.braking));
         Object.assign(truck.box,{x:q.x,z:q.z,rot:truck.yaw,c:undefined,on:true});
     }
 

@@ -57,7 +57,7 @@ FARM="""(k)=>{const tr=g.tractor;let mesh=tr.objects[k];
 # --style loads the actual car GLBs in isolation, without starting the world.
 # It can update only the workshop section of an existing thumbnail index.
 def styles(p,ev,groups):
-    scripts='three.min gltf-loader vendor/ktx2-loader.min vendor/decal-geometry car-physics street-cars net-cars garage race-garage'
+    scripts='three.min gltf-loader vendor/ktx2-loader.min vendor/decal-geometry car-physics vehicle-finish street-cars net-cars garage race-garage'
     scripts+=' car-style'
     html='<meta charset=utf-8><script>var furnitureKinds={wallBack:[],tabletop:[],ceiling:[]},furnitureSpecial={};</script>'+''.join('<script src="'+s+'.js"></script>' for s in scripts.split())
     p.route('**/studio.html',lambda r:r.fulfill(body=html,content_type='text/html'))
@@ -88,13 +88,14 @@ def styles(p,ev,groups):
     shots=[s for s in shots if (s[0] in groups if groups else s[0] not in ('wing','set'))]
     index_path=out/'index.json'
     index=json.loads(index_path.read_text()) if index_path.exists() else {}
-    for model in ev('g.city.cars.map(c=>c.model)'):
+    if 'base' in groups:shots.append(['base',0,{}])
+    for model in dict.fromkeys(ev('g.city.cars.map(c=>c.model)')):
         if only and model not in only:continue
         folder=out/model
         folder.mkdir(exist_ok=True)
         ids=[]
         for key,i,parts in shots:
-            sid=f'{key}-{i}'
+            sid='base' if key=='base' else f'{key}-{i}'
             if key in ('finish','second','decal'):parts['paint']=0x2c5fb5
             if key=='spoke':parts['rim']=0xd4a636
             data=ev("""async([m,parts,view])=>{
