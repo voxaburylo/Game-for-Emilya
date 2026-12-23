@@ -29,6 +29,7 @@ const quarryPlan=Object.freeze({
     bucket:Object.freeze({x:405.47,z:82.08,yaw:0}),      // самосвал под его задним ковшом
     excavator:Object.freeze({x:404,z:57.6,yaw:1.9}),               // Hitachi роет стену и сыплет в ту же кучу
     loader:Object.freeze({x:419,z:66,pile:Object.freeze([412.5,59])}),
+    lookout:Object.freeze({x:397,z:28.5}),
     bay:Object.freeze({x:402,z:64.7}),
     load:Object.freeze({x:425.4,z:65}),                  // тут самосвал встаёт под погрузку
     blast:Object.freeze({box:Object.freeze([400,101]),r:36,from:.42*Math.PI,to:.60*Math.PI,holes:4})
@@ -79,7 +80,7 @@ function pitElevation(x,z,y,pit){
     if(r>98&&gap>16&&quarryPathGap(x,z)>5)return y;
     // Дорожка от города сглаживает склон под собой.
     // Кромка: низкие места подняты до двора, холм срезан ступенями по 5 м.
-    let h=y;
+    let h=y,bed=F.floor;
     const lift=1-S((r-62)/16);
     if(h<F.level)h+=(F.level-h)*lift;
     const step=Math.max(0,(r-57)/9),n=Math.floor(step);
@@ -93,6 +94,7 @@ function pitElevation(x,z,y,pit){
         // Бровка уступа: мелкие осыпи у подошвы, чтобы стена не была чертёжной.
         const rough=Math.sin(a*23+r)*.5+Math.sin(a*41-1.3*r)*.3;
         for(const [edge] of F.faces){const d=edge-r;if(d>-.4&&d<2.4)h+=Math.max(0,.55+.35*rough)*(1-d/2.4)*S((d+.4)/.5);}
+        bed=h;
         if(pit){
             const rim=38+14*S((14-base)/7);
             h=Math.max(h,base+(F.level-base)*S((r-rim)/F.face));
@@ -110,15 +112,15 @@ function pitElevation(x,z,y,pit){
     }
     const P=F.pond,pd=Math.hypot(x-P.x,z-P.z);
     if(pd<P.r+3)h-=1.35*S((P.r+3-pd)/3.5);
-    return pit&&r<40?pit.surface(x,z,h):h;
+    return pit&&r<40?pit.surface(x,z,h,bed):h;
 }
 // Что лежит на земле: до 1 — утоптанная земля, 2 — голый камень (шейдер земли в walk.js).
 function quarrySoil(x,z){
     const {a,r}=quarryPolar(x,z);
     if(r>57)return quarryYardGap(x,z)<8||r<62||quarryBrink(x,z)||quarryPathGap(x,z)<1.4?1:2;
-    if(r<36)return 1;
     const p=quarryRampNear(a,r);
-    return p&&p.d<quarryPlan.ramp.half?1:2;
+    // 3 = open face, 4 = compacted ramp. Both use the district mesh.
+    return 3+(p?quarrySmooth((quarryPlan.ramp.half-p.d-.15)/1.25):0);
 }
 
 // Один экземпляр на сохранение. Забой работает в точке касания, бригада
@@ -133,9 +135,9 @@ function quarryDevelopment(forget){
         const pass=Math.floor(stage/strips),front=left+10*(stage%strips);
         return Q.floor+step*(passes-pass-quarrySmooth((front-x)/10));
     }
-    function surface(x,z,h){
+    function surface(x,z,h,bed){
         const depth=marks.get(key(x,z));
-        return depth?Math.max(Q.floor,Math.min(h,Q.level-depth/1000)):h;
+        return depth?Math.max(bed,Math.min(h,Q.level-depth/1000)):h;
     }
     function dirty(box){
         forget(box.x0,box.z0,box.x1,box.z1);
@@ -144,14 +146,21 @@ function quarryDevelopment(forget){
     function advance(count){
         const end=Math.min(limit,stage+count);
         while(stage<end){
-            const x0=left+(stage%strips)*10-10;
-            stage++;
+            // One blast advances adjacent strips. Merge overlapping shoulders
+            // but split at the end of a pass, never invalidate the whole pit.
+            const strip=stage%strips,n=Math.min(end-stage,strips-strip);
+            const x0=left+strip*10-10,x1=x0+(n+1)*10;
+            stage+=n;
             if(stage===limit)marks.clear();
             else for(const [k,d] of marks){
                 const x=left+k%140+.5;
-                if(x>=x0&&x<=x0+20&&grade(x)<=Q.level-d/1000)marks.delete(k);
+                if(x<x0||x>x1||grade(x)>Q.level-d/1000)continue;
+                // The moving lip can still stand above the pass. Removing a
+                // mark there before the bench reaches it would refill a hole.
+                const z=north+Math.floor(k/140)+.5;
+                if(quarryPolar(x,z).r<=38)marks.delete(k);
             }
-            dirty({x0,z0:north,x1:x0+20,z1:north+140});
+            dirty({x0,z0:north,x1,z1:north+140});
         }
     }
     function lower(x,z,y){

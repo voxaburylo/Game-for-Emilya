@@ -94,3 +94,43 @@ test('Rescue requires sustained input and a clear exit, works on foot and in a t
         for(let i=0;i<80;i++)assert.equal(check(.1,{...p,x:p.x+.1*i},true,vehicle,()=>true),null);
     }
 });
+
+test('Legacy money, ownership and unrelated terrain survive the new progress field',()=>{
+    const key='riverside.walk.earth.v1',store=new Map([[key,JSON.stringify({family:{coins:712,pit_stone:1}})]]);
+    const earth=open(store),pay=()=>['truck','dig','blast','fix','sort'].map(id=>ctx.pitPay(id,true));
+    const wages=pay(),outside=[[333,72],[333,91],[310,95],[397,29],[330,40],[265,70]].map(([x,z])=>height(x,z));
+    assert.equal(earth.pit.stage,0);
+    assert.equal(earth.family.coins,712);
+    assert.equal(earth.family.pit_stone,1);
+    assert.ok(earth.pit.cut(ctx.pitHoles(),true));
+    assert.ok(earth.save());
+    const other=open();
+    assert.equal(other.pit.stage,0);
+    const restored=open(store);
+    assert.equal(restored.pit.stage,3);
+    assert.equal(restored.family.coins,712);
+    assert.equal(restored.family.pit_stone,1);
+    restored.pit.restore({stage:restored.pit.limit});
+    assert.deepEqual(pay(),wages);
+    assert.deepEqual([[333,72],[333,91],[310,95],[397,29],[330,40],[265,70]].map(([x,z])=>height(x,z)),outside);
+    const r=restored.backhoeCut({x:410,z:84,yaw:0,width:.64,edge:4.7,travel:.15,capacity:.25});
+    assert.ok(r.cut>0);
+    assert.equal(at(Q.dig),Q.floor);
+});
+
+test('The advancing bench never fills in previously blasted sections of the wall',()=>{
+    const pit=open().pit,holes=ctx.pitHoles();
+    const points=[];
+    for(const h of holes)for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){
+        const x=Math.floor(h.x)+i+.5,z=Math.floor(h.z)+j+.5;
+        points.push({x,z,y:height(x,z)});
+    }
+    for(let i=0;i<pit.limit;i+=3){
+        pit.cut(holes,true);
+        for(const p of points){
+            const y=height(p.x,p.z);
+            assert.ok(y<=p.y+.0001,[pit.stage,p.x,p.z,p.y,y].join());
+            p.y=y;
+        }
+    }
+});

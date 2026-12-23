@@ -71,7 +71,10 @@ function createFrontier(world){
     // Автодром на «Дальних лугах» (race-track.js): луг выровнен, трассы со своим рельефом.
     let pit;
     function shapedVertex(x,z){
-        const y=pitElevation(x,z,plainVertex(x,z),pit);
+        // Inside the designed pit the profile replaces the old hills entirely.
+        // Do not regenerate mountains and streams for each blasted vertex.
+        const profile=pit&&quarryNear(x,z)&&quarryPolar(x,z).r<57;
+        const y=pitElevation(x,z,profile?quarryPlan.level:plainVertex(x,z),pit);
         return typeof raceTrackShape==='function'?raceTrackShape(x,z,y,plainVertex):y;
     }
     function plainVertex(x,z){
@@ -481,7 +484,8 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             idx.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
             // Keep the small sump indexed while dry. When excavation reaches
             // the water table, only its depth/colour attributes will change.
-            const sump=field.pit&&x>417&&x<439&&z>92&&z<114;
+            const pond=field.pit&&quarryPlan.pond;
+            const sump=pond&&Math.abs(x-pond.x)<pond.r+4&&Math.abs(z-pond.z)<pond.r+4;
             if(sump||Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
                 wet.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
             }

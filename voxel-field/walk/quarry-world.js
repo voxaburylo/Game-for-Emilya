@@ -103,6 +103,38 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     // Одна картинка щебня на все кучи: три её варианта с разным repeat чернели на миг,
     // если вариант впервые попадал на экран, когда texture-release.js уже выгрузил исходник.
     const gravel=texture('models/ground-gravel.webp');
+    if(kit.pitSand){
+        const fallback=kit.pitSand.value;
+        const sand=new T.TextureLoader().load('city/fun/sand.webp',t=>{
+            if(!alive)return;
+            t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
+            kit.pitSand.value=t;
+        });
+        undo.push(()=>{kit.pitSand.value=fallback;sand.dispose();});
+    }
+    // Оглядовий майданчик стоїть на незмінній бровці. Прохід з тилу,
+    // спереду та з боків справжні перешкоди для жителя і техніки.
+    {
+        const {x,z}=Q.lookout,y=floor(x,z);
+        const deck=new T.Mesh(new T.BoxGeometry(7,.16,4.8),new T.MeshStandardMaterial({
+            map:texture('city/fun/wood.webp',3,2),color:0xb2a492,roughness:.87}));
+        deck.position.set(x,y-.06,z);deck.receiveShadow=true;root.add(deck);
+        const bars=[];
+        for(let i=-3;i<=3;i++)bars.push([i*1.12,.6,2.31,.075,1.2,.075]);
+        for(const sign of [-1,1])for(const d of [-2.3,0])bars.push([sign*3.36,.6,d,.075,1.2,.075]);
+        for(const h of [.14,.65,1.18]){
+            bars.push([0,h,2.31,6.8,.075,.075]);
+            for(const sign of [-1,1])bars.push([sign*3.36,h,0,.075,.075,4.68]);
+        }
+        const rail=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.53,metalness:.3}),bars.length);
+        bars.forEach(([u,v,w,a,b,c],i)=>{
+            rail.setMatrixAt(i,new T.Matrix4().makeScale(a,b,c).setPosition(x+u,y+v,z+w));
+            rail.setColorAt(i,new T.Color(v>1?0xe9a72c:0x4b5254));
+        });
+        root.add(rail);
+        boxes.push({x,z:z+2.31,hw:3.4,hd:.08,rot:0});
+        for(const sign of [-1,1])boxes.push({x:x+sign*3.36,z,hw:.08,hd:2.32,rot:0});
+    }
     function heap(x,z,r,h,fine,color,seed=0){
         const rings=7,seg=mobile?22:34,p=[],uv=[],idx=[];
         for(let i=0;i<=rings;i++)for(let j=0;j<=seg;j++){
@@ -241,7 +273,26 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
             p.v.set((Math.random()-.5)*spread*.8,up*(.4+Math.random()),(Math.random()-.5)*spread*.8);p.s.visible=true;
         }
     }
+    // One reusable draw for chips falling out of the bucket.
+    const chips=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshStandardMaterial({color:0x938373,roughness:.95}),mobile?9:16);
+    chips.visible=chips.frustumCulled=false;root.add(chips);
+    let stream;
+    function spill(x,y,z,tx,tz,h){
+        stream={x,y,z,tx,tz,h,t:0};chips.visible=true;
+    }
     function driftDust(dt){
+        if(chips.visible){
+            const f=stream;f.t+=dt;
+            const end=floor(f.tx,f.tz)+f.h;
+            for(let i=0;i<chips.count;i++){
+                const t=Math.min(1,Math.max(0,(f.t-i*.42/chips.count)/.58));
+                dummy.position.set(f.x+(f.tx-f.x)*t+Math.cos(i*9)*.34,f.y+(end-f.y)*t*t,f.z+(f.tz-f.z)*t+Math.sin(i*13)*.32);
+                dummy.rotation.set(t*8,i*3,t*5);dummy.scale.setScalar(t>0&&t<1?.065+i%4*.035:0);
+                dummy.updateMatrix();chips.setMatrixAt(i,dummy.matrix);
+            }
+            chips.instanceMatrix.needsUpdate=true;
+            if(f.t>=1)chips.visible=false;
+        }
         for(const p of puffs)if(p.s.visible){
             p.t+=dt;const k=p.t/p.life;
             if(k>=1){p.s.visible=false;continue;}
@@ -320,7 +371,11 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         const k=pitExcavatorPose(hoe.t);
         let turn=hoe.yaw[1]-hoe.yaw[0];turn=Math.atan2(Math.sin(turn),Math.cos(turn));
         hoe.house.rotation.y=hoe.yaw[0]+turn*k.side;
-        hoe.boom.rotation.x=k.boom;hoe.stick.rotation.x=k.stick;hoe.bucket.rotation.x=k.bucket;hoe.load.visible=k.full;
+        // Lower the teeth through the working surface; clear the truck's
+        // side rail on the swing. The hopper is higher than the stockpile.
+        const bite=quarrySmooth((hoe.t-1.7)/1.1)*quarrySmooth((4.5-hoe.t)/1.1);
+        const lift=hoe.toBed?.19*quarrySmooth((hoe.t-5.2)/1.5)*quarrySmooth((14.6-hoe.t)/1.6):0;
+        hoe.boom.rotation.x=k.boom+.048*bite-lift;hoe.stick.rotation.x=k.stick;hoe.bucket.rotation.x=k.bucket;hoe.load.visible=k.full;
         hoe.g.updateMatrixWorld(true);
         for(const l of hoe.links){
             const d=l.ram.parent.worldToLocal(l.to.localToWorld(X.copy(l.end))).sub(l.ram.position);
@@ -353,6 +408,8 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
             if(here<45)boom(90,40,.6,.09,{type:'noise'});
         }
         if(before<10.6&&hoe.t>=10.6){
+            hoe.bucket.getWorldPosition(X);
+            spill(X.x,X.y-1,X.z,hoe.toBed?Q.bay.x-.9:px,hoe.toBed?Q.bay.z:pz,hoe.toBed?2.3:stock.scale.y*2.3);
             if(hoe.toBed&&job?.id!=='truck'&&truck.state==='load'){
                 truck.scoops++;truck.load=truck.scoops/3;
             }else stockFill=Math.min(1,stockFill+.12);
