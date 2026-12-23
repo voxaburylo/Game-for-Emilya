@@ -96,10 +96,13 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
         hudAt=now;hud=[];
         for(const el of document.querySelectorAll(HUD)){
             const r=el.getBoundingClientRect();
-            if(r.width&&r.height&&getComputedStyle(el).visibility!=='hidden')hud.push(r);
+            if(!r.width||!r.height||getComputedStyle(el).visibility==='hidden')continue;
+            hud.push(el.id==='pad'?padZone(r,innerHeight):r);
         }
         return hud;
     }
+    // Под джойстиком до края экрана пусто: туда сползает большой палец, значкам там не место.
+    function padZone(r,H){return {left:r.left,top:r.top,right:r.right,bottom:Math.max(r.bottom,H)};}
     // Круг радиуса r задевает прямоугольник кнопки. Чистая функция для тестов.
     const covers=(boxes,x,y,r=24)=>boxes.some(b=>x>b.left-r&&x<b.right+r&&y>b.top-r&&y<b.bottom+r);
     // Место под верхней кнопкой, которую задел значок; внизу экрана не двигаем. Чистая функция для тестов.
@@ -152,6 +155,6 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
     }
         // Значок «Помочь жителю»: img — картинка дела (../ui/toys/<имя>.webp), at — над головой.
     const help=(el,{img,label,at})=>set(el,{img,label,at,help:true});
-    return {set,help,clear,update,choose,covers,below,clearOf,signPicture,icons:ICONS,MAX};
+    return {set,help,clear,update,choose,covers,below,clearOf,padZone,signPicture,icons:ICONS,MAX};
 })();
 globalThis.WorldPins=WorldPins;
