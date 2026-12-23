@@ -3224,11 +3224,11 @@ ${bedLight('terrainPoint.y')}
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
     globalThis.walkCrowd=crowd;   // для проверки
     // Машины горожан на асфальтовых улицах «Центра» (town-traffic.js): тормозят перед людьми.
-    const hull=c=>[-.7,0,.7].map(k=>({x:c.x+Math.sin(c.rot)*c.hd*k,z:c.z+Math.cos(c.rot)*c.hd*k,r:.8}));   // кузов машины: три точки
     const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{night:()=>!!weather?.night,scene,camera,player:resident,collision,mobile,
         surface:(x,z)=>city.surface(x,z),
-        obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?hull(autos.car):[]),
-        vehicles:()=>city.cars.filter(c=>c.mesh&&c!==autos.car&&Number.isFinite(c.x)).flatMap(hull)}):null;
+        obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?townTrafficHull(autos.car):[],
+            services.trip?townTrafficHull(services.trip.v.group):[]),
+        vehicles:()=>city.cars.filter(c=>c.mesh&&c!==autos.car&&Number.isFinite(c.x)).flatMap(townTrafficHull)}):null;
     globalThis.walkTraffic=traffic;
     // Хутор у дороги на «Сосновый бор»: фермеры, трактор в поле, куры, рыбаки на мостках (country-life.js).
     const country=typeof createCountryLife==='function'?createCountryLife(THREE,{scene,camera,collision,player:resident,mobile,

@@ -45,7 +45,7 @@ function rig(player,obstacles=()=>[],cars=3){
         MathUtils:{clamp:(v,a,b)=>Math.max(a,Math.min(b,v))}};
     ctx.carRig=()=>({wheels:[],lamps:[]});
     return ctx.createTownTraffic(THREE,{scene:{add(){}},player:{position:player},mobile:cars===2,surface:()=>0,obstacles,random:seeded(3),
-        vehicles:()=>P.layout.items.flatMap(P.parking).filter(o=>o.occupied).flatMap(o=>[-.7,0,.7].map(k=>({x:o.x+Math.sin(o.rot)*o.hd*k,z:o.z+Math.cos(o.rot)*o.hd*k,r:.8})))});
+        vehicles:()=>P.layout.items.flatMap(P.parking).filter(o=>o.occupied).flatMap(ctx.townTrafficHull)});
 }
 test('Десять минут езды: не застревают, не врезаются, не крутятся на месте',()=>{
     for(const spot of [{x:64,z:-3},{x:128,z:20},{x:36,z:-35}]){
@@ -96,4 +96,14 @@ test('Кто-то долго стоит на дороге: машины ждут
         }
     }
     assert.ok(waited>30);assert.ok(closest>1.95,closest.toFixed(2));
+});
+test('Скорая и пожарная на дороге видны по всей длине: машина ждёт за ними',()=>{
+    const people=[],t=rig({x:64,z:-3},()=>people),dt=1/20,c=t.cars[0];
+    for(let i=0;i<40/dt;i++)t.update(dt);
+    const q=c.path.at(c.s+c.hd+13),len=8.7;
+    people.push(...ctx.townTrafficHull({position:{x:q.x,z:q.z},rotation:{y:q.yaw},userData:{size:{len}}}));
+    for(const k of [-1,1])assert.ok(people.some(o=>Math.hypot(o.x-q.x-Math.sin(q.yaw)*k*len/2,o.z-q.z-Math.cos(q.yaw)*k*len/2)<=.81));
+    for(let i=0;i<15/dt;i++)t.update(dt);
+    assert.ok(c.v<.05);
+    for(const o of people)assert.ok(Math.hypot(o.x-c.x,o.z-c.z)>c.hd+.5);
 });

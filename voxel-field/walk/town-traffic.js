@@ -170,6 +170,12 @@ function townTrafficPath(lane,m,random=Math.random){
     extend();
     return path;
 }
+// Кузов чужой машины — кружки по всей длине. Берёт и машину (x, z, rot, hd), и группу скорой,
+// пожарной или полиции (position, rotation, userData.size).
+function townTrafficHull(c){
+    const at=c.position||c,yaw=c.rotation?c.rotation.y:c.rot,half=c.userData?.size?.len/2||c.hd||2.3,n=Math.ceil(half/1.1);
+    return Array.from({length:n*2+1},(_,i)=>{const k=(i/n-1)*Math.max(0,half-.7);return {x:at.x+Math.sin(yaw)*k,z:at.z+Math.cos(yaw)*k,r:.8};});
+}
 function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacles,vehicles,camera,night=()=>false,random=Math.random}){
     if(!THREE.GLTFLoader)return null;
     const loader=new THREE.GLTFLoader(),assets=new Map();
