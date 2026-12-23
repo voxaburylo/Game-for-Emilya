@@ -52,7 +52,7 @@ def drive(page):
     wait('walkAutos.car.steer>.05 && walkAutos.car.throttle>.4')
     print('two fingers',read('[walkAutos.car.v,walkAutos.car.steer]'))
     send('touchEnd')
-    send('touchStart',center('#car-drive .brake'))
+    send('touchStart',center('#car-drive .reverse'))
     wait('walkAutos.car.brake && Math.abs(walkAutos.car.v)<.2')
     send('touchEnd')
     tap('#race-hud .rh-cancel')

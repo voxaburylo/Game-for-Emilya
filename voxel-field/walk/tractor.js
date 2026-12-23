@@ -518,7 +518,7 @@ function bindDrivePad(pad,pedals,blocked){
     const contacts=new Map();
     function sync(){
         let steer=0;
-        pedals.gas=pedals.reverse=pedals.brake=false;
+        pedals.gas=pedals.reverse=false;
         for(const touch of contacts.values()){
             if(touch.turn)steer+=touch.axis;
             else if(touch.key)pedals[touch.key]=true;
@@ -557,9 +557,7 @@ function bindDrivePad(pad,pedals,blocked){
             if(turn){
                 const r=wheel.getBoundingClientRect();
                 touch.radius=r.width/2;touch.center=r.left+touch.radius;
-            }else touch.pedals=buttons.filter(b=>carPad
-                ?(key==='reverse'?b.dataset.k==='reverse':['gas','brake'].includes(b.dataset.k))
-                :['gas','reverse'].includes(b.dataset.k))
+            }else touch.pedals=buttons.filter(b=>['gas','reverse'].includes(b.dataset.k))
                 .map(b=>({key:b.dataset.k,r:b.getBoundingClientRect?.()}));
             contacts.set(e.pointerId,touch);
             try{b.setPointerCapture(e.pointerId);}catch{} // Отпускание также слушаем на окне.
@@ -1675,10 +1673,8 @@ body:has(#dig-pad:not([hidden])) #vehicle-center{right:calc(var(--hud-right,10px
 :is(#tractor-drive,#car-drive) .gas{height:calc(2*var(--k) + 8px);background:#145339ec;border-color:#b6ecc5}
 :is(#tractor-drive,#car-drive) .gas svg{height:calc(var(--k)*.93);width:calc(var(--k)*.58);color:#b2e9be}
 /* T5: у трактора и машины одни и те же педали на одних местах: справа газ, слева от него
-   сверху «назад» (стрелка вниз), снизу тормоз. Без слов, на компьютере — подписи клавиш. */
-:is(#tractor-drive,#car-drive) .reverse{right:calc(var(--right) + var(--pedal) + 9px);bottom:calc(var(--b) + var(--k) + 10px);height:calc(var(--k) - 2px);background:#483b25ee;border-color:#ffda84}
-:is(#tractor-drive,#car-drive) .brake{right:calc(var(--right) + var(--pedal) + 9px);background:#782e24f2;border-color:#ffc9b0;height:calc(var(--k) + 2px)}
-:is(#tractor-drive,#car-drive) .brake.on{background:#ffc1a8;color:#43180d}
+   «назад» (стрелка вниз): на ходу он тормозит, потом едет назад, отдельного тормоза нет (23.12.2026). */
+:is(#tractor-drive,#car-drive) .reverse{right:calc(var(--right) + var(--pedal) + 9px);height:calc(1.35*var(--k));background:#483b25ee;border-color:#ffda84}
 :is(#tractor-drive,#car-drive) kbd{font:600 12px system-ui;opacity:.82}
 @media(pointer:coarse),(max-width:600px){:is(#tractor-drive,#car-drive) kbd{display:none}}
 :is(#tractor-drive,#car-drive) .reverse svg{color:#ffda84}
@@ -1840,10 +1836,6 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         <button type="button" class="pedal reverse" data-k="reverse" aria-label="Назад (S или ↓)" title="Назад (S или ↓)">
           <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2v17m-8-8 8 8 8-8"/></svg>
           <kbd>S ↓</kbd>
-        </button>
-        <button type="button" class="pedal brake" data-k="brake" aria-label="Тормоз (пробел)" title="Тормоз (пробел)">
-          <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="13" cy="11" r="8"/><path d="M13 6v6m0 2v2M4 3Q-2 11 4 19M22 3Q28 11 22 19"/></svg>
-          <kbd>␣</kbd>
         </button>
         <button type="button" class="pedal gas" data-k="gas" aria-label="Газ (W или ↑)" title="Газ (W или ↑)">
           <svg viewBox="0 0 38 62" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2326,32 +2318,43 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         setActions(list);
     }
 
-    // ---------- звук мотора и гудок (синтез, без файлов) ----------
+    // ---------- звук мотора и гудок ----------
+    // Мотор — петли из sounds/engines (engine-sound.js), до загрузки файла — прежний синтез.
     // Stable diesel idle, hydraulic load, bucket stops and horn share the game mix.
     const engine=(()=>{
         const bus=globalThis.GameAudio;
         const buffers=new Map();
-        let voice=null,level,pouring,controlTime=0;
+        let voice=null,level,pouring,controlTime=0,real=null,running=0,rolled=false,rpm=700;
         function stop(){
+            if(real){real.stop();real=null;bus.burst(96,38,.42,.1,{type:'triangle'});}
             if(!voice)return;
             const {source,gain}=voice,now=bus.context.currentTime;
             gain.gain.setTargetAtTime(0,now,.064);source.stop(now+.4);voice=null;
         }
         function start(){
-            if(!bus?.enabled()||!bus.context||voice)return;
+            if(!bus?.enabled()||!bus.context||voice||real)return;
+            level=blade?.level;pouring=blade?.pouring;
+            const file=typeof engineBank==='object'?engineBank.get(bus.context,T.kind):null;
+            if(file){
+                real=engineVoice(bus.context,bus.output,file.sheet,file.buffer);
+                running=0;
+                if(Math.abs(car.v)<.5){real.shot('start',.42);running=bus.context.currentTime+file.sheet.start[1]-.45;}
+                return;
+            }
+            if(typeof engineBank==='object'&&!engineBank.failed(T.kind))return;   // файл ещё едет
             const ctx=bus.context,source=ctx.createBufferSource(),gain=ctx.createGain(),filter=ctx.createBiquadFilter();
             if(!buffers.has(T.kind))buffers.set(T.kind,exhaustBuffer(ctx,T.kind));
             source.buffer=buffers.get(T.kind);source.loop=true;
             source.playbackRate.value=.345;filter.frequency.value=490;filter.Q.value=.58;
             gain.gain.value=0;source.connect(filter).connect(gain).connect(bus.output);
             source.start();gain.gain.setTargetAtTime(.167,ctx.currentTime,.16);
-            voice={source,gain,filter};level=blade?.level;pouring=blade?.pouring;
+            voice={source,gain,filter};
             bus.burst(86,48,.26,.12,{type:'triangle'});
         }
         function set(speed,push){
             if(!bus?.enabled()){stop();return;}
-            if(!voice)start();
-            if(!voice)return;
+            if(!voice&&!real)start();
+            if(!voice&&!real)return;
             const t=bus.context.currentTime;
             if(level!==blade?.level){
                 level=blade?.level;
@@ -2363,6 +2366,18 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if(t<controlTime)return;
             controlTime=t+.046;
             const load=Math.min(1,speed*.6+push*.48+Math.min(.12,(blade?.load||0)*.045));
+            if(real){
+                const {idle,limit}=engineSpecs[T.kind],pull=Math.min(1,push*.85+Math.min(.3,(blade?.load||0)*.1));
+                if(running&&t<running&&!push){real.set(idle,0,0);return;}
+                running=0;
+                const target=idle+(limit-idle)*Math.min(1,speed*.72+push*.24);
+                rpm+=(target-rpm)*(1-Math.exp(-.046/.32));   // тяжёлый маховик набирает обороты не сразу
+                real.set(rpm,pull,.24+.1*pull,{cut:7000});
+                // Самосвал останавливается с шипением пневматических тормозов.
+                if(speed>.25)rolled=true;
+                else if(rolled&&speed<.02){rolled=false;if(T.tipper)bus.burst(5200,2300,.55,.11,{type:'noise',attack:.02});}
+                return;
+            }
             voice.source.playbackRate.setTargetAtTime(.345+.635*load,t,.145);
             voice.filter.frequency.setTargetAtTime(510+load*940,t,.14);
             voice.gain.gain.setTargetAtTime(.118+.083*load,t,.12);
@@ -2535,7 +2550,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if(locked)afterStop=null;
             if(locked)car.v=car.steer=car.accel=car.yawRate=car.shiftWait=0;
             const reverse=pedals.reverse||input.forward<0;
-            const brake=pedals.hand||pedals.brake||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
+            const brake=pedals.hand||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
                 ||(lowGear||hitchArmed)&&reverse&&car.v<=0&&assistReverse()||!!afterStop;
             car.braking=brake||car.shiftWait>0;
             if(locked)car.throttle=0;

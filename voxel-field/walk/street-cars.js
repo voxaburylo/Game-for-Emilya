@@ -211,8 +211,8 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     const pad=document.getElementById('tractor-drive').cloneNode(true);
     pad.id='car-drive';
     pad.querySelector('.horn')?.remove();
-    // T5: педали те же, что у трактора (tractor.js drivePad): стрелка «назад», тормоз, газ — картинками.
-    // Клавиши тоже как у трактора: S/↓ — тормоз, а когда машина встала — назад; пробел — тормоз. R по-прежнему «назад».
+    // Педали те же, что у трактора (tractor.js drivePad): газ и «назад», картинками. «Назад» на ходу тормозит,
+    // а когда машина встала — едет назад. Так же S/↓ и R; пробел на клавиатуре — ручник.
     document.body.append(pad);
     const pedals={},rim=pad.querySelector('.rim');
     // Разрешаем держать газ на красный. Сама тяга включится только после старта.
@@ -308,21 +308,46 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         return n;
     }
     // Колея и протектор от колёс машины — те же, что у трактора (tyre-tracks.js).
+    // Из physics.pose(): slipV — насколько протектор обгоняет землю, м/с; load — нагрузка на колесо
+    // (1 — стоит ровно), driven — ведущее. Пока физика их не даёт, хватает sliding и c.slip.
+    const slipOf=(s,gas)=>s.slipV??(s.sliding?Math.sign(gas)*car.slip*5:0);
+    const drivenOf=(w,s)=>s.driven??(car.tune?.race===2?!w.front:carSpec(car).awd||w.front||(car.tune?.drive||0)>=1);
     function tracks(q,dt,gas,distance){
         if(!tyres||!earth.wheelSoftness)return;
         const c=car,yaw=c.rot+(carSpec(c).flip?Math.PI:0),load=carSpec(c).load||.55;
+        const half=c.tune?.race?.12:[.1,.125,.15][c.tune?.tyre||0];
+        let soil=0,scrubbing=0;
         for(const [i,s] of q.wheels.entries()){
             const id='car'+i,w=c.rig.wheels[i];
             if(!s.contact){tyres.lift(id);continue;}
             const side=w.pivot.position.x>0?1:-1;
-            const yawW=yaw-(w.front?c.steer:0);
-            tyres.wheel(id,s.x,s.z,yawW,.1,load,c.v<0?-1:1,side,c.v,s.sliding?c.slip:0);
-            const driven=c.tune?.race===2?!w.front:carSpec(c).awd||w.front||(c.tune?.drive||0)>=1;
-            if(driven&&s.sliding&&gas)tyres.churn(id,s.x,s.z,yawW,.1,load,side,Math.sign(gas)*c.slip*5,dt,c.v);
+            const yawW=yaw-(w.front?c.steer:0),scrub=slipOf(s,gas),press=load*Math.max(.3,Math.min(2,s.load??1));
+            tyres.wheel(id,s.x,s.z,yawW,half,press,c.v<0?-1:1,side,c.v,Math.min(1,Math.abs(scrub)/5));
+            if(drivenOf(w,s)&&Math.abs(scrub)>.3)tyres.churn(id,s.x,s.z,yawW,half,press,side,Math.max(-7,Math.min(7,scrub)),dt,c.v);
+            soil=Math.max(soil,earth.wheelSoftness(s.x,s.z));scrubbing=Math.max(scrubbing,Math.abs(scrub));
+        }
+        if(typeof carMudCoat==='function'){
+            // Одна копия материалов на машину; тюнинг мог собрать её заново.
+            if(c.mudCoat?.mesh!==c.mesh)c.mudCoat={mesh:c.mesh,...carMudCoat(T,c)};
+            c.mudCoat.drive(soil,scrubbing*dt*50,distance,terrain(c.x,c.z)<riverLevel+.05);
         }
         rutClock+=dt;
         if(rutClock>.4){rutClock=0;tyres.commit();}
         if(!distance&&!gas&&Math.abs(c.v)<.05&&rutClock===0)tyres.save();
+    }
+    // Комья из-под буксующего колеса: песок светлый, земля и грязь тёмные. m — корень машины.
+    function mudFx(w,s,spin,loose,dt,m){
+        const slip=s.slipV??spin*w.radius*.6;
+        if(!s.contact||Math.abs(slip)<.9||loose<.06||typeof tyreSpray!=='function')return;
+        // В сырой земле летит гуще, сухая только пылит мелкими комьями.
+        w.throw=(w.throw||0)+dt*Math.min(16,Math.abs(slip))*(1.6+5*loose);
+        if(w.throw<1)return;
+        w.throw%=1;
+        let root=m;while(root.parent)root=root.parent;
+        spray??=tyreSpray(T,root,ground);
+        const sand=earth.sandAt?.(s.x,s.z)>.3;
+        spray.emit(s.x,ground(s.x,s.z)+.06,s.z,car.rot+(carSpec(car).flip?Math.PI:0)-(w.front?car.steer:0),w.pivot.position.x>0?1:-1,
+            slip,Math.min(1,.2+loose*1.4),sand?[.42,.34,.2]:null);
     }
     // Площадка внедорожников (offroadSpecs выше). Модель грузится, когда житель подходит (lotCarNeed);
     // потом машины — обычные машины города. Убранное место грузится, только если машина уже куплена.
@@ -465,12 +490,12 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         if(frozen)release();
         const go=phase===1&&!frozen&&!globalThis.RaceTrack?.hold;
         const turn=go?pedals.steer||Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')):0;
-        const forward=pedals.gas||key('KeyW','ArrowUp'),slow=key('KeyS','ArrowDown');
-        const back=pedals.reverse||reversing||backKey.update(go&&slow,c.v,dt);
-        if(forward||back||pedals.brake)leaving=false;   // передумал выходить — едем дальше
+        const forward=pedals.gas||key('KeyW','ArrowUp'),slow=key('KeyS','ArrowDown')||!!pedals.reverse||reversing;
+        const back=backKey.update(go&&slow,c.v,dt);
+        if(forward||slow)leaving=false;   // передумал выходить — едем дальше
         if(leaving&&go&&Math.abs(c.v)<=.3)leave.click();
         if(go&&(forward||back||Math.abs(c.v)<.15))stopping=false;
-        const braking=!go||stopping||pedals.brake||braked||slow&&!backKey.active||(forward&&back);
+        const braking=!go||stopping||braked||slow&&!backKey.active||(forward&&back);
         const gas=braking?0:Number(forward)-Number(back);
         const height=(x,z)=>{const a=carPoint(c,x,z);return ground(a.x,a.z);};
         const grade=(height(0,1.3)-height(0,-1.3))/2.6;
@@ -480,7 +505,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         const real=physics?.active;
         if(real){
             // Машина стоит, пока житель садится/выходит, но физика идёт (подвеска, горка).
-            distance=physics.step(dt,gas,turn,braking,go&&braked&&!stopping&&!pedals.brake&&!(slow&&!backKey.active));
+            distance=physics.step(dt,gas,turn,braking,go&&braked&&!stopping&&!(slow&&!backKey.active));
             if((clock+=dt)>4&&distance){save();clock=0;}
         }else if(go){
             const steps=Math.ceil(dt/.016);
@@ -501,24 +526,11 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
                 w.pivot.position.y+=dy*(1-Math.exp(-(dy>0?76:42)*dt));
                 w.pivot.rotation.order='YXZ';
                 w.pivot.rotation.y=w.front?-c.steer:0;
-                // Буксующее колесо крутится быстрее, чем едет машина: сильно — когда колесо
-                // сорвалось, немного — на рыхлой земле, песке, в грязи (там колесо всегда подкапывает).
-                const driven=c.tune?.race===2?!w.front:carSpec(c).awd||w.front||(c.tune?.drive||0)>=1;
+                // Скорость колеса считает физика: сорвалось — крутится быстрее машины, заблокировано — стоит.
                 const loose=s.contact?earth.wheelSoftness?.(s.x,s.z)||0:0;
-                const spin=driven&&gas&&s.contact?Math.sign(gas)*Math.min(28,((s.sliding?8+40*c.slip:0)+Math.abs(c.throttle??gas)*loose*16)*Math.max(.2,1-Math.abs(c.v)/12)):0;
-                w.pivot.rotation.x+=sign*(distance/w.radius+spin*dt);
-                // Из-под буксующего колеса летят комья: песок светлый, земля и грязь тёмные.
-                if(Math.abs(spin)>5&&loose>.06&&typeof tyreSpray==='function'){
-                    w.throw=(w.throw||0)+dt*Math.abs(spin)*.9;
-                    if(w.throw>1){
-                        w.throw=0;
-                        let root=m;while(root.parent)root=root.parent;
-                        spray??=tyreSpray(T,root,ground);
-                        const sand=earth.sandAt?.(s.x,s.z)>.3;
-                        spray.emit(s.x,ground(s.x,s.z)+.06,s.z,c.rot+(carSpec(c).flip?Math.PI:0),w.pivot.position.x>0?1:-1,
-                            spin*w.radius*.6,Math.min(1,.25+loose*1.5),sand?[.42,.34,.2]:null);
-                    }
-                }
+                const spin=s.driven&&gas&&s.contact?s.slipV/w.radius:0;
+                w.pivot.rotation.x+=sign*s.omega*dt;
+                mudFx(w,s,spin,loose,dt,m);
             }
             tracks(q,dt,gas,distance);
             // Удар: камера вздрагивает, телефон коротко вибрирует, слышен стук.
@@ -651,7 +663,8 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
             panel.wheel.rotation.z=-car.steer*3;
         }
     }
-    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,throttle:audioThrottle,brake:car.brake,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},swap,interrupt,note,
+    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,throttle:audioThrottle,brake:car.brake,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0,
+        rpm:physics?.active?car.rpm:undefined,gear:car.gear,load:car.load,skid:car.skid||0,soft:car.soft||0};},get active(){return !!car;},swap,interrupt,note,
         // Своя машина для сети (net.js → net-cars.js): пока сидим в ней.
         get net(){return car&&phase===1&&!exit&&typeof netCarState==='function'?netCarState(car,owned(car)):null;},
         get car(){return car;},   // машина, за рулём которой житель (автодром race-track.js)

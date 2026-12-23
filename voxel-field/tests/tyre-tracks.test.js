@@ -204,11 +204,11 @@ test('Пробуксовка на месте рыхлит только пятн�
 });
 test('Комья земли летят по дуге, оседают и используют один ограниченный буфер',()=>{
     const scene=new THREE.Scene(),spray=ctx.tyreSpray(THREE,scene,()=>4);
-    for(let i=0;i<120;i++)spray.emit(0,4.06,0,0,1,4,.9);
+    for(let i=0;i<240;i++)spray.emit(0,4.06,0,0,1,4,.9);
     spray.update(.1);
     const clods=scene.children[0],m=new THREE.Matrix4();
     assert.equal(scene.children.length,1);
-    assert.ok(clods.isInstancedMesh&&clods.count===112);
+    assert.ok(clods.isInstancedMesh&&clods.count===240);
     clods.getMatrixAt(0,m);
     assert.ok(m.elements[13]>4.06&&m.elements[14]<0);
     for(let i=0;i<10;i++)spray.update(.1);
@@ -327,4 +327,37 @@ test('Сырое колесо выдавливает грунт назад пр�
     assert.ok(run(-1,15)>.01);
     assert.equal(run(1,30,.35),0);
     assert.equal(run(1,30,1,true),0);
+});
+
+test('Дождь размачивает луг и грунтовку, но не до трясины; под снегом земля твёрдая',()=>{
+    const earth=fresh(),wx={wxWet:{value:0},wxSnow:{value:0}};
+    const had=ctx.WorldWeather;
+    ctx.WorldWeather={uniforms:wx};
+    try{
+        const deep=()=>{const e=fresh();for(let i=0;i<60;i++)e.rut(-18,32,.02,e.wheelSoftness(-18,32));return e.rutAt(-18,32);};
+        const dry=earth.wheelSoftness(-18,32),shallow=deep();
+        wx.wxWet.value=1;
+        const soaked=earth.wheelSoftness(-18,32);
+        assert.ok(soaked>dry+.2&&soaked<=.5,`${dry} → ${soaked}`);
+        assert.ok(deep()>shallow+.03&&deep()<=.22);
+        wx.wxSnow.value=.9;
+        assert.equal(earth.wheelSoftness(-18,32),dry);
+    }finally{ctx.WorldWeather=had;}
+});
+test('Машина пачкается в сырой земле, отмывается в воде, материалы других машин не трогает',()=>{
+    const shared=new THREE.MeshStandardMaterial(),tuned=new THREE.MeshStandardMaterial();
+    tuned.userData.tune={};
+    const mesh=new THREE.Group(),pivot=new THREE.Group(),box=new THREE.BoxGeometry(1,1,1);
+    const body=new THREE.Mesh(box,shared),door=new THREE.Mesh(box,tuned),tyre=new THREE.Mesh(box,shared);
+    pivot.add(tyre);mesh.add(body,door,pivot);
+    const car={mesh,rig:{wheels:[{pivot}]}},coat=ctx.carMudCoat(THREE,car);
+    assert.ok(body.material!==shared&&tyre.material!==shared&&body.material!==tyre.material);
+    assert.equal(door.material,tuned);
+    for(let i=0;i<100;i++)coat.drive(.2,0,.2,false);
+    assert.equal(car.muddy,0);
+    for(let i=0;i<400;i++)coat.drive(.9,2,.2,false);
+    const dirty=car.muddy;
+    assert.ok(dirty>.6&&dirty<=1);
+    for(let i=0;i<100;i++)coat.drive(.2,0,.2,true);
+    assert.ok(car.muddy<dirty*.1);
 });

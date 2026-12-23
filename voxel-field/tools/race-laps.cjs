@@ -10,7 +10,7 @@ const earth=ctx.forestEarth(world,{district:true}),tracks=vm.runInContext('raceT
 for(const id of ids)for(const A of (process.env.A||"8,10,12").split(",").map(Number)){const t=tracks[id],L=t.line,n=L.length,s=t.grid[0];
  const k=L.map((p,i)=>{const a=L[(i-5+n)%n],b=L[(i+5)%n];let d=Math.atan2(b.tx,b.tz)-Math.atan2(a.tx,a.tz);d=Math.atan2(Math.sin(d),Math.cos(d));return Math.abs(d)/10});
  const lim=k.map(c=>Math.min(40,Math.sqrt(A/Math.max(c,1e-3))));for(let q=0;q<2;q++)for(let i=n-1;i>=0;i--)lim[i]=Math.min(lim[i],Math.sqrt(lim[(i+1)%n]**2+2*5));
- const P=createCarPhysics(C,{ground,collision:{gather:()=>[]},ok:(x,z)=>ground(x,z)>=4.34,depth:(x,z)=>4.38-ground(x,z),soft:(x,z)=>earth.wheelSoftness(x,z),sink:(x,z)=>ctx.bogDepth(x,z,ground(x,z))});
+ const P=createCarPhysics(C,{rally:ctx.raceMudAt,verge:ctx.raceVerge,ground,collision:{gather:()=>[]},ok:(x,z)=>ground(x,z)>=4.34,depth:(x,z)=>4.38-ground(x,z),soft:(x,z)=>earth.wheelSoftness(x,z),sink:(x,z)=>ctx.bogDepth(x,z,ground(x,z))});
  const car={model,x:s.x,z:s.z,rot:s.yaw,hw:.91,hd:1.93,v:0,steer:0,slip:0,tune,boost:tune.boost||1};
  const wheels=[[.75,1.3,true],[-.75,1.3,true],[.75,-1.25,false],[-.75,-1.25,false]].map(([x,z,front])=>({pivot:{position:{x,y:.31,z}},hub:.31,radius:.31,front}));P.attach(car,wheels);
  let prog=0,li=null,off=0,vm_=0,out=0,T0=null,T1=null,db=0,tms=[];const t0=process.hrtime.bigint();let i;
