@@ -53,6 +53,14 @@ test('Фонарь входит в число ближних плавно, бе�
         last=now;
     }
 });
+test('Фары машины светят перед ней и без уличных фонарей, выключенные не светят',()=>{
+    const {lamps}=scene3(fresh()),head={x:1,y:3,z:9};
+    lamps.set([]);
+    lamps.update(1,{head});assert.ok(lamps.strength[0]>50);assert.equal(lamps.strength[1],0);
+    lamps.update(1);assert.equal(lamps.strength[0],0);
+    lamps.set(row(20));lamps.update(1,{head});
+    assert.ok([...lamps.strength].filter(w=>w>0).length<=8);
+});
 test('Файл подключён после three и до света и города',()=>{
     const html=read('index.html'),i=f=>html.indexOf('<script src="'+f);
     assert.ok(i('three.min.js')>0&&i('night-lamps.js')>i('three.min.js'));

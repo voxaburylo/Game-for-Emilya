@@ -1667,14 +1667,54 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
                 vec3 verge=mix(litter,compact,.26+.74*path);
                 groundColor=mix(groundColor,verge,path*(1.-stone));
             }`;
+    // Existing Poly Haven gravel map. Sand is resident only near the quarry.
+    const pitStone=await texture('models/ground-gravel.webp'),pitSand={value:pitStone};
     outsideMaterial.onBeforeCompile=shader=>{
+        Object.assign(shader.uniforms,{pitStone:{value:pitStone},pitSand});
+        shader.fragmentShader='uniform sampler2D pitStone,pitSand;\n'+shader.fragmentShader;
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
             sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor}});
         paint.applyLawn(shader);
         shader.vertexShader='attribute float dug;varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\ndigMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
         shader.fragmentShader=riverSandShader+wildSurfaceGLSL+'const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-            vec2 soilXZ=terrainPoint.xz;
+            vec2 soilXZ=terrainPoint.xz,meadowSlope=vec2(0.);
+            float bedGrit;
+            // The pit has its own exposed cross-section. Skip the distant
+            // mountain, riverbank and forest samples under the working floor.
+            if(digMask>2.5){
+                float wear=texture2D(soilDetail,soilXZ*.073).r-.5;
+                float bank=smoothstep(.07,.38,incline);
+                float depth=15.-terrainPoint.y+.11*sin(soilXZ.x*.4)+.33*wear;
+                float road=smoothstep(3.,4.,digMask)*(1.-smoothstep(.035,.16,incline));
+                // Unroll the bank outwards. A fixed projection direction
+                // compresses the rock grain to lines on the opposite wall.
+                vec2 radial=soilXZ-vec2(${quarryPlan.pit.x.toFixed(1)},${quarryPlan.pit.z.toFixed(1)});
+                vec2 uv=soilXZ+radial*(terrainPoint.y-5.)*.74/max(30.,length(radial));
+                vec3 earth=texture2D(paint_dirt,uv*.32).rgb;
+                vec3 gravel=texture2D(pitStone,uv*.21).rgb;
+                vec3 section=earth*vec3(1.16,.93,.77);
+                if(depth<.58){
+                    vec3 grass=texture2D(paint_grass,soilXZ*.38).rgb;
+                    section=mix(grass*vec3(1.35,1.65,1.33),section,max(bank,smoothstep(.12,.58,depth)));
+                }
+                section=mix(section,earth*vec3(1.6,.87,.62),smoothstep(1.5,2.,depth));
+                if(depth>3.45&&depth<6.94){
+                    vec3 sand=texture2D(pitSand,uv*.28).rgb;
+                    section=mix(section,sand*vec3(1.04,.99,.87),smoothstep(3.45,4.2,depth));
+                }
+                // The same broken rock face as on the hills around: the stone layer itself,
+                // and only its cracks in the softer layers above.
+                vec3 crag=groundTile(1.,sandMirror(uv*.13));
+                float ribs=clamp(dot(crag,vec3(.30,.55,.15))/.118,.5,1.55);
+                section*=mix(1.,ribs,bank*.55);
+                section=mix(section,mix(gravel*vec3(.62,.63,.63),crag*vec3(1.5,1.47,1.4),bank),smoothstep(6.19,6.94,depth));
+                float lamina=.5+.5*sin(depth*13.+wear*2.);
+                section*=1.+wear*.55-bank*(.05+.08*pow(lamina,6.));
+                section=mix(section,mix(earth,gravel,.38),road);
+                bedGrit=texture2D(soilDetail,soilXZ*.47).r-.5;
+                diffuseColor.rgb=section*(1.+bedGrit*.32);
+            }else{
             vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
@@ -1697,8 +1737,11 @@ ${paint.lawnShader}
             diffuseColor.rgb=mix(diffuseColor.rgb,bareColor,bare);
             float turf=green*(1.-bare)*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
 ${groundDetailShader('terrainPoint.y','turf')}
+                meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
+                bedGrit=grit;
+            }
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-            vec2 meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
+            float grit=bedGrit;
             normal=normalize(normal+(viewMatrix*vec4(meadowSlope.x,0.,meadowSlope.y,0.)).xyz);
 ${bedLight('terrainPoint.y')}
         `);
@@ -2463,7 +2506,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
     const lockers=createLockers({plan:cityPlan,jobs:oddJobs,height:ground,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
-    const services=createServices(THREE,scene,{city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
+    const services=createServices(THREE,scene,{night:()=>!!weather?.night,city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
@@ -2533,7 +2576,7 @@ ${bedLight('terrainPoint.y')}
     },cancel=>{if(cancel&&!ride.riding)motionState.stop();});
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const drivingBlocked=()=>!camPanel.hidden||!!document.querySelector('dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#life-menu[open]');
-    const tractor=createTractor(THREE,scene,{boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground:terrainSurface,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
+    const tractor=createTractor(THREE,scene,{night:()=>!!weather?.night,boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground:terrainSurface,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         hitWall:(contacts,height,mass,dx,dz,speed)=>{
@@ -3137,7 +3180,12 @@ ${bedLight('terrainPoint.y')}
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     // Парки, рынок и новые улицы (city-parts.js) строятся, когда житель подходит: им нужны люди, часы и погода.
+    let pitMoving=false;
     city.parts?.provide({scene,camera,sight:{target:sightTarget,room:sightRoom},guide:guideNow,tractor,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
+        pitSand,pitIntent:()=>pitMoving,pitReturn:q=>{
+            stopInput();reset();body.reset();motionState.stop();
+            resident.position.set(q.x,ground(q.x,q.z),q.z);wilderness.update(q.x,q.z);
+        },
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
         time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
@@ -3149,7 +3197,7 @@ ${bedLight('terrainPoint.y')}
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
     globalThis.walkCrowd=crowd;   // для проверки
     // Машины горожан на асфальтовых улицах «Центра» (town-traffic.js): тормозят перед людьми.
-    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{scene,player:resident,collision,mobile,
+    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{night:()=>!!weather?.night,scene,player:resident,collision,mobile,
         surface:(x,z)=>city.surface(x,z),
         obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?[autos.car]:[])}):null;
     globalThis.walkTraffic=traffic;
@@ -3344,6 +3392,9 @@ ${bedLight('terrainPoint.y')}
         armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
         if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI*(tractor.machine==='jcb'?1-armView:1);}
         perf?.part(1);
+        pitMoving=!!earth.pit&&quarryNear(p.x,p.z)&&!editing&&!ride.riding&&!autos.active&&!acts.acting&&
+            !garden.action&&!walkPanelOpen()&&(driving?!tractor.rear.active&&!tractor.haul?.busy&&
+                (!!f||!!document.querySelector('#tractor-drive .on:is([data-k=gas],[data-k=reverse])')):!!(f||h));
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p,!!guided||wayGuide.active);
@@ -3447,6 +3498,7 @@ ${bedLight('terrainPoint.y')}
             }
         }
         else if(tractor.driving)tractor.poseDriver(person,dt,armView);
+        else if(autos.active&&autos.poseDriver(person,dt)){}
         else if(acts.pose(dt)){}
         else if(litter.picking)poseFieldPickup(person,litter.picking,dt,ground);
         else if(mushrooms.picking)poseFieldPickup(person,mushrooms.picking,dt,ground);

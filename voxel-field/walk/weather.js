@@ -556,7 +556,7 @@ const WorldWeather=(()=>{
             if((lampCheck-=dt)<=0){lampCheck=5;buildLamps();}
             glowU.on.value=smooth(.15,.75,night+.35*cloud);
             glowU.scale.value=h;
-            lampLight?.update(glowU.on.value,{indoors});
+            lampLight?.update(glowU.on.value,{indoors,head:globalThis.carHeadlight});
             if(glowPoints)glowPoints.visible=glowU.on.value>.01;
             // Следы: только пешком по снегу на улице. Пока идёт снег, их заметает быстрее.
             printU.now.value=state.total;

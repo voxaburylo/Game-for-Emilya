@@ -71,6 +71,12 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     const dir='city/quarry/',site=quarrySites[1],undo=[],boxes=[],movers=[];
     let alive=true,clock=0,working=true;
     const floor=(x,z)=>ground(x,z);
+    const supports=[],tracks=[],rescue=pitRescue();
+    const moved=(b,x,z)=>x>=b.x0-1&&x<=b.x1+1&&z>=b.z0-1&&z<=b.z1+1;
+    function anchor(mesh,offset=0){
+        supports.push({mesh,offset});
+        return mesh;
+    }
     const texture=(url,sx=1,sy=sx)=>{
         const t=new T.TextureLoader().load(url);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.repeat.set(sx,sy);t.anisotropy=4;return t;
     };
@@ -97,6 +103,38 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     // Одна картинка щебня на все кучи: три её варианта с разным repeat чернели на миг,
     // если вариант впервые попадал на экран, когда texture-release.js уже выгрузил исходник.
     const gravel=texture('models/ground-gravel.webp');
+    if(kit.pitSand){
+        const fallback=kit.pitSand.value;
+        const sand=new T.TextureLoader().load('city/fun/sand.webp',t=>{
+            if(!alive)return;
+            t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;
+            kit.pitSand.value=t;
+        });
+        undo.push(()=>{kit.pitSand.value=fallback;sand.dispose();});
+    }
+    // Оглядовий майданчик стоїть на незмінній бровці. Прохід з тилу,
+    // спереду та з боків справжні перешкоди для жителя і техніки.
+    {
+        const {x,z}=Q.lookout,y=floor(x,z);
+        const deck=new T.Mesh(new T.BoxGeometry(7,.16,4.8),new T.MeshStandardMaterial({
+            map:texture('city/fun/wood.webp',3,2),color:0xb2a492,roughness:.87}));
+        deck.position.set(x,y-.06,z);deck.receiveShadow=true;root.add(deck);
+        const bars=[];
+        for(let i=-3;i<=3;i++)bars.push([i*1.12,.6,2.31,.075,1.2,.075]);
+        for(const sign of [-1,1])for(const d of [-2.3,0])bars.push([sign*3.36,.6,d,.075,1.2,.075]);
+        for(const h of [.14,.65,1.18]){
+            bars.push([0,h,2.31,6.8,.075,.075]);
+            for(const sign of [-1,1])bars.push([sign*3.36,h,0,.075,.075,4.68]);
+        }
+        const rail=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial({roughness:.53,metalness:.3}),bars.length);
+        bars.forEach(([u,v,w,a,b,c],i)=>{
+            rail.setMatrixAt(i,new T.Matrix4().makeScale(a,b,c).setPosition(x+u,y+v,z+w));
+            rail.setColorAt(i,new T.Color(v>1?0xe9a72c:0x4b5254));
+        });
+        root.add(rail);
+        boxes.push({x,z:z+2.31,hw:3.4,hd:.08,rot:0});
+        for(const sign of [-1,1])boxes.push({x:x+sign*3.36,z,hw:.08,hd:2.32,rot:0});
+    }
     function heap(x,z,r,h,fine,color,seed=0){
         const rings=7,seg=mobile?22:34,p=[],uv=[],idx=[];
         for(let i=0;i<=rings;i++)for(let j=0;j<=seg;j++){
@@ -112,7 +150,11 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     const raw=heap(Q.raw.x,Q.raw.z,Q.raw.r,2.7,1.3,0xa39b8f,1);let rawFill=.7;
     for(const [i,[x,z,r]] of Q.ready.entries()){heap(x,z,r,r*.62,3,i?0xd9cbb0:0xc9c9c6,i*2);boxes.push({x,z,hw:r*.62,hd:r*.62,rot:0});}
     const [px,pz]=Q.loader.pile;
-    heap(px,pz,4.4,2.5,1.3,0x9d958a,3);boxes.push({x:px,z:pz,hw:2.6,hd:2.6,rot:0});
+    const stock=anchor(heap(px,pz,4.4,2.5,1.3,0x9d958a,3));
+    let stockFill=.65;
+    boxes.push({x:px,z:pz,hw:2.6,hd:2.6,rot:0});
+    const out=heap(Q.works.x-18.5,Q.works.z+8.5,1.7,1.23,1.4,0xbdb6aa,4);
+    let processed=.2,feed=1;
     // Пандус к приёмному бункеру: погрузчик заезжает и сыплет сверху.
     const wedge={x:322,z0:84.5,z1:75.6,h:1.35,w:5.4};
     {
@@ -139,6 +181,11 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
                 dummy.position.set(x,y,z);dummy.rotation.set(rx,ry,0,'YXZ');dummy.scale.set(s,s*tall,s);dummy.updateMatrix();
                 mesh.setMatrixAt(i,own.multiplyMatrices(dummy.matrix,m.matrixWorld));
             });
+            // Keep the original GLTF pivot and settle only the affected instances.
+            if(list.some(([x,,z])=>quarryPolar(x,z).r<56)){
+                const bases=list.map(([x,,z])=>floor(x,z));
+                supports.push({mesh,list,bases});
+            }
             mesh.castShadow=shadow;mesh.receiveShadow=true;mesh.computeBoundingSphere();root.add(mesh);
         });
     }
@@ -226,7 +273,26 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
             p.v.set((Math.random()-.5)*spread*.8,up*(.4+Math.random()),(Math.random()-.5)*spread*.8);p.s.visible=true;
         }
     }
+    // One reusable draw for chips falling out of the bucket.
+    const chips=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshStandardMaterial({color:0x938373,roughness:.95}),mobile?9:16);
+    chips.visible=chips.frustumCulled=false;root.add(chips);
+    let stream;
+    function spill(x,y,z,tx,tz,h){
+        stream={x,y,z,tx,tz,h,t:0};chips.visible=true;
+    }
     function driftDust(dt){
+        if(chips.visible){
+            const f=stream;f.t+=dt;
+            const end=floor(f.tx,f.tz)+f.h;
+            for(let i=0;i<chips.count;i++){
+                const t=Math.min(1,Math.max(0,(f.t-i*.42/chips.count)/.58));
+                dummy.position.set(f.x+(f.tx-f.x)*t+Math.cos(i*9)*.34,f.y+(end-f.y)*t*t,f.z+(f.tz-f.z)*t+Math.sin(i*13)*.32);
+                dummy.rotation.set(t*8,i*3,t*5);dummy.scale.setScalar(t>0&&t<1?.065+i%4*.035:0);
+                dummy.updateMatrix();chips.setMatrixAt(i,dummy.matrix);
+            }
+            chips.instanceMatrix.needsUpdate=true;
+            if(f.t>=1)chips.visible=false;
+        }
         for(const p of puffs)if(p.s.visible){
             p.t+=dt;const k=p.t/p.life;
             if(k>=1){p.s.visible=false;continue;}
@@ -239,9 +305,9 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     const rubbleMaterial=new T.MeshStandardMaterial({map:gravel,color:0xa39b8f,roughness:1});
     const dumperScale=.85,loaderScale=.8;
     function dumper(gltf){
-        const g=new T.Group(),m=gltf.scene.clone(true),s=dumperScale;m.scale.setScalar(s);g.add(m);g.name='dumper';
+        const g=new T.Group(),m=gltf.scene.clone(true),s=dumperScale;m.scale.setScalar(s);g.add(m);g.name='dumper';globalThis.VehicleFinish?.apply(m,'dumper');
         m.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
-        const bed=m.getObjectByName('bed'),wheels=['wheelF','wheelR'].map(n=>m.getObjectByName(n));
+        const bed=m.getObjectByName('bed'),wheels=VehicleFinish.axle(T,m);
         bed.rotation.order='XYZ';
         // Груз: горка в кузове, растёт от дна.
         const geo=new T.PlaneGeometry(3.1,4.6,10,14).rotateX(-Math.PI/2),p=geo.attributes.position;
@@ -251,15 +317,15 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         }
         geo.computeVertexNormals();
         const load=new T.Mesh(geo,rubbleMaterial);load.castShadow=load.receiveShadow=true;load.position.set(.05,0,2.75);bed.add(load);
-        Object.assign(g.userData,{len:8.5*s,width:3.8*s,wheels,setLoad(fill,lift=0){
+        Object.assign(g.userData,{len:8.5*s,width:3.8*s,wheels,radius:1.074*s,setLoad(fill,lift=0){
             bed.rotation.x=-.82*lift;load.visible=fill>.01;load.scale.set(1,.35+.65*fill,1);load.position.y=-.45+.85*fill;load.position.z=2.75-.9*lift;
         }});
         g.userData.setLoad(0);return g;
     }
     function digger(gltf){
-        const g=new T.Group(),m=gltf.scene.clone(true);m.scale.setScalar(loaderScale);g.add(m);g.name='loader';
+        const g=new T.Group(),m=gltf.scene.clone(true);m.scale.setScalar(loaderScale);g.add(m);g.name='loader';globalThis.VehicleFinish?.apply(m,'loader');
         m.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
-        const arm=m.getObjectByName('arm'),bucket=m.getObjectByName('bucket'),wheels=['wheelF','wheelR'].map(n=>m.getObjectByName(n));
+        const arm=m.getObjectByName('arm'),bucket=m.getObjectByName('bucket'),wheels=VehicleFinish.axle(T,m);
         const load=new T.Mesh(new T.SphereGeometry(1,14,8),rubbleMaterial);load.scale.set(1.35,.55,.75);load.position.set(0,.05,.85);load.castShadow=true;bucket.add(load);load.visible=false;
         return {g,arm,bucket,wheels,load,t:0,last:0,moved:0};
     }
@@ -272,7 +338,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         M.makeBasis(X,Y,Z);g.quaternion.setFromRotationMatrix(M);g.position.set(x,(f+b)/2+lift,z);
     }
     const truck={g:null,leg:0,s:0,v:0,wait:0,load:0,lift:0,scoops:0,state:'load',spin:0},diggers=[];
-    const route=pitRoute(),mover=(hw,hd)=>{const m={x:0,z:0,hw,hd,rot:0,on:false};movers.push(m);return m;};
+    const route=pitRoute(true),mover=(hw,hd)=>{const m={x:0,z:0,hw,hd,rot:0,on:false};movers.push(m);return m;};
     truck.box=mover(1.6,3.6);
     let dumperModel=null;
     load(dir+'dumper.glb').then(async g=>{await kit.prepare?.(g.scene);if(!alive)return;dumperModel=g;truck.g=dumper(g);root.add(truck.g);}).catch(e=>console.warn('Кар’єр',e));
@@ -289,7 +355,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
     load(dir+'excavator.glb').then(async g=>{
         await kit.prepare?.(g.scene);if(!alive)return;
         const E=Q.excavator,m=g.scene,n=k=>m.getObjectByName(k);
-        hoe.g=new T.Group();hoe.g.name='excavator';hoe.g.add(m);m.scale.setScalar(pitExcavator.scale);
+        hoe.g=new T.Group();hoe.g.name='excavator';hoe.g.add(m);m.scale.setScalar(pitExcavator.scale);globalThis.VehicleFinish?.apply(m,'excavator');
         m.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
         for(const k of ['tracks','house','boom','stick','bucket','ram','ram2'])hoe[k]=n(k);
         // Концы цилиндров: верх рукояти и тяга ковша, в осях той части, за которую держатся.
@@ -299,13 +365,17 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         hoe.g.position.set(E.x,floor(E.x,E.z)-.03,E.z);
         hoe.yaw=[Math.PI,Math.atan2(px-E.x,pz-E.z)];hoe.tracks.rotation.y=E.yaw;
         Object.assign(hoe.box,{x:E.x,z:E.z,rot:E.yaw});
-        root.add(hoe.g);poseHoe();
+        root.add(anchor(hoe.g,-.03));poseHoe();
     }).catch(e=>console.warn('Кар’єр',e));
     function poseHoe(){
         const k=pitExcavatorPose(hoe.t);
         let turn=hoe.yaw[1]-hoe.yaw[0];turn=Math.atan2(Math.sin(turn),Math.cos(turn));
         hoe.house.rotation.y=hoe.yaw[0]+turn*k.side;
-        hoe.boom.rotation.x=k.boom;hoe.stick.rotation.x=k.stick;hoe.bucket.rotation.x=k.bucket;hoe.load.visible=k.full;
+        // Lower the teeth through the working surface; clear the truck's
+        // side rail on the swing. The hopper is higher than the stockpile.
+        const bite=quarrySmooth((hoe.t-1.7)/1.1)*quarrySmooth((4.5-hoe.t)/1.1);
+        const lift=hoe.toBed?.19*quarrySmooth((hoe.t-5.2)/1.5)*quarrySmooth((14.6-hoe.t)/1.6):0;
+        hoe.boom.rotation.x=k.boom+.048*bite-lift;hoe.stick.rotation.x=k.stick;hoe.bucket.rotation.x=k.bucket;hoe.load.visible=k.full;
         hoe.g.updateMatrixWorld(true);
         for(const l of hoe.links){
             const d=l.ram.parent.worldToLocal(l.to.localToWorld(X.copy(l.end))).sub(l.ram.position);
@@ -316,11 +386,35 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         if(!hoe.g)return;
         const here=Math.hypot(p.x-Q.excavator.x,p.z-Q.excavator.z);
         hoe.g.visible=hoe.box.on=here<(mobile?80:130);
+        if(hoe.g.visible)globalThis.VehicleFinish?.detail(hoe.g,here*here);
         // Человек пешком рядом со стрелой: машинист ждёт.
         if(!hoe.g.visible||!working&&hoe.t===0||here<8.5&&!kit.tractor?.driving)return;
+        if(!hoe.t&&stockFill>=1&&(job?.id==='truck'||truck.state!=='load'))return;
         const before=hoe.t;hoe.t+=dt;if(hoe.t>=pitExcavator.time)hoe.t=0;
+        const E=Q.excavator;
+        if(!before){
+            // Fan the cutting edge across the face instead of hitting one hole.
+            hoe.yaw[0]=Math.PI+((earth.pit?.stage||0)%7-3)*.14;
+        }
+        if(before<5&&hoe.t>=5){
+            hoe.toBed=job?.id!=='truck'&&truck.g&&truck.state==='load'&&truck.scoops<3;
+            hoe.yaw[1]=hoe.toBed?Math.atan2(Q.bay.x-.9-E.x,Q.bay.z-E.z):Math.atan2(px-E.x,pz-E.z);
+        }
         poseHoe();
-        if(before<3&&hoe.t>=3){hoe.bucket.getWorldPosition(X);dust(X.x,floor(X.x,X.z)+.3,X.z,3,1.4,1.7,.4);if(here<45)boom(90,40,.6,.09,{type:'noise'});}
+        if(before<3&&hoe.t>=3){
+            const k=pitExcavatorPose(3),reach=pitBucketAt(k.boom,k.stick,k.bucket)[0]*pitExcavator.scale;
+            const x=E.x+Math.sin(hoe.yaw[0])*reach,z=E.z+Math.cos(hoe.yaw[0])*reach;
+            if(earth.pit?.cut([{x,z}]))earth.save();
+            dust(x,floor(x,z)+.3,z,3,1.4,1.7,.4);
+            if(here<45)boom(90,40,.6,.09,{type:'noise'});
+        }
+        if(before<10.6&&hoe.t>=10.6){
+            hoe.bucket.getWorldPosition(X);
+            spill(X.x,X.y-1,X.z,hoe.toBed?Q.bay.x-.9:px,hoe.toBed?Q.bay.z:pz,hoe.toBed?2.3:stock.scale.y*2.3);
+            if(hoe.toBed&&job?.id!=='truck'&&truck.state==='load'){
+                truck.scoops++;truck.load=truck.scoops/3;
+            }else stockFill=Math.min(1,stockFill+.12);
+        }
         if(before<10.2&&hoe.t>=10.2){hoe.bucket.getWorldPosition(X);dust(X.x,X.y-1.6,X.z,4,1.5,1.7,.2);if(here<45)boom(150,60,.6,.12,{type:'noise'});}
     }
     function poseDigger(d,dt){
@@ -331,7 +425,11 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         if(d.yard&&z<wedge.z0+2&&k.side>.5){const tilt=Math.max(0,Math.min(1,(wedge.z0+2-z)/3))*Math.max(0,Math.min(1,(z-wedge.z1-1.2)/3));d.g.rotateX(-.14*tilt);}
         d.arm.rotation.x=.02-1.1*k.arm;d.bucket.rotation.x=.62*k.arm+k.bucket;
         d.load.visible=k.full;
-        const roll=(drive-d.last)/(.83*loaderScale);d.last=drive;if(Math.abs(roll)<2)for(const w of d.wheels)w.rotation.x+=roll;
+        const roll=(drive-d.last)/(.83*loaderScale);d.last=drive;
+        if(Math.abs(roll)<2)d.moved+=roll;
+        const delta=yaw-(d.heading??yaw);d.heading=yaw;
+        d.wheels(d.moved,T.MathUtils.clamp(delta/Math.max(.05,dt)*.42,-.43,.43));
+        d.brake=Math.abs(roll)<.001;
         Object.assign(d.box,{x,z,rot:yaw,c:undefined,on:d.g.visible});
         return k;
     }
@@ -342,13 +440,17 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
             const rig=rigNow();
             return rig.filling?{x:rig.x,z:rig.z,add(){fillPlayer();}}:null;
         }
-        return truck.g?.visible&&truck.state==='load'&&truck.scoops<3?{x:Q.load.x,z:Q.load.z,add(){truck.scoops++;truck.load=truck.scoops/3;boom(130,55,.35,.12,{type:'noise'});}}:null;
+        return null;
     }
     function dig(d,dt,p){
         const here=Math.hypot(p.x-d.x,p.z-d.z),visible=here<(mobile?72:120);
         d.g.visible=visible;
-        const target=d.yard?{add(){rawFill=Math.max(.35,rawFill-.08);if(station)works.run(1);}}:customer();
-        if((!working||!target)&&d.t===0||d.hold){d.box.on=visible;return;}   // начатый ковш доводит до конца
+        if(visible){
+            globalThis.VehicleFinish?.distance(d.g,p);
+            globalThis.VehicleFinish?.lights(d.g,'loader',line.state.lights,!!d.brake&&working);
+        }
+        const target=d.yard?{add(){if(rawFill>.18){rawFill-=.08;feed++;}}}:customer();
+        if((!working||!target||d.yard&&(broken||rawFill<=.18))&&d.t===0||d.hold){d.box.on=visible;return;}   // начатый ковш доводит до конца
         if(d.t===0&&!d.yard)d.yaw[1]=Math.atan2(target.x-d.x,target.z-d.z);
         // Рядом человек пешком: погрузчик ждёт, пока он отойдёт.
         const g=d.g.position,near=Math.hypot(p.x-g.x,p.z-g.z)<4.6&&!kit.tractor?.driving;
@@ -359,6 +461,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         if(before<10.1&&d.t>=10.1){
             d.bucket.getWorldPosition(X);dust(X.x,X.y-.4,X.z,4,1.6,1.7,.2);
             if(here<45)boom(150,60,.6,.13,{type:'noise'});
+            if(!d.yard)stockFill=Math.max(.28,stockFill-.12);
             (d.yard?target:customer())?.add();
         }
         if(d.t>=pitScoop){d.t=0;poseDigger(d,0);}
@@ -375,15 +478,16 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
         const leg=route[truck.leg],end=leg.line.length;
         if(truck.state==='load'){
             // Без рабочего дня самосвал ждёт под погрузкой.
-            if(truck.scoops>=3&&(diggers[0]?.t||0)>12.4||truck.scoops>=3&&!diggers[0]){truck.state='go';truck.leg=0;truck.s=0;}
+            if(truck.scoops>=3&&hoe.t>12.4){truck.state='go';truck.leg=0;truck.s=0;}
         }else if(truck.state==='go'){
             const q=pitLineAt(leg.line,truck.s),yaw=q.yaw+(leg.dir<0?Math.PI:0);
             const stop=blocked(q.x,q.z,q.yaw,p)?0:1;
             const ahead=pitLineAt(leg.line,Math.min(end,truck.s+3)),bend=Math.abs(Math.atan2(Math.sin(ahead.yaw-q.yaw),Math.cos(ahead.yaw-q.yaw)));
             const top=(leg.dir<0?1.6:truck.load?4.6:6)*(1-Math.min(.55,bend*.8));
             const want=stop*Math.min(top,Math.sqrt(2*1.2*Math.max(.01,end-truck.s)));
+            truck.braking=want<truck.v-.05;
             truck.v+=Math.max(-5*dt,Math.min(1.4*dt,want-truck.v));
-            truck.s+=truck.v*dt;truck.spin+=leg.dir*truck.v*dt/(1.07*dumperScale);
+            truck.s+=truck.v*dt;truck.spin+=leg.dir*truck.v*dt/g.userData.radius;
             if(truck.v>1.5&&(truck.puff=(truck.puff||0)-dt)<0){truck.puff=mobile?.5:.28;const a=pitLineAt(leg.line,truck.s-3);dust(a.x,floor(a.x,a.z)+.3,a.z,1,1.8,1.6,.35,.3);}
             if(!stop&&!truck.honk&&Math.hypot(p.x-q.x,p.z-q.z)<9){truck.honk=6;boom(310,300,.35,.05,{type:'triangle'});}
             truck.honk=Math.max(0,(truck.honk||0)-dt);
@@ -403,14 +507,16 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
             if(w>7.4){truck.lift=0;truck.load=0;truck.state='go';truck.leg=2;truck.s=0;}
         }
         const far=Math.hypot(p.x-g.position.x,p.z-g.position.z);
+        globalThis.VehicleFinish?.detail(g,far*far);
         const q=pitLineAt(route[truck.leg].line,truck.s),yaw=q.yaw+(route[truck.leg].dir<0?Math.PI:0);
-        if(truck.state==='load')Object.assign(q,{x:Q.load.x,z:Q.load.z});
-        let turn=(truck.state==='load'?Math.PI:yaw)-(truck.yaw??yaw);turn=Math.atan2(Math.sin(turn),Math.cos(turn));
+        if(truck.state==='load')Object.assign(q,Q.bay);
+        let turn=(truck.state==='load'?Math.PI/2:yaw)-(truck.yaw??yaw);turn=Math.atan2(Math.sin(turn),Math.cos(turn));
         truck.yaw=(truck.yaw??yaw)+turn*(1-Math.exp(-dt*3.2));
         g.visible=far<(mobile?75:130);
         stand(g,q.x,q.z,truck.yaw,1.3,1.3);
         g.userData.setLoad(truck.load,truck.lift);
-        for(const w of g.userData.wheels)w.rotation.x=truck.spin;
+        g.userData.wheels(truck.spin,T.MathUtils.clamp(turn*route[truck.leg].dir,-.48,.48));
+        globalThis.VehicleFinish?.lights(g,'dumper',line.state.lights,working&&(truck.state!=='go'||truck.braking));
         Object.assign(truck.box,{x:q.x,z:q.z,rot:truck.yaw,c:undefined,on:true});
     }
 
@@ -430,7 +536,7 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
                 for(let j=0;j<=6;j++){const u=(j/6-.5)*4.3,x=q.x+k*u,z=q.z-s*u;p.push(x,floor(x,z)+.07,z);uv.push(j/6,i/n*r.line.length/3);if(i<n&&j<6){const a=i*7+j;idx.push(a,a+7,a+1,a+1,a+7,a+8);}}
             }
             const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(p,3));geo.setAttribute('uv',new T.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();
-            const m=new T.Mesh(geo,track);m.receiveShadow=true;m.renderOrder=1;m.userData.skipSunCast=true;root.add(m);
+            tracks.push(geo);const m=new T.Mesh(geo,track);m.receiveShadow=true;m.renderOrder=1;m.userData.skipSunCast=true;root.add(m);
         }
     }
 
@@ -508,7 +614,7 @@ body:has(dialog[open]) .pit-chip{display:none}`;
     }
 
     // ---------- работы ----------
-    let job=null,broken=true,mend=0,beltPart=0;
+    let job=null,broken=false,mend=0,beltPart=0;
     const stonesPic=pitJobs[4].img;
     function finish(ok){
         if(!job)return;
@@ -575,7 +681,7 @@ body:has(dialog[open]) .pit-chip{display:none}`;
         // Стрелки ведут по дороге, а не напрямик через обрыв: ближняя точка пути впереди машины.
         let x=goal.x,z=goal.z;
         if(goal.road){
-            const line=route.find(l=>l.id===goal.road).line,n=pitLineNear(line,r.x,r.z),end=pitLineNear(line,goal.x,goal.z).s;
+            const line=pitRoute().find(l=>l.id===goal.road).line,n=pitLineNear(line,r.x,r.z),end=pitLineNear(line,goal.x,goal.z).s;
             if(n.off<16&&end-n.s>15){const a=pitLineAt(line,n.s+13);x=a.x;z=a.z;}
         }
         kit.guide?.({x,z},goal.event==='sit'?truckPic:goal.road==='down'?stonesPic:goal.road?'../ui/toys/map_pin.webp':stonesPic,.5);
@@ -595,7 +701,7 @@ body:has(dialog[open]) .pit-chip{display:none}`;
         const t=new T.Mesh(new T.BoxGeometry(.9,.6,.6),new T.MeshStandardMaterial({map:texture('city/fun/wood.webp'),color:0x9a8268,roughness:.9}));
         t.position.y=.3;a.position.y=.77;b.position.y=.96;c.position.y=.98;
         for(const o of [t,a,b,c]){o.castShadow=o.receiveShadow=true;box.add(o);}
-        box.position.set(x,floor(x,z),z);root.add(box);boxes.push({x,z,hw:.5,hd:.35,rot:0});
+        box.position.set(x,floor(x,z),z);root.add(anchor(box));boxes.push({x,z,hw:.5,hd:.35,rot:0});
     }
     function charges(){
         if(tubes)return tubes;
@@ -604,12 +710,13 @@ body:has(dialog[open]) .pit-chip{display:none}`;
             const g=new T.Group();
             for(const [x,z] of [[-.07,0],[.07,0],[0,.12]]){const c=new T.Mesh(new T.CylinderGeometry(.06,.06,.6,12),red);c.position.set(x,.32,z);c.castShadow=true;g.add(c);}
             const w=new T.Mesh(new T.TorusGeometry(.14,.018,8,20),wire);w.rotation.x=Math.PI/2;w.position.set(0,.36,.04);g.add(w);
-            g.position.set(h.x,floor(h.x,h.z),h.z);root.add(g);return g;
+            g.position.set(h.x,floor(h.x,h.z),h.z);root.add(anchor(g));return g;
         });
     }
     const [bx,bz]=Q.blast.box,flying=[];
     function explode(){
         const b=Q.blast;
+        if(earth.pit?.cut(job.holes,true))earth.save();
         for(const t of job.tubes)t.visible=false;
         for(const h of job.holes)dust(h.x,floor(h.x,h.z)+1,h.z,mobile?5:9,6,4,2.2,.75);
         boom(75,24,2.4,.5,{type:'noise'});boom(58,26,1.6,.4,{type:'triangle'});boom(320,60,.5,.2,{type:'noise'});
@@ -620,8 +727,8 @@ body:has(dialog[open]) .pit-chip{display:none}`;
             flying.push({x:q.x,z:q.z,y:floor(q.x,q.z)+1+Math.random()*4,ex:e.x,ez:e.z,t:0,time:.9+Math.random()*.9,h:1+Math.random()*4,s:.5+Math.random()*1.5,r:Math.random()*6});
         }
     }
-    function fly(dt){
-        if(!rubble?.visible||!flying.some(f=>f.t<1))return;
+    function fly(dt,settling=false){
+        if(!rubble?.visible||!settling&&!flying.some(f=>f.t<1))return;
         flying.forEach((f,i)=>{
             f.t=Math.min(1,f.t+dt/f.time);const k=f.t,x=f.x+(f.ex-f.x)*k,z=f.z+(f.ez-f.z)*k;
             const y1=floor(f.ex,f.ez)-.05,y=f.y+(y1-f.y)*k*k+f.h*4*k*(1-k)*.6;
@@ -699,6 +806,44 @@ body:has(dialog[open]) .pit-chip{display:none}`;
         show();win.onclose=()=>{win.onclose=null;if(job?.id==='sort'&&n<list.length)finish(false);};
     }
 
+    function settle(b){
+        for(const {mesh,list,bases,offset} of supports){
+            if(!list){
+                const v=mesh.position;
+                if(moved(b,v.x,v.z))v.y=floor(v.x,v.z)+offset;
+                continue;
+            }
+            let dirty=false;
+            list.forEach(([x,,z],i)=>{
+                if(!moved(b,x,z))return;
+                const y=floor(x,z);
+                if(y===bases[i])return;
+                mesh.instanceMatrix.array[i*16+13]+=y-bases[i];bases[i]=y;dirty=true;
+            });
+            if(dirty){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();}
+        }
+        for(const geo of tracks){
+            const pos=geo.attributes.position;
+            let dirty=false;
+            for(let i=0;i<pos.count;i++){
+                const x=pos.getX(i),z=pos.getZ(i);
+                if(moved(b,x,z)){pos.setY(i,floor(x,z)+.07);dirty=true;}
+            }
+            if(dirty){pos.needsUpdate=true;geo.computeVertexNormals();geo.computeBoundingSphere();}
+        }
+        for(const d of diggers)if(!d.yard)poseDigger(d,0);
+        if(rubble?.visible)fly(0,true);
+    }
+    if(earth.pit)undo.push(earth.pit.onChange(settle));
+    function recover(dt,p){
+        const tr=kit.tractor,vehicle=tr?.driving;
+        const q=rescue(dt,vehicle?tr.box:p,kit.pitIntent?.(),vehicle,point=>
+            !movers.some(m=>m.on&&Math.hypot(point.x-m.x,point.z-m.z)<9)&&
+            (vehicle?tr.fits(point.x,point.z,point.yaw):kit.collision?.free(point.x,point.z)));
+        if(!q)return;
+        if(vehicle)tr.put(q.x,q.z,q.yaw);
+        else kit.pitReturn?.(q);
+    }
     // ---------- кадр ----------
     CityParts.quarryMovers=movers;
     function update(dt,p,{minute=720,night=0}={}){
@@ -710,7 +855,15 @@ body:has(dialog[open]) .pit-chip{display:none}`;
         // Дробилка, лента и бункер по очереди; сломанная лента стоит и дымит.
         line.state.lights=pools.visible=night>.35;
         if(!broken&&(mend+=dt)>210)broken=true;
-        if(working&&(step+=dt)>3.2){step=0;station=station%3+1;if(!(broken&&station===2))works.run(station);}
+        if(working&&!broken&&(step+=dt)>3.2&&feed>0){
+            step=0;works.run(station);
+            if(station===3)feed--;
+            station=station%3+1;
+        }
+        if(works.busy&&station===1&&!broken&&step>.45)processed=Math.min(1,processed+dt*.052);
+        out.scale.set(.6+processed*.4,processed,.6+processed*.4);
+        stock.scale.y+=(stockFill-stock.scale.y)*Math.min(1,dt*2);
+        recover(dt,p);
         works.update(dt);
         if(broken&&yardGap<45&&(broken===true||broken<clock)){broken=clock+.5;dust(315.6,floor(315,71)+5.2,71,1,.9,.4,1.1,.4);}
         if(working&&!broken&&yardGap<40&&Math.random()<dt*1.6)dust(322,floor(322,71)+3.6,71,1,1.3,1.5,.5,.28);
@@ -738,5 +891,5 @@ body:has(dialog[open]) .pit-chip{display:none}`;
             for(const f of undo)f();
         },
         // для проверки
-        test:{truck,diggers,hoe,poseHoe,begin,board,finish,explode,get job(){return job;},set broken(v){broken=v;},get broken(){return broken;}}};
+        test:{truck,diggers,hoe,out,stock,poseHoe,begin,board,finish,explode,get job(){return job;},set broken(v){broken=v;},get broken(){return broken;}}};
 });

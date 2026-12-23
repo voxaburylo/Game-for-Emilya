@@ -46,7 +46,7 @@ const townTrafficRoutes=[
     {id:'south',pts:[[64,12],[64,30],[64,50],[64,63]],models:['Hybrid']},
     {id:'north',pts:[[19,-55.2],[35,-55.2],[50,-55.2],[58,-55.2]],models:['hatchback']}
 ];
-function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacles,shadow}){
+function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacles,shadow,night=()=>false}){
     if(!THREE.GLTFLoader)return null;
     const loader=new THREE.GLTFLoader(),assets=new Map();
     const wanted=mobile?[['main',0],['south',0]]:[['main',0],['main',.5],['south',0]];
@@ -69,16 +69,7 @@ function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacle
             const m=src.clone();m.name=c.id;m.visible=false;
             const box=new THREE.Box3().setFromObject(m);
             c.hw=(box.max.x-box.min.x)/2;c.hd=(box.max.z-box.min.z)/2;
-            // Колёса крутятся вокруг своей середины (как в carRig, но без фар и света:
-            // новый свет в сцене пересобирает все шейдеры).
-            c.wheels=[];
-            for(const w of [...m.children]){
-                if(!w.name.startsWith('wheel'))continue;
-                const pivot=new THREE.Group(),b=new THREE.Box3().setFromObject(w);
-                m.worldToLocal(b.getCenter(pivot.position));
-                w.position.sub(pivot.position);pivot.add(w);m.add(pivot);c.wheels.push(pivot);
-            }
-            scene.add(m);c.mesh=m;
+            scene.add(m);c.mesh=m;c.rig=carRig(THREE,c);
         });
     }
     // Машины — твёрдые: житель обходит их, машина игрока в них упирается.
@@ -116,6 +107,7 @@ function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacle
             for(const o of cars)if(o!==c&&o.mesh?.visible)look(o.x,o.z,1.9);
             const cruise=c.path.bend(c.s,5)>.6?2.6:mobile?5.5:6.5;
             const want=gap<1.5?0:gap<7?Math.min(cruise,(gap-1.5)*1.2):cruise;
+            const braking=want<c.v-.05;
             c.v+=THREE.MathUtils.clamp(want-c.v,-7*dt,2.5*dt);
             if(c.v<.02&&want===0)c.v=0;
             c.s+=c.v*dt;
@@ -123,13 +115,24 @@ function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacle
             c.x=q.x;c.z=q.z;
             // Плавный поворот кузова, чтобы на изломах полосы не дёргался.
             const t=Math.atan2(front.x-rear.x,front.z-rear.z);
+            const prev=c.yaw??t;
             c.yaw=c.yaw==null?t:c.yaw+Math.atan2(Math.sin(t-c.yaw),Math.cos(t-c.yaw))*Math.min(1,dt*8);
             const yf=surface(front.x,front.z),yr=surface(rear.x,rear.z);
             const m=c.mesh;m.visible=true;
             m.position.set(c.x,(yf+yr)/2+.02,c.z);
             m.rotation.set(0,c.yaw,0);
             m.rotateX(-Math.atan2(yf-yr,c.hd*1.6));
-            for(const w of c.wheels)w.rotation.x+=c.v*dt/.32;
+            const steer=THREE.MathUtils.clamp(Math.atan((c.yaw-prev)*c.hd*1.25/Math.max(.01,c.v*dt)),-.51,.51);
+            for(const w of c.rig.wheels){
+                w.pivot.rotation.order='YXZ';w.pivot.rotation.x+=c.v*dt/w.radius;
+                w.pivot.rotation.y=w.front?steer:0;
+            }
+            const dark=night();
+            for(const {end,bulb} of c.rig.lamps){
+                bulb.visible=dark||end<0&&braking;
+                if(end<0)bulb.material.emissive.setHex(braking?0xff1710:0x801008);
+            }
+            globalThis.VehicleFinish?.distance(m,p);
         }
     }
     return {update,cars};

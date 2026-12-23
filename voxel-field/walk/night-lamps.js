@@ -41,7 +41,7 @@ const NightLamps=(()=>{
             const u=T.ShaderLib[name]?.uniforms;
             if(u){u.nightLampAt={value:at};u.nightLampHow={value:how};}
         }
-        // At: место лампы в мире и сила. How: радиус круга и направление (1 — вниз, 0 — во все стороны).
+        // At: место лампы в мире и сила. How: радиус круга, направление (1 — вниз, 0 — во все стороны), белизна (фары).
         T.ShaderChunk.lights_pars_begin+=`
             uniform vec4 nightLampAt[${SLOTS}];
             uniform vec4 nightLampHow[${SLOTS}];`;
@@ -51,7 +51,7 @@ const NightLamps=(()=>{
                 // Из координат камеры в координаты мира (viewMatrix — поворот, обратный ему — транспонированный).
                 vec3 nlP=cameraPosition+vec3(dot(viewMatrix[0].xyz,geometryPosition),dot(viewMatrix[1].xyz,geometryPosition),dot(viewMatrix[2].xyz,geometryPosition));
                 vec3 nlN=vec3(dot(viewMatrix[0].xyz,geometryNormal),dot(viewMatrix[1].xyz,geometryNormal),dot(viewMatrix[2].xyz,geometryNormal));
-                float nlSum=0.;
+                vec3 nlSum=vec3(0.);
                 for(int i=0;i<${SLOTS};i++){
                     vec4 nlA=nightLampAt[i];
                     if(nlA.w<=0.)break;
@@ -62,9 +62,9 @@ const NightLamps=(()=>{
                     float nlEdge=1.-nlQ/(nlR*nlR);
                     float nlCone=mix(.35+.65*smoothstep(-.5,.3,nlD.y),smoothstep(.02,.5,nlD.y),nightLampHow[i].y);
                     // Немного света и на бока: вокруг он отражается от земли и стен.
-                    nlSum+=nlA.w*nlEdge*nlEdge*nlCone*(.14+.86*max(dot(nlN,nlD),0.))/(nlQ+2.);
+                    nlSum+=mix(vec3(${COLOR.map(c=>c.toFixed(2)).join(',')}),vec3(1.,.9,.72),nightLampHow[i].z)*nlA.w*nlEdge*nlEdge*nlCone*(.14+.86*max(dot(nlN,nlD),0.))/(nlQ+2.);
                 }
-                reflectedLight.directDiffuse+=vec3(${COLOR.map(c=>c.toFixed(2)).join(',')})*nlSum*BRDF_Lambert(material.diffuseColor);
+                reflectedLight.directDiffuse+=nlSum*BRDF_Lambert(material.diffuseColor);
             }
             #endif`;
     }
@@ -113,18 +113,23 @@ const NightLamps=(()=>{
         return {
             // list: [{x,y,z,pole}] — где горит лампа (y — в мире).
             set(lamps){list=lamps;build();},
-            update(power,{indoors=false}={}){
+            update(power,{indoors=false,head=null}={}){
                 on=power;strength.fill(0);
                 if(pools)pools.visible=on>.01;
                 U.on.value=on;
-                if(on<=.01||!at.length)return;
+                if(!at.length)return;
+                // Фары своей машины: круг света перед ней. Отдельный источник three.js при включении
+                // пересобирал бы все материалы, и игра замирала бы.
+                let n=0;
+                if(head){at[n].set(head.x,head.y,head.z,0);how[n].set(17,1,1,0);strength[n++]=110;}
+                if(on<=.01)return;
                 // Считаем фонари вокруг места, куда смотрит камера, а не у неё за спиной.
                 camera.getWorldDirection(look);
                 const flat=Math.hypot(look.x,look.z)||1,x=camera.position.x+look.x/flat*13,z=camera.position.z+look.z/flat*13;
                 const {near,cut}=choose(list,x,z,count);
                 U.focus.value.set(x,z);U.cut.value=cut;
-                let n=0;
                 for(const {l,d} of near){
+                    if(n>=SLOTS)break;
                     const k=kindOf(l),w=k.power*on*share(d,cut)*(indoors?.25:1);
                     if(w<=.01)break;
                     at[n].set(l.x,l.y,l.z,0);how[n].set(k.reach,k.down,0,0);strength[n++]=w;

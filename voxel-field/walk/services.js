@@ -86,63 +86,186 @@ function buildServiceVehicle(THREE,kind){
         if(K.cab==='van'){win([[.35,2.05],[1.45,2.05],[2.0,1.4],[.35,1.4]]);win([[-2.1,2.05],[-.15,2.05],[-.15,1.55],[-2.1,1.55]]);}
         if(K.cab==='car'){win([[.38,1.42],[.95,1.02],[-.25,1.02],[-.25,1.42]]);win([[-.4,1.42],[-.4,1.02],[-1.62,1.02],[-1.1,1.42]]);}
         if(K.cab==='truck'){win([[1.5,2.6],[2.85,2.6],[3.05,1.85],[1.5,1.85]]);
-            c.fillStyle='#8f969b';for(let k=0;k<4;k++){c.fillRect(u(-3.3+k*1.15),v(2.25),u(1.0)-u(0),v(.8)-v(2.25));c.fillStyle='#7d8489';c.fillRect(u(-3.3+k*1.15)+4,v(1.55),u(1.0)-u(0)-8,4);c.fillStyle='#8f969b';}}
+            for(let k=0;k<4;k++){
+                const a=u(-3.3+k*1.15),w=u(1)-u(0);
+                c.fillStyle='#383d42';c.fillRect(a,v(2.25),w,v(.8)-v(2.25));
+                for(let i=0;i<17;i++){
+                    c.fillStyle='#adb5b8';c.fillRect(a+3,v(2.23)+i*7,w-6,6);
+                    c.fillStyle='#d6dce1';c.fillRect(a+3,v(2.23)+i*7,w-6,1);
+                }
+                c.fillStyle='#20252a';c.fillRect(a+w*.33,v(1.58),w*.34,5);
+            }}
         // Door seams and handles.
         c.strokeStyle='#00000040';c.lineWidth=3;
         for(const x of K.cab==='car'?[1.0,-.33,-1.7]:K.cab==='van'?[2.05,.3]:[1.4]){c.beginPath();c.moveTo(u(x),v(.5));c.lineTo(u(x),v(K.cab==='car'?1.0:2.1));c.stroke();}
-        c.fillStyle=K.stripe;const sy=K.cab==='car'?.8:1.1;c.fillRect(0,v(sy),1024,K.cab==='car'?22:28);
-        c.save();c.font='900 44px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';
-        c.fillStyle=K.cab==='truck'?'#f2efe8':K.stripe;
-        const tx=u(K.cab==='truck'?-1.15:K.cab==='van'?-1.05:-.2),ty=v(K.cab==='car'?.6:.8);
-        if(mirror){c.translate(tx,ty);c.scale(-1,1);c.fillText(K.text,0,0);}else c.fillText(K.text,tx,ty);
+        c.fillStyle=K.stripe;const sy=K.cab==='car'?.93:1.33;c.fillRect(0,v(sy),1024,K.cab==='car'?16:17);
+        c.save();c.font='800 24px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';
+        c.fillStyle=K.cab==='truck'?'#992b21':K.stripe;
+        const tx=u(K.cab==='truck'?-1.15:K.cab==='van'?-1.05:-.2),ty=v(K.cab==='truck'?1.23:K.cab==='car'?.64:.87);
+        c.translate(tx,ty);c.scale((mirror?-1:1)*12/len,1);if(K.cab==='truck')c.font='900 15px sans-serif';c.fillText(K.text,0,0);
         c.restore();
         if(K.cab==='van'){   // the red cross behind the cab
-            const cx=u(-1.05),cy=v(1.82);c.fillStyle=K.stripe;c.fillRect(cx-9,cy-22,18,44);c.fillRect(cx-22,cy-9,44,18);}
+            const cx=u(-1.05),cy=v(1.82);c.save();c.translate(cx,cy);c.scale(12/len,1);c.fillStyle=K.stripe;c.fillRect(-6,-17,12,34);c.fillRect(-17,-6,34,12);c.restore();}
         const tex=new THREE.CanvasTexture(side);tex.colorSpace=THREE.SRGBColorSpace;tex.anisotropy=4;
         tex.repeat.set(1/len,1/3);tex.offset.set(-x0/len,0);
         return tex;
     }
-    const paint=new THREE.MeshLambertMaterial({color:K.body});
+    const paint=new THREE.MeshStandardMaterial({color:K.body,roughness:.37,metalness:.1});
     const body=new THREE.Mesh(geo,paint);body.castShadow=true;
     const holder=new THREE.Group();holder.rotation.y=-Math.PI/2;holder.add(body);g.add(holder);
     const flat=new THREE.ShapeGeometry(shape,4),off=(width-.12)/2+.065;
-    const left=new THREE.Mesh(flat,new THREE.MeshLambertMaterial({map:sidePicture(false)}));left.position.z=off;holder.add(left);
-    const right=new THREE.Mesh(flat,new THREE.MeshLambertMaterial({map:sidePicture(true),side:THREE.BackSide}));right.position.z=-off;holder.add(right);
-    // Windscreen, lights, bumpers, wheels.
-    const glass=new THREE.MeshLambertMaterial({color:0x2a3a44});
-    const dark=new THREE.MeshLambertMaterial({color:0x1e2124});
-    const chrome=new THREE.MeshLambertMaterial({color:0xb9bec2});
-    const head=new THREE.MeshBasicMaterial({color:0xfff6d8});
+    const left=new THREE.Mesh(flat,new THREE.MeshStandardMaterial({roughness:.4,metalness:.1,map:sidePicture(false)}));left.position.z=off;holder.add(left);
+    const right=new THREE.Mesh(flat,new THREE.MeshStandardMaterial({roughness:.4,metalness:.1,map:sidePicture(true),side:THREE.BackSide}));right.position.z=-off;holder.add(right);
+    const truck=K.cab==='truck',van=K.cab==='van',half=width/2;
+    const solid=(color,roughness=.4,metalness=.15)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
+    const dark=0x20252b,silver=0xabb4bc;
     const front=pts.reduce((m,p)=>Math.max(m,p[0]),-9);
     const add=(geom,mat,x,y,z,rx=0)=>{const m=new THREE.Mesh(geom,mat);m.position.set(x,y,z);m.rotation.x=rx;g.add(m);return m;};
-    if(K.cab==='van')add(new THREE.PlaneGeometry(width-.3,.95),glass,0,1.78,1.9,-.86);
-    if(K.cab==='car')add(new THREE.PlaneGeometry(width-.3,.62),glass,0,1.28,.76,-1.0);
-    if(K.cab==='truck')add(new THREE.PlaneGeometry(width-.3,1.0),glass,0,2.05,3.23,-.12);
+    // Follow the actual sloping edge, including the bevel. Previously the glass
+    // intersected the extrusion, so the truck looked like a solid red block.
+    const parts=[],box=(color,x,y,z,w,h,d,tilt=0)=>parts.push({color,x,y,z,w,h,d,tilt});
+    const [z1,y1]=pts[truck?3:4],[z2,y2]=pts[truck?4:5];
+    const angle=Math.atan2(z2-z1,y2-y1),h=Math.hypot(z2-z1,y2-y1);
+    const pane=(color,w,height,depth)=>box(color,0,(y1+y2)/2-depth*Math.sin(angle),(z1+z2)/2+depth*Math.cos(angle),w,height,.025,angle);
+    pane(dark,width-.16,h,.075);
+    pane(0x385361,width-.25,h-.08,.092);
+    for(const side of [-1,1]){
+        const dy=-h*.365;
+        box(dark,side*width*.226,(y1+y2)/2+dy*Math.cos(angle)-.11*Math.sin(angle),
+            (z1+z2)/2+dy*Math.sin(angle)+.11*Math.cos(angle),width*.36,.023,.018,angle);
+    }
+    const y=truck?.96:van?.88:.69,axles=truck?[2.1,-1.55,-2.6]:van?[1.6,-1.7]:[1.4,-1.45];
+    box(dark,0,.55,-.15,width-.32,.35,len-.45);
+    for(const z of [front+.08,x0-.08])box(dark,0,truck?.61:.45,z,width+.02,.18,.18);
+    box(dark,0,y,front+.078,width-1.22,truck?.57:.31,.06);
+    for(let i=-1;i<=1;i++)box(silver,0,y+i*(truck?.16:.085),front+.119,width-1.28,.023,.022);
+    const lampX=half-.31;
     for(const s of [-1,1]){
-        add(new THREE.BoxGeometry(.34,.16,.05),head,s*(width/2-.32),K.cab==='car'?.72:.95,front+.04);
-        add(new THREE.BoxGeometry(.26,.16,.05),new THREE.MeshBasicMaterial({color:0xb01818}),s*(width/2-.25),K.cab==='car'?.75:1.0,x0-.04);
+        box(dark,s*lampX,y,front+.072,.5,.25,.08);
+        box(0xf6ab27,s*(half-.125),y,front+.12,.081,.166,.043);
+        box(dark,s*(half-.16),1.06,x0-.08,.22,.76,.075);
+        box(0xffa124,s*(half-.16),1.29,x0-.125,.16,.13,.04);
+        box(0xe7ede8,s*(half-.16),.84,x0-.125,.16,.12,.04);
+        box(dark,s*(half+.06),y1+.07,z1-.25,.25,.045,.05);
+        box(dark,s*(half+.17),y1+.17,z1-.25,.13,truck?.33:.24,.145);
+        box(silver,s*(half+.17),y1+.17,z1-.328,.11,truck?.29:.20,.015);
+        if(van){
+            box(dark,s*.36,1.88,x0-.073,.66,.62,.04);
+            box(0x385361,s*.36,1.88,x0-.099,.59,.54,.02);
+            box(0xcf3125,s*.38,1.32,x0-.09,.74,.18,.04);
+            for(const yy of [.92,2.15])box(silver,s*.73,yy,x0-.082,.13,.07,.07);
+        }
     }
-    add(new THREE.BoxGeometry(width+.04,.22,.18),dark,0,.46,front+.02);add(new THREE.BoxGeometry(width+.04,.22,.18),dark,0,.46,x0-.02);
-    const wheelGeo=new THREE.CylinderGeometry(K.cab==='truck'?.5:.38,K.cab==='truck'?.5:.38,.3,18);wheelGeo.rotateZ(Math.PI/2);
-    const hubGeo=new THREE.CylinderGeometry(.2,.2,.32,12);hubGeo.rotateZ(Math.PI/2);
-    const wheels=[];
-    const axles=K.cab==='truck'?[2.1,-1.6,-2.6]:K.cab==='van'?[1.6,-1.7]:[1.4,-1.45];
+    if(van){
+        box(dark,0,1.53,x0-.079,.018,1.82,.035);
+        box(dark,.11,1.1,x0-.09,.18,.05,.07);
+    }
+    if(truck){
+        box(dark,0,1.57,x0-.077,1.83,1.45,.045);
+        for(let i=0;i<16;i++)box(silver,0,.94+i*.085,x0-.108,1.72,.078,.029);
+        for(const s of [-1,1])box(silver,s*.45,2.6,-.9,.06,.08,5.2);
+        for(let i=0;i<12;i++)box(silver,0,2.6,-3.3+i*.43,.9,.04,.04);
+    }
+    const fittings=new THREE.InstancedMesh(new THREE.BoxGeometry(),solid(0xffffff),parts.length);
+    const pose=new THREE.Object3D();
+    parts.forEach(({color,x,y,z,w,h,d,tilt},i)=>{
+        pose.position.set(x,y,z);pose.scale.set(w,h,d);pose.rotation.x=tilt;pose.updateMatrix();
+        fittings.setMatrixAt(i,pose.matrix);fittings.setColorAt(i,new THREE.Color(color));
+    });
+    g.add(fittings);
+    const head=solid(0xd4dedc,.19),tail=solid(0x901311,.23);
+    head.emissive.setHex(0xfff6dc);tail.emissive.setHex(0xff1408);
+    head.emissiveIntensity=tail.emissiveIntensity=0;
+    for(const s of [-1,1]){
+        add(new THREE.BoxGeometry(.32,.163,.046),head,s*(lampX-.035),y,front+.122);
+        add(new THREE.BoxGeometry(.16,.22,.04),tail,s*(half-.16),1.06,x0-.13);
+    }
+    const wheels=[],r=truck?.5:.38;
+    const tyre=new THREE.LatheGeometry([[.55,-.13],[.89,-.15],[1,-.1],[1,.1],[.89,.15],[.55,.13]].map(([k,x])=>new THREE.Vector2(k*r,x)),24);
+    tyre.rotateZ(Math.PI/2);
+    const rubber=solid(0x202125,.86,0),rim=solid(silver,.32,.4);
+    const hub=new THREE.CylinderGeometry(.56*r,.56*r,.283,24);hub.rotateZ(Math.PI/2);
+    const holes=new THREE.InstancedMesh(new THREE.CylinderGeometry(.083*r,.083*r,.287,8).rotateZ(Math.PI/2),rubber,8);
+    for(let i=0;i<8;i++)holes.setMatrixAt(i,new THREE.Matrix4().makeTranslation(0,.38*r*Math.cos(i*Math.PI/4),.38*r*Math.sin(i*Math.PI/4)));
     for(const z of axles)for(const s of [-1,1]){
-        const w=add(wheelGeo,dark,s*(width/2-.12),K.cab==='truck'?.5:.38,z);w.add(new THREE.Mesh(hubGeo,chrome));wheels.push(w);
+        const w=add(tyre,rubber,s*(half-.078),r,z);
+        w.rotation.order='YXZ';w.add(new THREE.Mesh(hub,rim),holes.clone());
+        wheels.push({pivot:w,front:z>0,radius:r,vents:w.children[1]});
     }
-    // The light bar on the roof: two lamps that blink in turn.
-    const roof=pts.reduce((m,p)=>Math.max(m,p[1]),0);
-    const barZ=K.cab==='truck'?2.2:K.cab==='van'?1.0:-.3;
-    add(new THREE.BoxGeometry(1.1,.1,.32),dark,0,roof+.05,barZ);
-    const lamps=K.light.map((col,i)=>add(new THREE.BoxGeometry(.48,.16,.28),new THREE.MeshBasicMaterial({color:col}),(i?.27:-.27),roof+.16,barZ));
-    if(K.cab==='truck'){
-        // A folded ladder on the roof.
-        const rail=new THREE.MeshLambertMaterial({color:0xc8ccd0});
-        for(const s of [-1,1])add(new THREE.BoxGeometry(.06,.08,5.2),rail,s*.45,2.6,-.9);
-        for(let k=0;k<12;k++)add(new THREE.BoxGeometry(.9,.04,.04),rail,0,2.6,-3.3+k*.43);
-    }
+    const fallback=g.children.slice();
+    const roof=pts.reduce((m,p)=>Math.max(m,p[1]),0),barZ=truck?2.2:van?1:-.3;
+    add(new THREE.BoxGeometry(1.1,.065,.27),solid(dark),0,roof+.041,barZ);
+    const lamps=K.light.map((col,i)=>{
+        const mat=solid(col,.18);mat.emissive.setHex(col);mat.emissiveIntensity=.25;
+        return add(new THREE.BoxGeometry(.5,.105,.25),mat,(i?.258:-.258),roof+.118,barZ);
+    });
     g.userData.size={len,width};
-    return {group:g,wheels,lamps,colors:K.light};
+    const vehicle={group:g,wheels,lamps,colors:K.light,
+        detail(d2){
+            if(this.file)return globalThis.VehicleFinish?.detail(g,d2);
+            const far=d2>(this.far?26*26:32*32);
+            if(this.far===far)return;
+            this.far=far;
+            for(const w of wheels)w.vents.visible=!far;
+        },
+        light(night,brake){
+            head.emissiveIntensity=night?1.15:0;tail.emissiveIntensity=brake?1.7:night?.38:0;
+        }
+    };
+    if(kind==='police'&&THREE.GLTFLoader?.shared&&typeof carRig==='function'){
+        const url='city/cars/Hybrid.glb';
+        vehicle.ready=THREE.GLTFLoader.shared(url).then(({scene})=>{
+            if(vehicle.retired)return;
+            const mesh=scene.clone(),c={mesh,model:'Hybrid',hd:2.23,hw:.972};
+            const rig=carRig(THREE,c);
+            const stripe=document.createElement('canvas');stripe.width=512;stripe.height=64;
+            const ctx=stripe.getContext('2d');
+            ctx.fillStyle=K.stripe;ctx.fillRect(0,0,512,64);
+            ctx.fillStyle='#ffd650';ctx.fillRect(0,53,512,9);
+            ctx.fillStyle='white';ctx.font='bold 42px sans-serif';ctx.textAlign='center';ctx.fillText(K.text,256,44);
+            const decal=new THREE.CanvasTexture(stripe);decal.colorSpace=THREE.SRGBColorSpace;
+            const paint=solid(0xffffff);
+            mesh.traverse(o=>{
+                if(o.material?.name!=='Hybrid')return;
+                paint.copy(o.material);o.material=paint;
+            });
+            // The closed door was reparented by carRig. Its vertices are still
+            // in the same coordinates as the body, across the door seam.
+            paint.onBeforeCompile=sh=>{
+                sh.uniforms.patrol={value:decal};
+                sh.vertexShader='varying vec3 panel;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\npanel=position;');
+                sh.fragmentShader='uniform sampler2D patrol;varying vec3 panel;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
+                    #include <map_fragment>
+                    if(abs(panel.x)>.72 && panel.y>.65 && panel.y<.94 && abs(panel.z)<1.35)
+                        diffuseColor.rgb=texture2D(patrol,vec2(.5-sign(panel.x)*panel.z/2.7,(panel.y-.65)/.29)).rgb;`);
+            };
+            paint.customProgramCacheKey=()=>'patrol-stripe';
+            g.remove(...fallback);releaseServiceParts(fallback);g.add(mesh);
+            vehicle.file=url;vehicle.wheels=rig.wheels;
+            vehicle.light=(night,brake)=>{
+                for(const {bulb,end} of rig.lamps){
+                    bulb.visible=night||end<0&&brake;
+                    bulb.material.emissive.setHex(end>0?0xfff6d8:brake?0xff170a:0x8f1010);
+                }
+            };
+            vehicle.detach=()=>{
+                g.remove(mesh);paint.dispose();decal.dispose();
+                releaseServiceParts(rig.lamps.map(l=>l.bulb));
+            };
+        }).catch(e=>console.warn('patrol',e));
+    }
+    return vehicle;
+}
+
+function releaseServiceParts(roots){
+    const resources=new Set();
+    for(const root of roots)root.traverse(o=>{
+        if(o.isInstancedMesh)resources.add(o);
+        if(o.geometry)resources.add(o.geometry);
+        if(o.material)resources.add(o.material);
+        if(o.material?.map)resources.add(o.material.map);
+    });
+    resources.forEach(resource=>resource.dispose());
 }
 
 // ---------- the road network: every road sample is a node ----------
@@ -192,7 +315,7 @@ function serviceRoadGraph(){
     return {nodes,nearest,route};
 }
 
-function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,message,react}){
+function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,message,react,night=()=>false}){
     const listeners={arrive:{},call:{}};
     let graph=null,graphRev=-1;
     const roadGraph=()=>{const rev=cityPlan?.revision??0;if(!graph||graphRev!==rev){graph=serviceRoadGraph();graphRev=rev;}return graph;};
@@ -245,14 +368,9 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
     }
     function retire(T){
         scene.remove(T.v.group);
-        // Колеса ділять матеріали, боковини — геометрію. Вони належать тільки цій машині.
-        const resources=new Set();
-        T.v.group.traverse(o=>{
-            if(o.geometry)resources.add(o.geometry);
-            if(o.material)resources.add(o.material);
-            if(o.material?.map)resources.add(o.material.map);
-        });
-        resources.forEach(resource=>resource.dispose());
+        T.v.retired=true;
+        T.v.detach?.();
+        releaseServiceParts([T.v.group]);
         trip=null;
     }
     function call(kind,p,onArrive,target){
@@ -278,21 +396,33 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
         const dir=T.phase==='back'?-1:1;
         const ahead=dir>0?b:c,behind=dir>0?c:b;
         const yaw=Math.atan2(ahead.x-behind.x,ahead.z-behind.z);
-        const g=T.v.group;
+        const g=T.v.group,travel=Math.abs(s-(T.lastS??s));
+        T.lastS=s;
+        const prev=g.rotation.y;
+        g.rotation.order='YXZ';
         if(Math.hypot(ahead.x-behind.x,ahead.z-behind.z)>.05){
             let dy=yaw-g.rotation.y;dy=Math.atan2(Math.sin(dy),Math.cos(dy));
             if(T.phase!=='stay')g.rotation.y+=dt?dy*Math.min(1,dt*6):dy;
         }
         g.position.set(a.x,a.y+.02,a.z);
         g.rotation.x=-Math.atan2(ahead.y-behind.y,Math.hypot(ahead.x-behind.x,ahead.z-behind.z))*.8;
-        for(const w of T.v.wheels)w.rotation.x+=(T.phase==='stay'?0:T.speed*dt/.45)*dir;
+        const steer=travel>.001?Math.atan((g.rotation.y-prev)*2.6/travel):0;
+        for(const w of T.v.wheels){
+            w.pivot.rotation.order='YXZ';
+            w.pivot.rotation.y=w.front?THREE.MathUtils.clamp(steer,-.5,.5):0;
+            w.pivot.rotation.x+=travel/w.radius;
+        }
+        T.v.light(night(),T.phase==='stay'||dir>0&&total-s<T.speed/1.4);
     }
     function update(dt){
         crew?.update(dt,trip?.hero);
         if(!trip)return;
         const T=trip;T.t+=dt;
+        const pos=T.v.group.position;
+        T.v.detail((pos.x-T.hero.x)**2+(pos.z-T.hero.z)**2);
         const blink=Math.floor(T.t*2)%2;
-        T.v.lamps.forEach((l,i)=>{l.visible=T.phase==='stay'||i===blink;});
+        if(T.phase==='stay')T.v.light(night(),true);
+        T.v.lamps.forEach((l,i)=>{l.material.emissiveIntensity=T.phase==='stay'||i===blink?1.7:.05;});
         const total=T.path[T.path.length-1].s;
         if(T.phase==='go'){
             // Slow down for the last metres.
