@@ -925,7 +925,11 @@ async function play() {
     }
     const graphics=attachRenderQuality(renderer,host,mobile);
     // Real sun shadows: a soft shadow map that travels with the resident.
-    renderer.shadowMap.enabled=!mobile;
+    // Phones and tablets: a map drawn once and reused until the hero walks on
+    // (phone-shadows.js). Decided here, before any program is built; never changed later.
+    const phonePlan=mobile&&typeof phoneShadowPlan==='function'?phoneShadowPlan({mobile,mode:graphics.mode,
+        webgl2:renderer.capabilities.isWebGL2,...graphicsLimits(renderer)}):{enabled:false};
+    renderer.shadowMap.enabled=!mobile||phonePlan.enabled;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     host.append(renderer.domElement);
     // Final grade for the whole picture: a touch more colour and depth, plus a soft vignette.
@@ -974,7 +978,10 @@ async function play() {
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias=-.0006; sun.shadow.normalBias=.04; sun.shadow.radius=5;sun.shadow.blurSamples=12;
-    let shadowsReady=false;const sunDir=new THREE.Vector3();
+    const phoneShadow=phonePlan.enabled?createPhoneSunShadow(THREE,{renderer,scene,sun,plan:phonePlan,
+        revision:()=>earth.revision+(earth.felled?.size||0)*1e6}):null;
+    globalThis.phoneSunShadow=phoneShadow;   // для проверки: phoneSunShadow.stats
+    let shadowsReady=false;const sunDir=new THREE.Vector3(),sunAhead=new THREE.Vector3();
     function castShadows(){
         scene.traverse(o=>{
             if(!o.isMesh||o===land||o.userData.skipSunCast)return;
@@ -987,6 +994,7 @@ async function play() {
     function followSun(p){
         if(!sun.castShadow)return;
         if(!shadowsReady)castShadows();
+        if(phoneShadow){phoneShadow.setMode(graphics.mode);phoneShadow.update(p,camera.getWorldDirection(sunAhead));return;}
         const step=2*shadowReach/sun.shadow.mapSize.x*4;
         const x=Math.round(p.x/step)*step,z=Math.round(p.z/step)*step,y=p.y;
         sunDir.copy(sun.userData.dir||(sun.userData.dir=sun.position.clone().normalize()));
@@ -3833,6 +3841,9 @@ ${bedLight('terrainPoint.y')}
         soilVisual.update(garden,spade,joints);cottage.update(p.x,p.z);litter.update(p,0,true);
     }catch(e){console.warn('prime',e);}
     loadingStep(52,'Готовим картинку…');window.walkDiagnostics?.mark?.(2);
+    // Phone shadows: casters marked and the first map drawn behind the loading screen
+    // (gpuWarm.draw below), so their depth programs are built here, not in play.
+    if(phoneShadow){castShadows();phoneShadow.bake(resident.position);}
     camera.updateMatrixWorld();await hd.warm(graphics.mode);window.walkDiagnostics?.mark?.(3);await gpuWarm.now();window.walkDiagnostics?.mark?.(4);
     // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
     // картинки здесь, а не в первом кадре игры (было замирание 6–9 с).

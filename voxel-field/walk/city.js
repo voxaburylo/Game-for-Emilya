@@ -2549,7 +2549,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Three uses mesh.visible in both passes. Keep casters inside the
         // *current* sun volume, even behind the wall or outside the camera.
         let shadow=null;
-        if(!showAll&&sun?.castShadow){
+        // Phones draw the sun's map only now and then (phone-shadows.js): between
+        // those frames nothing behind the camera has to stay shown for it.
+        if(!showAll&&sun?.castShadow&&!sun.userData.shadowIdle){
             sun.updateMatrixWorld();sun.target.updateMatrixWorld();
             sun.shadow.updateMatrices(sun);
             shadow=sun.shadow.getFrustum();
