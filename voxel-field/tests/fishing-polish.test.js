@@ -12,8 +12,8 @@ const section=(from,to)=>{
 const noop=()=>{};
 const fightCode=section('function hooked(f)','function reelIn')+section('function fight(dt)','function lost(why)');
 // Фіксовані берег, глибина та кінчик вудки. Ривки й натяг обчислює сама мінігра.
-function run(id,kg,rod,seed,hz){
-    const gear={rod:ctx.gear.rods[rod],reel:ctx.gear.reels.r4000};
+function run(id,kg,rod,seed,hz,baitId){
+    const gear={baitId,rod:ctx.gear.rods[rod],reel:ctx.gear.reels.r4000};
     const v=()=>new T.Vector3(),tipW=v().set(0,2.8,-1.5);
     const fish={id,kg,len:ctx.species.length(id,kg),pos:v().set(0,-.8,-16),vel:v()};
     const G={cast:{lure:false},hook:v(),floatPos:v(),lineOut:0,slack:0,reelTurns:0,lastClick:0};
@@ -27,7 +27,15 @@ function run(id,kg,rod,seed,hz){
         RING:280,S:{drag:noop,splash:noop,click:noop},Math:math,setAction:noop,showBoss:noop,
         bossBar:noop,lost:why=>state=why,landed:()=>state='ok'};
     vm.runInNewContext(fightCode,env);
-    env.hooked(fish);
+    if(baitId){
+        Object.assign(env,{fishes:[fish],weatherId:'sunny',time:16});
+        fish.interest=0;G.hook.copy(fish.pos);G.waitStart=0;
+        vm.runInNewContext(section('const biteScripts=', 'function hooked(f)')+section('function maybeBite','function hookedLure'),env);
+        env.maybeBite(1/hz,false);
+        assert.equal(G.state,'bite',id);
+        assert.ok(G.bite.script.some(step=>step.ready));
+        G.bite.ready=true;env.strike();assert.equal(G.state,'fight');
+    }else env.hooked(fish);
     for(let i=0;i<120*hz&&state==='pending';i++){
         env.time=i/hz;env.pressing=action.dataset.level!=='red';
         env.fight(1/hz);
@@ -45,7 +53,7 @@ function inputs(){
     const action={dataset:{kind:'reel'},addEventListener:on};
     const panel=()=>({hidden:true});
     const ui={action,shop:panel(),goals:panel(),bucketPanel:panel()},G={state:'fight'};
-    const env={ui,G,document:{addEventListener:on},addEventListener:on,S:{wake:noop},canvas:{addEventListener:noop},close:noop,strike(){G.state='fight';}};
+    const env={onResize:noop,resolution:{reset:noop},ui,G,document:{addEventListener:on},addEventListener:on,S:{wake:noop},canvas:{addEventListener:noop},close:noop,strike(){G.state='fight';}};
     vm.runInNewContext(section('let pressing=',"$('.fg-close').onclick")+';this.held=()=>pressing;',env);
     return {G,ui,held:env.held,send(type,pointerId,code){listeners[type]({type,pointerId,code,stopPropagation:noop,stopImmediatePropagation:noop,preventDefault:noop});}};
 }
@@ -134,4 +142,64 @@ test('Після промаху повернення гачка чекає на 
     c.stepGame(.01);assert.equal(returned,0);
     c.time=11.41;c.stepGame(.01);assert.equal(returned,1);
     assert.doesNotMatch(source,/G.pullOut=setTimeout/);
+});
+
+test('Кожен вид від наживки до продажу або нагороди за трофей',()=>{
+    const values=new Map();
+    const env=vm.createContext({console,CustomEvent:class{},addEventListener:noop,dispatchEvent:noop,
+        setInterval:noop,setTimeout:noop,ResidentChoice:{selected:'resident'},
+        localStorage:{getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,v)}});
+    for(const file of ['prices','river','turned-soil','earth','economy','fishing-tackle','fishing-fish'])
+        vm.runInContext(read(file),env,{filename:file});
+    const earth=env.earth=env.forestEarth({x:-24,z:-24,width:50,depth:50,plants:[],heights:Array(2500).fill(29)});
+    earth.family.tools.rod=true;
+    const tackle=vm.runInContext('FishingTackle',env),bag=tackle.state;
+    bag.rods.push('carp','monster');
+    Object.assign(env,{flights:[],ui:{card:{}},world:{ring:noop},checkGoals:noop,coinPop:noop,scene:{remove:noop}});
+    vm.runInContext(section('function settleCatch','function finishCatch'),env);
+    for(const [id,s] of Object.entries(ctx.species)){
+        if(!s.baits)continue;
+        const baitId=s.monster?'livebait':Object.keys(s.baits).find(b=>b!=='lure'&&b!=='livebait');
+        const rod=s.monster?'monster':'carp',kg=(s.kg[0]+s.kg[1])/2;
+        bag.baits[baitId]=2;
+        assert.ok(tackle.choose('rod',rod));assert.ok(tackle.choose('bait',baitId));
+        assert.ok(tackle.useBait());assert.equal(bag.baits[baitId],1);
+        assert.equal(run(id,kg,rod,4,30,baitId),'ok',id);
+        const fish={id,kg,pos:new T.Vector3(),model:{position:new T.Vector3(),scale:{x:1}}};
+        env.fishes=[fish];env.showcase={fish};tackle.record(id,kg);
+        const payout=s.monster?earth.dailyPay('monster',s.reward):0;
+        const coins=earth.family.coins,items=bag.today.list.length;
+        assert.notEqual(env.settleCatch(true),false,id);
+        assert.equal(bag.caught[id],1);
+        if(s.monster){
+            assert.equal(bag.today.list.length,items);
+            assert.equal(earth.family.coins-coins,payout);
+        }else{
+            assert.equal(bag.today.list.at(-1),id);
+            assert.equal(earth.quantity(id),1);
+            const price=earth.sellPrice(id);
+            assert.ok(earth.useFood(id,'sell','resident'),id);
+            assert.equal(earth.quantity(id),0);
+            assert.equal(earth.family.coins-coins,price);
+        }
+    }
+});
+
+test('Завчасний дотик на легкому тремтінні не лякає рибу',()=>{
+    const {send,G,held}=inputs();
+    G.state='bite';G.bite={ready:false};
+    send('pointerdown',1);assert.equal(G.state,'bite');assert.equal(held(),false);
+    G.bite.ready=true;send('pointerdown',2);assert.equal(G.state,'fight');assert.equal(held(),true);
+});
+test('Сумісність сцени враховує берег, погоду, вбрання, режим екрана',()=>{
+    let mode='high';
+    const c={savedGraphicsMode:()=>mode,mobileGraphics:()=>true};
+    vm.runInNewContext(section('function sceneKey','function prepare('),c);
+    const input={place:'bank',bank:[10,-2],hero:'resident',look:{hat:3}};
+    const key=c.sceneKey(input,'sunny');
+    assert.equal(c.sceneKey(JSON.parse(JSON.stringify(input)),'sunny'),key);
+    for(const difference of [{place:'pier'},{look:{hat:4}},{bank:[11,-2]},{hero:'mark'}])
+        assert.notEqual(c.sceneKey({...input,...difference},'sunny'),key);
+    assert.notEqual(c.sceneKey(input,'night'),key);
+    mode='auto';assert.notEqual(c.sceneKey(input,'sunny'),key);
 });
