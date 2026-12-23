@@ -16,8 +16,8 @@ test('Дорожки города ведут от места к месту: ни
     for(const r of paths)for(const q of paths)if(q!==r)
         assert.ok(r.samples.filter(p=>P.lineGap(q.samples,p.x,p.z)<1).length<=4,r.item.id+' / '+q.item.id);
 });
-// Вход в парк по сезонам: дальше плитку кладёт сам парк.
-const cityLot=(P,e)=>Math.abs(e.x-182)<.3&&Math.abs(e.z-70)<.3;
+// Вход в парк по сезонам и станция канатной дороги: дальше пол кладут они сами.
+const cityLot=(P,e)=>[[182,70],[159.2,.2]].some(([x,z])=>Math.abs(e.x-x)<.3&&Math.abs(e.z-z)<.3);
 
 test('Щитки стоят у стены дома, вазоны и лавочки не перегораживают тротуар',()=>{
     const {plan:P}=load(),size={planter:[.75,.32],bench:[.88,.32],bin:[.3,.3],utilitybox:[.28,.24],utilitybox2:[.48,.24]};

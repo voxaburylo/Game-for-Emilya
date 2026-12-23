@@ -17,6 +17,12 @@ const cityLots=Object.freeze({
     spare1:{x:142,z:-4.5,w:14,d:9,r:0,bare:true},
     spare2:{x:171,z:90,w:12,d:14,r:-Math.PI/2,bare:true},
     spare3:{x:246,z:60,w:12,d:9,r:0,bare:true},
+    // Канатная дорога (town-rope.js): нижняя станция, верхняя на вершине и всё вместе для загрузки.
+    ropeLow:{x:161.5,z:-2,w:9,d:8,r:0,bare:true},
+    ropeTop:{x:191,z:-35.5,w:12,d:12,r:0,bare:true,hill:true},
+    rope:{x:176,z:-19,w:42,d:46,r:0,open:true},
+    // Каменный замок в долине у дороги на Ольховую слободу (town-castle.js). y — своя высота площадки.
+    castle:{x:116,z:173,w:28,d:28,r:Math.PI,bare:true,y:11.9},
     // Указатели и гирлянды (city-ways.js) стоят по всему городу; площадка — во дворе квартала apt.
     ways:{x:165,z:50,w:210,d:110,r:0,open:true},
     yard:{x:187,z:29,w:14,d:10,r:-Math.PI/2,open:true},
@@ -28,20 +34,20 @@ const cityLots=Object.freeze({
 // Ровные площадки: x0, x1, z0, z1 и за сколько метров они переходят в обычный склон.
 const cityEastPads=Object.freeze([
     [115,134,-18,3,8],[168,210,7.5,48,12],[180,208.5,50,86,12],[207,237,56,83,11],[236,262,66,73,8],[235,285,72,112,5],[79,105,75,93,8],
-    [135,151,-12,0,8],[165,177,83,97,8],[240,252,55.5,66,8],
-].map(([x0,x1,z0,z1,blend])=>Object.freeze({x0,x1,z0,z1,blend})));
+    [135,151,-12,0,8],[165,177,83,97,8],[240,252,55.5,66,8],[156.5,166.5,-6.5,2,6],[101.5,130.5,157,187.5,7,11.9],
+].map(([x0,x1,z0,z1,blend,y])=>Object.freeze({x0,x1,z0,z1,blend,y})));
 const cityEastGap=(p,x,z)=>Math.hypot(Math.max(p.x0-x,0,x-p.x1),Math.max(p.z0-z,0,z-p.z1));
 // Расстояние до ближайшей площадки новых кварталов.
 function cityEastNear(x,z){
     let best=Infinity;
-    if(x>60&&x<310&&z>-45&&z<140)for(const p of cityEastPads)best=Math.min(best,cityEastGap(p,x,z));
+    if(x>60&&x<310&&z>-60&&z<200)for(const p of cityEastPads)best=Math.min(best,cityEastGap(p,x,z));
     return best;
 }
 function cityEastGround(x,z,h,level){
-    if(x<60||x>310||z<-45||z>140)return h;
+    if(x<60||x>310||z<-60||z>200)return h;
     for(const p of cityEastPads){
         const gap=cityEastGap(p,x,z);if(gap>=p.blend)continue;
-        const t=gap/p.blend;h+=(level-h)*(1-t*t*(3-2*t));
+        const t=gap/p.blend;h+=((p.y??level)-h)*(1-t*t*(3-2*t));
     }
     return h;
 }
@@ -53,16 +59,23 @@ function cityHallGround(x,z,h,level){
 }
 // Внутри участка (парк, рынок, дом): там ничего не растёт само. busy — без запасных мест.
 const cityLotList=Object.entries(cityLots).filter(([,l])=>!l.reserved&&!l.open);
+// Под канатной дорогой деревья не растут: расстояние до её оси.
+const cityRope=Object.freeze({x0:161.5,z0:-2,x1:191,z1:-35.5,clear:2.6});
+function cityRopeGap(x,z){
+    const r=cityRope,dx=r.x1-r.x0,dz=r.z1-r.z0,t=Math.max(0,Math.min(1,((x-r.x0)*dx+(z-r.z0)*dz)/(dx*dx+dz*dz)));
+    return Math.hypot(x-r.x0-dx*t,z-r.z0-dz*t);
+}
 function cityLotAt(x,z,m=0,busy=false){
-    if(x<60||x>310||z<-45||z>140)return null;
+    if(x<60||x>310||z<-60||z>200)return null;
     for(const [id,l] of cityLotList)if(!(busy&&l.bare)&&Math.abs(x-l.x)<l.w/2+m&&Math.abs(z-l.z)<l.d/2+m)return id;
+    if(!busy&&cityRopeGap(x,z)<cityRope.clear+m)return 'rope';
     return null;
 }
 // Кварталы выходят по очереди. l.east — сумма уже добавленных: 1 — двор, аллея и парк аттракционов,
-// 2 — дорожки к рынку, 4 — Дом культуры. Рынок и Дом культуры появляются вместе со своим кодом.
+// 2 — дорожки к рынку, 4 — Дом культуры, 8 — дорожки к замку и к канатной дороге. Рынок и Дом культуры появляются вместе со своим кодом.
 function extendCityEast(l,{dims,smoothLine,styles,has=()=>true}){
     if(!l.park||!l.streets)return l;
-    const want=1|(has('market')?2:0)|(styles.culture?4:0),todo=want&~(l.east|0);
+    const want=1|(has('market')?2:0)|(styles.culture?4:0)|(has('castle')?8:0),todo=want&~(l.east|0);
     // Пока парка по сезонам нет, через его лужайку к аллее ведёт простая дорожка.
     const through=l.items.some(o=>o.id==='east-through');
     if(!todo&&!(through&&has('season')))return l;
@@ -139,6 +152,15 @@ function extendCityEast(l,{dims,smoothLine,styles,has=()=>true}){
             add('bench',124.5+s*5.6,1.2,Math.PI);add('planter',124.5+s*7.4,-1.8);
         }
         add('bin',124.5-4,1.2);
+    }
+    if(todo&8){
+        group='t';n=0;
+        // От дороги по лугу к воротам замка и от двора к нижней станции канатной дороги.
+        road('castle','path',[[93.4,150],[99,151.4],[107,152],[113,154.2],[116,157.6]]);
+        area(116,158.8,5.4,3,'cobble');
+        road('rope','path',[[165.2,6.4],[163,4],[160,1.2],[159.2,.2]]);
+        for(const [x,z] of [[97,153.6],[105,149.8],[111.6,157.2],[120.4,156.8]])add('lamp',x,z);
+        add('bench',101.6,153.9,Math.PI);add('bin',103.2,154);
     }
     return {...l,items,plants,east:(l.east|0)|want};
 }

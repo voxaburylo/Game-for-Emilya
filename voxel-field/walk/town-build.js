@@ -9,7 +9,8 @@
 const TOWN_STAGES=[
     {id:'park',goal:1500,name:'Парк',picture:'city/town-park.webp',spot:{x:148.6,z:54.6},gift:'painted_wooden_bench'},
     {id:'ship',goal:2500,name:'Корабль',picture:'city/town-ship.webp',spot:{x:165.2,z:92.4},gift:'dutch_ship_medium'},   // town-ship.js
-    {goal:4000},{goal:6000},{goal:8000},{goal:10000}
+    {goal:4000},{goal:6000},{goal:8000},
+    {id:'castle',goal:10000,name:'Замок',picture:'city/town-castle.webp',spot:{x:112.4,z:157.4},gift:'treasure_chest'}      // town-castle.js
 ];
 const TOWN_COIN=50;                     // один шаг стройки
 const townSteps=(paid,goal)=>paid>=goal?Math.round(goal/TOWN_COIN):Math.floor(Math.max(0,paid)/TOWN_COIN);
@@ -196,7 +197,7 @@ const TOWN_PARK={
 };
 // Трава не растёт в пруду, под перголой и вокруг коня.
 function townBuildClear(x,z){
-    if(typeof townShipClear==='function'&&townShipClear(x,z))return true;
+    if(typeof townShipClear==='function'&&townShipClear(x,z)||typeof townCastleClear==='function'&&townCastleClear(x,z))return true;
     if(x<138||x>172||z<54||z>70)return false;
     const {pond:p,pergola:g,horse:h}=TOWN_PARK;
     return ((x-p.x)/(p.rx+.75))**2+((z-p.z)/(p.rz+.75))**2<1||
