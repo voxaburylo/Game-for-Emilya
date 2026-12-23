@@ -503,6 +503,7 @@ function forestEarth(world,{district=false,job=null}={}){
     const rutBorn=new Map(),pitRest=new Map(),pitBorn=new Map();
     const wild=world.frontier?.ruts;
     const pit=district&&typeof quarryDevelopment==='function'?world.frontier?.openPit?.():null;
+    pit?.onChange(()=>revision++);  // wake parked suspension after the support changes
     const permits=new Set(),permitPrice=50;
     let plots=null,ownPlots=null,namespace='';
     function bindPlots(h){

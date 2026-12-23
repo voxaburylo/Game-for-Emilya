@@ -29,6 +29,7 @@ const quarryPlan=Object.freeze({
     bucket:Object.freeze({x:405.47,z:82.08,yaw:0}),      // самосвал под его задним ковшом
     excavator:Object.freeze({x:404,z:57.6,yaw:1.9}),               // Hitachi роет стену и сыплет в ту же кучу
     loader:Object.freeze({x:419,z:66,pile:Object.freeze([412.5,59])}),
+    bay:Object.freeze({x:402,z:64.7}),
     load:Object.freeze({x:425.4,z:65}),                  // тут самосвал встаёт под погрузку
     blast:Object.freeze({box:Object.freeze([400,101]),r:36,from:.42*Math.PI,to:.60*Math.PI,holes:4})
 });

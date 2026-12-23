@@ -3129,7 +3129,11 @@ ${bedLight('terrainPoint.y')}
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     // Парки, рынок и новые улицы (city-parts.js) строятся, когда житель подходит: им нужны люди, часы и погода.
-    city.parts?.provide({scene,camera,sight:{target:sightTarget,room:sightRoom},guide:guideNow,tractor,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
+    let pitMoving=false;
+    city.parts?.provide({pitIntent:()=>pitMoving,pitReturn:q=>{
+        stopInput();reset();body.reset();motionState.stop();
+        resident.position.set(q.x,ground(q.x,q.z),q.z);wilderness.update(q.x,q.z);
+    },scene,camera,sight:{target:sightTarget,room:sightRoom},guide:guideNow,tractor,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
         time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
@@ -3336,6 +3340,9 @@ ${bedLight('terrainPoint.y')}
         armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
         if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI*(tractor.machine==='jcb'?1-armView:1);}
         perf?.part(1);
+        pitMoving=!!earth.pit&&quarryNear(p.x,p.z)&&!editing&&!ride.riding&&!autos.active&&!acts.acting&&
+            !garden.action&&!walkPanelOpen()&&(driving?!tractor.rear.active&&!tractor.haul?.busy&&
+                (!!f||!!document.querySelector('#tractor-drive .on:is([data-k=gas],[data-k=reverse])')):!!(f||h));
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p,!!guided||wayGuide.active);

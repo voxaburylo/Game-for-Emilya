@@ -58,21 +58,39 @@ test('The ramp gets longer and both wheel paths stay dry and continuous',()=>{
     let previous=0;
     for(const stage of [0,7,14,43,75,84,116,139,159,pit.limit]){
         pit.restore({stage});
+        // Length of the built descent, excluding the flat continuation
+        // across the working floor (which can itself be under grading).
         let slope=0;
-        for(const leg of ctx.pitRoute())for(const side of [-1.5,0,1.5]){
+        for(let i=0;i<=100;i++){
+            const ramp=ctx.quarryRampAt(i/100);
+            const x=vm.runInContext('quarryPoint',ctx)(ramp.a,ramp.r).x;
+            if(ramp.y>pit.grade(x))slope++;
+        }
+        for(const leg of [...ctx.pitRoute(),...ctx.pitRoute(true)])for(const side of [-1.5,0,1.5]){
             let last;
             for(let s=0;s<=leg.line.length;s+=.5){
                 const p=ctx.pitLineAt(leg.line,s),y=height(p.x+Math.cos(p.yaw)*side,p.z-Math.sin(p.yaw)*side);
                 assert.ok(y>riverLevel+.3);
                 if(last!==undefined){
                     assert.ok(Math.abs(y-last)<.24,[stage,leg.id,p.x,p.z,side,y-last].join());
-                    if(leg.id==='up'&&!side&&y-last>.01)slope++;
                 }
                 last=y;
             }
         }
-        assert.ok(slope>=previous-4,[stage,previous,slope].join());
+        assert.ok(slope>=previous,[stage,previous,slope].join());
         previous=slope;
     }
-    assert.ok(previous>170);
+    assert.ok(previous>95);
+});
+
+test('Rescue requires sustained input and a clear exit, works on foot and in a truck',()=>{
+    for(const vehicle of [false,true]){
+        const check=ctx.pitRescue(),p={...Q.dig};
+        for(let i=0;i<120;i++)assert.equal(check(.1,p,false,vehicle,()=>true),null);
+        for(let i=0;i<80;i++)assert.equal(check(.1,p,true,vehicle,()=>false),null);
+        let q;
+        for(let i=0;i<20&&!q;i++)q=check(.1,p,true,vehicle,()=>true);
+        assert.ok(q&&ctx.pitLineNear(ctx.pitRoute()[0].line,q.x,q.z).off<.01);
+        for(let i=0;i<80;i++)assert.equal(check(.1,{...p,x:p.x+.1*i},true,vehicle,()=>true),null);
+    }
 });
