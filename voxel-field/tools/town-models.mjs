@@ -32,6 +32,8 @@ for(const [name,m,ratio,size,only,origin,error=origin?.004:.03] of SETS[set]){
     await d.transform(flatten(),join(),weld(),simplify({simplifier:MeshoptSimplifier,ratio,error}),prune(),
         textureCompress({encoder:sharp,resize:[size,size],targetFormat:'png',slots:/baseColor/}),
         textureCompress({encoder:sharp,resize:[size/2,size/2],targetFormat:'png',slots:/normal/}));
+    // Красные потёки на щите похожи на кровь: меняем красный с синим, получается синяя краска.
+    if(name==='shield')for(const x of d.getRoot().listMaterials()){const t=x.getBaseColorTexture();t.setImage(await sharp(t.getImage()).removeAlpha().recomb([[0,0,1],[0,1,0],[1,0,0]]).png().toBuffer());}
     const map=mergeDocuments(doc,d),holder=doc.createNode(name);scene.addChild(holder);
     for(const s of d.getRoot().listScenes()){const t=map.get(s);for(const n of t.listChildren()){t.removeChild(n);holder.addChild(n);}t.dispose();}
 }

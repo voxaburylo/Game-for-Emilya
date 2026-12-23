@@ -69,10 +69,10 @@ function castleObstacles(step){
     if(done('cannons')){for(const s of [-1,1])out.push({x:C.x-s*3.4,z:C.z-12,r:.6,y0:0,y1:1});out.push({x:C.x+T,z:C.z-T-1.4,r:.4,y0:5.7,y1:7});}
     return out;
 }
-// Трава не растёт во дворе и под стенами, когда стройка началась.
-function townCastleClear(x,z){
-    const C=TOWN_CASTLE,b=globalThis.CityBuild?.builds?.[5];
-    return Math.abs(x-C.x)<11.4&&Math.abs(z-C.z)<11.4&&(!b||b.paid>0)||b?.paid>0&&Math.abs(x-C.x)<1.6&&z>C.z-16&&z<C.z;
+// Во дворе, под стенами и на дорожке к воротам трава и кусты не растут.
+function townCastleClear(x,z,m=0){
+    const C=TOWN_CASTLE,ax=Math.abs(x-C.x),dz=C.z-z;
+    return ax<11.2+m&&Math.abs(dz)<11.2+m||ax<1.5+m&&dz>0&&dz<16;
 }
 function createTownCastle(kit){
     const {THREE,shared,tex,mobile}=kit,C=TOWN_CASTLE,P=C.plan,k=C.scale,tools=townTools(kit,'city/town-castle.glb'),{at,anchor}=tools;
@@ -80,7 +80,7 @@ function createTownCastle(kit){
     const keep=t=>{shared.add(t);return t;},lambert=o=>new THREE.MeshLambertMaterial(o);
     const oak=keep(tex('furniture/tex/oak_veneer_01_Diffuse.jpg'));
     const mat={
-        wood:lambert({map:oak,color:0xa39782}),dark:lambert({map:oak,color:0x5f564b}),
+        wood:lambert({map:oak,color:0xc3c9dd}),dark:lambert({map:oak,color:0x7c8196}),
         court:lambert({map:keep(tex('models/ground-gravel.webp')),color:0xcfc6b6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
         roof:lambert({map:keep(tex('roof/clay_roof_tiles_02_diff.jpg')),color:0xd8c9c0}),
         red:lambert({color:0x9c2f28,side:THREE.DoubleSide}),gold:lambert({color:0xd9a93a,side:THREE.DoubleSide})
@@ -125,14 +125,14 @@ function createTownCastle(kit){
             const q=C.corner/2+.12;g.box(4.3,.16,.12,a*(q-6.5),H-.13,b*(q-6.5),ry);g.box(.18,H-.1,.18,a*(q-6.5),(H-.1)/2,b*(q-6.5),ry);
         });
     });
-    grow.make(mat.dark,O,{part:'rails',layer:'steps'},b=>{
+    for(const front of [false,true])grow.make(mat.dark,O,{part:'rails',layer:front?'south':'steps',from:front?.5:0,to:front?1:.5},b=>{
         const c=C.corner-I,rail=(xa,za,xb,zb)=>{
             const l=Math.hypot(xb-xa,zb-za),n=Math.max(1,Math.round(l/1.5));
             for(let i=0;i<=n;i++)b.box(.09,.95,.09,xa+(xb-xa)*i/n,H+.45,za+(zb-za)*i/n);
             for(const y of [.9,.5])grow.beam(b,[xa,H+y,za],[xb,H+y,zb],.07);
         };
-        for(const a of [-1,1])for(const q of [-1,1])rail(a*I,q*c,a*c,q*I);
-        rail(-C.corner+C.wood,C.wood+.06,C.corner-C.wood,C.wood+.06);
+        for(const a of [-1,1])rail(a*I,(front?c:-c),a*c,(front?I:-I));
+        if(front)return void rail(-C.corner+C.wood,C.wood+.06,C.corner-C.wood,C.wood+.06);
         rail(C.stairs.x1+.03,1.75,C.stairs.x1+.03,C.stairs.end);rail(C.stairs.x0,C.stairs.end,C.stairs.x1,C.stairs.end);
     });
     // Деревянная лесенка со стены на юго-западную башню.
@@ -159,15 +159,16 @@ function createTownCastle(kit){
     // ---------- украшения ----------
     grow.put('lantern',[W(-1.45,2.3,10.42,0,1),W(1.45,2.3,10.42,0,1),W(-1.9,2,C.throne.z+.7,0,1),W(1.9,2,C.throne.z+.7,0,1),W(-8.9,3.95,0,0,.9),W(8.9,3.95,0,0,.9)],{part:'lanterns',layer:'small',together:true,glass:lampGlass});
     grow.make(mat.dark,O,{part:'lanterns',layer:'small'},b=>{for(const s of [-1,1])b.box(.1,2,.1,s*1.9,1,C.throne.z+.7).box(.26,.05,.3,s*1.45,2.28,10.4);});
-    grow.put('shield',[W(-1.9,2.1,10.32,0,.9,0,0),W(1.9,2.1,10.32,0,.9,0,0),W(-1.05,3,Kz+2.5,-.38,1),W(1.05,3,Kz+2.5,.38,1)],{part:'banners',layer:'small',together:true});
-    {
+    // Украшения живут в слое своей стены: пропадает стена — пропадают и они.
+    grow.put('shield',[W(-1.9,2.1,10.32,0,.9,0,0),W(1.9,2.1,10.32,0,.9,0,0)],{part:'banners',layer:'south',together:true}).put('shield',[W(-1.05,3,Kz+2.5,-.38,1),W(1.05,3,Kz+2.5,.38,1)],{part:'banners',layer:'keep',together:true});
+    for(const [layer,places] of [['south',[[-4.2,3.2,11.2],[4.2,3.2,11.2]]],['keep',[[0,4.05,Kz+2.62,1.7,.9]]]]){
         const cloth=[],gold=[],flagShape=(x,y,z,h=2.1,s=1)=>{
             const a=new THREE.Shape();a.moveTo(-.45*s,0);a.lineTo(.45*s,0);a.lineTo(.45*s,-h);a.lineTo(0,-h+.4);a.lineTo(-.45*s,-h);cloth.push(new THREE.ShapeGeometry(a).translate(x,y,z));
             const c=new THREE.Shape();for(const [i,[u,v]] of [[-.26,-.2],[-.3,.2],[-.13,.02],[0,.26],[.13,.02],[.3,.2],[.26,-.2]].entries())c[i?'lineTo':'moveTo'](u*s,v*s-h*.42);
             gold.push(new THREE.ShapeGeometry(c).translate(x,y,z+.015),new THREE.PlaneGeometry(1.05*s,.07).translate(x,y,z+.02));
         };
-        flagShape(-4.2,3.2,11.2);flagShape(4.2,3.2,11.2);flagShape(0,4.05,Kz+2.62,1.7,.9);
-        const o={part:'banners',layer:'small'},m=W(0,0,0,0,1);grow.spot(W(0,2,10),o).add(cityGeometry(THREE,cloth),mat.red,m,o).add(cityGeometry(THREE,gold),mat.gold,m,o);
+        for(const q of places)flagShape(...q);
+        const o={part:'banners',layer},m=W(0,0,0,0,1);grow.spot(W(0,2,10),o).add(cityGeometry(THREE,cloth),mat.red,m,o).add(cityGeometry(THREE,gold),mat.gold,m,o);
     }
     grow.put('cannon',[W(-3.4,.03,12,0,.95),W(3.4,.03,12,0,.95),W(-T,C.deck,T+1.45,0,.7)],{part:'cannons',layer:'small'});
     grow.put('barrel',[W(5.6,.03,5.9,0,.8),W(6.3,.03,5.2,1,.8),W(5.4,.03,5,2,.8)],{part:'cannons',layer:'small',together:true}).put('chest',W(4.9,.03,-5.6,-.7,1),{part:'throne',layer:'small'});
@@ -209,5 +210,6 @@ function createTownCastle(kit){
     return {...view,get obstacles(){return view.obstacles;},grow,dispose(){tools.dispose();pins.dispose();view.dispose();}};
 }
 if(typeof CityParts!=='undefined')CityParts.add('castle',createTownCastle);
+if(typeof townClears!=='undefined')townClears.push(townCastleClear);
 globalThis.CityBuild?.addFloor(5,(x,z,step)=>{const y=townPick(castleFloors(x,z,step),townHeroY(TOWN_CASTLE.y));return y===null?null:TOWN_CASTLE.y+y;});
 if(typeof module!=='undefined')module.exports={TOWN_CASTLE,castleFloors,castleObstacles,townCastleClear};

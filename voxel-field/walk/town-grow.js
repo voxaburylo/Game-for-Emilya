@@ -103,7 +103,7 @@ function townGrower(kit,tools,plan){
         tools.model('~',take);setTimeout(take,15000);return api;
     }
     // Стена или крыша между камерой и героем становится прозрачной целиком.
-    // boxes — [x0,y0,z0,x1,y1,z1]; hide — своё правило: (герой) → убрать.
+    // boxes — [x0,y0,z0,x1,y1,z1]; hide — своё правило: (герой, камера) → убрать.
     function fade(name,boxes,hide=null){
         const l=layer(name);l.boxes=boxes.map(b=>new THREE.Box3(new THREE.Vector3(...b.slice(0,3)),new THREE.Vector3(...b.slice(3))));l.hide=hide;l.fades=true;return api;
     }
@@ -120,7 +120,7 @@ function townGrower(kit,tools,plan){
         ray.origin.copy(eye);ray.direction.copy(v).normalize();
         for(const l of layers.values()){
             if(!l.fades)continue;
-            const blocked=l.hide?.(p)||l.boxes.some(b=>b.containsPoint(eye)||ray.intersectBox(b,hit)&&hit.distanceTo(eye)<far);
+            const blocked=l.hide?.(p,eye)||l.boxes.some(b=>b.containsPoint(eye)||ray.intersectBox(b,hit)&&hit.distanceTo(eye)<far);
             l.see.value+=((blocked?.0:1)-l.see.value)*-Math.expm1(-dt*9);if(l.see.value>.985)l.see.value=1;
             l.group.visible=l.see.value>.03;
         }

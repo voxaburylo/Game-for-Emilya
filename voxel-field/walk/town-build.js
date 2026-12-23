@@ -9,7 +9,9 @@
 const TOWN_STAGES=[
     {id:'park',goal:1500,name:'Парк',picture:'city/town-park.webp',spot:{x:148.6,z:54.6},gift:'painted_wooden_bench'},
     {id:'ship',goal:2500,name:'Корабль',picture:'city/town-ship.webp',spot:{x:165.2,z:92.4},gift:'dutch_ship_medium'},   // town-ship.js
-    {goal:4000},{goal:6000},{goal:8000},
+    {id:'tree',goal:4000,name:'Домик на дереве',picture:'city/town-tree.webp',spot:{x:140,z:1},gift:'garden_gnome'},   // town-tree.js
+    {id:'sky',goal:6000,name:'Обсерватория',picture:'city/town-sky.webp',spot:{x:248.4,z:65.4},gift:'mantel_clock_01'},   // town-sky.js
+    {id:'rope',goal:8000,name:'Канатная дорога',picture:'city/town-rope.webp',spot:{x:158,z:2.4},gift:'vintage_oil_lamp'},   // town-rope.js
     {id:'castle',goal:10000,name:'Замок',picture:'city/town-castle.webp',spot:{x:112.4,z:157.4},gift:'treasure_chest'}      // town-castle.js
 ];
 const TOWN_COIN=50;                     // один шаг стройки
@@ -195,9 +197,11 @@ const TOWN_PARK={
     pergola:{x:166,z:57.5,w:5.4,d:2.6,h:2.55},horse:{x:163.6,z:66.2},
     tables:[[168.4,46.6,.12],[166.7,50.2,Math.PI/2-.06]],arch:{x:155,z:55.35,half:1.75},board:{x:148.6,z:56.1}
 };
+// Где трава и кусты не растут: стройки в своих файлах дописывают сюда (x,z,запас) → true.
+const townClears=[];
 // Трава не растёт в пруду, под перголой и вокруг коня.
-function townBuildClear(x,z){
-    if(typeof townShipClear==='function'&&townShipClear(x,z)||typeof townCastleClear==='function'&&townCastleClear(x,z))return true;
+function townBuildClear(x,z,m=0){
+    if(typeof townShipClear==='function'&&townShipClear(x,z,m)||townClears.some(f=>f(x,z,m)))return true;
     if(x<138||x>172||z<54||z>70)return false;
     const {pond:p,pergola:g,horse:h}=TOWN_PARK;
     return ((x-p.x)/(p.rx+.75))**2+((z-p.z)/(p.rz+.75))**2<1||
@@ -616,4 +620,4 @@ if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBui
 })();
 // Доски мостков в парке.
 globalThis.CityBuild?.addFloor(0,(x,z,step)=>step>=9&&townDeckAt(x,z)?cityPlan.level+TOWN_PARK.deck.h:null);
-if(typeof module!=='undefined')module.exports={townTools,townSite,TOWN_STAGES,TOWN_COIN,TOWN_PARK,townSteps,createTownStore,townBuildClear,townPondAt,townDeckAt,townParkObstacles};
+if(typeof module!=='undefined')module.exports={townClears,townTools,townSite,TOWN_STAGES,TOWN_COIN,TOWN_PARK,townSteps,createTownStore,townBuildClear,townPondAt,townDeckAt,townParkObstacles};
