@@ -69,8 +69,9 @@ function createFrontier(world){
         for(let z=Math.floor(z0)+.5;z<=z1;z++)for(let x=Math.floor(x0)+.5;x<=x1;x++)vertexMemo.delete((z+4096.5)*16384+x+4096.5);
     }
     // Автодром на «Дальних лугах» (race-track.js): луг выровнен, трассы со своим рельефом.
+    let pit;
     function shapedVertex(x,z){
-        const y=pitElevation(x,z,plainVertex(x,z));
+        const y=pitElevation(x,z,plainVertex(x,z),pit);
         return typeof raceTrackShape==='function'?raceTrackShape(x,z,y,plainVertex):y;
     }
     function plainVertex(x,z){
@@ -375,7 +376,10 @@ function createFrontier(world){
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,ruts,height,forget,mapHeight:(x,z)=>liveVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
+    return {id:'riverside-v1',
+        get pit(){return pit;},
+        openPit(){return pit=quarryDevelopment(forget);},
+        size,limit,within,home,ruts,height,forget,mapHeight:(x,z)=>liveVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep
@@ -475,7 +479,10 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             pos.push(x,y,z);uv.push(x/4,z/4);soil.push(churn(x,z));
             if(i===n||j===n||field.home(x+.5,z+.5))continue;
             idx.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
-            if(Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
+            // Keep the small sump indexed while dry. When excavation reaches
+            // the water table, only its depth/colour attributes will change.
+            const sump=field.pit&&x>417&&x<439&&z>92&&z<114;
+            if(sump||Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
                 wet.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
             }
         }
@@ -715,9 +722,9 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     // The same idea as TerraBrush (github.com/spimort/TerraBrush, MIT): sculpt, then
     // updateObjectsHeight at the end of the stroke.
     const remake=new Set();
-    function reshape(box,full){
+    function reshape(box,full,mining=false){
         const n=field.size,stride=n+1;
-        if(box)field.forget(box.x0-1,box.z0-1,box.x1+1,box.z1+1);
+        if(box&&!mining)field.forget(box.x0-1,box.z0-1,box.x1+1,box.z1+1);
         for(const c of stream.active.values()){
             if(box&&(c.x+n<box.x0-1||c.z+n<box.z0-1||c.x>box.x1+1||c.z>box.z1+1))continue;
             if(full||!box){remake.add(c);continue;}
@@ -729,13 +736,25 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 if(c.heights[k]===Math.fround(y))continue;
                 c.heights[k]=y;pos.setY(k,y);dirty=true;
             }
-            if(!dirty)continue;
+            // A changed neighbour can affect this chunk's boundary normals
+            // even when all the vertices on this side kept their heights.
+            if(!dirty&&!mining)continue;
+            if(mining&&dirty&&c.water){
+                const {riverBed,color}=c.water.geometry.attributes;
+                for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+                    const k=j*stride+i,d=riverLevel-c.heights[k],t=Math.max(0,Math.min(1,d/2.3));
+                    waterTint.copy(shallow).lerp(deep,Math.sqrt(t));
+                    riverBed.setX(k,d);color.setXYZW(k,waterTint.r,waterTint.g,waterTint.b,riverAlpha(t));
+                }
+                riverBed.needsUpdate=color.needsUpdate=true;
+            }
             for(let j=Math.max(0,j0-1);j<=Math.min(n,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(n,i1+1);i++){
                 const x=c.x+i,z=c.z+j;
                 normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
                 normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
             }
-            pos.needsUpdate=true;normals.needsUpdate=true;g.computeBoundingSphere();
+            if(dirty){pos.needsUpdate=true;g.computeBoundingSphere();}
+            normals.needsUpdate=true;
         }
     }
     function remakeOne(){
@@ -760,6 +779,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         playerX=x;playerZ=z;stream.update(x,z);
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
+    field.pit?.onChange(box=>reshape(box,false,true));
     return {update,reshape,lands,chunks:stream.active};
 }
 

@@ -610,6 +610,7 @@ body:has(dialog[open]) .pit-chip{display:none}`;
     const [bx,bz]=Q.blast.box,flying=[];
     function explode(){
         const b=Q.blast;
+        if(earth.pit?.cut(job.holes,true))earth.save();
         for(const t of job.tubes)t.visible=false;
         for(const h of job.holes)dust(h.x,floor(h.x,h.z)+1,h.z,mobile?5:9,6,4,2.2,.75);
         boom(75,24,2.4,.5,{type:'noise'});boom(58,26,1.6,.4,{type:'triangle'});boom(320,60,.5,.2,{type:'noise'});
