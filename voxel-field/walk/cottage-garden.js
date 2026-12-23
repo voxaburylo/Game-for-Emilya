@@ -1062,6 +1062,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     const foliage=new THREE.MeshLambertMaterial({vertexColors:true,map:willowSpray(),alphaTest:.30,emissive:0x3e542b,emissiveIntensity:.37,side:THREE.DoubleSide});
     if(globalThis.WorldWeather?.autumn)foliage.color.setHex(0xffb058);
     fieldWind.material(foliage,'.16*(1.-uv.y)+.025*smoothstep(0.,4.,position.y)');
+    globalThis.WorldWeather?.patchSnow?.(foliage);   // зимой ива в снегу, как остальные деревья
     const flowerMaterial=fieldWind.material(matte.clone(),'.12*position.y*position.y');
     function pool(geometry,material,count){
         const mesh=new THREE.InstancedMesh(geometry,material,count);mesh.count=0;
