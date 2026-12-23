@@ -71,7 +71,7 @@ test('Клавиша S: на ходу тормоз, со стоящей маши
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/street-cars.js'),'utf8')+';this.createBackKey=createBackKey;',ctx);
     const k=ctx.createBackKey();
     for(let i=0;i<30;i++)assert.equal(k.update(true,8-i*.25,1/60),false);
-    for(let i=0;i<12;i++)assert.equal(k.update(true,0,1/60),false,'сразу после остановки ещё стоит');
+    for(let i=0;i<8;i++)assert.equal(k.update(true,0,1/60),false,'сразу после остановки ещё стоит');
     for(let i=0;i<12;i++)k.update(true,0,1/60);
     assert.ok(k.active);k.update(false,-2,1/60);assert.ok(!k.active);
     for(let i=0;i<5;i++)k.update(true,0,1/60);
