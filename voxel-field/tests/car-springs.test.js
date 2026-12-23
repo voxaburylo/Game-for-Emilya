@@ -56,3 +56,23 @@ test('Стыки отбойника не останавливают машину
         assert.ok(least>6,model+': скорость падала до '+least.toFixed(1));
     }
 });
+test('Внедорожник с лифтом и багажником в крутом повороте на буграх не ложится на крышу',async()=>{
+    const ground=(x,z)=>.5*Math.sin(x*.21)+.45*Math.sin(z*.17+1)+.12*Math.sin(x*1.1+z*.9);
+    for(const model of ['niva','suv']){
+        const P=createCarPhysics(await cannon,{ground,collision:{gather:()=>[]},soft:()=>.1}),flip=model==='suv'?-1:1;
+        const car={model,x:0,z:0,rot:flip<0?Math.PI:0,hw:.9,hd:2.1,v:0,steer:0,slip:0,boost:1.5,tune:{lift:1,tyre:2,drive:2,rack:1,rise:.12}};
+        P.attach(car,[[.75,1.3,true],[-.75,1.3,true],[.75,-1.25,false],[-.75,-1.25,false]]
+            .map(([x,z,front])=>({pivot:{position:{x:x*flip,y:.33,z:z*flip}},hub:.33,radius:.33,front})));
+        let least=1;
+        for(let i=0;i<60*20;i++){P.step(1/60,1,Math.floor(i/70)%3-1);const q=P.body.quaternion;least=Math.min(least,1-2*(q.x*q.x+q.z*q.z));}
+        assert.ok(least>.5,model+': наклон до '+(Math.acos(least)*57.3).toFixed(0)+'°');
+    }
+});
+test('В болоте машина садится в грязь вместе с колёсами, а не приподнимается над ней',async()=>{
+    const dry=await make({model:'niva'}),bog=await make({model:'niva',sink:()=>.15,soft:.5});
+    dry.run(3,0);bog.run(3,0);
+    const down=dry.P.pose().y-bog.P.pose().y;
+    assert.ok(down>.1&&down<.18,'опустилась на '+down.toFixed(2)+' м');
+    assert.ok(Math.abs(bog.P.pose().wheels[0].lift)<.03,'колесо ушло вниз вместе с кузовом');
+    bog.run(4,1);assert.ok(bog.car.z>2,'выехала на '+bog.car.z.toFixed(1)+' м');
+});

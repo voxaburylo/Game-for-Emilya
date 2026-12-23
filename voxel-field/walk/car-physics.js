@@ -323,7 +323,9 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
     const axle=new C.Vec3(),along=new C.Vec3(),arm=new C.Vec3(),at=new C.Vec3(),kick=new C.Vec3();
     function tyres(h){
         const W=vehicle.wheelInfos,M=chassis.mass,{drive,spec,tune:t}=info,flat=Math.hypot(chassis.velocity.x,chassis.velocity.z);
-        const high=Math.min(.6,(spec.sway||.4)*t.roll/.05),gear=Math.max(1,car.gear||1);
+        const sideLoad=k=>W.reduce((n,w)=>n+(w.side===k?w.suspensionForce:0),0)/(M*9.82),
+            // Борт почти оторвался от земли — дальше не валим: машина кренится, но в повороте не ложится на крышу.
+            high=Math.min(.55,(spec.sway||.4)*t.roll/.05),safe=.05+.95*Math.min(1,Math.max(0,Math.min(sideLoad(1),sideLoad(-1))-.06)/.16),gear=Math.max(1,car.gear||1);
         for(const [i,w] of W.entries()){
             w.inertia=1.1+(drive.includes(i)?2.6/gear:0);
             w.omega+=w.push*w.radius/w.inertia*h;
@@ -372,7 +374,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             p.vsub(chassis.position,arm);chassis.vectorToLocalFrame(arm,arm);
             arm.y=-high*.9;chassis.vectorToWorldFrame(arm,at);
             along.scale(push,kick);chassis.applyImpulse(kick,at);
-            arm.y=-high;chassis.vectorToWorldFrame(arm,at);
+            arm.y=-high*safe;chassis.vectorToWorldFrame(arm,at);
             axle.scale(across,kick);chassis.applyImpulse(kick,at);
         }
     }
@@ -425,7 +427,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const s=!w.isInContact?0:raced?Math.min(.62,.24+.4*wade):soft(p.x,p.z);
             // В трясине колесо проседает в грязь (кузов ниже), грязь держит колёса.
             const deep=w.isInContact?(raced?.09*wade:sink(p.x,p.z)):0;
-            w.suspensionRestLength+=(info.rest+deep-w.suspensionRestLength)*(1-Math.exp(-(raced?8:3)*dt));
+            w.suspensionRestLength+=(info.rest-Math.min(.16,deep)-w.suspensionRestLength)*(1-Math.exp(-(raced?8:3)*dt));
             if(w.isInContact){touching++;if(raced){offroad++;mire+=wade;}else mud+=(s*s+deep*3)*t.mud;}
             // Лёгкий занос: в резком повороте на скорости задние колёса держат слабее.
             // Как только машину повело сильнее ~15°, сцепление возвращается (не крутит волчком).
@@ -665,7 +667,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         const base=q.vmult(new C.Vec3(0,-info.hub,0)).vadd(at);
         if(info.sign<0)q.mult(new C.Quaternion().setFromAxisAngle(new C.Vec3(0,1,0),Math.PI),q);
         return {x:base.x,y:base.y,z:base.z,q,
-            wheels:vehicle.wheelInfos.map((w,i)=>({lift:w.isInContact?info.rest-info.sag-w.suspensionLength:-info.sag,contact:w.isInContact,
+            wheels:vehicle.wheelInfos.map((w,i)=>({lift:w.isInContact?w.suspensionRestLength-info.sag-w.suspensionLength:-info.sag,contact:w.isInContact,
                 x:w.raycastResult.hitPointWorld.x,z:w.raycastResult.hitPointWorld.z,sliding:w.sliding,
                 // load 1 — обычный вес, slipV — протектор относительно дороги (плюс — буксует), omega — рад/с, press — сжатие 0…1
                 load:w.load,slipV:w.slipV,slipSide:w.slipSide,omega:w.omega,soft:w.soft,press:Math.min(1,(w.press||0)/.22),driven:info.drive.includes(i)}))};
