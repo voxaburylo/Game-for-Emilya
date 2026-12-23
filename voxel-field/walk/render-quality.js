@@ -71,8 +71,14 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
     let mode,scale=1,ceiling=1,floor=1,previousDpr,previousPixels,portrait;
     let seconds,frames,fast,slow,overloaded,recovered,warmup,worst,second,minimum;
     let restoreTo,trialFrom,stableLimit,trialAge,startup,proven=0,stable;
+    // A 60 Hz phone shows either 60 or 30 frames: one step too sharp halves the speed
+    // and the 30 Hz rules above then hold it there (iPhone black box 23.12: 55–60 fps,
+    // a step up, then 26–28 fps for half a minute, again and again). A step up is
+    // therefore a trial: if the fast windows stop right after it, step back and do
+    // not try that sharpness again for a while.
+    let upFrom=null,upAge=0,upMiss=0,fastCap=Infinity,capAge=0;
     function clearWindow(){seconds=frames=worst=second=0;}
-    function reset(){clearWindow();fast=slow=overloaded=recovered=stable=0;warmup=1.5;trialFrom=null;stableLimit=Infinity;}
+    function reset(){clearWindow();fast=slow=overloaded=recovered=stable=0;warmup=1.5;trialFrom=null;stableLimit=Infinity;upFrom=null;upMiss=0;}
     function configure(value,width,height,pixelRatio=deviceRatio){
         const dpr=Math.max(.5,Number(pixelRatio)||1);
         const oldMode=mode;
@@ -115,7 +121,7 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
         // A different viewport has a different workload. Keep the current
         // scale through rotation, but qualify a higher target in the new view.
         if(mode!==oldMode||previousDpr!==dpr||portrait!==(height>width)||
-            pixels>previousPixels*1.25||pixels<previousPixels*.8)proven=0;
+            pixels>previousPixels*1.25||pixels<previousPixels*.8){proven=0;fastCap=Infinity;}
         startup=initial;
         restoreTo=mode!=='auto'?floor:dense?Math.max(floor,Math.min(initial,proven)):initial;
         // Only sustained severe slowdown can cross the normal sharpness floor.
@@ -166,6 +172,16 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
         const target=Math.min(restoreTo,stableLimit);
         recovered=scale<target&&steady?recovered+1:0;
         const step=Math.min(.125,ceiling*.09);
+        if(fastCap<Infinity&&++capAge>=120){fastCap=Infinity;}   // ~3 minutes later the scene may be lighter
+        if(upFrom!==null){
+            upAge++;
+            upMiss=fast?0:upMiss+1;
+            if(upMiss>=2){
+                scale=upFrom;fastCap=upFrom;capAge=0;upFrom=null;upMiss=0;fast=0;
+                clearWindow();return;
+            }
+            if(upAge>=4)upFrom=null;
+        }
         if(slow>=2&&trialFrom!==null){
             // The last increment may have been smaller than a full step.
             // Roll back exactly, even when it triggered the emergency path.
@@ -176,9 +192,10 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
             overloaded=slow=0;
         }else if(slow>=2){
             scale=Math.max(Math.min(scale,floor),scale-step);slow=0;
-        }else if(fast>=3){
+        }else if(fast>=3&&scale<Math.min(ceiling,fastCap)){
             stableLimit=Infinity;trialFrom=null;
-            scale=Math.min(ceiling,scale+step);fast=1;
+            if(mode==='auto'){upFrom=scale;upAge=upMiss=0;}
+            scale=Math.min(ceiling,fastCap,scale+step);fast=1;
         }else if(recovered>=4){
             // Do not penalise later unrelated slowdowns after a stable trial.
             if(scale>=floor){trialFrom=scale;trialAge=0;}
