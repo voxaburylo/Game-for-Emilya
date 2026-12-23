@@ -102,6 +102,13 @@ function businessSpot(spots,owned,player){
     return best;
 }
 
+// Stakes are two metres apart. Leave the shoulder open at the end of
+// each run too, so the rope cannot cut across a bend in a shared lane.
+function plotRoadGap(world,x,z){
+    return !!world.accessTerrain&&typeof cityPlan!=='undefined'&&
+        (cityPlan.paved(x,z)||cityPlan.near(x,z).some(r=>r.d<r.road.half+1.1));
+}
+
 function createLand(THREE,scene,{earth,ground,world,message,guide}){
     const storage='riverside.walk.land.v1',root=new THREE.Group();root.name='land';scene.add(root);
     const field=world.frontier;
@@ -446,7 +453,7 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
                 else{const z=(o.r>l.r?l.z1:l.z0)+(o.r>l.r?.5:-.5);for(let x=l.x0-.5;x<=l.x1+.5;x+=2)pts.push([x,z]);}
                 let prev=null;
                 for(const [x,z] of pts){
-                    if(wet(x,z)||field?.propAt?.(Math.round(x),Math.round(z))){prev=null;continue;}
+                    if(plotRoadGap(world,x,z)||wet(x,z)||field?.propAt?.(Math.round(x),Math.round(z))){prev=null;continue;}
                     const post=[x,ground(x,z),z];posts.push(post);
                     if(prev)ropes.push([prev,post]);
                     prev=post;
@@ -518,11 +525,13 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
         else if(own){z=own.r<l.r?l.z0+2:l.z1-2;x=cx;dirZ=own.r<l.r?-1:1;}
         else{x=cx;z=cz;}
         // Сдвигаемся вдоль края, пока не найдём сухое место без дерева.
-        for(let k=0;k<40;k++){
+        // If the whole boundary follows the drive, look one row farther
+        // into the lot instead of falling back to the road shoulder.
+        for(const inset of world.accessTerrain?[0,2,4]:[0])for(let k=0;k<40;k++){
             const t=(k%2?1:-1)*Math.ceil(k/2)*2;
-            const px=dirX?x:x+t,pz=dirX?z+t:z;
+            const px=dirX?x-inset*dirX:x+t,pz=dirX?z+t:z-inset*dirZ;
             if(px<l.x0+1||px>l.x1-1||pz<l.z0+1||pz>l.z1-1)continue;
-            if(!wet(px,pz)&&!wet(px-dirX*2,pz-dirZ*2)&&!world.plants.some(p=>p[2]!=='wild_grass'&&Math.hypot(p[0]-px,p[1]-pz)<1.2))return {x:px,z:pz,yaw:Math.atan2(dirX,dirZ)};
+            if(!plotRoadGap(world,px,pz)&&!wet(px,pz)&&!wet(px-dirX*2,pz-dirZ*2)&&!world.plants.some(p=>p[2]!=='wild_grass'&&Math.hypot(p[0]-px,p[1]-pz)<1.2))return {x:px,z:pz,yaw:Math.atan2(dirX,dirZ)};
         }
         return {x,z,yaw:Math.atan2(dirX,dirZ)};
     }

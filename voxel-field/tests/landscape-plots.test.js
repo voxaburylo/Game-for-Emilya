@@ -74,3 +74,14 @@ test('У гостях не вирівнюємо чужі ділянки і не 
     ctx.localStorage={getItem:()=>null,length:0};
     assert.equal(ctx.freshTerrain(),false);
 });
+
+test('На межі d7 і на решті під’їздів немає автоматичних кілків і мотузки',()=>{
+    const {world,ctx,plan}=load({access:true});
+    vm.runInContext(fs.readFileSync(WALK+'/land.js','utf8'),ctx);
+    const gap=ctx.plotRoadGap;
+    assert.ok(gap(world,-55.5,-120.5));
+    assert.ok(!gap({},-55.5,-120.5));
+    assert.ok(!gap(world,-70,-130));
+    for(const lane of plan.drives)for(const {x,z} of lane.samples)
+        assert.ok(gap(world,x,z),lane.to);
+});
