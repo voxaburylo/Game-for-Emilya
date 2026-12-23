@@ -1163,6 +1163,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
     // Roads and squares of the layout can be anywhere, so they never hide with the town.
     const lanes=new THREE.Group();lanes.name='city-lanes';scene.add(lanes);
+    // Дороги и тротуары рисуются склеенными по материалу (static-merge.js): меньше вызовов отрисовки.
+    // Части домов и площадей (их отсечение ведёт cityStaticView) склеиваются так же (static-merge.js).
+    const viewPart=o=>!!globalThis.cityViewParts?.has(o);
+    const lanesMerge=typeof StaticMerge!=='undefined'?StaticMerge.create(THREE,lanes,{scene,managed:viewPart}):null;
+    const rootMerge=typeof StaticMerge!=='undefined'?StaticMerge.create(THREE,root,{scene,name:'city-merged',accept:o=>viewPart(o)||!!o.userData.mergeStatic,managed:viewPart}):null;
     const loader=new THREE.TextureLoader(),texCache=new Map();
     function tex(url){
         if(texCache.has(url))return texCache.get(url);
@@ -1176,6 +1181,17 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
     const relief=(name,k=1)=>({normalMap:texN('city/relief/'+name+'_nor.webp'),normalScale:new THREE.Vector2(k,k)});
     const lambert=(o)=>new THREE.MeshLambertMaterial(o);
+    // Свой шейдер, не зависящий от системы координат куска: такой материал можно склеивать (static-merge.js).
+    const mergeShader=(m,kind)=>{globalThis.StaticMerge?.shader?.(m,kind);return m;};
+    // Одинаковые простые материалы домов — один объект на весь город (не удаляется с домом):
+    // тогда склейка рисует, например, все карнизы одного цвета в клетке одним вызовом.
+    const plainMats=new Map();
+    function plain(key,make){
+        let m=plainMats.get(key);
+        if(!m){m=make();plainMats.set(key,m);shared.add(m);}
+        return m;
+    }
+    const paint=color=>plain('lambert:'+new THREE.Color(color).getHexString(),()=>lambert({color}));
     // Asphalt photo (Poly Haven asphalt_02) without a visible repeat: the photo is mixed with a
     // turned, larger copy of itself, and big soft patches (old repairs, wear) darken or lighten it.
     // Road paint is a little worn: grey speckles and rubbed-off patches where wheels run.
@@ -1193,7 +1209,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 float rub=smoothstep(.55,.85,pNoise(vPaintXZ*1.7)*.7+pNoise(vPaintXZ*6.)*.3);
                 diffuseColor.rgb*=mix(.78+.22*grain,.45,rub*.6);`);
         };
-        m.customProgramCacheKey=()=>'road-paint-worn';
+        m.customProgramCacheKey=()=>'road-paint-worn';mergeShader(m,'world');   // мировые xz: склейке (static-merge.js) можно
         return m;
     }
     // Ленты на земле поднимаются вместе со снегом (weather.js liftOverSnow), иначе снег проступает пятнами.
@@ -1230,7 +1246,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const U=globalThis.WorldWeather?.uniforms;
             sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
         };
-        m.customProgramCacheKey=()=>'asphalt-no-tiling-wet';
+        m.customProgramCacheKey=()=>'asphalt-no-tiling-wet';mergeShader(m,'world');
         return m;
     }
     // Old town walls: darker and dirtier near the ground (splashes, damp), streaks of rain
@@ -1253,7 +1269,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 float blot=wNoise(vec2(along*.18,hY*.22)+5.);
                 diffuseColor.rgb*=(1.-.3*splash)*(1.-.16*smoothstep(.4,.85,streak))*(.88+.16*blot);`);
         };
-        m.customProgramCacheKey=()=>'weathered-wall';
+        m.customProgramCacheKey=()=>'weathered-wall';mergeShader(m,'world');
         return m;
     }
     const mat={
@@ -1358,9 +1374,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             #include <opaque_fragment>
         `);
     };
-    light?.applyTerrain(dirtMat);overSnow(dirtMat);
+    light?.applyTerrain(dirtMat);mergeShader(dirtMat,'world');overSnow(dirtMat);
     const plankMat=lambert({map:tex('furniture/tex/rough_pine_door_Diffuse.jpg'),color:0xb79b78});
     const shared=new Set(Object.values(mat).concat(dirtMat,plankMat));
+    let curbWallMat=null;
     const details=createCityDetails(THREE,{shared,mobile,sky});
     // Repeat a texture by real size: UVs of each box face scaled to metres/size.
     function boxGeo(w,h,d,size){
@@ -1430,7 +1447,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         if(material===dirtMat)g.setAttribute('roadProfile',new THREE.Float32BufferAttribute(profile,4));
         g.setIndex(idx);g.computeVertexNormals();
         if(material===dirtMat&&worldUV&&lift===.035){g.computeBoundingBox();roadSections.push(g);}
-        const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);return m;
+        const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);
+        if(roadSections.includes(g))m.userData.noMerge=true;   // колея меняет вершины (followRuts): не склеивать
+        return m;
     }
     // A round patch on the ground (rings every ~0.6 m so it follows the bumps): a half circle
     // for a road end (arc from a0 to a1 around direction p-q), a whole one for a road's square.
@@ -1456,7 +1475,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             for(let i=0;i<idx.length;i+=3)[idx[i+1],idx[i+2]]=[idx[i+2],idx[i+1]];
             g.setIndex(idx);g.computeVertexNormals();
         }
-        const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);return m;
+        const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);
+        if(roadSections.includes(g))m.userData.noMerge=true;   // колея меняет вершины (followRuts): не склеивать
+        return m;
     }
     // Paving that meets paving: signed gap to the edge of each neighbour (below zero inside it).
     function pavingNear(o){
@@ -1762,7 +1783,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         tm.box(pw+.1,.08,d+.4,w/2+.2-pw/2,py+ph/2+.04,0);tm.box(pw+.1,.08,d+.4,-(w/2+.2-pw/2),py+ph/2+.04,0);
         }
         {const pmesh=pm.mesh(wallMat,g);if(pmesh){pmesh.matrixAutoUpdate=true;pmesh.castShadow=true;}}
-        const trim=lambert({color:block?0xb9b5ab:low?0xd8d4ca:b.trim}),gm=merger(),rm=merger(),wm={box:(w2,h2,d2,x,y,z,ry=0)=>extra.box(0xf1f1ec,x,y,z,w2,h2,d2,ry)};
+        const trim=paint(block?0xb9b5ab:low?0xd8d4ca:b.trim),gm=merger(),rm=merger(),wm={box:(w2,h2,d2,x,y,z,ry=0)=>extra.box(0xf1f1ec,x,y,z,w2,h2,d2,ry)};
         if(!low)tm.box(w+.4,.35,d+.4,0,b.h+.05,0);
         rm.box(w-.2,.2,d-.2,0,b.h+.3,0,0,3);
         const floors=Math.max(1,Math.round(b.h/3.4)),fh=b.h/floors,fz=d/2;
@@ -1915,7 +1936,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
         for(const [m,material] of [[tm,trim],[gm,mat.window],[rm,mat.roof],[pl,mat.plinth]]){const mesh=m.mesh(material,g);if(mesh)mesh.matrixAutoUpdate=true;}
         // The door: a warm lit hall behind it and a glass leaf that swings inwards.
-        const hall=new THREE.Mesh(new THREE.PlaneGeometry(doorW,doorH),new THREE.MeshBasicMaterial({map:hallTexture()}));
+        const hall=new THREE.Mesh(new THREE.PlaneGeometry(doorW,doorH),plain('hall',()=>new THREE.MeshBasicMaterial({map:hallTexture()})));
         hall.position.set(0,doorH/2+.1,fz+.015);g.add(hall);
         const hinge=new THREE.Group();hinge.position.set(-doorW/2,doorH/2+.1,fz+.04);g.add(hinge);
         const edge=.09;
@@ -1926,6 +1947,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
         rails.mesh(residential?steelDoor:trim,hinge);
         const handle=new THREE.Mesh(new THREE.BoxGeometry(.05,.5,.1),handleMat);handle.position.set(doorW-.2,0,.05);hinge.add(handle);
+        // Дверь двигается редко: склейка (static-merge.js) рисует её вместе с другими, а пока створка
+        // открывается, кусок не совпадает с запомненным местом и рисуется сам.
+        hinge.traverse(m=>{if(m.isMesh)m.userData.mergeStatic=true;});
         const ox=Math.sin(o.r),oz=Math.cos(o.r);
         const door={b,hinge,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
         // Name sign above the ground floor.
@@ -2028,7 +2052,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const signPostGeo=new THREE.CylinderGeometry(.04,.04,2.6,10);
     function makeSign(o){
         const g=new THREE.Group();g.position.set(o.x,surface(o.x,o.z)-.03,o.z);g.rotation.y=o.r;
-        const post=new THREE.Mesh(signPostGeo,signPost);post.position.y=1.3;post.userData.sharedGeo=true;post.castShadow=true;g.add(post);
+        const post=new THREE.Mesh(signPostGeo,signPost);post.position.y=1.3;post.userData.sharedGeo=true;post.userData.mergeStatic=true;post.castShadow=true;g.add(post);
         const face=new THREE.Mesh(new THREE.PlaneGeometry(.72,.72),signFace(o.k));face.position.set(0,2.32,.055);g.add(face);
         // The back: a grey plate of the same shape (the face texture, darkened).
         const back=new THREE.Mesh(new THREE.PlaneGeometry(.72,.72),signBackFace(o.k));
@@ -2100,6 +2124,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
     }
     const groundWall=weathered(lambert({map:tex('city/plaster.webp'),...relief('plaster'),color:0xe9dfc9}),L);shared.add(groundWall);
+    const glowProbe=new THREE.PlaneGeometry(.01,.01);
     function modelScene(id){
         if(!modelLoads.has(id))modelLoads.set(id,new Promise(ok=>{
             if(!gltf)return ok(null);
@@ -2113,7 +2138,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 if(id==='stone')groundFloor(g.scene,P.models.get(id));
                 // Дом встаёт в город, когда видеокарта уже собрала его программы
                 // (gpu-warm.js): иначе планшет замирает на секунды при входе в город.
-                Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>ok(g.scene));
+                // Вместе с домом готовим и вечерний свет его окон (windowLife.facade, ставится
+                // рядом с домом в makeModel): раньше его программа собиралась в кадре, когда дом
+                // появлялся вечером (стенд 22.12: «window-glow» при возвращении домой ночью).
+                const glow=new THREE.Mesh(glowProbe,windowLife.glow);g.scene.add(glow);
+                Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>{g.scene.remove(glow);ok(g.scene);});
             },undefined,()=>ok(null));
         }));
         return modelLoads.get(id);
@@ -2177,7 +2206,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 }
                 b.finish(house);
             }
-            filter=cityStaticView(THREE,house);
+            filter=cityStaticView(THREE,house);rootMerge?.later(300);
         });
         const select=(frustum,mask,shadow)=>filter?.(frustum,mask,shadow);
         if(!o.use&&M.solid)return {obj:g,load,select};
@@ -2293,7 +2322,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const cp=[],cu=[],ci=[];
             ring.forEach(([x,z],k)=>{const y=ground(x,z);cp.push(x,y+K.lift+.02,z,x,y-.08,z);cu.push((x+z),.2,(x+z),0);const a=k*2,b=((k+1)%ring.length)*2;ci.push(a,a+1,b,b,a+1,b+1);});
             const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(cp,3));cg.setAttribute('uv',new THREE.Float32BufferAttribute(cu,2));cg.setIndex(ci);cg.computeVertexNormals();
-            const curbMat=mat.curb.clone();curbMat.side=THREE.DoubleSide;const wall=new THREE.Mesh(cg,curbMat);g.add(wall);
+            // Один общий материал бокового бордюра на все площадки: их куски склеиваются в одну отрисовку.
+            if(!curbWallMat){curbWallMat=mat.curb.clone();curbWallMat.side=THREE.DoubleSide;shared.add(curbWallMat);}
+            const wall=new THREE.Mesh(cg,curbWallMat);g.add(wall);
             // A stone border along the edge, a little above the paving: the kerb's top.
             const bp=[],bu=[],bi=[],inset=.15;
             const loc=[];for(let i=0;i<nx;i++)loc.push([-o.w/2+o.w*i/nx,-o.d/2]);for(let j=0;j<nz;j++)loc.push([o.w/2,-o.d/2+o.d*j/nz]);
@@ -2543,7 +2574,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             for(const m of [].concat(o.material)){if(!m||shared.has(m))continue;if(m.map?.isCanvasTexture&&m.map!==boardTex)m.map.dispose();m.dispose();}
         });
     }
-    const venues=createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
+    const venues=createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
         ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered,brighten});
     function apply(layout){
         current=layout;
@@ -2609,6 +2640,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             else if(o.t==='sign')obstacles.push({x:o.x,z:o.z,r:.12});
         }
         for(const p of layout.plants||[]){const K=P.plantKinds[p[0]];if(K.solid)obstacles.push({x:p[1],z:p[2],r:K.src==='rock'?1.1*P.plantLook(p).s:K.solid});}
+        lanesMerge?.later(0);rootMerge?.later(0);
     }
     // Parks, the market and the new street, each built when the resident comes near (city-parts.js).
     const parts=typeof createCityParts==='function'?createCityParts(THREE,{scene,mobile,shared,gltf,ground,surface,tex,P,earth,hero,walkTo,camera,plants:plantModels}):null;
@@ -2898,7 +2930,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {addPitRoom,updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
+    return {addPitRoom,updateView,merges:{root:rootMerge,lanes:lanesMerge},setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
         floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??globalThis.CityBuild?.floorAt(x,z)??pitFloor(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){

@@ -160,6 +160,10 @@ function cityWallMask(THREE){
 // Only collect rigid leaves. Parent visibility (including the camera's cutaway)
 // remains under city.js control. Layout changes create new selectors with the
 // new transforms. A shared GLB keeps a separate world box for each placement.
+// These rigid leaves may be drawn by a static-merge.js batch (city.js). A merged
+// part stays visible here; the batch draws it only while its building is shown.
+const cityViewParts=new WeakSet();
+globalThis.cityViewParts=cityViewParts;
 function cityStaticView(THREE,root,skip){
     root.updateWorldMatrix(true,true);
     const parts=[];
@@ -169,12 +173,15 @@ function cityStaticView(THREE,root,skip){
             const g=m.geometry;
             if(!g.boundingBox)g.computeBoundingBox();
             parts.push({m,box:g.boundingBox.clone().applyMatrix4(m.matrixWorld).expandByScalar(.01)});
+            cityViewParts.add(m);
         }
         for(const child of m.children)record(child);
     }
     record(root);
+    const merged=globalThis.StaticMerge?.merged;
     return function select(frustum,mask,shadow){
         for(const {m,box} of parts){
+            if(merged?.(m))continue;
             m.visible=!frustum||(frustum.intersectsBox(box)&&!mask.covers(box))||
                 !!(shadow&&m.castShadow&&shadow.intersectsBox(box));
         }

@@ -516,34 +516,45 @@ function createFunPark(kit){
 
     // ---------- модели Poly Haven ----------
     const loadModel=path=>new Promise((ok,no)=>new THREE.GLTFLoader().load(path,g=>ok(g.scene),undefined,no));
-    const ready=(o,add)=>Promise.resolve(globalThis.prepareForScreen?.(o)).catch(()=>{}).then(()=>{if(!gone)add();});
-    function many(source,list,shadow=true,lift=.03){
+    // Модели рисуются «пачками» (InstancedMesh) — у пачки своя программа, не та, что у самой
+    // модели. Раньше готовилась модель, а пачки ставились сразу и собирались в кадре, где
+    // парк впервые виден (стенд 22.12: лошадки, сёдла, стёкла фонарей). Теперь пачки
+    // ставятся спрятанными, готовятся (gpu-warm.js) и только потом показываются.
+    const hidden=parent=>{const h=new THREE.Group();h.visible=false;parent.add(h);return h;};
+    const ready=(o,add)=>{
+        if(gone)return;
+        const holders=[];add(parent=>{const h=hidden(parent);holders.push(h);return h;});
+        return Promise.all(holders.map(h=>Promise.resolve(globalThis.prepareForScreen?.(h)).catch(()=>{})))
+            .then(()=>{for(const h of holders)h.visible=true;});
+    };
+    function many(source,list,shadow=true,lift=.03,into=G){
         source.updateMatrixWorld(true);
         source.traverse(m=>{
             if(!m.isMesh)return;
             snowy(m.material);
             const o=new THREE.InstancedMesh(m.geometry,m.material,list.length),local=m.matrixWorld;
             list.forEach(([x,z,r=0,s=1],i)=>{dummy.position.set(x,high(x,z)+lift,z);dummy.rotation.set(0,r,0);dummy.scale.setScalar(s);dummy.updateMatrix();o.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(dummy.matrix,local));});
-            dummy.scale.setScalar(1);o.castShadow=shadow;o.receiveShadow=true;o.computeBoundingSphere();G.add(o);
+            dummy.scale.setScalar(1);o.castShadow=shadow;o.receiveShadow=true;o.computeBoundingSphere();into.add(o);
         });
     }
     loadModel('city/fun/models.glb?v=2').then(scene=>{
         if(gone)return;
-        return ready(scene,()=>{
+        return ready(scene,hold=>{
+            const ride=hold(spin),stand=hold(G);
             const get=n=>{const o=scene.getObjectByName(n);return o.isMesh?o:o.children[0];};
             const horse=get(mobile?'horseLite':'horse');cosy(horse.material,.38);
             horseMesh=new THREE.InstancedMesh(horse.geometry,horse.material,F.horses.length);
             const tint=[0xffffff,0xb98a5e,0xe9dcc6,0x8a5a3c,0xffffff,0xc9b8a4,0x6e4a36,0xf3e6d2,0xd9b48c,0xffffff,0x9a6a48,0xe9dcc6];
-            tint.forEach((c,i)=>horseMesh.setColorAt(i,new THREE.Color(c)));horseMesh.castShadow=horseMesh.receiveShadow=true;horseMesh.frustumCulled=false;horseMesh.count=herd;spin.add(horseMesh);
+            tint.forEach((c,i)=>horseMesh.setColorAt(i,new THREE.Color(c)));horseMesh.castShadow=horseMesh.receiveShadow=true;horseMesh.frustumCulled=false;horseMesh.count=herd;ride.add(horseMesh);
             // Седло и уздечка с золотой каймой.
             const b=funBatch(THREE,mobile);
             b.put(new THREE.SphereGeometry(.2,mobile?8:12,mobile?4:8,0,TAU,0,Math.PI*.55),C.red,0,0,0);
             const g=b.mesh(paint).geometry;g.scale(1.05,.62,1.12);
             sattel=new THREE.InstancedMesh(g,cosy(new THREE.MeshStandardMaterial({map:wear,roughness:.5}),.4),F.horses.length);
-            F.horses.forEach((_,i)=>sattel.setColorAt(i,new THREE.Color([C.red,C.blue,C.green,C.gold][i%4])));sattel.castShadow=true;sattel.frustumCulled=false;sattel.count=herd;spin.add(sattel);
+            F.horses.forEach((_,i)=>sattel.setColorAt(i,new THREE.Color([C.red,C.blue,C.green,C.gold][i%4])));sattel.castShadow=true;sattel.frustumCulled=false;sattel.count=herd;ride.add(sattel);
             const c=at.cart;
-            for(const n of ['cart','goods']){const m=get(n);many(m,[[c.x,c.z,Math.PI*.5]]);}
-            for(const n of ['tableLegs','tableTop'])many(get(n),[[at.table.x,at.table.z,.2],[at.table2.x,at.table2.z,-.5]]);
+            for(const n of ['cart','goods']){const m=get(n);many(m,[[c.x,c.z,Math.PI*.5]],true,.03,stand);}
+            for(const n of ['tableLegs','tableTop'])many(get(n),[[at.table.x,at.table.z,.2],[at.table2.x,at.table2.z,-.5]],true,.03,stand);
         });
     }).catch(e=>console.warn('fun-park models',e));
     solid(at.cart.x,at.cart.z,{hw:.75,hd:1.2});for(const t of [at.table,at.table2])solid(t.x,t.z,{r:.95});
@@ -555,7 +566,7 @@ function createFunPark(kit){
     G.add(soil.mesh(snowy(new THREE.MeshStandardMaterial({vertexColors:true,roughness:1}))));
     if(!winter)loadModel('city/fun/flowers.glb').then(s=>{
         s.traverse(m=>{if(m.isMesh)Object.assign(m.material,{transparent:false,depthWrite:true,alphaTest:.42,side:THREE.DoubleSide});});
-        if(!gone)return ready(s,()=>many(s,planters.flatMap(([x,z,r],k)=>[-.24,.2].map((d,i)=>[x+Math.cos(r)*d,z-Math.sin(r)*d,k*1.3+i*2,2.5])),false,.4));}).catch(e=>console.warn('fun-park flowers',e));
+        return ready(s,hold=>many(s,planters.flatMap(([x,z,r],k)=>[-.24,.2].map((d,i)=>[x+Math.cos(r)*d,z-Math.sin(r)*d,k*1.3+i*2,2.5])),false,.4,hold(G)));}).catch(e=>console.warn('fun-park flowers',e));
     if(mobile)lamps.splice(4,3);
     const props=[['furniture/painted_wooden_bench/painted_wooden_bench.glb',benches,o=>({hw:.6,hd:.28,rot:o[2]})],
         ['city/street-lamp.glb',lamps,()=>({r:.18})],
@@ -566,7 +577,7 @@ function createFunPark(kit){
         const list=mobile&&/bench/.test(path)?all.slice(0,4):all;
         if(mobile&&/planter/.test(path)){for(const [x,z,r] of list){stillWood.box(.97,.4,.42,0xb08a62,x,high(x,z)+.2,z,0,r);solid(x,z,shape([x,z,r]));}continue;}
         for(const o of list)solid(o[0],o[1],shape(o));
-        loadModel(path).then(s=>{if(!gone)return ready(s,()=>many(s,list,!mobile));}).catch(e=>console.warn('fun-park',path,e));
+        loadModel(path).then(s=>ready(s,hold=>many(s,list,!mobile,.03,hold(G)))).catch(e=>console.warn('fun-park',path,e));
     }
     G.add(still.mesh(paint),stillWood.mesh(wood),stillSteel.mesh(steel));
     // Стёкла фонарей светятся вечером вместе с лампочками.
