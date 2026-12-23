@@ -1070,6 +1070,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         return mesh;
     });
     const [trunk,crown]=willow(),tw=pool(trunk,matte,low?9:20),canopy=pool(crown,foliage,low?9:20);
+    // Wild willows share the garden geometry, seasonal material and wind.
+    // Keep the whole planting allowance for player-owned trees.
+    world.wildWillow=[trunk,matte,crown,foliage];
     // A small, shared mineral-grain texture breaks up large flat colors without extra geometry.
     const grainCanvas=document.createElement('canvas');grainCanvas.width=grainCanvas.height=128;
     const grainCtx=grainCanvas.getContext('2d'),pixels=grainCtx.createImageData(128,128);

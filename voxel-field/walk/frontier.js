@@ -26,7 +26,7 @@ function createFrontier(world){
     const V=world.valley||world,vw=V.x-.5,vn=V.z-.5,ve=vw+V.width-1,vs=vn+V.depth-1,E=world.estate||null;
     const home=(x,z)=>x>=vw&&x<=ve&&z>=vn&&z<=vs||!!E&&x>=E.x0-.5&&x<=E.x1+.5&&z>=E.z0-.5&&z<=E.z1+.5;
     // No trees on the house pads of district plots, whoever lives there (homestead.js).
-    const padClear=(x,z)=>typeof estatePadAt==='function'&&estatePadAt(x,z,1);
+    const padClear=(x,z)=>reserved(x,z)||typeof estatePadAt==='function'&&estatePadAt(x,z,1);
     const within=(x,z)=>Math.abs(x)<=limit&&Math.abs(z)<=limit;
     const mix=(a,b,t)=>a+(b-a)*t;
     function smooth(a,b,x){const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
@@ -324,6 +324,27 @@ function createFrontier(world){
         }
         return best;
     }
+    // The two river terraces have different soils. Break up the edge of
+    // each stand in world coordinates so that neighbouring chunks agree.
+    function habitat(x,z,y){
+        if(y>30)return 'rock';
+        if(y<riverLevel+1.42)return 'bank';
+        if(x>=-53&&x<=-31&&z>=-30&&z<=-12)return 'field';
+        const wave=Math.sin(.083*x+.032*z)+Math.cos(.097*z-.051*x);
+        if(groveMask(x,z)>.3||y>22+wave)return 'pine';
+        const terrace=Math.sin(.033*x+.024*z)+Math.cos(.031*z-.02*x);
+        if(terrace+.32*wave>.62)return 'birch';
+        if(terrace+.28*wave<-.48&&y<17)return 'meadow';
+        return 'mixed';
+    }
+    function treeKind(zone,r,original){
+        if(zone==='pine')return r%7<5?2:3;
+        if(zone==='birch')return r%9?1:0;
+        return original;
+    }
+    function reserved(x,z){
+        return estates.some(e=>x>=e.x0-.5&&x<=e.x1+.5&&z>=e.z0-.5&&z<=e.z1+.5);
+    }
     const groveKinds=[3,3,2,3,2,0,1,3];
     // Extra trees of the dense forest, on a 3 m lattice inside each 8 m cell.
     function extras(gx,gz){
@@ -339,7 +360,7 @@ function createFrontier(world){
             if(y<riverLevel+1.15||y>38)continue;
             if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))continue;
             const patch=Math.sin(x*.05+1.3)+Math.cos(z*.043);
-            const kind=patch>.9?(r%3===0?1:0):groveKinds[(r>>5)%groveKinds.length];
+            const kind=treeKind(habitat(x,z,y),r,patch>.9?(r%3===0?1:0):groveKinds[(r>>5)%groveKinds.length]);
             list.push({x,z,y:y>30?height(x,z,mountainVertex):y,kind,type:types[kind],turn:(r>>9)%4,scale:.8+hash(x,z,43)%36*.01,grove:true});
         }
         return list;
@@ -351,14 +372,16 @@ function createFrontier(world){
         if(y<riverLevel+.12)return null;
         if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))return null;
         const dense=groveMask(x,z);
-        if(dense>.3&&trailDistance(x,z)<2.4)return null;
+        if(trailDistance(x,z)<2.4)return null;
         const forest=.5+.26*Math.sin(x*.047+z*.023)+.24*Math.cos(z*.053-x*.011)+dense;
         const tree=y>riverLevel+1.15&&y<37&&roll<24+60*forest;
         if(!tree&&roll%4!==0)return null;
-        const kind=tree?(y>20||r%7<3?2+r%2:r%2):4;
+        const zone=habitat(x,z,y);
+        if(tree&&zone==='meadow'&&r%5)return null;
+        const kind=tree?treeKind(zone,r,y>20||r%7<3?2+r%2:r%2):4;
         // Selection still uses the old elevation thresholds. Only move the
         // root to the new surface, without re-rolling props or collision IDs.
-        return {x,z,y:y>30?height(x,z,mountainVertex):y,kind,type:types[kind],turn:r%4,scale:.87+hash(gx,gz,41)%31*.01};
+        return {x,z,y:y>30?height(x,z,mountainVertex):y,kind,type:types[kind],turn:r%4,scale:tree ? .69+hash(gx,gz,41)%55*.01:.87+hash(gx,gz,41)%31*.01};
     }
     function propAt(x,z){
         if(home(x,z)||!within(x,z))return null;
@@ -384,7 +407,7 @@ function createFrontier(world){
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,ruts,height,forget,mapHeight:(x,z)=>liveVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
+    return {id:'riverside-v1',size,limit,within,home,ruts,height,forget,mapHeight:(x,z)=>liveVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,habitat,reserved,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep
@@ -432,7 +455,11 @@ function woodlandPlant(field,x,z,y,grove,seed){
         if(roll<.09*(y-25))return null;
         return patch>.48?'wild_heather':'wild_grass';
     }
+    if(field.reserved?.(x,z))return null;
     if(y<riverLevel+2)return 'wild_grass';
+    const zone=field.habitat?.(x,z,y);
+    if(zone==='meadow')return patch>.44&&roll<.57?'wild_flowers':'wild_grass';
+    if(zone==='birch'&&patch>.52)return roll<.45?'wild_fern':'wild_flowers';
     if(trail>2.3&&roll<(.038+.37*grove)*(.34+1.32*patch))return 'wild_bush';
     if(grove>.32)return patch<.56||seed%4===0?'wild_fern':seed%3?'wild_grass':'wild_heather';
     if(patch>.74)return seed%5?'wild_flowers':'wild_grass';
@@ -589,6 +616,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         if(r)for(let k=0;k<8;k++)y=Math.min(y,field.height(p.x+r*Math.cos(k*Math.PI/4),p.z+r*Math.sin(k*Math.PI/4)));
         return y;
     }
+    const distant=new Map();
     function populate(c){
         c.near=detail(c);c.models=[];c.keys=[];
         const pos=[],uv=[];
@@ -599,12 +627,18 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             if(!props.length)continue;
             if(true){   // every tree is a real 3D model, near or far, as in the district
                 const template=templates.get(type);
-                const mesh=new THREE.InstancedMesh(template.geometry,template.material,props.length);
+                let g=template.geometry;
+                if(!c.near&&kind!==4){
+                    if(!distant.has(type))distant.set(type,distantTree(THREE,g));
+                    g=distant.get(type);
+                }
+                const mesh=new THREE.InstancedMesh(g,template.material,props.length);
                 mesh.castShadow=!mobile&&c.near;mesh.receiveShadow=true;
                 const trunks=[];
                 for(let i=0;i<props.length;i++){
                     const p=props[i];
-                    place.rotation.set(0,p.turn*Math.PI/2+(kind===4?0:field.hash(p.x,p.z,83)*.000023),0);
+                    const lean=kind===4?0:(field.hash(p.x,p.z,77)%101-50)*.0013;
+                    place.rotation.set(lean,p.turn*Math.PI/2+(kind===4?0:field.hash(p.x,p.z,83)*.000023),lean*.42,'YXZ');
                     place.scale.setScalar(p.scale);place.position.set(p.x,rootSeat(p,type)-template.geometry.boundingBox.min.y*p.scale-.05,p.z);place.updateMatrix();
                     mesh.setMatrixAt(i,place.matrix);
                     if(kind!==4){
@@ -968,4 +1002,38 @@ function bindFrontierAtlas(world,position,travel,atlas){
     document.getElementById('world-atlas').onclick=()=>{
         document.getElementById('life-menu').open=false;overview=false;dialog.showModal();paint();
     };
+}
+
+// forest-branches.js ends each mesh with 45 double-sided leaf cards.
+// Share the position, normal and UV buffers. Beyond 30 m, keep all sprays
+// and the main stem, but use a triangle instead of a pentagon for twigs.
+// Unknown topology (including winter variants) retains the source geometry.
+function distantTree(THREE,g){
+    const src=g.index?.array,count=g.attributes.position.count;
+    if(!src||count<1000||src[src.length-12]!==count-4)return g;
+    const end=src.length-540,out=[];
+    let i=0;
+    while(i<end){
+        const start=i;
+        while(i<end&&src[i]===src[start])i+=3;
+        const sides=(i-start)/3+2;
+        if(![5,6,8].includes(sides))return g;
+        const keep=sides===8?[0,1,2,3,4,5,6,7]:sides===6?[0,2,4]:[0,2,3];
+        while(i<end&&src[i]===src[i+3]){
+            for(let j=0;j<keep.length;j++){
+                const a=i+6*keep[j],b=i+6*keep[(j+1)%keep.length];
+                out.push(src[a],src[b],src[b+5],src[a],src[b+5],src[a+5]);
+            }
+            i+=6*sides;
+        }
+        for(let j=0;j<keep.length;j++)
+            out.push(src[i+3*keep[j]],src[i+3*keep[(j+1)%keep.length]],src[i+2]);
+        i+=3*sides;
+    }
+    if(i!==end)return g;
+    const lod=new THREE.BufferGeometry();
+    for(const [name,a] of Object.entries(g.attributes))lod.setAttribute(name,a);
+    lod.setIndex(out.concat(Array.from(src.subarray(end))));
+    lod.boundingBox=g.boundingBox;lod.boundingSphere=g.boundingSphere;
+    return lod;
 }
