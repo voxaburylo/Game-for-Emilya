@@ -97,6 +97,8 @@ const cityPlan=(()=>{
     const viaduct={scale:.72,at:9,half:3.9,side:8.6,abut:11.2,end:11.8};
     viaduct.y0=deckY-.03-10.4*viaduct.scale;
     viaduct.x=B0[0]+bdir.x*viaduct.at;viaduct.z=B0[1]+bdir.z*viaduct.at;
+    // «Центр →» stands on the verge just before the bridge, never on the carriageway.
+    const gateSign=[key[0][0]+2.3,key[0][1]-7];
     const viaLocal=(x,z)=>{const ox=x-viaduct.x,oz=z-viaduct.z;return [ox*bdir.x+oz*bdir.z,-ox*bdir.z+oz*bdir.x];};
     const startBuildings=[
         {id:'shop',name:'Магазин',x0:41,x1:51,z0:-8,z1:1,h:6.4,face:1,wall:'painted_brick',wallSize:1.8,trim:0xf3efe6,sign:0x2f6f4f,awning:['#2f6f4f','#f3efe6']},
@@ -1116,7 +1118,7 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,drives,accessRoad,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
+    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,drives,accessRoad,bridges,ends,bridge,B0,B1,bdir,viaduct,gateSign,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         reliefKey,reliefPoint,reliefAt,setRelief,storeRelief,onRelief:fn=>reliefWatchers.push(fn),get relief(){return relief;},get reliefRevision(){return reliefRevision;},
         get layout(){return layout;},get revision(){return revision;}};
@@ -2703,10 +2705,34 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             wall.lineTo(c+r,bottom);wall.lineTo(c+r,spring);wall.absarc(c,spring,r,0,Math.PI,false);wall.lineTo(c-r,bottom);
         }
         wall.closePath();
-        const brickGeo=new THREE.ExtrudeGeometry(wall,{depth:V.half*2,bevelEnabled:false,curveSegments:12});
-        brickGeo.translate(0,0,-V.half);brickGeo.rotateY(-Math.PI/2);brickGeo.translate(0,0,dt);
-        {const uv=brickGeo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/2.6,uv.getY(i)/2.6);}
-        const brick=new THREE.Mesh(brickGeo,lambert({map:tex('decor/large_red_bricks.jpg'),color:0xd9cfc4,side:THREE.DoubleSide}));
+        // One repeat of the brick photo (12 courses) is BRICK metres.
+        const BRICK=1.5,parts=[];
+        const wallGeo=new THREE.ExtrudeGeometry(wall,{depth:V.half*2,bevelEnabled:false,curveSegments:12});
+        wallGeo.translate(0,0,-V.half);
+        {const uv=wallGeo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/BRICK,uv.getY(i)/BRICK);}
+        parts.push(wallGeo);
+        // A ring of upright bricks round every arch, 4 cm proud of the wall; it lines the vault too.
+        for(const [c,r,spring] of arches){
+            const ring=new THREE.Shape(),out=r+.42,inn=r-.03,deep=V.half+.04;
+            ring.absarc(0,0,out,0,Math.PI,false);ring.lineTo(-inn,0);ring.absarc(0,0,inn,Math.PI,0,true);ring.closePath();
+            const geo=new THREE.ExtrudeGeometry(ring,{depth:deep*2,bevelEnabled:false,curveSegments:16});
+            geo.translate(0,0,-deep);
+            const at=geo.attributes.position,n=geo.attributes.normal,uv=geo.attributes.uv;
+            for(let i=0;i<at.count;i++){
+                const x=at.getX(i),y=at.getY(i),face=Math.abs(n.getZ(i))>.5;
+                uv.setXY(i,(face?Math.hypot(x,y)-inn:at.getZ(i))/BRICK,Math.atan2(Math.max(0,y),x)*r/BRICK);
+            }
+            geo.translate(c,spring,0);parts.push(geo);
+        }
+        const brickGeo=new THREE.BufferGeometry();
+        for(const [name,size] of [['position',3],['normal',3],['uv',2]]){
+            const all=new Float32Array(parts.reduce((k,q)=>k+q.attributes[name].array.length,0));let k=0;
+            for(const q of parts){all.set(q.attributes[name].array,k);k+=q.attributes[name].array.length;}
+            brickGeo.setAttribute(name,new THREE.BufferAttribute(all,size));
+        }
+        for(const q of parts)q.dispose();
+        brickGeo.rotateY(-Math.PI/2);brickGeo.translate(0,0,dt);
+        const brick=new THREE.Mesh(brickGeo,lambert({map:tex('decor/large_red_bricks.jpg'),color:0xb4b0b2,side:THREE.DoubleSide}));
         brick.name='town-bridge';brick.castShadow=brick.receiveShadow=true;brick.matrixAutoUpdate=true;g.add(brick);
         // A pale stone band under the road and a low stone kerb along both edges.
         const stone=merger(),rail=merger(),L=V.end*2-.6,off=V.half-.22;
@@ -2735,8 +2761,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const plate=new THREE.Mesh(new THREE.BoxGeometry(w,w*180/512,.05),[mat.iron,mat.iron,mat.iron,mat.iron,face,face]);plate.position.y=2.1;
         g.add(pole,plate);return g;
     }
-    const k0=P.key[0];
-    signpost(k0[0]+4.6,k0[1]-1.5,Math.PI*.15,signTexture([['ЦЕНТР  →',64],['город, площадь, работа',30]]),1.6,lanes);
+    const [gateX,gateZ]=P.gateSign;
+    signpost(gateX,gateZ,Math.PI*.15,signTexture([['ЦЕНТР  →',64],['город, площадь, работа',30]]),1.6,lanes);
     signpost(S.x0-1,S.z-S.half-1.2,Math.PI/2,signTexture([['Добро пожаловать',38],['в город ЦЕНТР',52]],'#7a3b4a'),2.4);
 
     // ---------- dirt roads to every district ----------
