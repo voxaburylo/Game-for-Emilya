@@ -930,7 +930,7 @@ async function play() {
     // Phones and tablets: a map drawn once and reused until the hero walks on
     // (phone-shadows.js). Decided here, before any program is built; never changed later.
     const phonePlan=mobile&&typeof phoneShadowPlan==='function'?phoneShadowPlan({mobile,mode:graphics.mode,
-        webgl2:renderer.capabilities.isWebGL2,...graphicsLimits(renderer)}):{enabled:false};
+        webgl2:renderer.capabilities.isWebGL2,appleWebKit:typeof isAppleWebKit==='function'&&isAppleWebKit(),...graphicsLimits(renderer)}):{enabled:false};
     renderer.shadowMap.enabled=!mobile||phonePlan.enabled;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     host.append(renderer.domElement);

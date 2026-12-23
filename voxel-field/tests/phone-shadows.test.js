@@ -11,6 +11,11 @@ test('Тени на телефоне: включены в «Авто»/«Выс�
     assert.equal(S.phoneShadowPlan({...strong,mode:'auto'}).enabled,true);
     assert.equal(S.phoneShadowPlan({...strong,mode:'auto'}).size,1536);
     assert.equal(S.phoneShadowPlan({...strong,mode:'high'}).size,2048);
+    assert.equal(S.phoneShadowPlan({...strong,mode:'auto',appleWebKit:true}).enabled,false,'iPhone/iPad: WebKit строит программы в кадре');
+    assert.equal(S.isAppleWebKit({userAgent:'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 CriOS/131.0 Mobile/15E148 Safari/604.1'}),true);
+    assert.equal(S.isAppleWebKit({userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15',maxTouchPoints:5}),true,'iPad как Mac');
+    assert.equal(S.isAppleWebKit({userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15',maxTouchPoints:0}),false,'Mac');
+    assert.equal(S.isAppleWebKit({userAgent:'Mozilla/5.0 (Linux; Android 14; SM-S918B) AppleWebKit/537.36 Chrome/131.0 Mobile Safari/537.36'}),false,'Android');
     assert.equal(S.phoneShadowPlan({...strong,mode:'eco'}).enabled,false);
     assert.equal(S.phoneShadowPlan({...strong,enhanced:false,mode:'auto'}).enabled,false,'≤4 ГБ / 2 ядра');
     assert.equal(S.phoneShadowPlan({...strong,webgl2:false}).enabled,false);

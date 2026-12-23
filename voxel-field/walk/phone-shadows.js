@@ -25,11 +25,21 @@
 // the 17 reads of three.js PCF or the ~16 of PCFSoft on the PC. With a 3.5–4.7 cm
 // texel the edge is as soft as the PC's.
 
-function phoneShadowPlan({mobile=false,mode='auto',enhanced=false,webgl2=true,maxSide=4096}={}){
+function phoneShadowPlan({mobile=false,mode='auto',enhanced=false,webgl2=true,maxSide=4096,appleWebKit=false}={}){
     // Off: PC (its own every-frame shadow), «Эко», weak devices (≤4 GB / 2 cores /
     // WebGL 1 / small textures — render-quality.js graphicsLimits().enhanced).
-    if(!mobile||mode==='eco'||!enhanced||!webgl2||maxSide<4096)return {enabled:false};
+    // Off on iPhone/iPad (23.12): every browser there is WebKit, which builds a new
+    // video-card program on the spot, freezing the game, even with parallel building
+    // (WebKit bug 251514). Programs with sun shadows are longer: the iPhone froze for
+    // 0.5–2.3 s each time new things came near, and ran 24 fps instead of 33–43 on the
+    // same road (black box, 23.12 22:01 by Kyiv).
+    if(!mobile||mode==='eco'||!enhanced||!webgl2||maxSide<4096||appleWebKit)return {enabled:false};
     return {enabled:true,size:phoneShadowSize(mode),reach:36,lead:10,move:10,rise:3};
+}
+// iPhone, iPad (also an iPad that says it is a Mac), and any browser on them.
+function isAppleWebKit(nav=globalThis.navigator){
+    const ua=String(nav?.userAgent||'');
+    return /iPhone|iPad|iPod/.test(ua)||/Macintosh/.test(ua)&&(nav?.maxTouchPoints||0)>1;
 }
 function phoneShadowSize(mode){return mode==='high'||mode==='ultra'?2048:1536;}
 
@@ -208,4 +218,4 @@ function createPhoneSunShadow(THREE,{renderer,scene,sun,plan,revision=()=>0,now=
     return {update,setMode,stats,bake(p){bake(p,now(),'start');},get size(){return size;},get drawn(){return drawn.length;}};
 }
 
-if(typeof module!=='undefined')module.exports={phoneShadowPlan,phoneShadowSize,shadowBasis,snapToTexels,shadowStale,phonePcfChunk,createPhoneSunShadow};
+if(typeof module!=='undefined')module.exports={isAppleWebKit,phoneShadowPlan,phoneShadowSize,shadowBasis,snapToTexels,shadowStale,phonePcfChunk,createPhoneSunShadow};
