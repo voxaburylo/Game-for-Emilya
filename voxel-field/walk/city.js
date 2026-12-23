@@ -1048,7 +1048,7 @@ const cityPlan=(()=>{
     for(const road of dirt){
         const line=road.samples;
         line.forEach((p,i)=>{
-            if(i<4||i>=line.length-4||line.slice(i-2,i+3).some(q=>q.bridge)){p.wet=0;return;}
+            if(i<4||i>=line.length-4||line.slice(i-2,i+3).some(q=>q.bridge)){p.pool=p.wet=0;return;}
             let left=p.y,right=p.y;
             for(let j=1;j<=4;j++){
                 left=Math.max(left,line[i-j].y);
@@ -1056,6 +1056,9 @@ const cityPlan=(()=>{
             }
             const slope=Math.abs(line[i+1].y-line[i-1].y)/Math.max(1,Math.hypot(line[i+1].x-line[i-1].x,line[i+1].z-line[i-1].z));
             const retention=smooth(.004,.095,Math.min(left,right)-p.y);
+            // Water can only stand below both drainage sills. This mask is
+            // visual only. Keep the tyre softness and rut channels independent.
+            p.pool=smooth(.001,.048,Math.min(left,right)-p.y)*(1-smooth(.02,.078,slope));
             const clay=.5+.25*Math.sin(p.x*.38+p.z*.12)+.25*Math.cos(p.z*.57-p.x*.15);
             p.wet=(1-smooth(.025,.105,slope))*Math.min(1,.08+.63*clay+.94*retention);
         });
@@ -1367,7 +1370,14 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             packedSoil=mix(packedSoil,wetClay,smoothstep(.21,.88,saturation+.12*churn));
             packedSoil*=1.-.27*poolRim;
             vec3 moss=vec3(.136,.202,.048)*(.58+grit*2.1+dustMix*.64);
-            diffuseColor.rgb=mix(packedSoil,moss,shoulder*.84);
+            // Existing grain and low-frequency dust break up gravel and
+            // grass between the lanes, without a new texture or draw call.
+            float chipped=smoothstep(.17,.28,grit+.041*variation);
+            float aggregate=smoothstep(.23,.63,dustMix)*chipped*(1.-tracks*.63);
+            packedSoil=mix(packedSoil,vec3(.32,.28,.22),aggregate*.51*(1.-saturation));
+            float median=1.-smoothstep(.06,.41,abs(roadAcross.y+warp*.64));
+            float growth=median*smoothstep(.22,.55,dustMix+.09*variation)*(1.-churn)*(1.-saturation);
+            diffuseColor.rgb=mix(packedSoil,moss,max(shoulder*.84,growth*.87));
         `).replace('#include <opaque_fragment>',`
             if(waterFilm>.001){
                 vec3 eye=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
@@ -1450,7 +1460,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const p=points[i],q=points[i+1];dense.push(p);
             if(!q)break;
             const n=Math.floor(Math.hypot(q.x-p.x,q.z-p.z)/.5);
-            for(let k=1;k<n;k++)dense.push({x:p.x+(q.x-p.x)*k/n,z:p.z+(q.z-p.z)*k/n,wet:(p.wet||0)+((q.wet||0)-(p.wet||0))*k/n});
+            for(let k=1;k<n;k++)dense.push({x:p.x+(q.x-p.x)*k/n,z:p.z+(q.z-p.z)*k/n,pool:(p.pool||0)+((q.pool||0)-(p.pool||0))*k/n});
         }
         points=dense;
         const across=Math.max(1,Math.ceil((to-from)/.6)),row=across+1;
@@ -1462,7 +1472,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             for(let c=0;c<=across;c++){
                 const s=from+(to-from)*c/across,x=points[i].x-tz*s,z=points[i].z+tx*s;
                 pos.push(x,ground(x,z)+lift-(material===dirtMat&&dirtTuck?dirtTuck(x,z):0),z);
-                if(material===dirtMat)profile.push(Math.min(s-from,to-s),s,roadPoolStrength(x,z,points[i].wet),earth?.rutAt(x,z)||0);
+                if(material===dirtMat)profile.push(Math.min(s-from,to-s),s,roadPoolStrength(x,z,points[i].pool),earth?.rutAt(x,z)||0);
                 if(worldUV)uv.push(x/uScale,z/uScale);else uv.push((s-from)/uScale,run/vScale);
             }
             if(i)for(let c=0;c<across;c++){const k=i*row+c,p=k-row;idx.push(p,p+1,k,p+1,k+1,k);}
