@@ -160,7 +160,7 @@ test('Мотор заводится стартером, крутит запис�
     const s=simulate(),{ctx,emit,tick}=s;load('engine-sheets',ctx);emit('pointerdown');
     const car={model:'muscle',v:0,throttle:0,rpm:720,gear:1,load:0};
     tick(car);await flush();
-    const motors=()=>s.sources.filter(x=>x.buffer?.name==='sounds/engines/muscle.mp3');
+    const motors=()=>s.sources.filter(x=>x.buffer?.name?.startsWith('sounds/engines/muscle.mp3'));
     assert.equal(motors().length,0);assert.ok(!s.sources.some(x=>x.loop&&x.playbackRate.value<.5&&x.buffer?.duration===1));
     tick(car);
     assert.equal(motors().filter(x=>!x.loop).length,1);          // стартер один раз
@@ -173,7 +173,16 @@ test('Мотор заводится стартером, крутит запис�
     ctx.netCars={cars:new Map([['friend',{model:'niva',x:5,z:0,v:4,mesh:{visible:true}}]])};
     tick(null);await flush();tick(null);
     assert.ok(motors().every(x=>x.stopped||!x.loop));
-    assert.ok(s.sources.some(x=>x.loop&&x.buffer?.name==='sounds/engines/niva.mp3'));
+    assert.ok(s.sources.some(x=>x.loop&&x.buffer?.name?.startsWith('sounds/engines/niva.mp3')));
     ctx.netCars=null;tick(null);
-    assert.ok(s.sources.filter(x=>x.loop&&x.buffer?.name==='sounds/engines/niva.mp3').every(x=>x.stopped));
+    assert.ok(s.sources.filter(x=>x.loop&&x.buffer?.name?.startsWith('sounds/engines/niva.mp3')).every(x=>x.stopped));
+});
+
+test('Буксующая в грязи машина слышна мотором, а не шипением',async()=>{
+    const s=simulate(),{tick,emit}=s;emit('pointerdown');
+    const car={model:'suv',v:.6,throttle:1,rpm:3500,gear:1,load:1,slip:1,mud:1,soft:1,skid:0};
+    for(let i=0;i<20;i++)tick(car);await flush();for(let i=0;i<40;i++)tick(car);
+    const level=name=>Math.max(0,...s.sources.filter(x=>x.loop&&!x.stopped&&x.buffer&&(name==='noise'?x.buffer===s.bus.grain():x.buffer.name?.includes(name))).map(x=>x.out.out.gain.value));
+    const motor=Math.max(...s.sources.filter(x=>x.loop&&!x.stopped&&x.buffer?.duration===1).map(x=>x.out.out.gain.value));
+    assert.ok(motor>.1);assert.ok(level('noise')<motor*.55,'шум '+level('noise')+' мотор '+motor);assert.ok(level('river-loop')<motor*.7);
 });

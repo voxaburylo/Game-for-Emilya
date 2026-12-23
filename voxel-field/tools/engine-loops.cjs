@@ -12,20 +12,25 @@ const {presetParams,layoutParams}=require(path.resolve(synth,'js/presets.js'));
 const SR=48000,PAD=.07;
 const mod=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>['char.'+k,v]));
 const calm={'pops.crackle':0,'pops.backfire':0,'pops.limiter':0};
+// Свист турбины держим едва слышным: при подстройке петли под обороты он съезжает по высоте,
+// и громкая турбина превращает дизель в реактивный самолёт.
+const quietTurbo={'turbo.level':.16,'turbo.whoosh':.12,'mix.turbo':-9};
+// Меньше шипения и разброса между вспышками: слышны удары цилиндров, а не ровный шум.
+const beat={'engine.body':.14,'exhaust.noise':.08,'engine.cycleVar':.3,'engine.jitterTime':.8,'engine.jitterAmp':1.5};
 const cars={
-    hatchback:['honda-civic-type-r-ek9','I4',860,6700,{'engine.vtecRPM':0,'exhaust.scream':.12,'intake.level':.5,'char.mode':'factory'}],
-    Hybrid:['honda-civic-type-r-ek9','I4',1000,5400,{'engine.vtecRPM':0,'exhaust.scream':0,'intake.level':.3,'exhaust.pipeLen':3,'char.mode':'factory',...mod({warmth:.55,aggression:-.35,depth:.2})}],
+    hatchback:['honda-civic-type-r-ek9','I4',860,6700,{'engine.vtecRPM':0,'exhaust.scream':.12,'intake.level':.5,'exhaust.mufflerType':'sport','exhaust.pipeLen':2.7,...mod({roughness:.45,growl:.5,rasp:.1})}],
+    Hybrid:['honda-civic-type-r-ek9','I4',1000,5400,{'engine.vtecRPM':0,'exhaust.scream':0,'intake.level':.3,'exhaust.pipeLen':3,'exhaust.mufflerType':'sport',...mod({warmth:.7,aggression:-.4,depth:.2,roughness:.3,growl:.3})}],
     niva:['honda-civic-type-r-ek9','I4',850,5600,{'engine.vtecRPM':0,'exhaust.scream':0,'engine.bore':82,'engine.stroke':80,'engine.basePitch':54,'exhaust.pipeLen':3.1,'exhaust.mufflerType':'sport',
         'trans.whine':1,'trans.teeth':17,'acc.belt':.4,'vib.panels':.8,...mod({growl:.7,roughness:.7,depth:.5})}],
     zhiguli:['honda-civic-type-r-ek9','I4',880,6000,{'engine.vtecRPM':0,'exhaust.scream':.1,'engine.bore':79,'engine.stroke':66,'engine.basePitch':70,'exhaust.pipeLen':2.6,'exhaust.mufflerType':'sport',
         'intake.honk':1,'intake.tone':720,'acc.chain':.8,'vib.panels':.7,...mod({rasp:.8,roughness:.5,warmth:-.2})}],
-    suv:['ford-f250-powerstroke','V6',730,4950,{'engine.knock':.45,'engine.bore':84,'engine.stroke':90,'turbo.spoolRPM':1900}],
-    muscle:['ford-mustang-gt',null,720,6500,{...mod({growl:.3,depth:.25})}],
-    coupe:['porsche-911-gt3',null,920,8400,{}],
-    supercar:['ferrari-458',null,1000,8700,{}],
-    tractor:['ford-f250-powerstroke','I4',680,2350,{'engine.knock':1.1,'engine.bore':110,'engine.stroke':125,'engine.basePitch':34,'exhaust.pipeLen':1.3,'exhaust.mufflerType':'sport','turbo.enabled':false,'vib.panels':.8,...mod({roughness:.5})}],
-    jcb:['ford-f250-powerstroke','I4',760,2300,{'engine.knock':.9,'engine.bore':106,'engine.stroke':135,'exhaust.pipeLen':1.8,'turbo.spoolRPM':1200,'turbo.level':1,'trans.whine':1,'trans.teeth':31}],
-    tipper:['ford-f250-powerstroke','I6',600,2200,{'engine.knock':.7,'engine.bore':126,'engine.stroke':155,'engine.basePitch':30,'exhaust.pipeLen':3.6,'turbo.spoolRPM':1100,'turbo.level':1,...mod({depth:.5})}],
+    suv:['ford-f250-powerstroke',null,650,3800,{'engine.knock':.32,'engine.mechanical':.16,'acc.injectors':.4,'exhaust.mufflerType':'sport',...quietTurbo,...beat,...mod({growl:.5,depth:.6})}],
+    muscle:['ford-mustang-gt',null,720,6500,{...mod({growl:.45,depth:.3,roughness:.35})}],
+    coupe:['porsche-911-gt3',null,920,8400,{'engine.body':.17}],
+    supercar:['ferrari-458',null,1000,8700,{...mod({growl:.35,roughness:.5})}],
+    tractor:['ford-f250-powerstroke','I4',680,2350,{'engine.knock':.5,'engine.mechanical':.15,'engine.bore':110,'engine.stroke':125,'engine.basePitch':34,'exhaust.pipeLen':1.3,'exhaust.mufflerType':'sport','turbo.enabled':false,'vib.panels':.5,...beat,...mod({depth:.3})}],
+    jcb:['ford-f250-powerstroke','I4',760,2300,{'engine.knock':.5,'engine.mechanical':.15,'engine.bore':106,'engine.stroke':135,'exhaust.pipeLen':1.8,'turbo.spoolRPM':1200,...quietTurbo,...beat,'trans.whine':.4,'trans.teeth':31}],
+    tipper:['ford-f250-powerstroke','I6',600,2200,{'engine.knock':.4,'engine.mechanical':.15,'engine.bore':126,'engine.stroke':155,'engine.basePitch':30,'exhaust.pipeLen':3.6,'turbo.spoolRPM':1100,...quietTurbo,...beat,...mod({depth:.5,growl:.3})}],
 };
 const diesel=m=>['suv','tractor','jcb','tipper'].includes(m);
 const mono=ch=>ch[0].map((v,i)=>(v+ch[1][i])/2);

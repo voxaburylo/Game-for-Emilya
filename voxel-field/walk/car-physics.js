@@ -410,7 +410,8 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         const rate=!turn||turn*c.steer<0?13:9;
         // Зад повело сильнее ~7° — руль сам чуть доворачивает в сторону заноса, как руки гонщика. У дрифт-машины этого нет.
         const v2=chassis.velocity,way=Math.hypot(v2.x,v2.z);
-        const yawOff=v>4&&!hand&&!t.rwd?Math.atan2(v2.x*f.z-v2.z*f.x,v2.x*f.x+v2.z*f.z):0;
+        // Угол именно задней оси: в обычном крутом повороте на малом ходу он почти ноль, и помощь не мешает рулить.
+        const yawOff=v>4&&!hand&&!t.rwd?Math.atan2(v2.x*f.z-v2.z*f.x-chassis.angularVelocity.y*info.length/2,v2.x*f.x+v2.z*f.z):0;
         const save=way>4?-Math.sign(yawOff)*Math.min(.22,Math.max(0,Math.abs(yawOff)-.12)*.7):0;
         c.steer+=(turn*max+save-c.steer)*(1-Math.exp(-rate*dt));
         // Угол заноса: насколько скорость смотрит мимо носа машины.
@@ -496,7 +497,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         const spec=info.spec,power=mass*RACE.power*(spec.power||1)*boost,pull=mass*(RACE.pull+RACE.first*Math.max(0,1-Math.abs(v)/6))*(carSpec(c).pull||1)*t.pull*Math.min(1.25,boost),top=gas>0?Math.min(38,RACE.top*(spec.fast||1)*boost*t.top):6;
         // Обороты идут от ведущих колёс, а не от скорости машины: колёса сорвались — мотор взвыл.
         const spinning=drive.map(i=>vehicle.wheelInfos[i]),rim=spinning.reduce((n,w)=>n+Math.abs(w.omega*w.radius),0)/(spinning.length||1);
-        const gate=gas>0?shiftGear(c,Math.max(Math.abs(v),Math.min(rim*.98,11)),dt,c.cruise||0):1;
+        const gate=gas>0?shiftGear(c,Math.max(Math.abs(v),Math.min(rim*.98,Math.abs(v)+2)),dt,c.cruise||0):1;
         let engine=0,want=0;
         if(gas&&!c.brake){
             engine=Math.min(pull,power/Math.max(1,Math.abs(v)));

@@ -112,7 +112,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     }
     function layer(id,name,level,freq,pan=0,rate=1){
         const song=id.startsWith('music-');
-        const fast=id.startsWith('exhaust:')||['engine','skid','rubber','intake','reverse','electric'].includes(id);
+        const fast=id.startsWith('exhaust:')||['engine','skid','rubber','intake','reverse','electric','clods'].includes(id);
         let b=tracks.get(id);
         const now=audio.currentTime;
         if(!b&&(level<.002||now<(retryAt.get(name)||0)))return;
@@ -379,9 +379,11 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         layer('skid','noise',friction*.165*drive,1450+roll*1800,0,1);
         layer('rubber','squeal',friction*(1-loose)*(1-.72*damp)*(1-.93*snow)*.083*drive,
             1850,0,.73+roll*.28+friction*.18);
-        layer('mud','river-loop',mud*Math.min(1,speed/3+slip)*.22*drive,760,0,.55);
+        layer('mud','river-loop',mud*Math.min(1,speed/3+slip)*.1*drive,760,0,.55);
         // Буксующие колёса на рыхлом: комья земли шуршат и бьют по аркам.
-        layer('clods','noise',loose*slip*.15*drive,420+slip*760,0,.42+slip*.3);
+        // Тише мотора и рывками: ровное шипение превращало буксующую машину в самолёт.
+        const chunk=.45+.55*Math.abs(Math.sin(audio.currentTime*23)*Math.sin(audio.currentTime*37));
+        layer('clods','noise',loose*slip*.075*chunk*drive,360+slip*420,0,.42+slip*.3);
         if(car&&car.hitId!==lastHit){
             if(lastHit!==undefined&&car.hit){
                 const force=Math.min(1,.18+car.hit*.09);
