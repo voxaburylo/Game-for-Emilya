@@ -158,6 +158,14 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return null;
         const patch=.52*Math.sin(.39*z+.18*x)+.36*Math.cos(.14*z-.31*x)+.12*Math.sin(.73*x-.66*z);
         const pick=hash(x,z,31);
+        const zone=typeof riverPlantZone==='function'?riverPlantZone(x,z):'';
+        if(zone==='beach'||zone==='shingle'||zone==='clay'){
+            if(h<-.15||zone!=='shingle'&&pick<.85)return null;
+            const stone=plant(x,z,'cattail',false);
+            stone.variant='shingle';return stone;
+        }
+        if(zone==='meadow'&&h>-.05)return plant(x,z,'tuft',false);
+        if(zone==='reed'&&h>-.2&&h<.24&&patch>-.42)return plant(x,z,'cattail',false);
         if(h<-.23){
             if(patch<.03||hash(x,z,75)>.16+.53*patch)return null;
             const p=plant(x,z,'lily',false);
@@ -210,9 +218,10 @@ function bankPlantPatch(world,earth,ground,chunks=null){
             const k=j*row+i,h=(chunk.heights[k+1]+chunk.heights[k+row])*.5-riverLevel;
             if(h < -1.05||h>=.46)continue;
             const x=chunk.x+i+.5,z=chunk.z+j+.5;
-            if(world.frontier.home(x,z))continue;
+            if(world.frontier.home(x,z)||world.frontier.trailDistance?.(x,z)<1.6)continue;
             const cluster=hash(Math.floor(x/4),Math.floor(z/4),31);
-            if(h>=-.23&&hash(x,z,72)>.07+cluster*cluster*.64)continue;
+            const dense=typeof riverPlantZone==='function'&&riverPlantZone(x,z)==='reed';
+            if(h>=-.23&&hash(x,z,72)>(dense?.76:.07+cluster*cluster*.64))continue;
             const p=shoreline(x,z,h);
             if(p)plants.push(p);
         }
@@ -468,6 +477,17 @@ function bankPebbles(THREE,scene,mobile,ground,earth,contact=null){
     const palette=[0xa99279,0x92897c,0x676e70,0xb0a99a,0x847669,0x777775];
     return (plants,x,z)=>{
         let n=0;
+        if(typeof riverRocks!=='undefined'&&Math.abs(z-365)<reach+4)for(const [px,pz,r] of riverRocks){
+            const d=Math.hypot(px-x,pz-z);
+            if(d>=reach||earth.landscapeAt(px,pz)||earth.scraped.has(Math.round(px)+','+Math.round(pz)))continue;
+            const y=ground(px,pz),size=r*Math.min(1,(reach-d)*.6);
+            if(y<riverLevel-1||y>riverLevel+.58)continue;
+            pose.position.set(px,y-size*.08,pz);
+            pose.rotation.set(.18,px,.14);
+            pose.scale.set(size,size*.97,size*.74);
+            pose.updateMatrix();mesh.setMatrixAt(n,pose.matrix);
+            mesh.setColorAt(n++,color.setHex(0x82776b).multiplyScalar(.81+.15*Math.cos(pz*4)));
+        }
         for(const p of plants){
             if(n>=capacity)break;
             const submerged=p.kind==='lily';
@@ -1519,6 +1539,14 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             }else if(paved++<(low?240:480)){
                 selected.push([c,c.type==='flowers' && planted++<(low?44:85)]);
             }
+        }
+        // Player landscaping always wins, including the last available slot.
+        if(typeof riverWillows!=='undefined')for(const [wx,wz] of riverWillows){
+            if(trees>=tw.instanceMatrix.count||Math.hypot(wx-x,wz-z)>36)continue;
+            if(earth.landscapeAt(wx,wz)||earth.bedAt(wx,wz)||earth.scraped.has(wx+','+wz))continue;
+            const h=ground(wx,wz)-riverLevel;
+            if(h<.03||h>2.2||world.frontier?.trailDistance?.(wx,wz)<2)continue;
+            selected.push([{type:'willow',x:wx,z:wz},true]);trees++;
         }
         // Crossing a camera-update boundary usually keeps the whole same garden visible.
         const signature=selected.map(([c,detail])=>c.x+','+c.z+'/'+Number(detail)).sort().join(';');

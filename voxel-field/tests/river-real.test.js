@@ -29,3 +29,11 @@ test('Ділянки, мостки, міст і дороги поза новим
     for(const e of vm.runInContext('homeEstates',ctx))
         for(let z=e.z0-4;z<=e.z1+4;z++)for(let x=e.x0-4;x<=e.x1+4;x+=3)unchanged(x,z);
 });
+test('Верби ростуть на суші поза стежками, валуни перетинають рівень води',()=>{
+    for(const [x,z] of vm.runInContext('riverWillows',ctx)){
+        assert.ok(height(x,z)>riverLevel&&field.trailDistance(x,z)>2&&!plan.paved(x,z));
+    }
+    const rocks=vm.runInContext('riverRocks',ctx);
+    assert.ok(rocks.some(([x,z,r])=>height(x,z)<riverLevel&&height(x,z)+r*.86>riverLevel));
+    assert.equal(new Set([343,355,365,379,392,404].map(z=>ctx.riverPlantZone(-18,z))).size,6);
+});

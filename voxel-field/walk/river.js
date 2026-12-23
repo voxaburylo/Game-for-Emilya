@@ -85,7 +85,7 @@ function riverSection(x,z,axis,old){
     const blend=riverReach(x,z);
     if(!blend||Math.abs(x-axis)>23||bridgeKeep(x,z)>0)return old;
     if(typeof cityPlan!=='undefined'&&cityPlan.clear(x,z))return old;
-    const bend=riverBend(z)*blend,d=x-axis-bend,side=Math.sign(d);
+    const bend=riverBend(z)*blend,d=x-axis-bend,side=clamp(d/.62,-1,1);
     const inner=Math.max(0,-side*bend/2.65);
     const spit=riverLobe(Math.abs(z)-386,10)*inner;
     const e=Math.abs(d)-riverWidth(z)+2.95*spit+.75*inner;
@@ -93,9 +93,29 @@ function riverSection(x,z,axis,old){
     const riffle=riverShoal(z);
     const depth=2.65-.88*inner-1.94*riffle;
     const slope=.93-.41*inner-.31*riffle;
-    const bed=riverBank(e,x,z,slope,depth)-.5;
+    // A recessed clay shelf starts behind the shallow exit apron.
+    const ledge=d<0?riverLobe(z-392,8)*riverLobe(e-5.1,2.1):0;
+    const bed=riverBank(e,x,z,slope,depth)-.5+.76*ledge;
     const fade=clamp((23-Math.abs(x-axis))/7,0,1);
     return old+(bed-old)*blend*fade*fade*(3-2*fade);
+}
+
+// Reuse the garden's pebble and willow instance pools. These locations
+// are also the obstacles in the flow map. No new physics blockers.
+const riverRocks=[
+    [-2.8,363,.77],[-2.1,363.5,.42],[-2.9,364.4,.38],
+    [.7,366,1.08],[1.5,365.8,.60],[2.1,367,.42],
+    [3.8,364,.72],[4.6,364.7,.54],[5.4,365.1,.41]
+];
+const riverWillows=[[-20,392],[-18,402],[-17,405],[1,409],[0,396]];
+function riverPlantZone(x,z){
+    if(Math.abs(x)>24||z<332||z>430)return '';
+    if(z<349)return 'beach';
+    if(z<359)return 'meadow';
+    if(z<372)return 'shingle';
+    if(z<385)return 'reed';
+    if(x< -11&&z<400)return 'clay';
+    return 'willow';
 }
 
 // Сгладить берега реки у дома (сетка valley.json, шаг 1 м). Ищем линию уреза
@@ -442,6 +462,20 @@ const riverSandShader=`
             float h=shore.g*1.45-.45;
             float quick=smoothstep(.56,.99,field+.10*relief)*smoothstep(-.05,.10,h)*(1.-smoothstep(.40,1.05,h));
             sand*=mix(vec3(1.),vec3(.74,.72,.69),quick);
+        }
+        // Use the same soil grain on both sides of the wet line.
+        if(shore.g<.46){
+            float algae=smoothstep(.38,.79,sandVariation+relief*.54+speckle*.19);
+            sand=mix(sand,sand*vec3(.43,.75,.39),algae*(1.-smoothstep(.06,.38,strand)));
+        }
+        if(p.y>330.&&p.y<408.&&abs(p.x)<28.){
+            float bank=1.-smoothstep(19.,27.,abs(p.x));
+            float grassEdge=1.-smoothstep(2.,6.,abs(p.y-354.+relief*2.));
+            m+=2.55*bank*grassEdge*smoothstep(.19,.45,strand);
+            float clayFace=(1.-smoothstep(3.,8.,abs(p.y-392.)))*smoothstep(14.,19.,-p.x)*bank;
+            vec3 ochre=vec3(.245,.114,.052)*(.95+relief*.56+speckle*.68);
+            sand=mix(sand,ochre,clayFace*smoothstep(.37,.88,strand));
+            m-=1.12*clayFace;
         }
         return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.66+relief*.63));
     }
