@@ -668,13 +668,14 @@ body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;docume
 // The old ground is part of a saved house. Never infer an empty lot from a
 // missing avatar, a failed read, or an owner list which has not loaded yet.
 function freshTerrain(){
+    if(globalThis.HomeHood?.visiting)return false;
     try{
         const save=localStorage.getItem('riverside.walk.earth.v1');
         if(save!=null)return JSON.parse(save)?.accessTerrain===1;
         for(let i=0;i<localStorage.length;i++){
             if(/^riverside\.walk\.(house\.|furniture\.|farm\.|stakes\.|homeplot\.)/.test(localStorage.key(i)))return false;
         }
-        return !globalThis.H?.visiting;
+        return true;
     }catch{return false;}
 }
 function prepareAccess(world){

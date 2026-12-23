@@ -54,3 +54,23 @@ test('Стара кімната зберігає опору після зава�
             assert.equal(loaded.field.height(x,z),field.height(x,z));
     }
 });
+test('У гостях не вирівнюємо чужі ділянки і не переписуємо версію своєї землі',()=>{
+    const {guestStore}=require('../walk/hood');
+    const {ctx}=load();
+    const key='riverside.walk.earth.v1';
+    ctx.HomeHood={visiting:true};
+    for(const accessTerrain of [undefined,1]){
+        const data=new Map([[key,JSON.stringify({accessTerrain,walls:[{x:3,z:8}]})]]);
+        const guest=guestStore({getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)});
+        ctx.localStorage={getItem:guest.get,length:0};
+        assert.equal(ctx.freshTerrain(),false);
+        assert.equal(JSON.parse(guest.get(key)).accessTerrain,undefined);
+        guest.set(key,JSON.stringify({family:{coins:5}}));
+        const home=JSON.parse(data.get(key));
+        assert.equal(home.accessTerrain,accessTerrain);
+        assert.deepEqual(home.walls,[{x:3,z:8}]);
+        assert.equal(home.family.coins,5);
+    }
+    ctx.localStorage={getItem:()=>null,length:0};
+    assert.equal(ctx.freshTerrain(),false);
+});
