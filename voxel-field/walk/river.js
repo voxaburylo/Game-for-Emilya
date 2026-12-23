@@ -54,6 +54,50 @@ function bankHeight(old,e,x,z,slope=1){
 function riverBank(e,x,z,slope,maxDepth){
     return e>=0?riverLevel+bankRise(e,x,z):riverLevel-Math.min(maxDepth,bankDepth(-e,slope));
 }
+// Keep the valley survey intact. The two unbuilt reaches are outside the
+// estates, road network, piers and the transition to valley.json.
+function riverAxis(z){
+    const u=z-10,t=clamp((Math.abs(u)-24)/40,0,1);
+    return 2.3*Math.sin(u*.058)+.9*Math.sin(u*.12)+t*t*(3-2*t)*(7*Math.sin(u*.027)+2*Math.sin(u*.063));
+}
+function riverLobe(d,r){
+    if(Math.abs(d)>=r)return 0;
+    const k=1-d*d/(r*r);
+    return k*k;
+}
+function riverReach(x,z){
+    const a=Math.abs(z);
+    if(a<=320||a>=462||Math.abs(x)>=32)return 0;
+    const t=Math.min(1,(a-320)/18,(462-a)/18,(32-Math.abs(x))/9);
+    return t*t*(3-2*t);
+}
+function riverBend(z){
+    return 2.65*Math.sin((Math.abs(z)-336)*.096);
+}
+function riverShoal(z){
+    return riverLobe(Math.abs(z)-365,13);
+}
+function riverWidth(z){
+    const a=Math.abs(z);
+    return 5.24+3.1*riverLobe(a-402,25)+1.4*riverLobe(a-343,12)-1.38*riverShoal(z);
+}
+function riverSection(x,z,axis,old){
+    const blend=riverReach(x,z);
+    if(!blend||Math.abs(x-axis)>23||bridgeKeep(x,z)>0)return old;
+    if(typeof cityPlan!=='undefined'&&cityPlan.clear(x,z))return old;
+    const bend=riverBend(z)*blend,d=x-axis-bend,side=Math.sign(d);
+    const inner=Math.max(0,-side*bend/2.65);
+    const spit=riverLobe(Math.abs(z)-386,10)*inner;
+    const e=Math.abs(d)-riverWidth(z)+2.95*spit+.75*inner;
+    // frontier adds half a metre after cutting the channels.
+    const riffle=riverShoal(z);
+    const depth=2.65-.88*inner-1.94*riffle;
+    const slope=.93-.41*inner-.31*riffle;
+    const bed=riverBank(e,x,z,slope,depth)-.5;
+    const fade=clamp((23-Math.abs(x-axis))/7,0,1);
+    return old+(bed-old)*blend*fade*fade*(3-2*fade);
+}
+
 // Сгладить берега реки у дома (сетка valley.json, шаг 1 м). Ищем линию уреза
 // между соседними клетками и для каждой клетки считаем расстояние до неё.
 function softenBanks(world){

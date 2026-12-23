@@ -90,14 +90,14 @@ function createFrontier(world){
         }
         h=Math.max(h,mountLift(x,z));
         h+=.65*Math.sin(x*.11+z*.047)+.36*Math.cos(z*.131-x*.065);
-        const u=z-10;
-        const channel=2.3*Math.sin(u*.058)+.9*Math.sin(u*.12)+smooth(24,64,Math.abs(u))*(7*Math.sin(u*.027)+2*Math.sin(u*.063));
+        const channel=riverAxis(z);
         // Repeating tributaries cut side valleys and meet the main channel.
         const side=z-.27*Math.abs(x)-24*Math.sin(x*.014);
         const creek=Math.abs(side-320*Math.round((side-160)/320)-160);
         // Русло и ручьи с пологими берегами (riverBank в river.js); урез воды прежний.
         const keep=bridgeKeep(x,z),steep=keep>0?Math.min(h,1.8+.91*Math.max(0,Math.abs(x-channel)-2.4),2.8+creek*.74):0;
-        h=Math.min(h,riverBank(Math.abs(x-channel)-2.4-(riverLevel-1.8)/.91,x,z,.91,riverLevel-1.8),
+        const cut=riverBank(Math.abs(x-channel)-2.4-(riverLevel-1.8)/.91,x,z,.91,riverLevel-1.8);
+        h=Math.min(h,riverSection(x,z,channel,cut),
             riverBank(creek-(riverLevel-2.8)/.74,x,z,.74,riverLevel-2.8));
         if(keep>0)h+=(steep-h)*keep;
         const rimX=Math.max(vw,Math.min(ve,x)),rimZ=Math.max(vn,Math.min(vs,z));
