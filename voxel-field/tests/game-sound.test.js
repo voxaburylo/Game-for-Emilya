@@ -142,3 +142,38 @@ test('Переход между петлями разных оборотов б�
         for(const m of mix)assert.ok(Math.abs(m.rate*m.loop[0]-rpm)<1e-6);
     }
 });
+test('У каждой машины свой файл мотора, петли лежат внутри файла и покрывают все обороты',()=>{
+    const {ctx}=simulate();load('engine-sheets',ctx);
+    const sheets=vm.runInContext('engineSheets',ctx),specs=vm.runInContext('engineSpecs',ctx),seen=new Set();
+    for(const [model,{idle,limit}] of Object.entries(specs)){
+        const file=fs.readFileSync(path.join(__dirname,'../walk/sounds/engines',model+'.mp3')),s=sheets[model];
+        seen.add(file.toString('base64',4000,4400));
+        const seconds=file.length*8/56000;
+        for(const set of ['on','off'])for(const [,at,len] of s[set])assert.ok(at>=.05&&at+len+.05<seconds,model);
+        assert.equal(s.off[0][0],idle);
+        for(const set of ['on','off'])assert.ok(s[set].at(-1)[0]>limit*.93);
+        assert.ok(s.start[1]>1);
+    }
+    assert.equal(seen.size,11);
+});
+test('Мотор заводится стартером, крутит записи по оборотам и замолкает после выхода. Чужая машина звучит своим мотором',async()=>{
+    const s=simulate(),{ctx,emit,tick}=s;load('engine-sheets',ctx);emit('pointerdown');
+    const car={model:'muscle',v:0,throttle:0,rpm:720,gear:1,load:0};
+    tick(car);await flush();
+    const motors=()=>s.sources.filter(x=>x.buffer?.name==='sounds/engines/muscle.mp3');
+    assert.equal(motors().length,0);assert.ok(!s.sources.some(x=>x.loop&&x.playbackRate.value<.5&&x.buffer?.duration===1));
+    tick(car);
+    assert.equal(motors().filter(x=>!x.loop).length,1);          // стартер один раз
+    Object.assign(car,{v:12,throttle:1,rpm:4300,gear:3,load:1});
+    for(let i=0;i<60;i++)tick(car);
+    const on=motors().filter(x=>x.loop&&!x.stopped);
+    assert.equal(on.length,2);                                   // только две соседние петли под газом
+    const sheet=vm.runInContext('engineSheets',ctx).muscle.on;
+    for(const x of on)assert.ok(Math.abs(x.playbackRate.value*sheet.find(l=>l[1]===x.loopStart)[0]-4300)<60);
+    ctx.netCars={cars:new Map([['friend',{model:'niva',x:5,z:0,v:4,mesh:{visible:true}}]])};
+    tick(null);await flush();tick(null);
+    assert.ok(motors().every(x=>x.stopped||!x.loop));
+    assert.ok(s.sources.some(x=>x.loop&&x.buffer?.name==='sounds/engines/niva.mp3'));
+    ctx.netCars=null;tick(null);
+    assert.ok(s.sources.filter(x=>x.loop&&x.buffer?.name==='sounds/engines/niva.mp3').every(x=>x.stopped));
+});

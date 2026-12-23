@@ -142,7 +142,7 @@ function engineVoice(ctx,out,sheet,buffer,pan=0){
         const part=sheet[name];if(!part)return false;
         const s=ctx.createBufferSource(),g=ctx.createGain();
         s.buffer=buffer;g.gain.value=level;s.connect(g).connect(side||out);
-        s.start(ctx.currentTime,part[0],part[1]);return true;
+        s.start(ctx.currentTime,part[0],part[1]);return g;
     }
     function stop(){
         const now=ctx.currentTime;
@@ -152,3 +152,22 @@ function engineVoice(ctx,out,sheet,buffer,pan=0){
     }
     return {set,shot,stop,get size(){return live.size;}};
 }
+
+// Записи моторов грузятся, когда машина понадобилась. В памяти держим три последние.
+const engineBank=(()=>{
+    const files=new Map();
+    function get(ctx,model){
+        const sheet=typeof engineSheets==='object'&&engineSheets[model];
+        if(!sheet)return null;
+        let f=files.get(model);
+        if(f&&(f.ctx!==ctx||f.failed&&ctx.currentTime>f.retry)){files.delete(model);f=null;}
+        if(f){files.delete(model);files.set(model,f);return f.buffer?f:null;}
+        files.set(model,f={ctx,sheet,buffer:null});
+        while(files.size>3)files.delete(files.keys().next().value);
+        fetch('sounds/engines/'+model+'.mp3').then(r=>r.ok?r.arrayBuffer():Promise.reject(r.status))
+            .then(data=>new Promise((ok,fail)=>ctx.decodeAudioData(data,ok,fail)))
+            .then(b=>{f.buffer=b;},()=>{f.failed=true;f.retry=ctx.currentTime+15;});
+        return null;
+    }
+    return {get,failed:model=>typeof engineSheets!=='object'||!engineSheets[model]||!!files.get(model)?.failed};
+})();

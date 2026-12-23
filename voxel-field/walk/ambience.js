@@ -291,13 +291,47 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     }
     const gearbox=typeof engineMotion==='function'?engineMotion():null;
     let engine=null,lastHit,previousModel,rivalLayer='';
+    // Свой голос машины игрока и ближайшей чужой: записи моторов из sounds/engines.
+    let own=null,other=null,waited=0,pops=0,wasLoad=0;
+    const rivalMotion=new WeakMap();
+    const drop=v=>{v?.voice.stop();return null;};
+    function motorVoice(car,state,level,cab,dt){
+        if(own&&own.model!==car.model)own=drop(own);
+        if(!own){
+            const file=typeof engineBank==='object'?engineBank.get(audio,car.model):null;
+            if(!file){
+                // Полторы секунды ждём файл, потом звучит запасной синтез.
+                waited+=dt;
+                return typeof engineBank==='object'&&!engineBank.failed(car.model)&&waited<1.5;
+            }
+            own={model:car.model,voice:engineVoice(audio,master,file.sheet,file.buffer),begin:0};
+            if(waited<1.5&&Math.abs(car.v)<1){
+                own.key=own.voice.shot('start',Math.max(.3,level*2.4));
+                own.crank=audio.currentTime+file.sheet.start[1]-1.1;own.begin=own.crank+.75;
+            }
+            waited=2;
+        }
+        const now=audio.currentTime;
+        let k=1;
+        if(now<own.begin){
+            if(now>own.crank&&(state.load>.25||state.speed>1))own.begin=now;
+            else k=0;
+        }
+        if(k&&own.key){own.key.gain.setTargetAtTime(0,now,.09);own.key=null;}
+        own.voice.set(state.rpm,state.load,level*2*k,{cut:cab?1900+2300*state.load:9000});
+        pops-=dt;
+        if(wasLoad>.6&&state.load<.3&&state.rev>.5&&pops<=0){pops=2.4;own.voice.shot('lift',level*1.3);}
+        if(state.load>.6)wasLoad=state.load;else if(state.load<.3)wasLoad=0;
+        return true;
+    }
     function vehicle(car,dt,p){
+        passing(car,dt,p);
         if(!car&&!engine)return;
         const speed=Math.abs(car?.v||0),cab=car?.cab;
         const race=globalThis.RaceTrack;
         const state=car&&gearbox?.update(car,dt);
         if(!car){
-            gearbox?.reset();lastHit=undefined;
+            gearbox?.reset();lastHit=undefined;own=drop(own);waited=wasLoad=0;
             layer('intake','noise',0,500);
             layer('reverse','whine',0,500);
             layer('electric','whine',0,500);
@@ -309,6 +343,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         const damp=wx?.wxWet?.value||0,snow=wx?.wxSnow?.value||0;
         const mud=Math.min(1,Math.max(0,car?.mud||0));
         const roll=Math.min(1,speed/21),drive=cab?.72:1;
+        let voiced=false;
         if(state){
             const {rpm,rev,load,shift,reverse,electric=0}=state;
             const hybrid=car.model==='Hybrid',sport=!!race?.active||car.race;
@@ -318,9 +353,10 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             const rate=rpm/2400*wobble;
             // Fundamental and overtones share crank speed. A separate filtered
             // intake opens with the throttle, even before the car starts moving.
-            layer('exhaust:'+car.model,'pulse:'+car.model,level,
+            voiced=motorVoice(car,state,level,cab,dt);
+            layer('exhaust:'+car.model,'pulse:'+car.model,voiced?0:level,
                 (580+rev*1150+load*1900)*(cab?.48:1),0,rate);
-            layer('intake','noise',(.01+.086*load)*rev*drive,480+rev*1900,0,1);
+            layer('intake','noise',(voiced?.3:1)*(.01+.086*load)*rev*drive,480+rev*1900,0,1);
             layer('reverse','whine',reverse?.029*Math.min(1,speed/4)*drive:0,2200,0,.46+speed*.16);
             // Тихий свист электромотора гибрида, растёт со скоростью.
             layer('electric','whine',electric*.034*Math.min(1,speed/2.5)*(.55+.45*load)*drive,2600,0,.5+speed*.21);
@@ -330,7 +366,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             }
         }
         // Low mechanical texture, deliberately quieter than the firing pulses.
-        layer('engine','motor',car?(.029+.025*(state?.load||0))*drive*(1-(state?.electric||0)):0,cab?360:720,0,
+        layer('engine','motor',car&&!voiced?(.029+.025*(state?.load||0))*drive*(1-(state?.electric||0)):0,cab?360:720,0,
             .66+1.34*(state?.rev||0));
         // Визг бывает только на твёрдом. Физика знает это точно (skid), иначе считаем по заносу.
         const loose=Math.min(1,Math.max(mud,car?.soft||0)),slip=state?.slip||0;
@@ -355,23 +391,45 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             }
             lastHit=car.hitId;
         }
-        // Only the nearest racing opponent gets a voice. No sound for ghosts.
-        let nearest=26,rival=null,pan=0;
-        const axis=sample.axis;
+    }
+    // Слышна одна ближайшая чужая машина: соперник в гонке или другой игрок. У призрака звука нет.
+    function passing(car,dt,p){
+        const race=globalThis.RaceTrack,drive=car?.cab?.72:1,axis=sample.axis;
+        let nearest=30,rival=null,model='',pan=0;
+        const check=(o,x,z,name)=>{
+            const d=Math.hypot(x-p.x,z-p.z);
+            if(d>=nearest)return;
+            nearest=d;rival=o;model=name;
+            pan=axis?Math.max(-.84,Math.min(.84,((x-p.x)*axis[0]+(z-p.z)*axis[2])/Math.max(3,d))):0;
+        };
         if(car)for(const bot of race?.opponents||[]){
             if(bot.ms)continue;
-            const spot=bot.pose(),x=spot.x-p.x,z=spot.z-p.z,d=Math.hypot(x,z);
-            if(d>=nearest)continue;
-            nearest=d;rival=bot;
-            pan=axis?Math.max(-.84,Math.min(.84,(x*axis[0]+z*axis[2])/Math.max(3,d))):0;
+            const spot=bot.pose();
+            check(bot,spot.x,spot.z,(typeof raceBotCars==='object'&&raceBotCars[bot.t?.kind==='dirt'?'dirt':'asphalt']?.model)||'hatchback');
         }
-        // У соперника звук его собственной машины.
-        const voice=rival?.model||(typeof raceBotCars==='object'&&raceBotCars[rival?.t?.kind==='dirt'?'dirt':'asphalt']?.model)||'hatchback';
-        const name='rival:'+voice;
-        if(rivalLayer&&rivalLayer!==name)layer(rivalLayer,'',0,540);
-        if(rival)rivalLayer=name;
-        layer(rivalLayer||name,'pulse:'+voice,rival?.136*drive*(1-nearest/26)**2:0,
-            540+(26-nearest)*43,pan,.52+(rival?.v||0)*.1);
+        for(const c of globalThis.netCars?.cars?.values()||[])if(c.mesh&&c.mesh.visible!==false)check(c,c.x,c.z,c.model);
+        const name='rival:'+model;
+        if(rivalLayer&&rivalLayer!==name){layer(rivalLayer,'',0,540);rivalLayer='';}
+        if(other&&other.model!==model)other=drop(other);
+        if(!rival||!gearbox)return;
+        const level=.16*drive*(sample.room&&!car?.2:1)*(1-nearest/30)**2,cut=700+(30-nearest)*230;
+        const file=other?true:typeof engineBank==='object'&&engineBank.get(audio,model);
+        if(file){
+            other||={model,voice:engineVoice(audio,master,file.sheet,file.buffer,pan)};
+            let m=rivalMotion.get(rival);
+            if(!m)rivalMotion.set(rival,m={gear:engineMotion(),v:rival.v||0});
+            // Газ чужой машины не передаётся: судим по разгону.
+            const v=rival.v||0;
+            m.gain=(m.gain??0)+((v-m.v)/Math.max(.01,dt)-(m.gain??0))*(1-Math.exp(-dt*5));m.v=v;
+            const gas=Math.abs(v)<.3?0:Math.max(0,Math.min(1,.4+m.gain*Math.sign(v)*.35));
+            const s=m.gear.update({model,v,throttle:gas,brake:rival.braking||rival.flags?.brake,slip:rival.slip},dt);
+            other.voice.set(s.rpm,s.load,level*1.6*(1-(s.electric||0)),{cut,pan});
+            if(rivalLayer){layer(rivalLayer,'',0,540);rivalLayer='';}
+            return;
+        }
+        if(typeof engineBank==='object'&&!engineBank.failed(model))return;
+        rivalLayer=name;
+        layer(name,'pulse:'+model,level*.85,cut*.3,pan,.52+Math.abs(rival.v||0)*.1);
     }
     function start(){
         if(isMuted())return;
@@ -577,7 +635,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             if(muted){
                 stepRequest++;
                 for(const [id,b] of tracks)release(id,b);
-                score='';gearbox?.reset();engine=null;lastHit=undefined;
+                score='';gearbox?.reset();engine=null;lastHit=undefined;own=drop(own);other=drop(other);waited=0;
             }
             timer=0;motorTimer=.04;airTime=0;
         }

@@ -2317,32 +2317,43 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         setActions(list);
     }
 
-    // ---------- звук мотора и гудок (синтез, без файлов) ----------
+    // ---------- звук мотора и гудок ----------
+    // Мотор — петли из sounds/engines (engine-sound.js), до загрузки файла — прежний синтез.
     // Stable diesel idle, hydraulic load, bucket stops and horn share the game mix.
     const engine=(()=>{
         const bus=globalThis.GameAudio;
         const buffers=new Map();
-        let voice=null,level,pouring,controlTime=0;
+        let voice=null,level,pouring,controlTime=0,real=null,running=0,rolled=false,rpm=700;
         function stop(){
+            if(real){real.stop();real=null;bus.burst(96,38,.42,.1,{type:'triangle'});}
             if(!voice)return;
             const {source,gain}=voice,now=bus.context.currentTime;
             gain.gain.setTargetAtTime(0,now,.064);source.stop(now+.4);voice=null;
         }
         function start(){
-            if(!bus?.enabled()||!bus.context||voice)return;
+            if(!bus?.enabled()||!bus.context||voice||real)return;
+            level=blade?.level;pouring=blade?.pouring;
+            const file=typeof engineBank==='object'?engineBank.get(bus.context,T.kind):null;
+            if(file){
+                real=engineVoice(bus.context,bus.output,file.sheet,file.buffer);
+                running=0;
+                if(Math.abs(car.v)<.5){real.shot('start',.42);running=bus.context.currentTime+file.sheet.start[1]-.45;}
+                return;
+            }
+            if(typeof engineBank==='object'&&!engineBank.failed(T.kind))return;   // файл ещё едет
             const ctx=bus.context,source=ctx.createBufferSource(),gain=ctx.createGain(),filter=ctx.createBiquadFilter();
             if(!buffers.has(T.kind))buffers.set(T.kind,exhaustBuffer(ctx,T.kind));
             source.buffer=buffers.get(T.kind);source.loop=true;
             source.playbackRate.value=.345;filter.frequency.value=490;filter.Q.value=.58;
             gain.gain.value=0;source.connect(filter).connect(gain).connect(bus.output);
             source.start();gain.gain.setTargetAtTime(.167,ctx.currentTime,.16);
-            voice={source,gain,filter};level=blade?.level;pouring=blade?.pouring;
+            voice={source,gain,filter};
             bus.burst(86,48,.26,.12,{type:'triangle'});
         }
         function set(speed,push){
             if(!bus?.enabled()){stop();return;}
-            if(!voice)start();
-            if(!voice)return;
+            if(!voice&&!real)start();
+            if(!voice&&!real)return;
             const t=bus.context.currentTime;
             if(level!==blade?.level){
                 level=blade?.level;
@@ -2354,6 +2365,18 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if(t<controlTime)return;
             controlTime=t+.046;
             const load=Math.min(1,speed*.6+push*.48+Math.min(.12,(blade?.load||0)*.045));
+            if(real){
+                const {idle,limit}=engineSpecs[T.kind],pull=Math.min(1,push*.85+Math.min(.3,(blade?.load||0)*.1));
+                if(running&&t<running&&!push){real.set(idle,0,0);return;}
+                running=0;
+                const target=idle+(limit-idle)*Math.min(1,speed*.72+push*.24);
+                rpm+=(target-rpm)*(1-Math.exp(-.046/.32));   // тяжёлый маховик набирает обороты не сразу
+                real.set(rpm,pull,.24+.1*pull,{cut:7000});
+                // Самосвал останавливается с шипением пневматических тормозов.
+                if(speed>.25)rolled=true;
+                else if(rolled&&speed<.02){rolled=false;if(T.tipper)bus.burst(5200,2300,.55,.11,{type:'noise',attack:.02});}
+                return;
+            }
             voice.source.playbackRate.setTargetAtTime(.345+.635*load,t,.145);
             voice.filter.frequency.setTargetAtTime(510+load*940,t,.14);
             voice.gain.gain.setTargetAtTime(.118+.083*load,t,.12);
