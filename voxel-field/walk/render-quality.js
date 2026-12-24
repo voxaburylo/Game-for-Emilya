@@ -172,7 +172,12 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},m
         const pair=mode==='auto'&&frames>=20&&second>=.1;
         const ultra=mode==='ultra';
         const typical=pair?(seconds-worst-second)/(frames-2):(seconds-worst)/(frames-1);
-        slow=typical>1/(ultra?32:26)?slow+1:0;
+        // 26–28 fps on a 60 Hz phone is the worst case to the eye: frames alternate
+        // between 33 and 50 ms and the camera turns in jerks (iPhone black box 23.12
+        // 23:02–23:05: two minutes at the wheel at 36–38 ms per frame, and the
+        // sharpness never dropped because 1/26 s was the line). A display capped at
+        // 30 Hz (battery saving) stays at 33.3 ms, under this line.
+        slow=typical>1/(ultra?32:28)?slow+1:0;
         overloaded=typical>1/18?overloaded+1:0;
         fast=seconds/frames<1/(ultra?50:40)?fast+1:0;
         // Battery-saving modes can cap the display at 30 Hz. Restore the
