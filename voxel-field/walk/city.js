@@ -136,6 +136,17 @@ const cityPlan=(()=>{
     // Round little squares where a dirt road reaches its district: the road never just stops.
     // Дорога к карьеру кончается воротами двора (quarry-world.js): без площадки, вывески и лавок.
     const ends=dirt.filter(r=>r.to!=='Карьер').map(r=>{const p=r.samples[r.samples.length-1];return {x:p.x,z:p.z,y:p.y,r:4.5,name:r.to};});
+    // Вывеска района стоит у края площадки там, где не проходит ни одна дорога, лицом к центру.
+    function endSign(e){
+        let best=null;
+        for(let k=0;k<16;k++){
+            const a=(k%2?-1:1)*Math.ceil(k/2)*Math.PI/8,x=e.x+Math.cos(a)*(e.r+.6),z=e.z+Math.sin(a)*(e.r+.6);
+            const gap=Math.min(...roads.map(r=>lineGap(r.samples,x,z)-r.half));
+            if(!best||gap>best.gap)best={x,z,gap,yaw:Math.atan2(-Math.cos(a),-Math.sin(a))};
+            if(gap>1.5)break;
+        }
+        return best;
+    }
     // Spatial index of road pieces in 8 m cells so the ground can ask quickly.
     const CELL=8,index=new Map(),reach=12;
     let bx0=Infinity,bx1=-Infinity,bz0=Infinity,bz1=-Infinity;
@@ -405,7 +416,7 @@ const cityPlan=(()=>{
         // Reach the market, square and café directly from the opposite pavement.
         for(const x of [46,center.x,82]){
             add({t:'crossing',x,z:S.z,r:0});
-            for(const side of [-1,1])add({t:'sign',k:'crossing',x:x-side*2.65,z:S.z+side*4,r:side*Math.PI/2});
+            for(const side of [-1,1])add({t:'sign',k:'crossing',x:x-side*2.65,z:S.z+side*4,r:-side*Math.PI/2});   // справа по ходу, лицом к водителю
         }
         // City services at the entrance: the fire station north of the road, the police south of it.
         add({t:'building',s:'fire',name:'Пожарная часть',x:29.5,z:19,r:Math.PI,w:17,d:11,h:7.6});
@@ -524,7 +535,7 @@ const cityPlan=(()=>{
         add({t:'locker',x:44.7,z:12.6,r:Math.PI});
         // The bus stop on the south pavement near the crossing, the sign at the kerb.
         add({t:'busstop',x:56.6,z:13.25,r:Math.PI});
-        add({t:'sign',k:'bus',x:54.4,z:11,r:Math.PI/2});
+        add({t:'sign',k:'bus',x:54.4,z:11,r:-Math.PI/2});
         // A coffee kiosk in the gap between the fire station and the office, a menu board in front.
         add({t:'kiosk',x:40.5,z:15.2,r:Math.PI});
         add({t:'chalkboard',x:39.2,z:13.1,r:Math.PI+.3});
@@ -536,9 +547,10 @@ const cityPlan=(()=>{
         // The flag of Ukraine at the head of the square, behind the fountain.
         add({t:'flagpole',x:center.x,z:-12.9});
         // Road signs: the speed limit at the town gate and «children» by the school.
-        add({t:'sign',k:'speed40',x:S.x0+1.5,z:S.z+S.half+.3,r:Math.PI/2});
-        add({t:'sign',k:'children',x:88.6,z:3.1,r:-Math.PI/2});
-        add({t:'sign',k:'parking',x:S.x0+6,z:S.z-4,r:-Math.PI/2});
+        // Right-hand traffic: a sign stands on the driver's right and faces the driver.
+        add({t:'sign',k:'speed40',x:S.x0+1.5,z:S.z+S.half+.5,r:-Math.PI/2});
+        add({t:'sign',k:'children',x:88.6,z:3,r:Math.PI/2});
+        add({t:'sign',k:'parking',x:S.x0+6,z:S.z-4,r:Math.PI/2});
         return l;
     }
     const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign',
@@ -687,8 +699,8 @@ const cityPlan=(()=>{
             prop('planter',x,-60.3);
         }
         prop('bench',10,-34,Math.PI/2);prop('bin',10,-32);
-        add({t:'sign',k:'giveway',x:14.6,z:4.6,r:Math.PI});
-        add({t:'sign',k:'speed20',x:14.6,z:.8,r:0});
+        add({t:'sign',k:'giveway',x:14.25,z:4.6,r:Math.PI});
+        add({t:'sign',k:'speed20',x:19.75,z:.8,r:0});
         for(const z of [-23,-31,-39,-47]){
             plants.push(['birch',60.2,z],['bush',60.5,z+.9],['flowers',60.1,z+1.7]);
         }
@@ -734,13 +746,13 @@ const cityPlan=(()=>{
         const sign=(k,x,z,r)=>items.push({t:'sign',id:'urban-s'+serial++,k,x,z,r});
         sign('parking',106.4,20.6,-.22);
         sign('parking',136.35,40.65,1.04);
-        sign('giveway',118.4,30.5,0);
-        sign('main',128,26.3,-1.8);
-        sign('speed20',104,6.8,Math.PI/2);
-        sign('crossing',124.4,58,-.54);
-        sign('crossing',130.6,61.2,Math.PI-.54);
+        sign('giveway',124.6,32.2,-.24);
+        sign('main',116.3,29.6,-1.81);
+        sign('speed20',104,6.8,-Math.PI/2);
+        sign('crossing',124.4,58,Math.PI-.54);
+        sign('crossing',130.6,61.2,-.54);
         items.push({t:'crossing',id:'urban-zebra',x:127.55,z:59.55,r:1.04});
-        sign('giveway',138.3,28.1,-1.8);
+        sign('giveway',139.4,34.8,-1.8);
         const roads=town.items.filter(o=>o.t==='road'&&/^(sin-|park-)/.test(o.id)).map(o=>({o,line:smoothLine(o.pts)}));
         const blocks=items.filter(o=>['building','model','area'].includes(o.t)).map(o=>({o,...dims(o)}));
         // Clip both ends at junctions and split at existing paved entrances.
@@ -1144,7 +1156,7 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,drives,driveCut,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
+    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,drives,driveCut,bridges,ends,endSign,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         reliefKey,reliefPoint,reliefAt,setRelief,storeRelief,onRelief:fn=>reliefWatchers.push(fn),get relief(){return relief;},get reliefRevision(){return reliefRevision;},
         get layout(){return layout;},get revision(){return revision;}};
@@ -2763,8 +2775,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const plate=new THREE.Mesh(new THREE.BoxGeometry(w,w*180/512,.05),[mat.iron,mat.iron,mat.iron,mat.iron,face,face]);plate.position.y=2.1;
         g.add(pole,plate);return g;
     }
-    const k0=P.key[0];
-    signpost(k0[0]+4.6,k0[1]-1.5,Math.PI*.15,signTexture([['ЦЕНТР  →',64],['город, площадь, работа',30]]),1.6,lanes);
+    // На обочине у выезда на мост: раньше столб стоял посреди асфальта (23.12.2026).
+    signpost(-10.8,18.5,Math.PI*.15,signTexture([['ЦЕНТР  →',64],['город, площадь, работа',30]]),1.6,lanes);
     signpost(S.x0-1,S.z-S.half-1.2,Math.PI/2,signTexture([['Добро пожаловать',38],['в город ЦЕНТР',52]],'#7a3b4a'),2.4);
 
     // ---------- dirt roads to every district ----------
@@ -2833,7 +2845,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // Every dirt road ends on a little round square with the district's sign.
     for(const e of P.ends){
         groundFan(e,1,0,e.r,.04,dirtMat,3,trails,0,Math.PI*2);
-        signpost(e.x+e.r+.6,e.z,-Math.PI/2,signTexture([[e.name,e.name.length>13?46:58]],'#2f5d46'),1.9,trails);
+        const s=P.endSign(e);signpost(s.x,s.z,s.yaw,signTexture([[e.name,e.name.length>13?46:58]],'#2f5d46'),1.9,trails);
     }
 
     // ---------- the notice board button and window ----------

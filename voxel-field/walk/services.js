@@ -1,6 +1,6 @@
 'use strict';
 // Городские службы: скорая, полиция, пожарные.
-// Здесь общее для всех трёх: машины (собраны из простых форм, как дома города),
+// Здесь общее для всех трёх: машины,
 // поездка по дорогам от своей станции к игроку и кнопки вызова в телефоне.
 // Больница и самочувствие героя — clinic.js, полиция — police.js, пожары — appliances.js.
 // Всё по-доброму: никто не получает серьёзных травм, машины не сбивают людей (они
@@ -56,6 +56,30 @@ function cityInsideTiles(box,{img,title,note='',leave,tiles}){
 globalThis.cityInsideTiles=cityInsideTiles;
 
 // ---------- the vehicles ----------
+// Готовые модели скорой и пожарной (city/services/CREDITS.txt). Пока файл не пришёл, видна машина из простых форм.
+// size — длина и ширина кузова; bar — проблесковые маячки [вбок, высота, вперёд];
+// sign — надпись на обоих бортах [ширина, высота, вбок, вверх, вперёд].
+const serviceModels={
+    ambulance:{url:'city/services/ambulance.glb',size:{len:6.67,width:2.24},bar:[.78,2.7,.9],sign:[2.9,.36,1.135,2.02,-.96]},
+    fire:{url:'city/services/firetruck.glb',size:{len:8.7,width:2.04},bar:[.7,1.97,3.32],sign:[2.9,.4,.43,2.4,-.2]},
+};
+// Надпись рисуется прямо в игре: украинские буквы, одна картинка на оба борта.
+function serviceSign(THREE,kind){
+    const K=serviceKinds[kind],[w,h,x,y,z]=serviceModels[kind].sign;
+    const pic=document.createElement('canvas');pic.width=1024;pic.height=128;
+    const c=pic.getContext('2d'),fire=kind==='fire';
+    if(fire){c.fillStyle='#c4161c';c.fillRect(0,0,1024,128);c.strokeStyle='#ffffff';c.lineWidth=8;c.strokeRect(8,8,1008,112);}
+    c.font='800 88px system-ui,sans-serif';c.textAlign='center';c.textBaseline='middle';c.fillStyle=fire?'#ffffff':'#c4161c';
+    // У скорой посередине борта синяя звезда: слово слева от неё, номер справа.
+    if(fire)c.fillText(K.text+' '+K.phone,512,68,960);
+    else{c.fillText(K.text,250,68,290);c.fillText(K.phone,774,68);}
+    const map=new THREE.CanvasTexture(pic);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;
+    const mat=new THREE.MeshStandardMaterial({map,roughness:.5,alphaTest:fire?0:.4}),geo=new THREE.PlaneGeometry(w,h);
+    return [1,-1].map(side=>{
+        const m=new THREE.Mesh(geo,mat);m.name='service-sign';
+        m.position.set(side*x,y,z);m.rotation.y=side*Math.PI/2;return m;
+    });
+}
 function buildServiceVehicle(THREE,kind){
     const K=serviceKinds[kind];
     const g=new THREE.Group();g.name='service-'+kind;
@@ -194,7 +218,7 @@ function buildServiceVehicle(THREE,kind){
     }
     const fallback=g.children.slice();
     const roof=pts.reduce((m,p)=>Math.max(m,p[1]),0),barZ=truck?2.2:van?1:-.3;
-    add(new THREE.BoxGeometry(1.1,.065,.27),solid(dark),0,roof+.041,barZ);
+    const bar=add(new THREE.BoxGeometry(1.1,.065,.27),solid(dark),0,roof+.041,barZ);
     const lamps=K.light.map((col,i)=>{
         const mat=solid(col,.18);mat.emissive.setHex(col);mat.emissiveIntensity=.25;
         return add(new THREE.BoxGeometry(.5,.105,.25),mat,(i?.258:-.258),roof+.118,barZ);
@@ -253,6 +277,29 @@ function buildServiceVehicle(THREE,kind){
                 releaseServiceParts(rig.lamps.map(l=>l.bulb));
             };
         }).catch(e=>console.warn('patrol',e));
+    }
+    const fit=serviceModels[kind];
+    if(fit&&THREE.GLTFLoader?.shared){
+        vehicle.ready=THREE.GLTFLoader.shared(fit.url).then(({scene})=>{
+            if(vehicle.retired)return;
+            const mesh=scene.clone(),wheels=[];
+            for(const o of mesh.children){
+                o.castShadow=true;
+                // Начало координат колеса — его ось, шина стоит на земле: высота оси и есть радиус.
+                if(o.name.startsWith('wheel'))wheels.push({pivot:o,front:o.name[5]==='F',radius:o.position.y});
+            }
+            g.remove(...fallback);releaseServiceParts(fallback);
+            g.add(mesh,...serviceSign(THREE,kind));
+            g.userData.size=fit.size;
+            const [x,y,z]=fit.bar;
+            bar.visible=false;
+            lamps.forEach((l,i)=>l.position.set(i?x:-x,y,z));
+            vehicle.file=fit.url;vehicle.wheels=wheels;
+            vehicle.detail=()=>{};   // модель лёгкая (1–3 тысячи треугольников), упрощать нечего
+            vehicle.light=(night,brake)=>globalThis.VehicleFinish?.lights(g,kind,night,brake);
+            // Общую модель не освобождаем: она нужна для следующего вызова.
+            vehicle.detach=()=>g.remove(mesh);
+        }).catch(e=>console.warn(kind,e));
     }
     return vehicle;
 }
@@ -376,7 +423,7 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
     function call(kind,p,onArrive,target){
         if(trip){message(serviceKinds[trip.kind].emoji+' Виклик уже прийнято. Зачекай трішки.');return false;}
         const dest=target||p,home=homeSpot(kind,dest);
-        const path=plan(home,dest,kind==='fire'?6:5);
+        const path=plan(home,dest,kind==='fire'?7:6);
         if(!path){message('Підійди ближче до дороги й зателефонуй ще раз.');return false;}
         crew?.load(kind);
         const v=buildServiceVehicle(THREE,kind);scene.add(v.group);

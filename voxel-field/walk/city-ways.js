@@ -17,9 +17,9 @@ const cityWays=Object.freeze({
     // Где стоят столбы: место и список стрелок сверху вниз. Стрелки к местам, которых ещё нет,
     // не вешаем; если нет первого места в списке, столба тоже нет.
     posts:[
-        [99,2,['fun','market','culture','square']],
+        [101,.2,['fun','market','culture','square']],
         [128.8,3.1,['flats','culture','park']],
-        [170.2,49,['fun','season','flats']],
+        [168.8,48.8,['fun','season','flats']],
         [176.4,62,['fun','season','biz','park']],
         [207.8,66.4,['fun','biz','season']],
         [236,66.6,['fun','biz']],

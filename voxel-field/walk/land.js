@@ -54,9 +54,10 @@ function businessLots(world,ground,wanted){
     const plan=typeof cityPlan==='undefined'?null:cityPlan;
     const bizLots=[];
     if(plan){
-        // В городе: северная сторона улицы, между офисом и больницей, лицом к улице.
+        // В городе, у перекрёстка между офисом и больницей. Второй участок раньше лежал прямо
+        // на южной улице (x 61,8–66,2): теперь он за первым, лицом к той же улице (23.12.2026).
         bizLots.push({id:'biz-city-1',place:'Центр',city:true,x:59,z:16.6,yaw:Math.PI});
-        bizLots.push({id:'biz-city-2',place:'Центр',city:true,x:65.6,z:16.6,yaw:Math.PI});
+        bizLots.push({id:'biz-city-2',place:'Центр',city:true,x:57.4,z:22.2,yaw:Math.PI/2});
         // В районах: рядом с круглой площадкой, где кончается дорога, лицом к ней.
         for(const e of plan.ends){
             if(wanted&&!wanted.has('biz-'+e.name))continue;

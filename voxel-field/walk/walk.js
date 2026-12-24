@@ -3223,9 +3223,11 @@ ${bedLight('terrainPoint.y')}
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
     globalThis.walkCrowd=crowd;   // для проверки
     // Машины горожан на асфальтовых улицах «Центра» (town-traffic.js): тормозят перед людьми.
-    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{night:()=>!!weather?.night,scene,player:resident,collision,mobile,
+    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{night:()=>!!weather?.night,scene,camera,player:resident,collision,mobile,
         surface:(x,z)=>city.surface(x,z),
-        obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?[autos.car]:[])}):null;
+        obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?townTrafficHull(autos.car):[],
+            services.trip?townTrafficHull(services.trip.v.group):[]),
+        vehicles:()=>city.cars.filter(c=>c.mesh&&c!==autos.car&&Number.isFinite(c.x)).flatMap(townTrafficHull)}):null;
     globalThis.walkTraffic=traffic;
     // Хутор у дороги на «Сосновый бор»: фермеры, трактор в поле, куры, рыбаки на мостках (country-life.js).
     const country=typeof createCountryLife==='function'?createCountryLife(THREE,{scene,camera,collision,player:resident,mobile,

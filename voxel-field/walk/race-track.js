@@ -92,7 +92,7 @@ const raceTracks=(()=>{
     // Дрифт-площадка внутри кольца: круглый асфальт с конусами.
     const [driftX,driftZ]=racePut([376,-8]);
     const drift={id:'drift',kind:'pad',x:driftX,z:driftZ,r:15,laps:0,icon:'drift',time:60};
-    drift.start={x:drift.x-drift.r+4,z:drift.z,yaw:0};
+    drift.start={x:drift.x,z:drift.z-6,yaw:0};   // из середины: в какую сторону ни крути, остаёшься на площадке
     drift.grid=[0,1,2,3].map(k=>({x:drift.x-drift.r+4+(k%2)*3.2,z:drift.z-4+Math.floor(k/2)*8,yaw:0}));
     const slide={...ridge,id:'slide',route:'ridge',laps:0,time:60,icon:'drift'};
     return {dirt,ring,drift,ridge,gravel,slide,loops,list:[...loops,drift]};
@@ -1143,6 +1143,13 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         relocate(mode==='npc'?t.grid[0]:t.start);
         begin(t,mode);
     }
+    // Дрифт-заезд: любая машина, и прокатная, едет на дрифт-настройке (car-physics.js, raceKit). После заезда — как была.
+    let drifter=null;
+    function driftKit(car){
+        if(drifter===car)return;
+        for(const [c,on] of [[drifter,false],[car,true]])if(c){c.driftEvent=on;c.tuneRev=(c.tuneRev||0)+1;}
+        drifter=car;
+    }
     function begin(t,mode,at=3000,heat=null){
         menu?.dismiss();queued=null;
         pin.hidden=true;resetCones();
@@ -1293,6 +1300,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         // не съедает отсчёт или весь дрифт. В сети время общее для комнаты.
         const now=race&&race.mode!=='online'
             ?(race.clock+=Math.max(0,Math.min(.1,dt))*1000):performance.now();
+        driftKit(car&&race?.t.time&&race.phase!=='done'?car:null);
         if(!car){
             if(race||queued)stop();
             if(wish){if(w&&Math.hypot(w.x-raceGate.x,w.z-raceGate.z)<60)start(wish.id,wish.mode);else wish=null;}
@@ -1386,6 +1394,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function kick(t,car,p,dt){
         if(!puffs)return;
         const wx=globalThis.WorldWeather?.uniforms,wet=Math.max(wx?.wxWet.value||0,wx?.wxSnow.value||0),v=Math.abs(car.v||0);
+        if(t.kind!=='dirt'&&globalThis.createDriftFx)return;   // дым и полосы на асфальте — drift-fx.js, по колёсам физики
         const dirt=t.kind==='dirt',flip=typeof carSpec==='function'&&carSpec(car).flip?Math.PI:0;
         puffs.wheels('me',{x:p.x,z:p.z,yaw:(car.rot||0)+flip,v:car.v||0,hw:car.hw||.9,hd:car.hd||1.9,dt,kind:dirt?(car.mire>.25?'mud':'dust'):'smoke',soft:car.mire>.25?.9:.55,
             power:car.mire>.25?Math.min(1,car.mire*Math.max(.35+v/12,car.slip||0)):wet>.3?0:dirt?Math.min(1,v/11):v>4?Math.max(0,(car.drift||0)-.2)*2.4:0});
