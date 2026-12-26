@@ -290,13 +290,13 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         const rest=.32,stiff=(carSpec(c).stiff||30)*(t.lift>0?.82:t.lift<0?1.2:1)*t.spring,damp=t.bounce*1.35*(carSpec(c).damp||1),sag=9.82/(4*stiff);
         const drive=[],axis=f=>{const a=wheels.filter(w=>w.front===f);return a.reduce((n,w)=>n+w.pivot.position.z*sign,0)/a.length;};
         // Развесовка: у переднеприводной мотор впереди, у суперкара сзади. Центр тяжести сдвинут на cog от начала модели,
-        // пружины тяжёлой оси жёстче ровно на её долю веса, поэтому кузов стоит ровно.
+        // пружины и амортизаторы тяжёлой оси жёстче ровно на её долю веса: кузов стоит ровно, а на бугре его не кидает носом вниз.
         const nose=carSpec(c).nose||.55,za=axis(true),zb=axis(false),cog=zb+(za-zb)*nose;
         for(const w of wheels){
             const x=w.pivot.position.x*sign,z=w.pivot.position.z*sign;
             const i=vehicle.addWheel({radius:w.radius||radius,directionLocal:new C.Vec3(0,-1,0),axleLocal:new C.Vec3(-1,0,0),
                 chassisConnectionPointLocal:new C.Vec3(x,w.hub-hub+rest-sag,z),suspensionRestLength:rest,
-                suspensionStiffness:stiff*2*(w.front?nose:1-nose),dampingRelaxation:damp,dampingCompression:.8*damp,maxSuspensionForce:1e6,
+                suspensionStiffness:stiff*2*(w.front?nose:1-nose),dampingRelaxation:damp*2*(w.front?nose:1-nose),dampingCompression:.8*damp*2*(w.front?nose:1-nose),maxSuspensionForce:1e6,
                 maxSuspensionTravel:t.lift>0?.32:t.lift<0?.16:.22,rollInfluence:t.roll,frictionSlip:1.1,isFrontWheel:w.front,
                 useCustomSlidingRotationalSpeed:false});
             Object.assign(vehicle.wheelInfos[i],{omega:0,slipV:0,slipSide:0,load:0,soft:0,push:0,hold:0,side:Math.sign(x)});
@@ -314,7 +314,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         refreshWalls();
         last=null;
     }
-    // Пружины: у каждой машины своя жёсткость, в конце хода — отбойник (жёстко, но без пробоя),
+    // Пружины: у каждой машины своя жёсткость, в конце хода — отбойник (жёстко, но без пробоя; удар гасит, а не отбрасывает кузов),
     // стабилизатор прижимает колёса одной оси друг к другу, поэтому кузов меньше валится набок.
     function springs(){
         const W=vehicle.wheelInfos,bar=info.spec.bar||.3,M=chassis.mass;
@@ -322,7 +322,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         for(const w of W){
             if(!w.isInContact){w.suspensionForce=0;continue;}
             const mate=W.find(o=>o!==w&&o.isFrontWheel===w.isFrontWheel)||w,v=w.suspensionRelativeVelocity,over=Math.max(0,w.press-.17);
-            w.suspensionForce=Math.max(0,M*(w.suspensionStiffness*(w.press*w.clippedInvContactDotSuspension+over*over*45+bar*(w.press-mate.press))
+            w.suspensionForce=Math.max(0,M*(w.suspensionStiffness*(w.press*w.clippedInvContactDotSuspension+over*over*(v<0?45:15)+bar*(w.press-mate.press))
                 -(v<0?w.dampingCompression:w.dampingRelaxation)*v));
         }
         // Пружины толкают кузов относительно центра тяжести, а не середины модели.
@@ -520,6 +520,11 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const n=new C.Vec3(ground(x-1.2,z)-ground(x+1.2,z),2.4,ground(x,z-1.2)-ground(x,z+1.2));n.normalize();
             const up=chassis.quaternion.vmult(new C.Vec3(0,1,0)),turn=up.cross(n);
             w.x=w.x*keep+turn.x*9*dt;w.z=w.z*keep+turn.z*9*dt;w.y*=Math.exp(-1.5*dt);
+        }
+        // Приземлилась на одну ось: резину и рычаги не подбрасывает, как пружину, поэтому кувырок через нос или корму гасим.
+        if(touching&&touching<3&&flat>4){
+            const w=chassis.angularVelocity,ax=f.z,az=-f.x,l=Math.hypot(ax,az)||1,k=(w.x*ax+w.z*az)/l*(1-Math.exp(-5*dt))/l;
+            w.x-=ax*k;w.z-=az*k;
         }
         // Стабилизация: кузов вращается быстрее, чем повёрнут руль (занос после виляния) — мягко гасим
         // лишнее вращение. Дрифт-машине помогаем слабо, чтобы её можно было пустить боком.
