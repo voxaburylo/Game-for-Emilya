@@ -106,8 +106,8 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     // One decoder per recording. Inactive loops fade away before being released.
     function release(id,b){
         b.src?.stop();b.gain.disconnect();b.stereo?.disconnect();tracks.delete(id);
-        if(id.startsWith('music-')){
-            pending.delete(id);delete buffers[id];
+        if(id.startsWith('music-')||['night-road','window','crickets','stove','rain'].includes(id)){
+            pending.delete(b.clip);delete buffers[b.clip];
         }
     }
     function layer(id,name,level,freq,pan=0,rate=1){
@@ -117,7 +117,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         const now=audio.currentTime;
         if(!b&&(level<.002||now<(retryAt.get(name)||0)))return;
         if(!b){
-            b=song?musicBus():bus(freq,pan);tracks.set(id,b);b.gain.gain.value=0;
+            b=song?musicBus():bus(freq,pan);b.clip=name;tracks.set(id,b);b.gain.gain.value=0;
             bufferFor(name).then(buffer=>{
                 if(tracks.get(id)!==b)return;
                 if(!buffer){release(id,b);return;}
@@ -146,12 +146,23 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         if(b.rate!==rate)b.src?.playbackRate.setTargetAtTime(rate,now,fast?.034:.09);
         b.rate=rate;b.freq=freq;b.pan=pan;
     }
+    // Два різні записи. Завантажуємо тільки обраний, навіть при першій дії.
+    const paired=new Set(['door-in','door-out','build','tool','put','axe','dig','wade','cups','pot','drop','bird','wings','dog','purr','hen']);
+    const alternate=new Set(),activeClips=new Set();
+    let generation=0;
     function play(name,gain,rate=1,pan=0,delay=0,cut=6500){
+        if(alternate.delete(name)){
+            if(paired.has(name))name+='2';
+            else rate*=.94;
+        }else alternate.add(name);
+        const request=generation;
         const at=audio.currentTime+delay;
         bufferFor(name).then(buffer=>{
-            if(!buffer||muted||document.hidden||audio.currentTime-at>.45)return;
+            if(!buffer||request!==generation||muted||document.hidden||audio.currentTime-at>.45)return;
             const b=bus(cut,pan),s=audio.createBufferSource();
             s.buffer=buffer;s.playbackRate.value=rate;b.gain.gain.value=gain;
+            activeClips.add(s);
+            s.onended=()=>activeClips.delete(s);
             s.connect(b.filter);s.start(at);
         });
     }
@@ -165,6 +176,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         if(score)layer(score,score,volume,4200);
     }
     fx?.attachSounds?.((...args)=>{
+        if(!audio&&fx.context)start();
         if(audio&&!muted&&!document.hidden)play(...args);
     },music);
     // Лише раз на кілька секунд шукаємо одне найближче джерело.
@@ -195,7 +207,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         const shower=activity==='shower',cooking=activity==='cook';
         layer('sink','basin',wash?.185:0,3700,0,.91);
         layer('tap','spray',shower?.221:bath?.147:water?.135:0,shower?4200:2650,0,shower?1.07:water?.81:.69);
-        layer('stove','noise',cooking?.064:0,4100);
+        layer('stove','boil',cooking?.142:0,4200);
         layer('fan','motor',activity==='microwave'?.076:activity==='fridge'?.043:room==='shop'?.03:0,470,0,.74);
         layer('screen','avenue',activity==='tv'?.068:0,1180,0,1.15);
         const home=room==='home'||room==='apartment';
@@ -249,7 +261,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         sample.snow=state.snow??(winter?1:0);
         if(fishing)Object.assign(sample,{room:null,street:0,fountain:0,water:.84,waterPan:0,
             rain:fishing.rain?.68:0,leaves:fishing.rain?.69:.32,outdoors:1,zone:'fishing'});
-        const {room,car,outdoors,water,waterPan,fountain,fountainPan,night,rain,street,leaves}=sample;
+        const {room,car,outdoors,water,waterPan,fountain,fountainPan,night,rain,street,leaves,trees}=sample;
         const activity=fishing?null:state.activity;
         yard(state,p);
         household(activity,room,rain,night);
@@ -275,9 +287,13 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         layer('spray','spray',.3*fountain*fountain*outdoors,glass?950:6150,fountainPan);
         // Навіть у штиль під кронами залишається тихий шелест.
         const canopy=leaves+.29*sample.trees*(1-leaves)*(winter?.22:1);
-        layer('canopy','wind-loop',.17*canopy*outdoors*gust,800+canopy*3450,0,.85+.32*canopy);
-        layer('rain','shower',drops*(glass?.112:.236),glass?1250:5750,0,.86+.2*drops);
-        layer('street','avenue',street*(night?.038:.114)*outdoors,glass?490:1550);
+        layer('canopy','wind-loop',.17*canopy*outdoors*gust,glass?550:800+canopy*3450,0,.85+.32*canopy);
+        layer('rain','shower',room?0:drops*(glass?.075:.19),glass?1100:5100,0,.88+.16*drops);
+        layer('window','window',room?drops*.104:0,1380);
+        layer('street','avenue',night?0:street*.125*outdoors,glass?490:2400);
+        layer('night-road','night-road',night?street*.059*outdoors:0,glass?390:1460);
+        layer('crickets','crickets',night&&!winter&&!fishing&&!street&&trees>.1?
+            .053*trees*(1-drops)*outdoors:0,glass?570:5700);
         layer('snow','wind-loop',state.snowing&&!fishing?.078*gust*outdoors:0,1050,0,.63);
         if(room!==previousRoom){
             if(room==='shop'||room==='bakery')play('bell',.11,room==='shop'?1:.87);
@@ -443,46 +459,29 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             audio=new Ctx();
         }
         master=audio.createGain();master.gain.value=muted?0:.8;
-        master.connect(fx?.output||audio.destination);
+        master.connect(fx?.game||fx?.output||audio.destination);
     }
     if(!fx){
         window.addEventListener('pointerdown',start,{passive:true});
         window.addEventListener('keydown',start);
     }
 
+    let listenerX=0,listenerZ=0;
     const birdPan=new THREE.Vector3();
     function call(kind,level,pan){
         const r=.92+Math.random()*.16;
-        if(kind==='wings')return play(Math.random()<.5?'wings':'wings2',.32*level,r,pan);
+        if(kind==='wings'||kind==='pigeon')return play('wings',.22*level,r,pan);
         if(kind==='duck'||kind==='drake'){
-            play('duck',.29*level,r*.82,pan);
-            if(Math.random()<.42)play('duck',.21*level,r*.76,pan,.34);
+            play('duck',.19*level,r*.82,pan);
             return;
         }
-        if(kind==='starling'||kind==='sparrow'){
-            const count=kind==='starling'?3:2;
-            for(let i=0;i<count;i++)play('bird',.17*level,r*(kind==='starling'?1.13:.9)+Math.random()*.22,pan,i*.22);
-            return;
-        }
-        // Soft coo, rasp and night insects use different envelopes and harmonics.
-        const insect=kind==='cricket',crow=kind==='crow';
-        const b=bus(insect?5600:crow?1800:730,pan);
-        b.gain.gain.value=level*(insect?.021:crow?.09:.048);
-        for(let i=0;i<(insect?5:2);i++){
-            const s=audio.createOscillator(),g=audio.createGain();
-            const t=audio.currentTime+i*(insect?.072:.37),duration=insect?.046:crow?.23:.32;
-            const f=r*(insect?3470:crow?485:i?346:392);
-            s.type=crow?'sawtooth':'sine';
-            s.frequency.setValueAtTime(f,t);
-            s.frequency.exponentialRampToValueAtTime(f*(insect?1.02:crow?.66:.89),t+duration);
-            g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(1,t+duration*.21);
-            g.gain.exponentialRampToValueAtTime(.001,t+duration);
-            s.connect(g).connect(b.filter);s.start(t);s.stop(t+duration);
-        }
+        if(kind==='crow')return play('crow',.12*level,r,pan,0,3150);
+        play('bird',.15*level,r*(kind==='starling'?1.08:.94),pan);
     }
     function birdCall(kind,bird,camera,loud){
         if(!audio||muted||document.hidden||sample.room||sample.night||audio.currentTime-lastCall<.6)return;
-        const dist=camera?birdPan.set(bird.x,bird.y,bird.z).distanceTo(camera.position):10;
+        birdPan.set(bird.x,bird.y,bird.z);
+        const dist=Math.hypot(bird.x-listenerX,bird.z-listenerZ);
         const level=Math.min(1,6/Math.max(3,dist))*(loud?1:.68)*(sample.outdoors??1);
         if(level<.08)return;
         lastCall=audio.currentTime;
@@ -515,31 +514,28 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     }
     let stepRequest=0;
     function footstep(p,wet,pace){
+        if(wet){
+            stepRequest++;stepSide=-stepSide;
+            play('wade',Math.min(.24,.125+pace*.017),.95+Math.random()*.1,stepSide*.13,0,4650);
+            return;
+        }
         const floor=surfaceAt(p.x,p.z);
-        const snow=!wet&&!sample.room&&sample.snow>.24&&['grass','gravel','dirt'].includes(floor);
+        const snow=!sample.room&&sample.snow>.24&&['grass','gravel','dirt'].includes(floor);
         const kind=snow?'gravel':sample.room&&sample.room!=='home'?
             (['cafe','bakery','apartment'].includes(sample.room)?'wood':'stone'):floor;
-        const name=wet?'river-loop':'steps-'+kind;
+        const name='steps-'+kind;
         const ticket=++stepRequest,t=audio.currentTime;
-        if(buffers[name])return playStep(wet,pace,kind,snow);
+        if(buffers[name])return playStep(pace,kind,snow);
         bufferFor(name).then(clip=>{
             if(!clip||ticket!==stepRequest||muted||document.hidden||carState()||fx?.fishing||audio.currentTime-t>.25)return;
-            playStep(wet,pace,kind,snow);
+            playStep(pace,kind,snow);
         });
     }
-    function playStep(wet,pace,set,snow){
+    function playStep(pace,set,snow){
         const t=audio.currentTime;stepSide=-stepSide;
         const out=audio.createGain(),pan=audio.createStereoPanner?audio.createStereoPanner():null;
         if(pan){pan.pan.value=stepSide*.12;out.connect(pan).connect(master);}else out.connect(master);
         const run=Math.min(1.25,.8+pace*.15);
-        if(wet&&buffers['river-loop']){
-            // Wading: a short slosh cut from the stream recording.
-            const src=audio.createBufferSource();src.buffer=buffers['river-loop'];src.playbackRate.value=.85+Math.random()*.3;
-            const f=audio.createBiquadFilter();f.type='bandpass';f.frequency.value=700+Math.random()*400;f.Q.value=.6;
-            const g=audio.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.9*run,t+.03);g.gain.exponentialRampToValueAtTime(.001,t+.38);
-            src.connect(f).connect(g).connect(out);src.start(t,1+Math.random()*(src.buffer.duration-3),.42);
-            return;
-        }
         const buffer=buffers['steps-'+set],lens=stepSets[set],tone=stepTone[set];
         let i=Math.floor(Math.random()*lens.length);
         if(set+i===lastStep)i=(i+1)%lens.length;lastStep=set+i;
@@ -609,17 +605,15 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             const hit=Math.floor(job.time-.78);
             if(hit<=contact||hit>2)return;
             contact=hit;
-            fx.burst(216,86,.23,.11,{type:'triangle'});
-            fx.burst(2420,760,.12,.18,{type:'noise'});
-            if(job.felled)fx.burst(1320,160,.91,.21,{type:'noise',delay:.34,attack:.15});
+            play('axe',.21,.94,0,0,3700);
+            if(job.felled)play('build',.14,.68,0,.34,2200);
         }else if(job.kind==='dig'){
             if(job.cut&&contact<0){
                 contact=0;
-                fx.burst(490,162,.18,.065,{type:'triangle'});
-                fx.burst(1840,380,.38,.167,{type:'noise',attack:.018});
+                play('dig',.16,.86,0,0,3250);
             }
             if(job.thrown&&contact<1){
-                contact=1;fx.burst(1250,244,.32,.11,{type:'noise',delay:.24,attack:.035});
+                contact=1;play('put',.12,.74,0,.24,2100);
             }
         }else if(contact<0&&(job.sown||job.picked||job.finished)){
             contact=0;
@@ -629,13 +623,16 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     }
     function update(dt,t,p,pace,wet,job=null,airborne=false,ride=null){
         updateButterflies(dt,t,p);
+        listenerX=p.x;listenerZ=p.z;
         if(fx?.context&&!audio)start();
         if(muted!==isMuted()){
             muted=isMuted();
             if(!muted&&!audio)start();
             if(master)master.gain.setTargetAtTime(muted?0:.8,audio.currentTime,.05);
             if(muted){
-                stepRequest++;
+                generation++;stepRequest++;
+                for(const clip of activeClips)clip.stop();
+                activeClips.clear();
                 for(const [id,b] of tracks)release(id,b);
                 score='';gearbox?.reset();engine=null;lastHit=undefined;own=drop(own);other=drop(other);waited=0;
             }
@@ -659,7 +656,6 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             if(room==='cafe'||room==='bakery')play('cups',.16,room==='bakery'?.77:.97+Math.random()*.17,Math.random()-.5);
             else if(room==='post'||room==='office')play('page',.089,.81,.18);
             else if(room==='shop')play('click',.063,.77,-.24);
-            else if(!room&&!car&&!rain&&night&&!street&&sample.snow<.1)call('cricket',.7,Math.random()*1.6-.8);
             else if(!room&&!car&&!rain&&!night&&trees>.2&&audio.currentTime-lastCall>4){
                 call(Math.random()<.6?'sparrow':'starling',.45,Math.random()*1.6-.8);
                 lastCall=audio.currentTime;
