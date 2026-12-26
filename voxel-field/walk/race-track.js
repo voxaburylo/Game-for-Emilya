@@ -1104,6 +1104,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     const puffs=typeof createRacePuffs==='function'?createRacePuffs(T,root,ground,matchMedia?.('(pointer:coarse)').matches?90:200):null;
     const townTime=puffs&&typeof TownLife!=='undefined'&&globalThis.WorldWeather?.daylight?TownLife.clock(localStorage):null;
     const fleet=raceFleet(T,root,ground,opponents.value,puffs,tyres);
+    const guide=typeof createRaceLine==='function'?createRaceLine(T,root,ground,raceNear):null;
     const fmt=ms=>{const s=ms/1000,m=Math.floor(s/60);return (m?m+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s))+'.'+Math.floor(s*10%10);};
     const menu=document.createElement('dialog').showModal?raceMenu(start,stop,fmt):null;
     $('cancel').onclick=stop;
@@ -1297,6 +1298,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function update(dt,walker){
         const car=autos.car,p=car?{x:car.x,z:car.z}:null;
         if(p||walker)ensure(p||walker);
+        guide?.update(race&&!race.t.time&&(race.phase==='count'||race.phase==='go')?race.t:null,car);
         if(root.children.length&&root.visible){
             followRuts();wetRoad();
             if(car?.mesh){

@@ -519,10 +519,10 @@ function bindDrivePad(pad,pedals,blocked){
     const contacts=new Map();
     function sync(){
         let steer=0;
-        pedals.gas=pedals.reverse=false;
+        pedals.gas=pedals.reverse=false;pedals.press=0;
         for(const touch of contacts.values()){
             if(touch.turn)steer+=touch.axis;
-            else if(touch.key)pedals[touch.key]=true;
+            else if(touch.key){pedals[touch.key]=true;pedals.press=Math.max(pedals.press,touch.press||0);}
         }
         pedals.steer=Math.max(-1,Math.min(1,steer));
         for(const b of buttons){
@@ -541,7 +541,10 @@ function bindDrivePad(pad,pedals,blocked){
             // Палец можно перевести между педалями без потери захвата руля.
             if(carPad)t.key=null;
             for(const {key,r} of t.pedals){
-                if(r&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)t.key=key;
+                if(!r||e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)continue;
+                t.key=key;
+                // Сила нажатия у машины: верх и середина педали — до пола, сползающий вниз палец отпускает её.
+                t.press=Math.max(.25,Math.min(1,(r.bottom-e.clientY)/((r.bottom-r.top)*.45)));
             }
         }
         sync();
