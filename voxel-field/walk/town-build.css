@@ -33,3 +33,14 @@
 @keyframes tb-gift{0%{transform:scale(.3)}70%{transform:scale(1.12)}100%{transform:none}}
 body:has(#town-build:not([hidden])) #stick,body:has(#town-build:not([hidden])) .hint{visibility:hidden}
 @media(max-width:560px){#town-build .tb-pic{width:112px}#town-build .tb-row{gap:4px}#town-build .tb-row span{width:26px;height:26px;border-width:2px}#town-build .tb-acts{min-height:74px;gap:7px}#town-build .tb-coins,#town-build .tb-coins img{height:34px}#town-build .tb-coins img{width:34px}}
+/* Бинокль на горе (town-rope.js): круглая рамка поверх приближённого вида. */
+.town-lens{position:fixed;inset:0;z-index:7;background:radial-gradient(circle at 50% 50%,transparent min(38vw,38vh),#0b0d10 calc(min(38vw,38vh) + 3px))}
+.town-lens[hidden]{display:none}
+/* Телескоп (town-sky.js): круглый глазок на весь экран, касание — следующая планета. */
+#town-sky{position:fixed;inset:0;z-index:70;background:#020308;display:grid;place-items:center;touch-action:manipulation;cursor:pointer}
+#town-sky[hidden]{display:none}
+#town-sky canvas{width:min(84vw,78vh);height:min(84vw,78vh);border-radius:50%;box-shadow:0 0 0 14px #15181f,0 0 0 18px #3b4048,0 0 60px #000}
+#town-sky .ts-dots{position:absolute;bottom:max(14px,env(safe-area-inset-bottom));display:flex;gap:12px}
+#town-sky .ts-dots i{width:14px;height:14px;border-radius:50%;background:#39404c}
+#town-sky .ts-dots i.seen{background:#8fa3bd}#town-sky .ts-dots i.on{background:#ffd76a;box-shadow:0 0 10px #ffd76a}
+#town-sky .ts-close{position:absolute;top:max(14px,env(safe-area-inset-top));right:16px;width:56px;height:56px;border-radius:50%;border:3px solid #fff;background:#2f7a52;color:#fff;font-size:24px;padding:0}
