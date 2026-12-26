@@ -14,7 +14,8 @@ async function make({model='hatchback',shapes=[],soft=0,tune,...rest}={}){
 }
 test('Стоя вес лежит на всех колёсах, на тормозе нос клюёт, в повороте грузятся внешние колёса',async()=>{
     const m=await make();
-    for(const w of m.P.pose().wheels)assert.ok(Math.abs(w.load-1)<.12,'нагрузка '+w.load.toFixed(2));
+    // У хэтчбека мотор впереди: на передних колёсах 60% веса.
+    for(const [i,w] of m.P.pose().wheels.entries())assert.ok(Math.abs(w.load-(i<2?1.2:.8))<.12,'нагрузка '+w.load.toFixed(2));
     while(m.car.v<14)m.run(1/60,1);
     let dive=0;m.run(.6,-1,0,(c,w)=>dive=Math.max(dive,w[0].press-w[2].press));
     assert.ok(dive>.08,'нос просел на '+dive.toFixed(2));
