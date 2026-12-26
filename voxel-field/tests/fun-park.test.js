@@ -98,3 +98,19 @@ test('Файлы парка на месте и лёгкие для телефо�
     assert.ok(size<2e6,'весит '+size);
     assert.ok(fs.existsSync(path.join(WALK,'icons/pics/balloon.webp')));
 });
+
+test('Карусель: резная, но не тяжелее для телефона',()=>{
+    const b=build(true);
+    try{
+        const {spin,tent}=b.park.park;let n=0,meshes=0;
+        spin.traverse(o=>{if(o.isMesh){meshes++;n+=(o.geometry.index?o.geometry.index.count:o.geometry.attributes.position.count)/3*(o.isInstancedMesh?o.count:1);}});
+        assert.ok(meshes<=8&&n<4600,meshes+' сеток, '+n+' треугольников');   // плюс кони — одна пачка
+        // Щиты карниза спрячутся вместе с шатром: иначе сверху не видно, кто катается.
+        assert.equal(tent.children.length,2);assert.ok(tent.children.every(o=>o.isMesh));
+    }finally{b.end();}
+    const glb=fs.readFileSync(path.join(WALK,'city/fun/models.glb')),j=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)));
+    const mesh=name=>j.meshes[j.nodes.find(o=>o.name===name).mesh].primitives[0];
+    assert.ok(j.accessors[mesh('horseLite').indices].count/3<=1200);
+    // Маска масти и попоны живёт в прозрачности: без MASK сжатие картинок её выбрасывает.
+    assert.equal(j.materials[mesh('horseLite').material].alphaMode,'MASK');
+});

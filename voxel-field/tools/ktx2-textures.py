@@ -20,7 +20,7 @@ def folders():
     g=lambda p:sorted(glob.glob(W+p))
     return sorted(set(g('decor/relief/*-s.webp')+
         [W+'city/'+f for f in ['asphalt2.webp','paving-tile.webp','cobble.jpg','concrete.webp','plaster.webp','silicate.webp','green-metal.webp']]+
-        g('city/relief/*.webp')+[W+'city/inside/'+f+'.webp' for f in ['floor-tile','linoleum','prints','wall-tile']]+
+        g('city/relief/*.webp')+[W+'city/fun/'+f+'.webp' for f in ['paint','wood','rubber','sand','carousel','carousel-nor']]+[W+'city/inside/'+f+'.webp' for f in ['floor-tile','linoleum','prints','wall-tile']]+
         [f for f in g('roof/*.jpg') if re.search(r'_(diff|nor_gl|rough)\.jpg$',f)]+[W+'roof/box_profile_metal_sheet_grey.webp']+
         [W+'race/'+n+k+'.webp' for n in ['asphalt','mud','pad'] for k in ['','-nor']]+
         g('furniture/tex/*.jpg')+g('models/flowers/*.webp')+g('models/reeds/*.webp')+[W+'models/'+f for f in MODELS])-{W+f for f in EXACT})

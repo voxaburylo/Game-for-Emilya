@@ -146,6 +146,30 @@ function funBatch(THREE,lite=false){
 }
 const FUN_COLORS={red:0x9e2b22,blue:0x24507f,yellow:0xd39a24,cream:0xe8dcc2,green:0x3a6b48,white:0xe9e7e0,dark:0x2c3034,gold:0xc79a3c,orange:0xc2601f,teal:0x2f7f82,steel:0x9aa1a5};
 
+// Резные детали: четырёхугольники с кусками листа carousel.webp. uv — [слева, сверху, справа, снизу], доли листа.
+function funCarving(THREE){
+    const pos=[],uv=[],idx=[];
+    return {
+        // a,b — низ, c,d — верх. Снаружи круга угол растёт справа налево: a и c — правый край картинки.
+        quad(a,b,c,d,[u0,v0,u1,v1]){const n=pos.length/3;pos.push(...a,...b,...c,...d);uv.push(u1,1-v1,u0,1-v1,u1,1-v0,u0,1-v0);idx.push(n,n+2,n+1,n+1,n+2,n+3);},
+        mesh(material){
+            const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+            g.setIndex(idx);g.computeVertexNormals();const o=new THREE.Mesh(g,material);o.castShadow=o.receiveShadow=true;return o;
+        }
+    };
+}
+// Кони одной картинкой: маска в прозрачности (tools/carousel/art.py) говорит, где масть, где золото и грива
+// (как нарисовано), а где попона своего цвета. Масть — цвет экземпляра, попона — свойство tack.
+function herdLook(m){
+    m.onBeforeCompile=shader=>{
+        shader.vertexShader='attribute vec3 tack;varying vec3 vTack;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvTack=tack;');
+        shader.fragmentShader='varying vec3 vTack;\n'+shader.fragmentShader.replace('#include <color_fragment>',
+            'float coat=diffuseColor.a*2.-1.;diffuseColor.rgb*=mix(vec3(1.),vColor,clamp(coat,0.,1.))*mix(vec3(1.),vTack,clamp(-coat,0.,1.));diffuseColor.a=1.;');
+    };
+    m.customProgramCacheKey=()=>'fun-herd';
+    m.roughness=.38;return m;
+}
+
 // Вход у парка сам по себе на севере (−z); у участка r — куда смотрит фасад (r=π — на север), отсюда поправка.
 function createFunPark(kit){
     const THREE=kit.THREE,F=funPark,C=FUN_COLORS,{at,TAU,smooth}=F,mobile=!!kit.mobile,lot={...kit.lot,r:(kit.lot.r??Math.PI)-Math.PI},ground=kit.ground;
@@ -181,6 +205,9 @@ function createFunPark(kit){
     // Под крышей карусели снега не бывает: снежная шапка только у шатра и у колеса.
     const twin=(m,share,open=true)=>{const c=m.clone();c.userData={};c.onBeforeCompile=()=>{};delete c.customProgramCacheKey;return cosy(open?snowy(c):c,share);};
     const showPaint=twin(paint,.42,false),showRoof=twin(roofPaint,.5),showWood=twin(wood,.4,false),wheelPaint=twin(paint,.3);
+    // Резьба карусели (tools/carousel/art.py): львы, золотые рамы с картинами, зеркала — один лист на всё.
+    const relief=texLoader.load('city/fun/carousel-nor.webp');relief.anisotropy=mobile?2:4;
+    const carved=cosy(new THREE.MeshStandardMaterial({map:tex('city/fun/carousel.webp'),normalMap:relief,roughness:.42,metalness:.1}),.6);
     // Лампочки: две очереди, чтобы вечером огоньки «бежали». Света не дают, только светятся сами.
     const bulbs=[0,1].map(()=>new THREE.MeshStandardMaterial({color:0xfff1d0,emissive:0xffb648,emissiveIntensity:.05,roughness:.35}));
     const obstacles=[];
@@ -227,42 +254,51 @@ function createFunPark(kit){
 
     // ---------- карусель ----------
     const spin=new THREE.Group();spin.position.set(at.carousel.x,high(at.carousel.x,at.carousel.z)+.02,at.carousel.z);G.add(spin);
-    const ringBulbs=[[],[]];let tentMesh=null;
+    const ringBulbs=[[],[]];let tent=null;
     {
-        const p=funBatch(THREE,mobile),w=funBatch(THREE,mobile),r=funBatch(THREE,mobile),R=at.carousel.r,s=funBatch(THREE,mobile);
-        w.cyl(R-.12,R-.12,.05,0xc9a888,0,.24,0,40);
-        p.cyl(R,R,.24,C.cream,0,0,0,40);p.cyl(R+.05,R+.05,.06,C.red,0,.02,0,40);
-        for(let i=0;i<32;i++){const a=i*TAU/32;p.put(new THREE.BoxGeometry(.34,.1,.03),i%2?C.gold:C.red,Math.cos(a)*(R+.01),.15,Math.sin(a)*(R+.01),0,-a+Math.PI/2);}
-        // Центральная тумба: восемь панелей с рамками и зеркалами.
-        p.cyl(1.12,1.12,3.2,C.cream,0,.28,0,8);p.cyl(1.32,1.2,.22,C.red,0,.28,0,8);p.cyl(1.2,1.42,.34,C.red,0,3.1,0,8);
-        for(let i=0;i<8;i++){
-            const a=(i+.5)*TAU/8+TAU/16*0,x=Math.cos(a),z=Math.sin(a),ry=-a+Math.PI/2,d=1.12*Math.cos(TAU/16)+.012;
-            const q=(i%2?C.teal:C.blue);
-            p.put(new THREE.BoxGeometry(.66,2.1,.03),C.gold,x*d,1.75,z*d,0,ry);
-            p.put(new THREE.BoxGeometry(.56,.8,.045),q,x*d,1.18,z*d,0,ry);
-            s.put(new THREE.BoxGeometry(.54,.98,.05),0xc9d4d8,x*d,2.2,z*d,0,ry);
+        const p=funBatch(THREE,mobile),w=funBatch(THREE,mobile),r=funBatch(THREE,mobile),R=at.carousel.r,round=42;
+        w.put(new THREE.CircleGeometry(R-.12,round),0xc9a888,0,.29,0,-Math.PI/2);
+        p.cyl(R+.05,R+.05,.06,C.red,0,.02,0,round);
+        p.cyl(1.32,1.2,.22,C.red,0,.28,0,8);p.cyl(1.2,1.42,.34,C.red,0,3.1,0,8);
+        // Резной борт помоста (узор повторяется 14 раз) и восемь панелей тумбы: зеркало, картина, зеркало, картина.
+        const base=funCarving(THREE),turn=(k,rad,y)=>[Math.cos(k*TAU)*rad,y,Math.sin(k*TAU)*rad];
+        for(let i=0;i<round;i++){
+            const k=i/round,q=(i+1)/round,u=(2-i%3)/3;
+            base.quad(turn(k,R,.045),turn(q,R,.045),turn(k,R,.3),turn(q,R,.3),[u,.313,u+1/3,.374]);
+            base.quad(turn(k,R,.3),turn(q,R,.3),turn(k,R-.15,.3),turn(q,R-.15,.3),[.27,.41,.28,.415]);
         }
+        for(let i=0;i<8;i++){const k=i/8,q=(i+1)/8,u=(i%4)/4;base.quad(turn(k,1.12,.5),turn(q,1.12,.5),turn(k,1.12,3.1),turn(q,1.12,3.1),[u+.001,.376,u+.249,.999]);}
         // Шатёр: шестнадцать полос, волнистый край и золотой шар.
-        const n=mobile?32:48,top=5.35,edge=3.95,out=R+.42;
-        const tent=[];
+        const n=mobile?32:48,top=5.6,edge=3.95,out=R+.42;
+        const strips=[];
         for(let i=0;i<n;i++){
             const a0=i*TAU/n,a1=(i+1)*TAU/n,color=Math.floor(i*16/n)%2?C.cream:C.red;
             const g=new THREE.BufferGeometry(),v=[];
             const pt=(k,a)=>{const rr=out*k,y=edge+(top-edge)*Math.pow(1-k,1.25);return [Math.cos(a)*rr,y,Math.sin(a)*rr];};
             const ks=[.04,.35,.7,1];
             for(let j=0;j<3;j++){const a=pt(ks[j],a0),b=pt(ks[j],a1),c=pt(ks[j+1],a0),d=pt(ks[j+1],a1);v.push(...a,...b,...c,...b,...d,...c);}
-            const e0=pt(1,a0),e1=pt(1,a1),low=a=>edge-.3-.15*Math.abs(Math.sin(a*8)),mid=(a0+a1)/2,em=pt(1,mid);
+            const e0=pt(1,a0),e1=pt(1,a1),low=a=>edge-.41-.15*Math.abs(Math.sin(a*8)),mid=(a0+a1)/2,em=pt(1,mid);
             for(const [p,pa,q,qa] of [[e0,a0,em,mid],[em,mid,e1,a1]])v.push(...p,...q,p[0],low(pa),p[2],...q,q[0],low(qa),q[2],p[0],low(pa),p[2]);
-            g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();tent.push([g,color]);
+            g.setAttribute('position',new THREE.Float32BufferAttribute(v,3));g.computeVertexNormals();strips.push([g,color]);
         }
-        const id=new THREE.Matrix4();for(const [g,color] of tent)r.geo(g,color,id);
+        const id=new THREE.Matrix4();for(const [g,color] of strips)r.geo(g,color,id);
         r.ball(.2,C.gold,0,top+.12,0);r.tube([0,top+.2,0],[0,top+.95,0],.025,C.gold);
         r.put(new THREE.BoxGeometry(.5,.28,.012),C.blue,.27,top+.78,0);
-        p.bend(Array.from({length:12},(_,i)=>[Math.cos(i*TAU/12)*out,edge+.02,Math.sin(i*TAU/12)*out]),.055,C.gold,48,6,true);
-        for(let i=0;i<16;i++){const a=i*TAU/16;p.tube([Math.cos(a)*1.2,3.5,Math.sin(a)*1.2],[Math.cos(a)*out,edge,Math.sin(a)*out],.03,C.cream,5);}
-        for(let i=0;i<36;i++){const a=i*TAU/36;ringBulbs[i%2].push([Math.cos(a)*(out+.05),edge+.04,Math.sin(a)*(out+.05)]);}
-        for(let i=0;i<8;i++)for(let k=0;k<3;k++){const a=i*TAU/8;ringBulbs[(i+k)%2].push([Math.cos(a)*1.16,1+k*.95,Math.sin(a)*1.16]);}
-        spin.add(p.mesh(showPaint),w.mesh(showWood),tentMesh=r.mesh(showRoof),s.mesh(steel));
+        // Карниз: шестнадцать щитов со львами и картинами; изнутри — гладкие, кремовые. Прячется вместе с шатром.
+        const crown=funCarving(THREE),low0=3.62,high0=4.38,parts=mobile?2:4;
+        for(let i=0;i<16;i++)for(let j=0;j<parts;j++){
+            const k=(i+j/parts)/16,q=(i+(j+1)/parts)/16,u=(i%2+1-(j+1)/parts)/2,v=i%4<2?0:.15625,o=out+.07,O=out+.16;
+            crown.quad(turn(k,o,low0),turn(q,o,low0),turn(k,O,high0),turn(q,O,high0),[u,v+.0012,u+.5/parts,v+.155]);
+            crown.quad(turn(q,o-.02,low0),turn(k,o-.02,low0),turn(q,O-.05,high0),turn(k,O-.05,high0),[.27,.45,.28,.455]);
+            crown.quad(turn(k,O,high0),turn(q,O,high0),turn(k,O-.05,high0),turn(q,O-.05,high0),[u,.005,u+.5/parts,.009]);
+        }
+        const beam=low0-.02;
+        p.bend(Array.from({length:12},(_,i)=>[Math.cos(i*TAU/12)*(out+.1),beam,Math.sin(i*TAU/12)*(out+.1)]),.045,C.gold,48,6,true);
+        for(let i=0;i<16;i++){const a=i*TAU/16;p.tube([Math.cos(a)*1.2,3.5,Math.sin(a)*1.2],[Math.cos(a)*out,beam,Math.sin(a)*out],.03,C.cream,5);}
+        for(let i=0;i<36;i++){const a=i*TAU/36;ringBulbs[i%2].push([Math.cos(a)*(out+.15),beam,Math.sin(a)*(out+.15)]);}
+        for(let i=0;i<8;i++)for(let k=0;k<3;k++){const a=i*TAU/8;ringBulbs[(i+k)%2].push([Math.cos(a)*1.14,1+k*.95,Math.sin(a)*1.14]);}
+        tent=new THREE.Group();tent.add(r.mesh(showRoof),crown.mesh(carved));
+        spin.add(p.mesh(showPaint),w.mesh(showWood),base.mesh(carved),tent);
     }
     const bulbGeo=mobile?new THREE.IcosahedronGeometry(.05,0):new THREE.SphereGeometry(.045,6,5),dummy=new THREE.Object3D();
     if(mobile){const P=bulbGeo.attributes.position,N=bulbGeo.attributes.normal,n=new THREE.Vector3();for(let i=0;i<P.count;i++){n.fromBufferAttribute(P,i).normalize();N.setXYZ(i,n.x,n.y,n.z);}}   // гранёный шарик выглядит круглым
@@ -276,12 +312,23 @@ function createFunPark(kit){
     bulbSet(spin,ringBulbs);
     solid(at.carousel.x,at.carousel.z,{r:at.carousel.r+.05});
     // Витые латунные шесты — вместе с конём ходят вверх-вниз.
-    const poleGeo=(()=>{const b=funBatch(THREE,mobile);b.tube([0,0,0],[0,3.5,0],.026,0xd8b060,7);return b.mesh(steel).geometry;})();
-    const poles=new THREE.InstancedMesh(poleGeo,steel,F.horses.length);poles.castShadow=true;poles.frustumCulled=false;spin.add(poles);
+    const poleGeo=(()=>{
+        const N=mobile?4:6,rows=mobile?17:42,pos=[],nor=[],col=[],idx=[],hot=new THREE.Color(0xf0bc5a),deep=new THREE.Color(0x7d5420),c=new THREE.Color();
+        for(let i=0;i<=rows;i++)for(let j=0;j<N;j++){
+            // Телефон: скрученный четырёхгранник, светлые и тёмные рёбра; ПК: два витка каната.
+            const a=j*TAU/N+i*(mobile?TAU/8:TAU/12),ridge=Math.cos(2*j*TAU/N),rad=.027+(mobile?.002:.0045)*ridge;
+            pos.push(Math.cos(a)*rad,3.3*i/rows,Math.sin(a)*rad);nor.push(Math.cos(a),0,Math.sin(a));c.copy(deep).lerp(hot,.5+.5*ridge);col.push(c.r,c.g,c.b);
+            if(i){const k=i*N+j,q=i*N+(j+1)%N;idx.push(k-N,k,q-N,k,q,q-N);}
+        }
+        const g=new THREE.BufferGeometry();
+        for(const [n,list,size] of [['position',pos,3],['normal',nor,3],['color',col,3],['uv',pos.flatMap((_,i)=>i%3?[]:[pos[i]*3,pos[i+1]*.7]),2]])g.setAttribute(n,new THREE.Float32BufferAttribute(list,size));
+        g.setIndex(idx);return g;
+    })();
+    const poles=new THREE.InstancedMesh(poleGeo,showPaint,F.horses.length);poles.castShadow=true;poles.frustumCulled=false;spin.add(poles);
     F.horses.forEach((h,i)=>{dummy.position.set(Math.cos(h.a)*h.r,.28,Math.sin(h.a)*h.r);dummy.rotation.set(0,0,0);dummy.scale.setScalar(1);dummy.updateMatrix();poles.setMatrixAt(i,dummy.matrix);});
     // На телефоне едет только внешний круг коней.
     const herd=mobile?8:F.horses.length;poles.count=herd;
-    let horseMesh=null,sattel=null;
+    let horseMesh=null;
 
     // ---------- колесо обозрения ----------
     const wheel=new THREE.Group(),wh=at.wheel,wy=high(wh.x,wh.z);wheel.position.set(wh.x,wy+wh.hub,wh.z);G.add(wheel);
@@ -537,21 +584,17 @@ function createFunPark(kit){
             dummy.scale.setScalar(1);o.castShadow=shadow;o.receiveShadow=true;o.computeBoundingSphere();into.add(o);
         });
     }
-    loadModel('city/fun/models.glb?v=2').then(scene=>{
+    loadModel('city/fun/models.glb?v=3').then(scene=>{
         if(gone)return;
         return ready(scene,hold=>{
             const ride=hold(spin),stand=hold(G);
             const get=n=>{const o=scene.getObjectByName(n);return o.isMesh?o:o.children[0];};
-            const horse=get(mobile?'horseLite':'horse');cosy(horse.material,.38);
+            const horse=get(mobile?'horseLite':'horse');cosy(herdLook(horse.material),.38);
             horseMesh=new THREE.InstancedMesh(horse.geometry,horse.material,F.horses.length);
             const tint=[0xffffff,0xb98a5e,0xe9dcc6,0x8a5a3c,0xffffff,0xc9b8a4,0x6e4a36,0xf3e6d2,0xd9b48c,0xffffff,0x9a6a48,0xe9dcc6];
             tint.forEach((c,i)=>horseMesh.setColorAt(i,new THREE.Color(c)));horseMesh.castShadow=horseMesh.receiveShadow=true;horseMesh.frustumCulled=false;horseMesh.count=herd;ride.add(horseMesh);
-            // Седло и уздечка с золотой каймой.
-            const b=funBatch(THREE,mobile);
-            b.put(new THREE.SphereGeometry(.2,mobile?8:12,mobile?4:8,0,TAU,0,Math.PI*.55),C.red,0,0,0);
-            const g=b.mesh(paint).geometry;g.scale(1.05,.62,1.12);
-            sattel=new THREE.InstancedMesh(g,cosy(new THREE.MeshStandardMaterial({map:wear,roughness:.5}),.4),F.horses.length);
-            F.horses.forEach((_,i)=>sattel.setColorAt(i,new THREE.Color([C.red,C.blue,C.green,C.gold][i%4])));sattel.castShadow=true;sattel.frustumCulled=false;sattel.count=herd;ride.add(sattel);
+            const cloth=F.horses.flatMap((_,i)=>new THREE.Color([0xa3231c,0x1f4f96,0x1f6b45,0x6b2a78][i%4]).toArray());
+            horse.geometry.setAttribute('tack',new THREE.InstancedBufferAttribute(new Float32Array(cloth),3));
             const c=at.cart;
             for(const n of ['cart','goods']){const m=get(n);many(m,[[c.x,c.z,Math.PI*.5]],true,.03,stand);}
             for(const n of ['tableLegs','tableTop'])many(get(n),[[at.table.x,at.table.z,.2],[at.table2.x,at.table2.z,-.5]],true,.03,stand);
@@ -601,8 +644,8 @@ function createFunPark(kit){
         return {set(k){warmth.value=k;pools.material.opacity=k*.34;halos.material.opacity=k*.8;pools.visible=halos.visible=k>.01;}};
     })();
 
-    return finishFunPark(kit,{G,world,high,lot,mobile,winter,spin,tent:tentMesh,wheel,wy,tubs,hoods,frames,swingSeats,sy,seesaw,ey,mats,sagMat,ly,bulbs,lampGlow,haze,balloons,sway,obstacles,solid,
-        get horse(){return horseMesh;},get saddle(){return sattel;},poles,dummy,isGone:()=>gone,end(){gone=true;}});
+    return finishFunPark(kit,{G,world,high,lot,mobile,winter,spin,tent,wheel,wy,tubs,hoods,frames,swingSeats,sy,seesaw,ey,mats,sagMat,ly,bulbs,lampGlow,haze,balloons,sway,obstacles,solid,
+        get horse(){return horseMesh;},poles,dummy,isGone:()=>gone,end(){gone=true;}});
 }
 
 // ---------- жизнь парка: движение, катание героя, дети и взрослые, значки, музыка ----------
@@ -1028,11 +1071,10 @@ function finishFunPark(kit,park){
         for(let i=0;i<F.horses.length;i++){
             const q=F.horseSeat(i,0,S.omega>.01?S.time:S.time),o=horseAnchors[i];
             o.position.set(q.x,q.y+.83,q.z);o.rotation.set(0,q.yaw,0);
-            if(park.horse){hq.setFromEuler(e.set(0,q.yaw,0)).multiply(horseFit);park.horse.setMatrixAt(i,M.compose(A.set(q.x-Math.sin(q.yaw)*.4,q.y+.05,q.z-Math.cos(q.yaw)*.4),hq,one));
-                hq.setFromEuler(e.set(0,q.yaw,0));A.set(q.x-Math.sin(q.yaw)*.12,q.y+.72,q.z-Math.cos(q.yaw)*.12);park.saddle.setMatrixAt(i,M.compose(A,hq,one));}
+            if(park.horse){hq.setFromEuler(e.set(0,q.yaw,0)).multiply(horseFit);park.horse.setMatrixAt(i,M.compose(A.set(q.x-Math.sin(q.yaw)*.4,q.y+.05,q.z-Math.cos(q.yaw)*.4),hq,one));}
             o.position.x-=Math.sin(q.yaw)*.17;o.position.z-=Math.cos(q.yaw)*.17;
         }
-        if(park.horse){park.horse.instanceMatrix.needsUpdate=true;park.saddle.instanceMatrix.needsUpdate=true;}
+        if(park.horse)park.horse.instanceMatrix.needsUpdate=true;
         // Колесо: медленно крутится само; когда герой ждёт — кабинка плавно встаёт внизу.
         if(S.hold){
             const n=F.nextCabin(S.roll),settled=S.turn===0&&n.left<.002;
