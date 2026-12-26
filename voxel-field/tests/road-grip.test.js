@@ -71,3 +71,21 @@ test('соперники в гонке тоже сбавляют в дождь, 
     assert.equal(ctx.roadPace(0,0,1),1);
     assert.ok(ctx.roadPace(1,0,1)<ctx.roadPace(1,0,0)&&ctx.roadPace(0,1,.5)<ctx.roadPace(1,0,.5)&&ctx.roadPace(0,1,1)>.7);
 });
+test('выехал из болотца на асфальт: шины в грязи скользят, через несколько десятков метров очистились',async()=>{
+    const C=await import(path.join(WALK,'vendor/cannon-es.min.js'));
+    const run=async dirty=>{
+        const P=ctx.createCarPhysics(C,{ground:()=>5,collision:{gather:()=>[]},soft:(x,z)=>z<14&&dirty?.6:0,sink:(x,z)=>z<14&&dirty?.12:0,traction:ctx.createRoadGrip({weather:()=>({wet:0,snow:0})})});
+        const c={model:'niva',x:0,z:0,rot:0,hw:.9,hd:2.1,v:0,steer:0,slip:0,tune:{}};
+        P.attach(c,[[.75,1.3,true],[-.75,1.3,true],[.75,-1.25,false],[-.75,-1.25,false]].map(([x,z,front])=>({pivot:{position:{x,y:.31,z}},hub:.31,radius:.31,front})));
+        const at={};for(let i=0;i<2400&&c.z<140;i++){P.step(1/30,1,0);for(const z of [18,130])if(c.z>z)at[z]??={grip:c.roadGrip,caked:P.pose().wheels[0].caked};}
+        return at;
+    };
+    const mud=await run(true),dry=await run(false);
+    assert.ok(mud[18].caked>.15&&mud[18].grip<.98,JSON.stringify(mud));
+    assert.ok(mud[130].caked<.05&&mud[130].grip>.99,JSON.stringify(mud));
+    assert.equal(dry[18].grip,1);
+});
+test('страница загружает всё, что нужно физике машины, и раньше неё',()=>{
+    const html=fs.readFileSync(path.join(WALK,'index.html'),'utf8'),at=f=>html.indexOf('src="'+f+'?v=');
+    for(const f of ['mud-wheels.js','mud-carry.js','road-grip.js'])assert.ok(at(f)>0&&at(f)<at('car-physics.js'),f);
+});
