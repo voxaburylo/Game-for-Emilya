@@ -293,8 +293,8 @@ function createRoofs(THREE,scene,earth){
             const [name,,rx,ry]=kinds[id];
             const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
             capTiles[id]=new THREE.MeshStandardMaterial({map:load('diff',true),normalMap:load('nor_gl'),roughness:.9,side:THREE.DoubleSide});
-            globalThis.WorldWeather?.patchSurface?.(capTiles[id]);
         }
+        globalThis.WorldWeather?.patchSurface?.(capTiles[id]);
         capTiles[id].color.setHex(colors[color][3]);return capTiles[id];
     }
     function ridgeTiles(list){
@@ -492,7 +492,6 @@ function createRoofs(THREE,scene,earth){
     }
     // «Плоская»: one flat slab over the whole house with a low rim around its outside.
     const flatMat=new THREE.MeshStandardMaterial({roughness:.95});
-    globalThis.WorldWeather?.patchSurface?.(flatMat);
     function flatRoof(house){
         const g=new THREE.Group(),top=house[0].deck+wallHeight+lift,inside=new Set(house.map(c=>c.x+','+c.z));
         for(const r of rectangles(house)){
@@ -512,6 +511,8 @@ function createRoofs(THREE,scene,earth){
         }
         return g;
     }
+    globalThis.WorldWeather?.patchSurface?.(flatMat);
+    let shelters=[];
     const supports=new WeakMap();
     let cutHouse=null;
     let signature='',shown=localStorage.getItem('riverside.walk.roof')!=='off';
@@ -519,9 +520,11 @@ function createRoofs(THREE,scene,earth){
         for(const c of [...group.children]){group.remove(c);c.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});}
         paintRoof();
         const cells=closedCells();
+        shelters=rectangles(cells);
+        for(const r of shelters)r.top=r.deck+(earth.foundationAt(r.x0,r.z0)?.ceiling??wallHeight)+.15;
         const add=(roof,cell)=>{roof.position.y+=(cell.ceiling??wallHeight)-wallHeight;supports.set(roof,cell);group.add(roof);};
         if(style==='gable'){
-            for(const r of rectangles(cells))add(roofFor(r),earth.foundationAt(r.x0,r.z0));
+            for(const r of shelters)add(roofFor(r),earth.foundationAt(r.x0,r.z0));
         }else{
             for(const h of houses(cells))add(style==='hip'?hipRoof(h):flatRoof(h),h[0]);
         }
@@ -613,6 +616,7 @@ function createRoofs(THREE,scene,earth){
         return g;
     }
     return {
+        get shelters(){return shelters;},
         swatch,model,styles:Object.keys(styles),get colors(){return Object.fromEntries(Object.entries(colors).map(([k,v])=>[k,v[0]]));},
         get shown(){return shown;},get any(){return group.children.length>0;},
         hasFor(home){return group.children.some(roof=>home.has(supports.get(roof)));},

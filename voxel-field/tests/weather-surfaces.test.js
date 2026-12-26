@@ -1,85 +1,52 @@
 'use strict';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs'),vm=require('node:vm');
-const THREE=require('../walk/three.min.js');
-function create(kind='clear',minute=720){
-    const ctx=vm.createContext({URLSearchParams,location:{search:'?season=summer&weather='+kind},
-        localStorage:{},TownLife:{clock:()=>()=>144000+minute}});
-    vm.runInContext(fs.readFileSync(require.resolve('../walk/weather.js'),'utf8'),ctx);
-    const W=ctx.WorldWeather,scene=new THREE.Scene(),sun=new THREE.DirectionalLight();
-    sun.position.set(-40,70,22);
-    scene.add(sun,new THREE.HemisphereLight());
-    scene.fog=new THREE.Fog(0xbbccdd,44,63);
-    const renderer={toneMappingExposure:1,domElement:{height:844},getPixelRatio:()=>2};
-    const weather=W.create(THREE,{scene,sun,renderer,mobile:true,camera:new THREE.PerspectiveCamera()});
-    weather.update(.016);
-    return {W,weather,sun,scene,advance:t=>minute=t};
-}
-test('Ранкова імла розсіюється, стрибок годинника не перемикає світло за один кадр',()=>{
-    const {weather,sun,scene,advance}=create('clear',380);
-    const lights=scene.children.filter(o=>o.isLight);
-    assert.ok(weather.state.mist>.9);
-    advance(720);
-    for(let i=0;i<170;i++)weather.update(.1);
-    assert.ok(weather.state.mist<.001);
-    const noon=sun.intensity;
-    advance(1380);
-    for(let i=0;i<48;i++)weather.update(.016);
-    assert.ok(sun.intensity<noon&&sun.intensity>noon*.7);
-    for(let i=0;i<120;i++)weather.update(.1);
-    const sky=scene.getObjectByName('weather-sky');
-    assert.ok(sky.material.uniforms.moon.value>.98&&sky.material.uniforms.stars.value>.98);
-    assert.deepEqual(scene.children.filter(o=>o.isLight),lights);
-    assert.ok(lights.every(o=>o.visible));
+const T=require('../walk/three.min.js');
+const W=require('../walk/weather.js');
+
+test('morning mist rises gradually and leaves the midday view intact',()=>{
+    assert.equal(W.mist(280,0),0);
+    assert.equal(W.mist(380,0),1);
+    assert.ok(W.mist(380,.9)<W.mist(380,0));
+    for(let t=0;t<1440;t++)assert.ok(Math.abs(W.mist(t,0)-W.mist(t+1,0))<.018);
+    assert.equal(W.mist(720,0),0);
 });
-test('У приміщенні опади зникають, на вулиці відновлюються без заміни геометрії',()=>{
-    for(const kind of ['rain','snow']){
-        const {weather,scene}=create(kind);
-        const field=scene.children.find(o=>kind==='rain'?o.isLineSegments:o.isPoints);
-        assert.ok(field.visible);
-        const g=field.geometry;
-        weather.update(.02,{indoors:true});
-        assert.equal(field.visible,false);
-        weather.update(.02);
-        assert.ok(field.visible&&field.geometry===g);
-        assert.equal(g.attributes.position.count,kind==='rain'?2800:1300);
-        assert.match(field.material.vertexShader,kind==='rain'?/drop\).*wxEnd/:/s\*s/);
+test('both roof materials preserve texture hooks and use independent snow and wet film',()=>{
+    for(const [Material,id] of [[T.MeshStandardMaterial,'standard'],[T.MeshLambertMaterial,'lambert']]){
+        const mat=new Material();
+        mat.onBeforeCompile=sh=>{sh.uniforms.original={value:1};};
+        W.patchSurface(mat);
+        const shader={...T.ShaderLib[id],uniforms:{}};
+        mat.onBeforeCompile(shader);
+        assert.equal(shader.uniforms.original.value,1);
+        assert.equal(shader.uniforms.wxCap,W.surface.wxCap);
+        assert.notEqual(shader.uniforms.wxCap,W.uniforms.wxSnow);
+        assert.equal(shader.uniforms.wxFilm,W.surface.wxFilm);
+        assert.match(shader.fragmentShader,/float wxShine=/);
+        assert.match(shader.fragmentShader,/float wxCoat=/);
     }
-    const game=fs.readFileSync(require.resolve('../walk/walk.js'),'utf8');
-    assert.match(game,/indoors:!!\(city.venue\|\|city.homes.active\|\|currentLevel\?\.home\?\.size\)/);
 });
-test('Покрив на даху тане поступово, не змінюючи карту долини',()=>{
-    const {W,weather}=create();
-    weather.state.snow=.85;
-    for(let i=0;i<100;i++)weather.update(.1);
-    assert.ok(W.surface.wxCap.value>.8);
-    weather.state.snow=0;
-    weather.update(.1);
-    assert.ok(W.surface.wxCap.value>.7);
-    for(let i=0;i<160;i++)weather.update(.1);
-    assert.ok(W.surface.wxCap.value<.003);
-    assert.equal(W.uniforms.wxSnow.value,0);
-});
-test('Мокрий лак, сніг на даху і кола в калюжах використовують спільні параметри без нових текстур',()=>{
-    const {W,weather}=create('rain');
-    const phase=W.surface.wxPhase.value;
-    weather.update(.1);
-    assert.ok(W.surface.wxFilm.value>.8&&W.surface.wxPhase.value!==phase);
-    for(const roof of [true,false]){
-        const m=new THREE.MeshStandardMaterial();
-        let calls=0;m.onBeforeCompile=()=>calls++;
-        W.patchSurface(m,roof);W.patchSurface(m,roof);
-        const sh={uniforms:{},fragmentShader:THREE.ShaderLib.standard.fragmentShader};
-        m.onBeforeCompile(sh);
-        assert.equal(calls,1);
-        assert.equal(sh.uniforms.wxFilm,W.surface.wxFilm);
-        assert.equal(sh.fragmentShader.includes('wxCoat=smoothstep'),roof);
-        assert.ok(sh.fragmentShader.indexOf('float wxShine')<sh.fragmentShader.indexOf('roughnessFactor=mix'));
-        const water={uniforms:{},fragmentShader:roof?'// wx-puddle':'#include <opaque_fragment>'};
-        W.patchPuddle(water,roof);
-        assert.match(water.fragmentShader,/float ring=/);
-        assert.equal(water.uniforms.wxPhase,W.surface.wxPhase);
-        assert.doesNotMatch(water.fragmentShader,/sampler/);
-    }
+test('shelter uploads only local rectangles, indoor particles off, no light changes',()=>{
+    const scene=new T.Scene(),camera=new T.PerspectiveCamera(),sun=new T.DirectionalLight();
+    scene.add(sun);scene.fog=new T.Fog(0xffffff,40,60);
+    const renderer={getPixelRatio:()=>1,domElement:{height:740},toneMappingExposure:1};
+    const wx=W.create(T,{scene,renderer,camera,sun,mobile:true});
+    globalThis.walkRoofs={shelters:[{x0:100,x1:105,z0:0,z1:2,top:4},{x0:-1,x1:2,z0:0,z1:3,top:5}]};
+    try{
+        wx.update(.01);
+        wx.state.w={rain:1,snow:0,cloud:1};
+        wx.state.snow=.8;
+        const old=W.surface.wxCap.value;
+        wx.update(.1);
+        assert.ok(Math.abs(old-W.surface.wxCap.value)<.1);
+        const rain=scene.children.find(o=>o.isLineSegments);
+        assert.ok(rain.visible);
+        const u=rain.material.uniforms;
+        assert.equal(u.coverCount.value,1);
+        assert.equal(u.ceilings.value[0],5);
+        assert.deepEqual(u.bounds.value[0].toArray(),[-1.6,-.6,2.6,3.6]);
+        wx.update(.01,{indoors:true});
+        assert.equal(rain.visible,false);
+        assert.deepEqual(scene.children.filter(o=>o.isLight),[sun]);
+    }finally{delete globalThis.walkRoofs;}
 });

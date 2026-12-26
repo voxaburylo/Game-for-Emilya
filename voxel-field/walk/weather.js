@@ -390,6 +390,9 @@ const WorldWeather=(()=>{
         #include <emissivemap_fragment>`);
     }
 
+    function mist(minute,cloud){
+        return smooth(290,380,minute)*(1-smooth(380,550,minute))*(1-.55*cloud);
+    }
     function create(THREE,{scene,renderer,camera,sun,probe,mobile=false,lamps=()=>[],ground:height=()=>0,grain=null}){
         const clock=typeof TownLife!=='undefined'?TownLife.clock(localStorage):(()=>{const t0=Date.now();return ()=>720+(Date.now()-t0)/1500;})();
         const shiftClock=Number.isFinite(forcedHour)?forcedHour*60-clock()%day:0;
@@ -455,9 +458,21 @@ const WorldWeather=(()=>{
             g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('wxEnd',new THREE.BufferAttribute(end,1));
             return g;
         }
-        const fallU=()=>({shift:{value:new THREE.Vector3()},cam:{value:new THREE.Vector3()},size:{value:box},
+        const bounds=Array.from({length:8},()=>new THREE.Vector4());
+        const ceilings=new Float32Array(8);
+        const coverCount={value:0};
+        const fallU=()=>({bounds:{value:bounds},ceilings:{value:ceilings},coverCount,
+            shift:{value:new THREE.Vector3()},cam:{value:new THREE.Vector3()},size:{value:box},
             amount:{value:0},vel:{value:new THREE.Vector3(0,-1,0)},len:{value:.85},scale:{value:1}});
         const wrap=`uniform vec3 shift,cam,size,vel;uniform float amount,len,scale;attribute float wxEnd;varying float vA;
+            uniform vec4 bounds[8];uniform float ceilings[8];uniform int coverCount;
+            void shelter(vec3 p){
+                for(int i=0;i<8;i++){
+                    if(i>=coverCount)break;
+                    vec4 b=bounds[i];
+                    if(p.y<ceilings[i]&&all(greaterThanEqual(p.xz,b.xy))&&all(lessThanEqual(p.xz,b.zw)))vA=0.;
+                }
+            }
             vec3 place(){
                 vec3 o=cam-size*.5;
                 vec3 p=o+mod(position+shift-o,size);
@@ -468,13 +483,14 @@ const WorldWeather=(()=>{
         const rainU=fallU();
         const rain=new THREE.LineSegments(field(mobile?1400:3200,true),new THREE.ShaderMaterial({uniforms:rainU,transparent:true,depthWrite:false,fog:false,
             vertexShader:wrap+`void main(){vec3 p=place();float drop=fract(position.y*1.317);
-                p+=vel*len*(.22+.74*drop)*wxEnd;
-                vA*=(.38+.52*drop)*(.55+.45*wxEnd);gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);if(vA<.01)gl_Position=vec4(2.,2.,2.,1.);}`,
+                vec3 tip=p+vel*len*(.22+.74*drop);shelter(tip);p=mix(p,tip,wxEnd);
+                gl_Position=vA<.01?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(p,1.);
+                vA*=(.38+.52*drop)*(.55+.45*wxEnd);}`,
             fragmentShader:`varying float vA;void main(){gl_FragColor=vec4(.8,.86,.92,.6*vA);}`}));
         const snowU=fallU();
         const snow=new THREE.Points(field(mobile?1300:3000,false),new THREE.ShaderMaterial({uniforms:snowU,transparent:true,depthWrite:false,fog:false,
             vertexShader:wrap+`uniform float time;void main(){vec3 p=place();float s=fract(position.y*5.3);
-                p.x+=sin(time*.9+s*40.)*.35;p.z+=cos(time*.7+s*31.)*.35;
+                p.x+=sin(time*.9+s*40.)*.35;p.z+=cos(time*.7+s*31.)*.35;shelter(p);
                 vec4 mv=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
                 gl_PointSize=clamp(scale*(.026+.102*s*s)/max(.5,-mv.z),1.,scale*.049);
                 vA*=smoothstep(.35,1.6,-mv.z)*(.58+.42*s);if(vA<.01)gl_Position=vec4(2.,2.,2.,1.);}`,
@@ -603,14 +619,14 @@ const WorldWeather=(()=>{
             const k=started?1-Math.exp(-dt*.8):1;started=true;
             for(const key of ['rain','snow','cloud'])show[key]+=(state.w[key]-show[key])*k;
             const dayNow=daylight(state.minute);
-            const dawn=smooth(280,384,state.minute)*(1-smooth(400,566,state.minute));
+            const dawn=mist(state.minute,show.cloud);
             show.light+=(dayNow.light-show.light)*k;
             show.dusk+=(1-smooth(0,.36,Math.abs(dayNow.e))-show.dusk)*k;
             show.mist+=(dawn-show.mist)*k;
             const light=show.light;
-            state.mist=show.mist*(1-.72*show.rain);
+            state.mist=show.mist;
             const cap=surface.wxCap,film=surface.wxFilm;
-            cap.value+=(state.snow-cap.value)*(k===1?1:1-Math.exp(-dt*.38));
+            cap.value+=(state.snow*(1-.95*show.rain)-cap.value)*(k===1?1:1-Math.exp(-dt*.38));
             film.value+=(Math.max(show.rain,Math.pow(state.wet,3)*.72)-film.value)*k;
             surface.wxRain.value=show.rain*(.12+.88*light);
             surface.wxPhase.value=(surface.wxPhase.value+dt*1.42)%1;
@@ -640,6 +656,17 @@ const WorldWeather=(()=>{
             dome.position.copy(camera.position);
             dome.visible=domeU.tintA.value>.01||domeU.glowA.value>.01||domeU.stars.value>.01;
             // Осадки
+            coverCount.value=0;
+            if(!indoors&&Math.max(show.rain,show.snow)>.02){
+                const c=camera.position,range=box.x*.5+1;
+                for(const r of globalThis.walkRoofs?.shelters||[]){
+                    if(c.x<r.x0-range||c.x>r.x1+range||c.z<r.z0-range||c.z>r.z1+range)continue;
+                    const i=coverCount.value++;
+                    bounds[i].set(r.x0-.6,r.z0-.6,r.x1+.6,r.z1+.6);
+                    ceilings[i]=r.top;
+                    if(coverCount.value===bounds.length)break;
+                }
+            }
             const h=renderer.domElement.height||600;
             for(const [mesh,u,amount,speed,wind] of [[rain,rainU,show.rain,11,1.4],[snow,snowU,show.snow,1.3,.5]]){
                 mesh.visible=!indoors&&amount>.02;
@@ -654,7 +681,7 @@ const WorldWeather=(()=>{
                 u.vel.value.set(wind,-speed,wind*.35).normalize();
                 u.scale.value=h/2;
             }
-            snowU.time.value=time%1000;
+            snowU.time.value=time%(200*Math.PI);
             // Фонари загораются в сумерках.
             if((lampCheck-=dt)<=0){lampCheck=5;buildLamps();}
             glowU.on.value=smooth(.15,.75,night+.35*cloud);
@@ -673,7 +700,7 @@ const WorldWeather=(()=>{
     }
     // Для TownLife (зонтики у горожан): идёт ли дождь в момент total.
     function raining(total){const w=at(total);return w.rain>.3;}
-    return {season,month:calendarMonth,winter,autumn,growingTime,winterTree,patchIce,at,daylight,plan,create,patchGround,patchSnow,patchPuddle,patchSurface,surface,liftOverSnow,patchGrass,raining,uniforms,day};
+    return {season,month:calendarMonth,winter,autumn,growingTime,winterTree,patchIce,at,daylight,plan,create,mist,patchGround,patchSnow,patchPuddle,patchSurface,surface,liftOverSnow,patchGrass,raining,uniforms,day};
 })();
 globalThis.WorldWeather=WorldWeather;   // другие файлы спрашивают globalThis.WorldWeather
 if(typeof module!=='undefined')module.exports=WorldWeather;
