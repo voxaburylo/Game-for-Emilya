@@ -82,14 +82,12 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     const planks='decor/brown_planks_05.jpg',oak='decor/oak_wood_planks.jpg';
     const wood=(color,url=planks)=>new THREE.MeshLambertMaterial({color,map:tex(url)});
     const looks={
-        red:wood(0xe0563c),                       // доски, крашенные в амбарный красный
-        trim:wood(0xffffff),                      // белёные наличники
-        pine:wood(0xffffff,oak),                  // некрашеное дерево
-        roof:wood(0xffffff,'decor/dark_wooden_planks.jpg'),
         weathered:wood(0xd9c9b2),                 // серое от погоды дерево забора
         gate:wood(0xffffff,oak),
-        dark:new THREE.MeshLambertMaterial({color:0x221912}),
     };
+    // Курятник: те же фото дерева, а краска и износ приходят из цвета вершин.
+    const coopLook=url=>new THREE.MeshLambertMaterial({map:tex(url),vertexColors:true});
+    const coopLooks={paint:coopLook(planks),pine:coopLook(oak),roof:coopLook('decor/dark_wooden_planks.jpg')};
     // Доска-брусок с UV в метрах: текстура ложится одинаково на любые размеры.
     const box=(()=>{
         const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler();
@@ -101,11 +99,6 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             return g.toNonIndexed();
         };
     })();
-    // Треугольник фронтона: ширина w, высота h, толщина t, плоскость XY в точке z.
-    function gable(w,h,t,y,z){
-        const shape=new THREE.Shape([new THREE.Vector2(-w/2,0),new THREE.Vector2(w/2,0),new THREE.Vector2(0,h)]);
-        const g=new THREE.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false});g.translate(0,y,z-t/2);return g.index?g.toNonIndexed():g;
-    }
     function merge(list){
         const out=new THREE.BufferGeometry();
         for(const name of ['position','normal','uv']){
@@ -116,34 +109,208 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         }
         out.computeBoundingSphere();return out;
     }
-    // Курятник 1,8 × 1,4 м на ножках, дверца с лесенкой смотрит в +Z, гнездо — сбоку.
+    // Курятник 1,8 × 1,4 м на ножках, дверца с лесенкой смотрит в +Z, гнездо — сбоку (−X).
+    // Каждая доска обшивки и дощечка крыши — отдельная деталь. Цвет, износ и тень под
+    // свесами записаны в вершины, поэтому новых картинок нет, а весь домик — три меша.
+    // Собирается один раз, когда понадобится первый курятник; дальше все берут копию.
+    let coopParts=null;
+    function buildCoopParts(){
+        const W=1.8,D=1.4,base=.55,wall=.95,top=base+wall,rise=.55,ridge=top+rise+.03;
+        const list=()=>({position:[],normal:[],uv:[],color:[]}),lists={paint:list(),pine:list(),roof:list()};
+        let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647,near=(v,by)=>v+(rnd()-.5)*2*by;
+        const red=[.72,.13,.075],cream=[1.34,1.24,1.06],black=[.055,.05,.045],inside=[.09,.065,.045],straw=[1.75,1.25,.5];
+        const cube=new THREE.BoxGeometry(1,1,1).toNonIndexed(),cp=cube.attributes.position.array,cn=cube.attributes.normal.array;
+        const m=new THREE.Matrix4(),turn=new THREE.Quaternion(),e=new THREE.Euler(),v=new THREE.Vector3(),one=new THREE.Vector3(1,1,1);
+        // Грани куба: 0 +X, 1 −X, 2 +Y, 3 −Y, 4 +Z, 5 −Z. Невидимые грани не строим.
+        // lip — затемнение верха доски: туда падает тень доски, что лежит внахлёст выше.
+        // taper — на сколько верх доски короче низа с каждой стороны (фронтон).
+        function put(look,tint,w,h,d,x,y,z,{rx=0,ry=0,rz=0,faces=[0,1,2,3,4,5],taper=0,shade=null,wear=.1,lip=1}={}){
+            const out=lists[look],size=[w,h,d],k=near(1,wear),u0=rnd(),row=Math.floor(rnd()*8);
+            m.compose(v.set(x,y,z),turn.setFromEuler(e.set(rx,ry,rz,'YXZ')),one);
+            for(const f of faces){
+                const axis=f>>1,a=axis===0?2:0,b=axis===1?2:1,long=size[a]>=size[b]?a:b,short=long===a?b:a;
+                // Волокна идут вдоль доски, а её ширина не выходит за одну доску на фото.
+                const v0=look==='paint'?1-(.142+.11*row):look==='roof'?(row<5?.66:.19)+rnd()*.05:rnd(),dv=look==='paint'?.092:Math.min(look==='roof'?.11:.4,size[short]);
+                for(let i=f*6;i<f*6+6;i++){
+                    const c=[cp[i*3],cp[i*3+1],cp[i*3+2]];
+                    v.set(c[0]*w-Math.sign(c[0])*(c[1]>0?taper:0),c[1]*h,c[2]*d).applyMatrix4(m);
+                    out.position.push(v.x,v.y,v.z);
+                    const s=k*(shade?shade(v.x,v.y,v.z):1)*(c[1]>0?lip:1);out.color.push(tint[0]*s,tint[1]*s,tint[2]*s);
+                    out.uv.push(u0+(c[long]+.5)*size[long],v0+(c[short]+.5)*dv);
+                    v.set(cn[i*3],cn[i*3+1],cn[i*3+2]).applyQuaternion(turn);out.normal.push(v.x,v.y,v.z);
+                }
+            }
+        }
+        // Стена как лист бумаги: x вправо, y вверх, z наружу от обшивки.
+        const side=(ry,dist)=>(look,tint,w,h,d,x,y,z,o={})=>
+            put(look,tint,w,h,d,x*Math.cos(ry)+(dist+z)*Math.sin(ry),y,(dist+z)*Math.cos(ry)-x*Math.sin(ry),{...o,ry});
+        const front=side(0,D/2),back=side(Math.PI,D/2),right=side(Math.PI/2,W/2),left=side(-Math.PI/2,W/2);
+        // Под свесом крыши темнее, у самого низа доски грязнее.
+        const eaves=(x,y)=>Math.min(1,.5+(top-y)*2.6)*Math.min(1,.74+(y-base)*2);
+        const gableShade=(x,y)=>Math.min(1,.55+Math.max(0,ridge-y-Math.abs(x)*rise/(W/2))*2.2);
+        const step=.095,lap=.112;
+        function siding(on,half,holes=[]){
+            for(let i=0;i<10;i++){
+                const y=base+step*i,runs=[[-half,half]];
+                // проёмы идут слева направо
+                for(const [x0,x1,y0,y1] of holes)if(y+step>y0&&y<y1){
+                    const [l,r]=runs.pop();runs.push([l,x0],[x1,r]);
+                }
+                for(const [l,r] of runs)if(r>l)on('paint',red,r-l,lap,.018,(l+r)/2,y+lap/2,-.008,{rx:-.15,lip:.6,faces:[3,4],shade:eaves});
+            }
+        }
+        function gable(on){
+            for(let i=0;i<5;i++){
+                const y=top+.03+step*i,half=(top+rise-y)*(W/2)/rise,cut=step*(W/2)/rise;
+                if(half>.03)on('paint',red,half*2,step+.012,.018,0,y+step/2,-.008,{rx:-.15,lip:.6,taper:Math.min(half,cut)*.98,faces:[3,4],shade:gableShade});
+            }
+        }
+        // Тёмная ниша за проёмом: видно, что внутри домик пустой.
+        function niche(on,x0,x1,y0,y1,deep=.34){
+            const w=x1-x0,h=y1-y0,x=(x0+x1)/2,y=(y0+y1)/2,z=-deep/2;
+            on('paint',inside,w+.1,h+.1,.01,x,y,-deep,{faces:[4]});
+            on('paint',inside,.01,h+.1,deep,x0-.005,y,z,{faces:[0]});on('paint',inside,.01,h+.1,deep,x1+.005,y,z,{faces:[1]});
+            on('paint',inside,w+.1,.01,deep,x,y1+.005,z,{faces:[3]});on('paint',inside.map(c=>c*2.4),w+.1,.01,deep,x,y0-.005,z,{faces:[2]});
+        }
+        function frame(on,x0,x1,y0,y1,b=.045){
+            const x=(x0+x1)/2,y=(y0+y1)/2;
+            on('paint',cream,b,y1-y0,.035,x0-b/2,y,.012);on('paint',cream,b,y1-y0,.035,x1+b/2,y,.012);
+            on('paint',cream,x1-x0+b*2+.03,b,.042,x,y1+b/2,.015);
+        }
+        // Ставня или дверца из вертикальных досок с двумя планками.
+        function leaf(on,x0,x1,y0,y1,z,boards,slant=0){
+            const w=(x1-x0)/boards,h=y1-y0,y=(y0+y1)/2;
+            for(let i=0;i<boards;i++)on('paint',red,w-.005,h,.016,x0+w*(i+.5),y,z,{faces:[0,1,2,3,4],shade:eaves,wear:.16});
+            for(const at of[.16,.84])on('paint',cream,x1-x0-.02,.036,.014,(x0+x1)/2,y0+h*at,z+.014,{faces:[2,3,4]});
+            if(slant)on('paint',cream,Math.hypot(x1-x0-.06,h*.62),.034,.012,(x0+x1)/2,y,z+.013,{rz:slant*Math.atan2(h*.62,x1-x0-.06),faces:[2,3,4]});
+        }
+        const iron=(on,w,h,x,y,z)=>on('paint',black,w,h,.008,x,y,z,{faces:[0,1,2,3,4],wear:.02});
+        function windowAt(on,cx,hw,y0,y1){
+            const x0=cx-hw,x1=cx+hw,cy=(y0+y1)/2,leafW=hw*.95;
+            niche(on,x0,x1,y0,y1);frame(on,x0,x1,y0,y1);
+            on('paint',cream,x1-x0+.13,.03,.075,cx,y0-.012,.03);
+            // сетка от лисы и крестовина
+            for(let x=x0+.035;x<x1-.01;x+=.035)on('paint',[.42,.42,.4],.0035,y1-y0,.002,x,cy,-.012,{faces:[4]});
+            for(let y=y0+.035;y<y1-.01;y+=.035)on('paint',[.42,.42,.4],x1-x0,.0035,.002,cx,y,-.012,{faces:[4]});
+            on('paint',cream,.022,y1-y0,.02,cx,cy,0,{faces:[0,1,4]});on('paint',cream,x1-x0,.022,.02,cx,cy,0,{faces:[2,3,4]});
+            for(const s of[-1,1]){
+                const a=cx+s*(hw+.052),b=a+s*leafW;
+                leaf(on,Math.min(a,b),Math.max(a,b),y0-.01,y1+.03,.026,3);
+                for(const y of[y0+.045,y1-.03])iron(on,.07,.014,a+s*.025,y,.052);
+            }
+        }
+
+        // ---- низ: ножки с укосинами и рама пола. Ножки уходят в склон на 60 см ----
+        const under=(x,y)=>Math.max(.45,Math.min(1,.5+(base-y)*1.6));
+        for(const sx of[-1,1])for(const sz of[-1,1]){
+            const x=sx*(W/2-.08),z=sz*(D/2-.08);
+            put('pine',[.82,.78,.72],.09,base+.6,.09,x,(base-.6)/2,z,{faces:[0,1,4,5],shade:under});
+            put('pine',[.8,.75,.68],.3,.05,.04,x-sx*.12,base-.15,z,{rz:-sx*.8,shade:under});
+            put('pine',[.8,.75,.68],.04,.05,.3,x,base-.15,z-sz*.12,{rx:sz*.8,shade:under});
+        }
+        put('pine',[.5,.46,.4],W-.06,.04,D-.06,0,base-.005,0,{faces:[3]});
+        for(const s of[-1,1]){
+            put('pine',[.86,.8,.72],W+.03,.09,.05,0,base-.015,s*(D/2-.005));
+            put('pine',[.86,.8,.72],.05,.09,D-.05,s*(W/2-.005),base-.015,0);
+        }
+
+        // ---- стены ----
+        // Верх и низ проёмов совпадают с рядами досок, иначе над наличником остаётся щель.
+        const door=[.22,.54,base,base+step*4],small=[-.53,-.19,base+step*4,base+step*7],big=[-.19,.19,base+step*4,base+step*7];
+        siding(front,W/2-.02,[small,door]);
+        siding(back,W/2-.02);siding(right,D/2-.02,[big]);siding(left,D/2-.02);
+        gable(front);gable(back);
+        for(const sx of[-1,1])for(const sz of[-1,1])
+            put('paint',cream,.09,wall+.02,.09,sx*(W/2-.018),base+wall/2,sz*(D/2-.018),{faces:[0,1,4,5],shade:eaves});
+        for(const s of[-1,1])put('paint',cream,W+.05,.06,.04,0,top+.005,s*(D/2+.006),{shade:()=>.86});
+
+        // ---- дверца для кур: поднята на верёвке, под ней сено ----
+        niche(front,...door);frame(front,...door);
+        for(const x of[door[0]-.022,door[1]+.022])front('paint',cream,.04,.36,.035,x,door[3]+.21,.012);
+        leaf(front,door[0]+.004,door[1]-.004,door[3]+.055,door[3]+.36,.012,4);
+        front('paint',straw.map(c=>c*.6),.008,.1,.008,.38,door[3]+.41,.03,{faces:[0,1,4]});iron(front,.05,.02,.38,door[3]+.462,.022);
+        windowAt(front,-.36,.17,small[2],small[3]);windowAt(right,0,.19,big[2],big[3]);
+
+        // ---- сзади дверца для уборки ----
+        frame(back,-.36,.36,base+.1,base+.78);leaf(back,-.355,.355,base+.105,base+.775,.014,7,1);
+        for(const y of[base+.215,base+.665])iron(back,.2,.022,-.27,y,.04);
+        iron(back,.09,.026,.31,base+.44,.032);iron(back,.02,.07,.27,base+.44,.036);
+
+        // ---- фронтон: отдушина с жалюзи ----
+        for(const on of[front,back]){
+            on('paint',black,.24,.17,.01,0,top+.2,.008,{faces:[4]});
+            for(let i=0;i<4;i++)on('paint',cream,.23,.034,.008,0,top+.14+i*.04,.018,{rx:.6,faces:[2,3,4],shade:()=>.8});
+            on('paint',cream,.03,.2,.035,-.125,top+.2,.018);on('paint',cream,.03,.2,.035,.125,top+.2,.018);
+            on('paint',cream,.3,.03,.04,0,top+.3,.02);on('paint',cream,.3,.03,.05,0,top+.1,.022);
+        }
+
+        // ---- крыша: настил, стропила и ряды дощечек внахлёст ----
+        const over=.13,half=W/2+over,tilt=Math.atan2(rise,W/2),len=half/Math.cos(tilt),deep=D+.26;
+        const slope=(s,t,up)=>[s*(t*Math.cos(tilt)+up*Math.sin(tilt)),ridge-t*Math.sin(tilt)+up*Math.cos(tilt)];
+        for(const s of[-1,1]){
+            const [dx,dy]=slope(s,len/2,0);
+            put('pine',[.55,.5,.44],len,.024,deep,dx,dy,0,{rz:-s*tilt});
+            for(let i=0;i<5;i++){const [x,y]=slope(s,len-.13,-.035);put('pine',[.7,.64,.56],.24,.05,.04,x,y,(i-2)*.31,{rz:-s*tilt,faces:[0,1,3,4,5]});}
+            for(const z of[-1,1]){const [x,y]=slope(s,len/2,-.025);put('paint',cream,len+.01,.1,.024,x,y,z*(deep/2+.008),{rz:-s*tilt});}
+            const rows=9,show=len/rows;
+            for(let r=0;r<rows;r++){
+                let z=-deep/2-.02;
+                while(z<deep/2+.02){
+                    let w=near(.115,.035);if(deep/2+.02-z-w<.05)w=deep/2+.02-z;
+                    const end=len+.03-r*show+near(0,.007),long=Math.min(show*1.5,end),tone=near(1.55,.42),warm=near(1,.07);
+                    const [x,y]=slope(s,end-long/2,.026);
+                    put('roof',[tone*warm,tone,tone/warm],long,.016,w-.006,x,y,z+w/2,{rz:-s*(tilt-.075),faces:[s>0?0:1,2,4,5],wear:0});
+                    z+=w;
+                }
+            }
+            const [x,y]=slope(s,.055,.05);
+            put('roof',[1.5,1.45,1.38],.13,.02,deep+.05,x,y,0,{rz:-s*tilt});
+        }
+
+        // ---- лесенка до земли ----
+        const run=.8,drop=base+.02,ramp=Math.atan2(drop,run),plank=Math.hypot(drop,run);
+        for(const x of[-1,0,1])put('pine',[.95,.9,.82],.096,.026,plank,.38+x*.1,drop/2,D/2+run/2+.02,{rx:ramp,wear:.14});
+        for(let k=1;k<8;k++){const t=k/8;put('pine',[.78,.72,.64],.31,.022,.028,.38,drop*(1-t)+.022,D/2+.02+run*t,{rx:ramp,faces:[0,1,2,4,5]});}
+
+        // ---- ящик-гнездо снаружи: обшивка, крышка на петлях, подпорки ----
+        const nest=(y0=>({y0,x:-W/2-.17,z:.45}))(base+.12);
+        for(let i=0;i<4;i++){
+            const y=nest.y0+step*i;
+            left('paint',red,nest.z*2,lap,.018,0,y+lap/2,.332,{rx:-.15,lip:.6,faces:[3,4],shade:(x,yy)=>Math.min(1,.55+(base+.55-yy)*2.4)});
+            for(const s of[-1,1])put('paint',red,.34,lap,.018,nest.x,y+lap/2,s*(nest.z-.008),{ry:s>0?0:Math.PI,rx:-.15,lip:.6,faces:[3,4],shade:(x,yy)=>Math.min(1,.55+(base+.6-yy)*2.4)});
+        }
+        for(const s of[-1,1]){
+            put('paint',cream,.05,.41,.05,-W/2-.33,nest.y0+.2,s*(nest.z-.012));
+            put('paint',red,.34,.15,.018,nest.x,base+.49,s*(nest.z-.012),{rz:.35,faces:[4,5],shade:()=>.62});
+            put('pine',[.8,.75,.68],.36,.045,.045,-W/2-.12,base+.02,s*.32,{rz:-.75,shade:()=>.8});
+        }
+        put('pine',[.6,.55,.48],.34,.03,.9,nest.x,nest.y0-.005,0);
+        for(let i=0;i<4;i++){
+            const t=(i-1.5)*.118;
+            put('roof',[near(1.5,.3),near(1.45,.2),near(1.35,.2)],.124,.022,1,-W/2-.19+t*Math.cos(.35),base+.585+t*Math.sin(.35),0,{rz:.35-.05,wear:.05});
+        }
+        for(const z of[-.3,.3]){
+            put('roof',[1.2,1.12,1],.42,.02,.05,-W/2-.19,base+.606,z,{rz:.35});
+            put('paint',black,.16,.01,.026,-W/2-.09,base+.655,z,{rz:.35,wear:.02});
+        }
+        put('paint',black,.02,.02,.12,-W/2-.42,base+.53,0,{wear:.02});
+
+        // ---- сено: в дверце и на лесенке ----
+        for(let i=0;i<70;i++){
+            const t=rnd(),out=t>.8?(t-.8)*2.2:0;
+            put('paint',straw,near(.09,.04),.005,.006,.38+near(0,.14),out?base-out*drop/run+.03:base+.045+rnd()*.03,D/2+.02-(out?-out:rnd()*.22),
+                {ry:rnd()*6.28,rx:near(0,.25),rz:near(0,.3),faces:[2,4,5],wear:.3});
+        }
+        return Object.entries(lists).map(([look,a])=>{
+            const g=new THREE.BufferGeometry();
+            for(const [name,list] of Object.entries(a))g.setAttribute(name,new THREE.Float32BufferAttribute(list,name==='uv'?2:3));
+            g.computeBoundingSphere();return {geometry:g,material:coopLooks[look]};
+        });
+    }
     function makeCoopModel(){
-        const parts={red:[],trim:[],pine:[],roof:[],dark:[]};
-        const W=1.8,D=1.4,base=.55,wall=.95,top=base+wall,rise=.55;
-        for(const sx of[-1,1])for(const sz of[-1,1])parts.pine.push(box(.09,base+.62,.09,sx*(W/2-.08),(base-.6)/2,sz*(D/2-.08)));
-        parts.pine.push(box(W,.08,D,0,base,0));
-        parts.red.push(box(W-.04,wall,D-.04,0,base+wall/2,0));
-        for(const sx of[-1,1])for(const sz of[-1,1])parts.trim.push(box(.07,wall,.07,sx*W/2,base+wall/2,sz*D/2));
-        parts.trim.push(box(W+.06,.06,D+.06,0,top,0));
-        for(const sz of[-1,1])parts.red.push(gable(W-.04,rise,.04,top,sz*(D/2-.02)));
-        const over=.13,half=W/2+over,drop=rise*half/(W/2),len=Math.hypot(half,drop),tilt=Math.atan2(rise,W/2);
-        for(const sx of[-1,1])parts.roof.push(box(len,.05,D+.26,sx*half/2,top+rise-drop/2+.03,0,0,0,-sx*tilt));
-        parts.roof.push(box(.12,.07,D+.28,0,top+rise+.04,0));
-        // дверца и наличник
-        parts.dark.push(box(.32,.36,.02,.38,base+.22,D/2+.005));
-        parts.trim.push(box(.44,.05,.03,.38,base+.42,D/2+.01),box(.05,.4,.03,.18,base+.22,D/2+.01),box(.05,.4,.03,.58,base+.22,D/2+.01));
-        // лесенка до земли с перекладинами
-        const run=.8,slope=Math.atan2(base+.04,run),plank=Math.hypot(base+.04,run);
-        parts.pine.push(box(.3,.03,plank,.38,(base+.04)/2,D/2+run/2,slope));
-        for(let k=1;k<5;k++){const t=k/5;parts.pine.push(box(.3,.025,.03,.38,(base+.04)*(1-t)+.03,D/2+run*t,slope));}
-        // окошко сбоку
-        parts.dark.push(box(.02,.26,.34,W/2+.005,base+.55,0));
-        parts.trim.push(box(.03,.05,.44,W/2+.01,base+.7,0),box(.03,.05,.44,W/2+.01,base+.4,0));
-        // ящик-гнездо снаружи с наклонной крышкой
-        parts.red.push(box(.34,.4,.9,-W/2-.17,base+.32,0));
-        parts.roof.push(box(.46,.04,.98,-W/2-.19,base+.56,0,0,0,.35));
+        coopParts??=buildCoopParts();
         const g=new THREE.Group();
-        for(const [look,list] of Object.entries(parts))if(list.length)g.add(new THREE.Mesh(merge(list),looks[look]));
+        for(const p of coopParts)g.add(new THREE.Mesh(p.geometry,p.material));
         return g;
     }
     const styleParts=Object.fromEntries(Object.entries(fenceStyles).map(([id,style])=>[id,style.build({box,merge,wood,tex,looks})]));
@@ -155,7 +322,6 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         ...[-.36,-.18,0,.18,.36].map(x=>box(.08,.88,.025,x,.56,.02)),
         box(.07,1.0,.035,0,.56,.075,0,0,Math.atan2(.86,.68)),
     ]);
-    const models={coop:makeCoopModel()};
     const ready=Promise.resolve();
 
     // ---------- куры ----------
@@ -279,7 +445,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     const eggGeometry=new THREE.SphereGeometry(1,10,8),eggMaterial=new THREE.MeshLambertMaterial({color:0xf3e6cf});
     function buildCoop(c,i){
         const g=new THREE.Group();g.userData.coop=i;
-        const model=models.coop.clone();
+        const model=makeCoopModel();
         const turn=new THREE.Group();turn.add(model);turn.rotation.y=c.yaw*Math.PI/2;g.add(turn);
         if(i>=0){
             const sign=badge();sign.visible=false;sign.position.y=2.6;g.add(sign);g.userData.sign=sign;
