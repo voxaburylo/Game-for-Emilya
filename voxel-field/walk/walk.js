@@ -884,8 +884,7 @@ async function play() {
     // Площадки под дома на участках игроков (homestead.js): плавно, но не идеально ровно.
     if(typeof shapeHomePlots==='function')shapeHomePlots(world);
     // Дороги у края долины лежат на ровном, а не на склоне (city.js).
-    // prepareAccess (homestead.js) здесь не зовём: новый игрок получил бы долину на 1–33 м ниже,
-    // чем старые соседи в том же мире, и они видели бы друг друга в воздухе или под землёй.
+    // Там же заезды к участкам (plot-drives.js): земля под ними одна и та же у старых и новых игроков.
     if(typeof cityPlan!=='undefined')cityPlan.levelHomeRoads(world);
     // Кто живёт в районе, тому к долине добавляется его усадьба: там тоже можно строить (homestead.js).
     if(typeof expandHomeWorld==='function'){expandHomeWorld(world,savedHomeEstate());shapeEstatePads(world);}
@@ -2430,7 +2429,7 @@ ${bedLight('terrainPoint.y')}
     let wayTurn=false;
     const wayView=new THREE.Vector3();
     const wayGuide=createWayGuide({trail:goalTrail,view:()=>camera.getWorldDirection(wayView),
-        roads:createRoadWay({wet:(x,z)=>floor(x,z)<riverLevel+.04,lines:()=>[...(cityPlan.roads||[]),...(cityPlan.live?.roads||[])].map(r=>r.samples)
+        roads:createRoadWay({wet:(x,z)=>floor(x,z)<riverLevel+.04,lines:()=>[...(cityPlan.roads||[]).filter(r=>!r.access),...(cityPlan.live?.roads||[])].map(r=>r.samples)
             .concat([typeof raceSpur==='object'?raceSpur.line:null]).filter(Array.isArray)}),
         wheels:()=>tractor.driving||autos.active,
         hidden:()=>!!city.room||city.busy||garden.building||freeCam||!!globalThis.FishingGame?.open_||!!globalThis.RaceTrack?.active,
@@ -3235,9 +3234,11 @@ ${bedLight('terrainPoint.y')}
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
     globalThis.walkCrowd=crowd;   // для проверки
     // Машины горожан на асфальтовых улицах «Центра» (town-traffic.js): тормозят перед людьми.
-    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{night:()=>!!weather?.night,scene,player:resident,collision,mobile,
+    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{night:()=>!!weather?.night,scene,camera,player:resident,collision,mobile,
         surface:(x,z)=>city.surface(x,z),
-        obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?[autos.car]:[])}):null;
+        obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?townTrafficHull(autos.car):[],
+            services.trip?townTrafficHull(services.trip.v.group):[]),
+        vehicles:()=>city.cars.filter(c=>c.mesh&&c!==autos.car&&Number.isFinite(c.x)).flatMap(townTrafficHull)}):null;
     globalThis.walkTraffic=traffic;
     // Хутор у дороги на «Сосновый бор»: фермеры, трактор в поле, куры, рыбаки на мостках (country-life.js).
     const country=typeof createCountryLife==='function'?createCountryLife(THREE,{scene,camera,collision,player:resident,mobile,
