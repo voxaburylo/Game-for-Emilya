@@ -528,10 +528,13 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const up=chassis.quaternion.vmult(new C.Vec3(0,1,0)),turn=up.cross(n);
             w.x=w.x*keep+turn.x*9*dt;w.z=w.z*keep+turn.z*9*dt;w.y*=Math.exp(-1.5*dt);
         }
-        // Приземлилась на одну ось: резину и рычаги не подбрасывает, как пружину, поэтому кувырок через нос или корму гасим.
+        // Приземлилась на одну ось: резину и рычаги не подбрасывает, как пружину, поэтому кувырок через нос или корму гасим
+        // и выравниваем кузов вдоль земли — иначе нос втыкается в следующий бугор и машина встаёт как вкопанная.
         if(touching&&touching<3&&flat>4){
-            const w=chassis.angularVelocity,ax=f.z,az=-f.x,l=Math.hypot(ax,az)||1,k=(w.x*ax+w.z*az)/l*(1-Math.exp(-5*dt))/l;
-            w.x-=ax*k;w.z-=az*k;
+            const w=chassis.angularVelocity,l=Math.hypot(f.x,f.z)||1,ux=f.x/l,uz=f.z/l,x=chassis.position.x,z=chassis.position.z;
+            const lean=Math.atan2(f.y,l)-Math.atan2(ground(x+ux*1.6,z+uz*1.6)-ground(x-ux*1.6,z-uz*1.6),3.2);
+            const rate=w.x*uz-w.z*ux,add=(Math.max(-2.5,Math.min(2.5,lean*7))-rate)*(1-Math.exp(-(Math.abs(lean)>.12?12:5)*dt));   // плюс — нос вниз
+            w.x+=uz*add;w.z-=ux*add;
         }
         // Стабилизация: кузов вращается быстрее, чем повёрнут руль (занос после виляния) — мягко гасим
         // лишнее вращение. Дрифт-машине помогаем слабо, чтобы её можно было пустить боком.
