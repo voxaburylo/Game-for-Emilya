@@ -242,6 +242,9 @@ const WorldWeather=(()=>{
             ${autumn?`
             float grassTint=smoothstep(.0,.055,diffuseColor.g-diffuseColor.r*.78);
             diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.58,.88,.63),grassTint*wxFlat);`:''}
+            // No snow (wxSnow is one value for the whole frame): wxCover is 0 below, so
+            // skip the 4 snow texture reads the ground used to do in every pixel.
+            if(wxSnow>=.01){
             ${tex?`
             vec3 wxFine=texture2D(soilDetail,wxXZ*.5).rgb;
             float wxDrift=texture2D(soilDetail,wxXZ*.043+.31).g;
@@ -274,6 +277,7 @@ const WorldWeather=(()=>{
                 vec2 wxCell=floor(wxXZ*55.);
                 float wxSeed=fract(sin(dot(wxCell+floor(wxEye.xz*9.),vec2(12.9898,78.233)))*43758.5453);
                 wxSpark=step(.996,wxSeed)*wxCover*(1.-smoothstep(6.,22.,length(vViewPosition)))*(.15+.85*wxDay);
+            }
             }
         }
         #include <emissivemap_fragment>
