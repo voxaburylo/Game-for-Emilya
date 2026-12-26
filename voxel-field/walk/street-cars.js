@@ -154,7 +154,7 @@ function streetDriver(T){
     frame.add(rim);frame.userData={rim,carWheel:wheel};
     const axis=new T.Vector3(0,-Math.sqrt(1-wheel.up**2),wheel.up);
     const seat=new T.Vector3(),angles=new T.Euler();
-    const roof={Hybrid:1.365,niva:1.49,zhiguli:1.35,muscle:1.31,coupe:1.205,supercar:1.09};
+    const roof=salonRoof;
     let body;
     const savedScale=new T.Vector3();
     function reset(detach=true){
@@ -224,26 +224,32 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     #autoOffer,#autoDash{position:fixed;z-index:90;left:50%;transform:translateX(-50%);bottom:calc(105px + env(safe-area-inset-bottom));white-space:nowrap}
     #autoDash{bottom:calc(14px + env(safe-area-inset-bottom));width:min(96vw,680px);pointer-events:none;color:white;text-align:center;
       transform:none;left:0;right:0;margin:0 auto}
-    #autoDash button,#autoOffer{font:bold 15px system-ui;touch-action:none;background:#174733f2;color:white;border:1px solid #fff8;border-radius:17px;padding:12px;pointer-events:auto;user-select:none}
+    #autoDash button.car-exit,#autoOffer{font:bold 15px system-ui;touch-action:none;background:#174733f2;color:white;border:1px solid #fff8;border-radius:17px;padding:12px;pointer-events:auto;user-select:none}
     /* T5: «выйти» и скорость там же и такие же, как у трактора (tractor.js .tractor-pin.loader-exit, #drive-meter):
        круглая кнопка-дверь со стрелкой справа вверху, скорость — плашка слева от меню. */
+    #autoDash .car-view{all:unset;position:static;pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    #autoDash .car-view:active output{background:#295745}
     #autoDash output{position:fixed;top:var(--hud-top,10px);right:calc(var(--hud-right,10px) + 52px);left:auto;bottom:auto;margin:0;
       min-width:86px;box-sizing:border-box;text-align:center;font:800 15px/1.2 var(--ui-font,system-ui)!important;font-variant-numeric:tabular-nums}
     #autoDash button.car-exit{position:fixed;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 60px);
       width:46px;height:46px;padding:0;border-radius:50%;border:3px solid #2f7a52;background:#fbfaf3;color:#24302a;display:grid;place-items:center;box-shadow:0 4px 14px #0005}
     #autoDash button.car-exit svg{width:28px;height:28px}
     #car-drive{z-index:90}
+    #car-drive .pedal{overflow:hidden;isolation:isolate}
+    #car-drive .pedal::before{content:'';position:absolute;inset:0;z-index:-1;background:#89df9b;transform-origin:bottom;transform:scaleY(var(--press,0))}
+    #car-drive .reverse::before{background:#ffda84}
+    #car-drive .gas.on{background:#145339ec}#car-drive .gas.on svg,#car-drive .reverse.on svg{color:#123623}#car-drive .reverse.on{background:#483b25ee}
     #car-drive .steering{height:calc(var(--k) + 18px)}
     @media(max-width:330px){#car-drive{--left:6px;--right:6px;--wheel:128px}}
-    body.in-car:has(#race-hud:not([hidden])) :is(#autoDash button,#garage-key){display:none}
-    #autoDash button:active{background:#ffda85}
+    body.in-car:has(#race-hud:not([hidden])) :is(#autoDash .car-exit,#garage-key){display:none}
+    #autoDash .car-exit:active{background:#ffda85}
     #autoDash output{display:inline-block;background:#14271ddb;border-radius:12px;padding:7px 13px;margin:4px;font:bold 14px system-ui}
     body.in-car :is(#pad,#goals-toggle,#hero-toggle,#life-menu,#design,#town-open,#world-atlas,#center,#next-actions,#land-act,#hint,#gardening){display:none!important}
-    </style><button hidden id="autoOffer"></button><div hidden id="autoDash"><output></output>
+    </style><button hidden id="autoOffer"></button><div hidden id="autoDash"><button type="button" class="car-view" aria-label="Змінити вигляд (C)" title="Змінити вигляд (C)"><output></output></button>
     <button type="button" class="car-exit" aria-label="Вийти (E)" title="Вийти (E)"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6h14v28H17"/><path d="M17 6l-7 3v22l7 3z" fill="currentColor"/><path d="M24 20h13M32 15l5 5-5 5"/></svg></button>
 </div>`;
     const offer=ui.querySelector('#autoOffer'),dash=ui.querySelector('#autoDash'),speed=dash.querySelector('output');
-    const [leave]=dash.querySelectorAll('button');
+    const leave=dash.querySelector('.car-exit');
     const note=t=>{info=t;until=time+2;};
     // Прокатные машины автодрома (race-track.js raceRentals) — бесплатные, ничьи, не сохраняются.
     const owned=c=>c.rent||earth.family.cars?.[c.key];
@@ -258,20 +264,23 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     }
     // Кнопки «Фары» и «Салон» убраны с экрана (просьба 19.12): вид из салона — клавиша C.
     function toggle(){inside=!inside;}
+    dash.querySelector('.car-view').onclick=()=>{if(car&&!exit)toggle();};
     const pad=document.getElementById('tractor-drive').cloneNode(true);
     pad.id='car-drive';
     pad.querySelector('.horn')?.remove();
     // Педали те же, что у трактора (tractor.js drivePad): газ и «назад», картинками. «Назад» на ходу тормозит,
     // а когда машина встала — едет назад. Так же S/↓ и R; пробел на клавиатуре — ручник.
     document.body.append(pad);
-    const pedals={},rim=pad.querySelector('.rim');
+    const pedals={},rim=pad.querySelector('.rim'),gasPedal={el:pad.querySelector('.gas')},backPedal={el:pad.querySelector('.reverse')};
     // Разрешаем держать газ на красный. Сама тяга включится только после старта.
     const locked=()=>!car||!!exit||garage()?.open||blocked(true);
     const clearPad=bindDrivePad(pad,pedals,locked);
+    const input=createCarInput(),rumble=createCarRumble();
+    let gamepad=null,viewHeld=false;
     let reversing=false,stopping=false,braked=false,leaving=false;
     const backKey=createBackKey();
     let tapped=0,yank=0;   // короткое касание «назад» в повороте — срыв в занос
-    function release(){clearPad();reversing=braked=false;backKey.reset();}
+    function release(){clearPad();input.reset();reversing=braked=false;backKey.reset();}
     function interrupt(){
         release();
         if(!car)return;
@@ -558,8 +567,16 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         const frozen=locked();
         if(frozen)release();
         const go=phase===1&&!frozen&&!globalThis.RaceTrack?.hold;
-        const turn=go?pedals.steer||Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')):0;
-        const forward=pedals.gas||key('KeyW','ArrowUp'),slow=key('KeyS','ArrowDown')||!!pedals.reverse||reversing;
+        // Геймпад, палец или клавиши — чем водитель рулит прямо сейчас (car-controls.js).
+        const stick=readCarPad(navigator.getGamepads?.());
+        gamepad=stick?.used?stick.pad:pedals.gas||pedals.reverse||pedals.steer||keys.size?null:gamepad;
+        if(!!stick?.view!==viewHeld){viewHeld=!!stick?.view;if(viewHeld&&!frozen)toggle();}
+        const arrows=Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft'));
+        const wish=go?pedals.steer||arrows||stick?.turn||0:0,kind=pedals.steer?'touch':arrows?'keys':stick?.turn||gamepad?'pad':matchMedia?.('(pointer:coarse)').matches?'touch':'keys';
+        const pressed=Math.max(key('KeyW','ArrowUp')?1:0,pedals.gas?pedals.press||1:0,stick?.gas||0);
+        const held=Math.max(key('KeyS','ArrowDown')||reversing?1:0,pedals.reverse?pedals.press||1:0,stick?.back||0);
+        const drive=input.update(dt,{turn:wish,gas:pressed,back:held,kind},c),turn=drive.steer;
+        const forward=pressed>0,slow=held>0;
         const back=backKey.update(go&&slow,c.v,dt);
         if(forward||slow)leaving=false;   // передумал выходить — едем дальше
         if(leaving&&go&&Math.abs(c.v)<=.3)leave.click();
@@ -567,10 +584,12 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         // Срыв в занос без отдельной кнопки: руль в сторону и коротко тронуть «назад» — как дёрнуть ручник.
         // Держит «назад» дольше — это обычное торможение, оно зад не срывает.
         if(go&&slow&&!back)tapped+=dt;
-        else{if(tapped>0&&tapped<.3&&go&&!back&&Math.abs(turn)>.3&&c.v>4.5)yank=.45;tapped=0;}
-        yank=go&&turn&&!slow?Math.max(0,yank-dt):0;
-        const braking=!go||stopping||braked||yank>0||slow&&!backKey.active||(forward&&back);
-        const gas=braking?0:Number(forward)-Number(back);
+        else{if(tapped>0&&tapped<.3&&go&&!back&&Math.abs(wish)>.3&&c.v>4.5)yank=.45;tapped=0;}
+        yank=go&&wish&&!slow?Math.max(0,yank-dt):0;
+        const hand=braked||!!stick?.hand,soft=slow&&!backKey.active;
+        // Тормозит настолько, насколько нажали «назад»; дверь, ручник и пауза — полный тормоз.
+        const braking=!go||stopping||hand||yank>0||(forward&&back)?true:soft?drive.brake||.01:false;
+        const gas=braking?0:forward?drive.gas:back?-Math.max(.2,drive.brake):0;
         const height=(x,z)=>{const a=carPoint(c,x,z);return ground(a.x,a.z);};
         const grade=(height(0,1.3)-height(0,-1.3))/2.6;
         let distance=0;
@@ -579,11 +598,11 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         const real=physics?.active;
         if(real){
             // Машина стоит, пока житель садится/выходит, но физика идёт (подвеска, горка).
-            distance=physics.step(dt,gas,turn,braking,go&&(braked||yank>0)&&!stopping&&!(slow&&!backKey.active));
+            distance=physics.step(dt,gas,turn,braking,go&&(hand||yank>0)&&!stopping&&!(slow&&!backKey.active));
             if((clock+=dt)>4&&distance){save();clock=0;}
         }else if(go){
             const steps=Math.ceil(dt/.016);
-            for(let i=0;i<steps;i++)distance+=carStep(c,dt/steps,gas,turn,grade,free,braking);
+            for(let i=0;i<steps;i++)distance+=carStep(c,dt/steps,gas,turn,grade,free,!!braking);
             if((clock+=dt)>4&&distance){save();clock=0;}
         }else c.v=0;
         audioThrottle=go?(real?c.throttle:gas):0;
@@ -641,15 +660,18 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         resident.visible=t>.76;resident.rotation.y=c.rot+sign*Math.PI/2;
         // Стемнело — фары включаются сами (на телефоне клавиши L нет), рассвело — гаснут.
         if(!!night?.()!==dark){dark=!dark;lights=dark;}
-        c.lightsOn=lights;c.blink=-Math.sign(turn);   // для других игроков (net-cars.js)
+        c.lightsOn=lights;c.blink=-Math.sign(wish);   // для других игроков (net-cars.js)
         // Круг света на дороге перед машиной рисует night-lamps.js.
         if(lights&&!exit){const q=carPoint(c,0,c.hd+5.5);globalThis.carHeadlight={x:q.x,y:ground(q.x,q.z)+3.2,z:q.z};}
         for(const {side,end,bulb} of r.lamps){
-            const blink=turn*-side>.35&&time%.8<.4;
+            const blink=wish*-side>.35&&time%.8<.4;
             bulb.visible=blink||lights||end<0&&c.brake;
             bulb.material.emissive.setHex(blink?0xff9900:end>0?(c.look?.headlight??0xfff6d2):c.brake?0xff1710:0x801008);
         }
+        rumble(dt,c,gamepad);
         pad.hidden=dash.hidden=false;
+        // Полоска в педали — насколько она нажата.
+        for(const [b,n] of [[gasPedal,drive.gas],[backPedal,drive.brake]]){const s=n.toFixed(2);if(b.press!==s){b.press=s;b.el?.style.setProperty('--press',s);}}
         rim.style.transform='rotate('+(c.steer/(c.steerMax||.52)*95)+'deg)';
         const label=time<until?info:(c.v<-.15?'R  ':'')+Math.round(Math.abs(c.v)*3.6)+' км/ч';
         if(speed.textContent!==label)speed.textContent=label;
@@ -689,7 +711,8 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         return 1;
     }
     function follow(){
-        if(panel)panel.group.visible=false;
+        if(panel)panel.visible=false;
+        if(!car||!inside||phase<1)glassOn();
         if(!car){if(baseFov)wideView(0);return;}
         const show=garage()?.view(car,camera.fov);
         if(show){
@@ -708,6 +731,12 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         const ease=k=>1-Math.exp(-k*step);
         // В заносе камера смотрит туда, куда машина едет, а не куда повёрнут нос: видно, что идём боком, и видно дорогу.
         chase.side+=((car.sliding&&physics?.active?car.slideAngle||0:0)*.7-chase.side)*ease(5);
+        // В повороте водитель смотрит туда, куда едет, а не в капот: взгляд уходит внутрь дуги.
+        const bend=physics?.active&&car.v>3&&!car.sliding?-physics.body.angularVelocity.y:0;
+        chase.look2=(chase.look2||0)+(Math.max(-.3,Math.min(.3,-bend*.3))-(chase.look2||0))*ease(4);
+        // Разгон отодвигает машину от камеры, тормоз приближает — чувствуется вес.
+        const pushing=step>0?(car.v-(chase.v??car.v))/Math.max(step,.008):0;chase.v=car.v;
+        chase.g=(chase.g||0)+(Math.max(-1,Math.min(1,pushing/8))-(chase.g||0))*ease(3.5);
         const turn=wrapAngle(yaw+chase.side-chase.yaw);
         chase.time=time;chase.x=at.x;chase.z=at.z;
         chase.yaw=yaw+chase.side-Math.max(-.6,Math.min(.6,turn*(1-ease(6))));
@@ -719,31 +748,61 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         chase.speed+=(Math.min(1,Math.abs(car.v)/20)*(1-chase.rev)-chase.speed)*ease(3);
         const speed=chase.speed;
         // На скорости камера опускается к дороге, а обзор чуть шире — скорость чувствуется.
-        wideView(speed*(cab?7:11));
-        const facing=cab?yaw:chase.yaw,point=(x,z)=>({x:at.x+x*Math.cos(facing)+z*Math.sin(facing),z:at.z-x*Math.sin(facing)+z*Math.cos(facing)});
-        const back=6.8+portrait*1.5-speed*.9+chase.rev*1.6;
+        wideView(speed*(cab?9:11));
+        if(cab)return cabin(step);
+        const facing=chase.yaw,point=(x,z)=>({x:at.x+x*Math.cos(facing)+z*Math.sin(facing),z:at.z-x*Math.sin(facing)+z*Math.cos(facing)});
+        const back=6.8+portrait*1.5-speed*.9+chase.rev*1.6+chase.g*.55;
         // Большой дом между камерой и машиной: подъезжаем ближе и смотрим сверху.
-        if(!cab&&(chase.look-=step)<=0){chase.look=.12;chase.room=roomBehind(point,back);}
-        chase.pull+=((cab?1:chase.room??1)-chase.pull)*ease(chase.room<chase.pull?9:2.5);
-        const far=back*chase.pull,ahead=cab?10:1.4+speed*3.6-chase.rev*2.2;
-        const eye=point(cab?.36:0,cab?.1:-far),aim=point(cab?.36:0,ahead);
-        car.mesh.visible=!cab;
+        if((chase.look-=step)<=0){chase.look=.12;chase.room=roomBehind(point,back);}
+        chase.pull+=((chase.room??1)-chase.pull)*ease(chase.room<chase.pull?9:2.5);
+        const far=back*chase.pull,ahead=1.4+speed*3.6-chase.rev*2.2;
+        const eye=point(0,-far),side=Math.tan(chase.look2)*(ahead+far),aim=point(side,ahead);
+        car.mesh.visible=true;
         const high=3.9+portrait*.65-speed*(1.15-portrait*.45)+chase.rev*1.3+(1-chase.pull)*2.2;
-        camera.position.set(eye.x,cab?at.y+carSpec(car).eye:Math.max(ground(eye.x,eye.z)+.9,chase.y+high-chase.slope*far*.8),eye.z);
+        camera.position.set(eye.x,Math.max(ground(eye.x,eye.z)+.9,chase.y+high-chase.slope*far*.8),eye.z);
         if(shake>.01){
-            const k=shake*(cab?.06:.18);
+            const k=shake*.18;
             camera.position.x+=(Math.random()-.5)*k;camera.position.y+=(Math.random()-.5)*k;camera.position.z+=(Math.random()-.5)*k;
             shake*=Math.exp(-9*step);
         }
-        camera.lookAt(aim.x,cab?camera.position.y-.75+chase.slope*10:chase.y+.65+chase.slope*ahead*.8,aim.z);
-        if(cab){
-            panel??=driverPanel(T,city.root.parent);
-            panel.group.visible=true;
-            panel.group.position.copy(camera.position);
-            panel.group.quaternion.copy(camera.quaternion);
-            panel.wheel.rotation.z=-car.steer*3;
-        }
+        camera.lookAt(aim.x,chase.y+.65+chase.slope*ahead*.8,aim.z);
     }
+    // Вид водителя: из салона, а у машин без салона внутри (непрозрачные стёкла) — над капотом, как в гоночных играх.
+    const eye3=new T.Vector3(),aim3=new T.Vector3(),up3=new T.Vector3();
+    function cabin(step){
+        const c=car,m=c.mesh,fit=globalThis.CarStyle?.fit?.[c.model],s=carSpec(c).flip?-1:1,rise=c.look?.rise||0,open=!fit||fit.shell;
+        m.visible=true;m.updateMatrixWorld(true);
+        const V=globalThis.CABV||{},roof=salonRoof[c.model]||9;
+        const [x,y,z]=open?[0,(fit?.bonnet[1]??1)+(V.by??.42),(fit?.bonnet[0]??1.4)+(V.bz??-.45)]:
+            [fit.seat[0],Math.min(carSpec(c).eye+(V.y??0),roof-.17),fit.seat[2]+(V.z??0)];
+        glassOff(c);
+        eye3.set(x*s,y+rise,z*s);
+        // Голова: в повороте смотрит внутрь дуги, при ударе и на кочках чуть кивает.
+        const yaw=chase.look2*1.2,jolt=shake*.05*(Math.random()-.5);
+        aim3.set((x+Math.sin(yaw)*10)*s,y+rise-(open?1.1:.9)-chase.g*.12+jolt,(z+Math.cos(yaw)*10)*s);
+        m.localToWorld(eye3);m.localToWorld(aim3);
+        // Крен кузова голова повторяет наполовину: видно, что машину валит, но горизонт не качается.
+        up3.set(0,1,0).transformDirection(m.matrixWorld).lerp(camera.up,.5).normalize();
+        camera.position.copy(eye3);
+        camera.matrix.lookAt(eye3,aim3,up3);camera.quaternion.setFromRotationMatrix(camera.matrix);
+        shake*=Math.exp(-9*step);
+        if(open)return;
+        // Руль поворачивается вместе с колёсами. Стоит там же, где его держит житель (streetDriver).
+        panel??=driverWheel(T);
+        if(panel.parent!==m)m.add(panel);
+        panel.visible=true;
+        const base=fit.seat[1]+rise;
+        panel.position.set(x,base+Math.min(.345,((salonRoof[c.model]||1.4)-fit.seat[1])*.44)+(V.wy??.01),fit.seat[2]+.418+(V.wz??-.02));
+        panel.rotation.set(-Math.acos(.88)+(V.wt??0),0,0);panel.children[0].rotation.z=c.steer*3;
+    }
+    // Стёкла затемняют всю дорогу, поэтому из салона их не рисуем.
+    let glazed=null;
+    function glassOff(c){
+        if(glazed?.mesh===c.mesh)return;
+        glassOn();glazed={mesh:c.mesh,panes:[]};
+        c.mesh.traverse(o=>{if(o.isMesh&&o.visible&&/^(Windows|steklo|stecloTon|Glass)$/.test(o.material?.name)){o.visible=false;glazed.panes.push(o);}});
+    }
+    function glassOn(){for(const o of glazed?.panes||[])o.visible=true;glazed=null;}
     return {update,poseDriver,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,throttle:audioThrottle,brake:car.brake,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0,
         rpm:physics?.active?car.rpm:undefined,gear:car.gear,load:car.load,skid:car.skid||0,soft:car.soft||0};},get active(){return !!car;},swap,interrupt,note,
         // Своя машина для сети (net.js → net-cars.js): пока сидим в ней.
@@ -780,21 +839,15 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
             return {x:car.x,z:car.z,y:car.mesh.position.y-.4,yaw:car.rot+(car.model==='suv'?Math.PI:0),len:car.hd*2,width:car.hw*2};
         },get physics(){return !!physics?.active;}};
 }
-function driverPanel(T,scene){
-    const group=new T.Group(),wheel=new T.Group();
-    scene.add(group);group.add(wheel);
-    const leather=new T.MeshStandardMaterial({color:0x242932,roughness:.72});
-    const alloy=new T.MeshStandardMaterial({color:0x849096,metalness:.32});
-    function part(parent,g,mat,x,y,z){
-        const m=new T.Mesh(g,mat);m.position.set(x,y,z);parent.add(m);return m;
-    }
-    part(group,new T.CylinderGeometry(.105,.105,3,32),leather,0,-.256,-.7).rotation.z=Math.PI/2;
-    part(wheel,new T.TorusGeometry(.126,.013,10,48),leather,0,0,0);
-    part(wheel,new T.TorusGeometry(.116,.003,8,48),alloy,0,0,.005);
-    for(const angle of [0,Math.PI,-Math.PI/2])
-        part(wheel,new T.BoxGeometry(.092,.022,.014),alloy,.073*Math.cos(angle),.073*Math.sin(angle),0).rotation.z=angle;
-    part(wheel,new T.CylinderGeometry(.045,.042,.03,36),leather,0,0,.008).rotation.x=Math.PI/2;
-    wheel.position.set(0,-.215,-.46);
-    wheel.rotation.x=-.24;
-    return {group,wheel};
+// Высота потолка над водителем — по моделям с настоящим салоном.
+const salonRoof={Hybrid:1.365,niva:1.49,zhiguli:1.35,muscle:1.31,coupe:1.205,supercar:1.09};
+function driverWheel(T){
+    const group=new T.Group(),wheel=new T.Group();group.add(wheel);
+    const leather=new T.MeshStandardMaterial({color:0x2b2f36,roughness:.7}),alloy=new T.MeshStandardMaterial({color:0x8b969c,metalness:.3,roughness:.5});
+    const part=(g,mat,x=0,y=0,z=0)=>{const m=new T.Mesh(g,mat);m.position.set(x,y,z);wheel.add(m);return m;};
+    part(new T.TorusGeometry(.17,.018,10,40),leather);
+    for(const a of [0,Math.PI,-Math.PI/2])part(new T.BoxGeometry(.13,.028,.012),alloy,.1*Math.cos(a),.1*Math.sin(a)).rotation.z=a;
+    part(new T.CylinderGeometry(.055,.05,.035,28),leather).rotation.x=Math.PI/2;
+    part(new T.BoxGeometry(.03,.042,.042),new T.MeshStandardMaterial({color:0xffa929,roughness:.6}),0,.17);   // метка «руль прямо»
+    return group;
 }

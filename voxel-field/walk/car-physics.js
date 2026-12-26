@@ -102,10 +102,10 @@ const SLIP=.115;   // рад, ~6,5°
 function steerAssist(c,turn,{v,front,rear,yaw,lock=.55,help=1},dt){
     const amount=Math.abs(turn),sign=Math.sign(turn),fade=help*Math.min(1,Math.max(0,(v-3)/5));
     // В развороте назад и на месте помощи нет, руль ходит до упора.
-    const inward=SLIP+Math.max(-SLIP*.45,sign*front);
+    const best=SLIP*(.5+.5*(c.roadGrip??1)),inward=best+Math.max(-best*.45,sign*front);   // roadGrip — скользкая дорога, шина срывается раньше
     // Водитель сам ловит занос: даём повернуть колёса по ходу движения и ещё немного дальше.
     const catching=sign&&sign*rear>.08?Math.min(1,(sign*rear-.08)/.1):0;
-    const want=Math.min(lock,Math.max(.03,inward+(Math.max(inward,sign*rear+SLIP*.6)-inward)*catching));
+    const want=Math.min(lock,Math.max(.03,inward+(Math.max(inward,sign*rear+best*.6)-inward)*catching));
     c.steerLimit=(c.steerLimit??lock)+(want-(c.steerLimit??lock))*(1-Math.exp(-14*dt));
     const max=lock+(c.steerLimit-lock)*fade;
     const self=Math.max(-.42,Math.min(.42,Math.sign(rear)*Math.max(0,Math.abs(rear)-.035)*.9-yaw*.035))*fade*(1-amount);
