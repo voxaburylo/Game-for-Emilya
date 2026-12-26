@@ -2,13 +2,15 @@
 // Loads the game's terrain, town plan and roads in Node, without a browser.
 const fs=require('fs'),path=require('path'),vm=require('vm');
 const WALK=path.join(__dirname,'..','walk');
-function load({roads=true,access=false,drainage=true}={}){
+function load({roads=true,drives=true,drainage=true}={}){
     const ctx={console,Math,JSON};vm.createContext(ctx);
     ctx.raceMud=require(path.join(WALK,'car-physics.js')).raceMud;   // общая формула грязи
     const run=f=>vm.runInContext(fs.readFileSync(path.join(WALK,f),'utf8'),ctx,{filename:f});
     vm.runInContext('const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));',ctx);
     if(roads&&fs.existsSync(path.join(WALK,'city-roads.js')))run('city-roads.js');
     else vm.runInContext('const cityDirtRoads=[];',ctx);
+    if(Array.isArray(drives))vm.runInContext('const plotDrives='+JSON.stringify(drives),ctx);
+    else if(drives)run('plot-drives.js');
     run('city-models.js');
     run('city-east.js');
     run('city.js');
@@ -22,7 +24,7 @@ function load({roads=true,access=false,drainage=true}={}){
     run('homestead.js');
     const world=JSON.parse(fs.readFileSync(path.join(WALK,'valley.json'),'utf8'));
     vm.runInContext('shapeMeadow',ctx)(world);vm.runInContext('softenBanks',ctx)(world);
-    vm.runInContext('shapeHomePlots',ctx)(world);if(access)ctx.prepareAccess(world);
+    vm.runInContext('shapeHomePlots',ctx)(world);
     vm.runInContext('cityPlan',ctx).levelHomeRoads(world);
     const field=vm.runInContext('createFrontier',ctx)(world);
     const plan=vm.runInContext('cityPlan',ctx),riverLevel=vm.runInContext('riverLevel',ctx);

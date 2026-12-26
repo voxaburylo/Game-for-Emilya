@@ -54,9 +54,10 @@ function businessLots(world,ground,wanted){
     const plan=typeof cityPlan==='undefined'?null:cityPlan;
     const bizLots=[];
     if(plan){
-        // В городе: северная сторона улицы, между офисом и больницей, лицом к улице.
+        // В городе, у перекрёстка между офисом и больницей. Второй участок раньше лежал прямо
+        // на южной улице (x 61,8–66,2): теперь он за первым, лицом к той же улице (23.12.2026).
         bizLots.push({id:'biz-city-1',place:'Центр',city:true,x:59,z:16.6,yaw:Math.PI});
-        bizLots.push({id:'biz-city-2',place:'Центр',city:true,x:65.6,z:16.6,yaw:Math.PI});
+        bizLots.push({id:'biz-city-2',place:'Центр',city:true,x:57.4,z:22.2,yaw:Math.PI/2});
         // В районах: рядом с круглой площадкой, где кончается дорога, лицом к ней.
         for(const e of plan.ends){
             if(wanted&&!wanted.has('biz-'+e.name))continue;
@@ -104,8 +105,8 @@ function businessSpot(spots,owned,player){
 
 // Stakes are two metres apart. Leave the shoulder open at the end of
 // each run too, so the rope cannot cut across a bend in a shared lane.
-function plotRoadGap(world,x,z){
-    return !!world.accessTerrain&&typeof cityPlan!=='undefined'&&
+function plotRoadGap(x,z){
+    return typeof cityPlan!=='undefined'&&
         (cityPlan.paved(x,z)||cityPlan.near(x,z).some(r=>r.d<r.road.half+1.1));
 }
 
@@ -453,7 +454,7 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
                 else{const z=(o.r>l.r?l.z1:l.z0)+(o.r>l.r?.5:-.5);for(let x=l.x0-.5;x<=l.x1+.5;x+=2)pts.push([x,z]);}
                 let prev=null;
                 for(const [x,z] of pts){
-                    if(plotRoadGap(world,x,z)||wet(x,z)||field?.propAt?.(Math.round(x),Math.round(z))){prev=null;continue;}
+                    if(plotRoadGap(x,z)||wet(x,z)||field?.propAt?.(Math.round(x),Math.round(z))){prev=null;continue;}
                     const post=[x,ground(x,z),z];posts.push(post);
                     if(prev)ropes.push([prev,post]);
                     prev=post;
@@ -527,11 +528,11 @@ function createLand(THREE,scene,{earth,ground,world,message,guide}){
         // Сдвигаемся вдоль края, пока не найдём сухое место без дерева.
         // If the whole boundary follows the drive, look one row farther
         // into the lot instead of falling back to the road shoulder.
-        for(const inset of world.accessTerrain?[0,2,4]:[0])for(let k=0;k<40;k++){
+        for(const inset of [0,2,4])for(let k=0;k<40;k++){
             const t=(k%2?1:-1)*Math.ceil(k/2)*2;
             const px=dirX?x-inset*dirX:x+t,pz=dirX?z+t:z-inset*dirZ;
             if(px<l.x0+1||px>l.x1-1||pz<l.z0+1||pz>l.z1-1)continue;
-            if(!plotRoadGap(world,px,pz)&&!wet(px,pz)&&!wet(px-dirX*2,pz-dirZ*2)&&!world.plants.some(p=>p[2]!=='wild_grass'&&Math.hypot(p[0]-px,p[1]-pz)<1.2))return {x:px,z:pz,yaw:Math.atan2(dirX,dirZ)};
+            if(!plotRoadGap(px,pz)&&!wet(px,pz)&&!wet(px-dirX*2,pz-dirZ*2)&&!world.plants.some(p=>p[2]!=='wild_grass'&&Math.hypot(p[0]-px,p[1]-pz)<1.2))return {x:px,z:pz,yaw:Math.atan2(dirX,dirZ)};
         }
         return {x,z,yaw:Math.atan2(dirX,dirZ)};
     }

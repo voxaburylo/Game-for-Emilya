@@ -109,3 +109,28 @@ test('driver rig holds the wheel on slopes, restores scale, keeps the navigation
         }
     }
 });
+test('скорая и пожарная: готовая модель вместо коробок, колёса на земле, общая модель не освобождается',async()=>{
+    const load=T.GLTFLoader.shared,doc=c.document;
+    const draw=new Proxy({},{get:()=>()=>({addColorStop(){}}),set:()=>true});
+    c.document={createElement:()=>({getContext:()=>draw})};
+    try{
+        for(const [kind,file,count] of [['ambulance','ambulance',4],['fire','firetruck',6]]){
+            const scene=await open('city/services/'+file);
+            let freed=0;scene.traverse(o=>o.geometry?.addEventListener('dispose',()=>freed++));
+            T.GLTFLoader.shared=async url=>{assert.equal(url,'city/services/'+file+'.glb');return {scene};};
+            const v=c.buildServiceVehicle(T,kind);await v.ready;
+            assert.equal(v.wheels.length,count);
+            assert.equal(v.wheels.filter(w=>w.front).length,2);
+            for(const w of v.wheels){
+                const b=new T.Box3().setFromObject(w.pivot);
+                assert.ok(Math.abs(b.min.y)<.01,kind+' колесо не на земле');
+                assert.equal(w.front,w.pivot.position.z>0);
+            }
+            const box=new T.Box3().setFromObject(v.group.getObjectByName('body')),s=v.group.userData.size;
+            assert.ok(Math.abs(box.max.z-box.min.z-s.len)<.05);
+            v.light(true,true);v.detail(5000);
+            v.detach();c.releaseServiceParts([v.group]);
+            assert.equal(freed,0);
+        }
+    }finally{T.GLTFLoader.shared=load;c.document=doc;}
+});

@@ -3,9 +3,10 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const {load}=require('../tools/harness');
 const {survey,routes,stock}=require('../tools/landscape-audit');
 const {createCarPhysics}=require('../walk/car-physics');
-const game=load({access:true});
+const game=load();
 test('Ухил через кожні 25 см, стики, поперечний нахил, габарит та повороти',()=>{
-    for(const r of survey(game))assert.equal(r.issues.length,0,r.id+' '+JSON.stringify(r.issues[0]));
+    // Заезды к участкам круче и уже: их пределы в landscape-plots.test.js.
+    for(const r of survey(game,routes(game).filter(r=>!r.access)))assert.equal(r.issues.length,0,r.id+' '+JSON.stringify(r.issues[0]));
     const r=game.plan.roads[0];
     assert.ok(survey(game,[r],[{...r.samples[2],type:'fence'}])[0].issues.some(p=>p.flags.includes('fence')));
 });
@@ -38,7 +39,8 @@ test('Хетчбек на чотирьох колесах проїжджає к�
             off=Math.max(off,plan.lineGap(s,c.x,c.z));
             if(off>r.half)break;
         }
-        if(!(off<=r.half-c.hw&&gap(end)<=1.25))
+        // Заезд к участку без отбойников и канав: колесо может на 20 см задеть обочину.
+        if(!(off<=r.half-c.hw+(r.access?.2:0)&&gap(end)<=1.25))
             errors.push([r.to||r.item?.id,reverse,i,off.toFixed(2),gap(end).toFixed(1)]);
         P.detach();
     }

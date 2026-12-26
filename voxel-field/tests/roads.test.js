@@ -85,7 +85,7 @@ for(const r of plan.roads){
         }
     }
     check(`дорога «${r.to}»: уклон вдоль не круче 30%`,worst<.3,`самый крутой ${(worst*100).toFixed(0)}% у (${at.x.toFixed(0)}, ${at.z.toFixed(0)})`);
-    check(`дорога «${r.to}»: поперёк ровная`,side<.35,`перекос ${side.toFixed(2)} м у (${sideAt?.x.toFixed(0)}, ${sideAt?.z.toFixed(0)})`);
+    check(`дорога «${r.to}»: поперёк ровная`,side<(r.access?.45:.35),`перекос ${side.toFixed(2)} м у (${sideAt?.x.toFixed(0)}, ${sideAt?.z.toFixed(0)})`);
 }
 
 console.log('Дороги не идут сквозь дома, участок и деревья');
@@ -93,7 +93,7 @@ for(const r of plan.roads){
     const inHouse=r.samples.find(s=>plan.buildings.some(b=>s.x>b.x0-1&&s.x<b.x1+1&&s.z>b.z0-1&&s.z<b.z1+1));
     check(`дорога «${r.to}» не проходит сквозь здания`,!inHouse);
     if(r.kind==='dirt'){
-        const home=r.samples.find(s=>field.home(s.x,s.z));
+        const home=!r.access&&r.samples.find(s=>field.home(s.x,s.z));   // заезд и должен подойти к дому: см. landscape-plots.test.js
         check(`дорога «${r.to}» не идёт по участку игрока`,!home,home?`(${home.x.toFixed(0)}, ${home.z.toFixed(0)})`:'');
     }
     let tree=null;

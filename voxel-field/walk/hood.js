@@ -18,7 +18,7 @@ const hoodRoom=/^riverside(-[1-9]\d*)?$/;
 const roomParam=text=>(text||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
 
 // Записи о своей земле. Остальное в earth.v1 (монеты, инструменты, лес, карьер) — у игрока всегда с собой.
-const hoodLand=['accessTerrain','landscape','walls','unfit','beds','projects','grades','ruts','rutBorn','pits','bare','scraped','loose','bulk','settling','cells','grid','pending','tyres'];
+const hoodLand=['landscape','walls','unfit','beds','projects','grades','ruts','rutBorn','pits','bare','scraped','loose','bulk','settling','cells','grid','pending','tyres'];
 const hoodEarth='riverside.walk.earth.v1';
 const hoodYard=/^riverside\.walk\.(furniture|orchard|farm|toys|stakes|woodshop|feeders|appliances)\.v1$|^riverside\.walk\.(homeplot\.v1$|house\.)/;
 // raw — настоящее хранилище. Возвращает get/set/remove, какими их видит игра в гостях.
