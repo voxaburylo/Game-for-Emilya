@@ -1181,9 +1181,17 @@ ${groundDetailShader('landY','lawnBump')}
             vec4 bedData=texture2D(bedMap,maskUV);
             vec2 local=fract(cell)-.5;
             if(bedData.g>.5 && dot(local,local)<.19*.19)discard;
-            float micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
             vec2 plot=floor(soilXZ+.5);
             bool working=soilStroke.z>=-1. && all(equal(plot,soilStroke.xy));
+            // The fine soil grain is used only by a spade stroke and on garden soil
+            // (wet stains, furrows: gardenCover>0). Lawn pixels skip this read.
+            float micro=0.;
+#if __VERSION__ >= 300
+            vec2 microUV=soilXZ*3.3,microDx=dFdx(microUV),microDy=dFdy(microUV);
+            if(working||gardenCover>0.)micro=textureGrad(soilDetail,microUV,microDx,microDy).r-.5;
+#else
+            if(working||gardenCover>0.)micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
+#endif
             if(working){
                 vec2 texel=1./vec2(${width}.0,${depth}.0);
                 vec2 neighbor=vec2(texture2D(bedMap,maskUV+vec2(sign(local.x)*texel.x,0.)).r,
@@ -1745,10 +1753,21 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
 ${wildGroundShader(true)}
-            groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
+            // The valley map and sand mask only matter near the valley (blend<1). Farther
+            // away (most of the world: driving, the town) they add nothing: skip both reads.
+            // Derivatives are taken before the branch, the same a plain texture2D would use.
+            vec2 homeMapUV=sandMirror(vec2(homeUV.x,1.-homeUV.y));
+            vec3 homeColor=groundColor;vec2 homeShore=vec2(0.);
+#if __VERSION__ >= 300
+            vec2 homeDx=dFdx(homeMapUV),homeDy=dFdy(homeMapUV),edgeDx=dFdx(edge),edgeDy=dFdy(edge);
+            if(blend<1.){homeColor=textureGrad(map,homeMapUV,homeDx,homeDy).rgb;homeShore=textureGrad(sandMask,edge,edgeDx,edgeDy).rg;}
+#else
+            if(blend<1.){homeColor=texture2D(map,homeMapUV).rgb;homeShore=texture2D(sandMask,edge).rg;}
+#endif
+            groundColor=mix(homeColor,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
-            vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
+            vec2 shore=mix(homeShore,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
             // Карьер (quarry-ground.js): внизу не речной песок, а щебень и каменная пыль.
             float pit=step(300.,soilXZ.x)*step(12.,soilXZ.y)*step(soilXZ.x,480.)*step(soilXZ.y,160.);
             diffuseColor.rgb=mix(riverSand(groundColor,soilXZ,shore),groundColor,pit*smoothstep(.4,.9,digMask));
