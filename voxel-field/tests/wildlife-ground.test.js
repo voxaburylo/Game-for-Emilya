@@ -56,7 +56,7 @@ test('Support removed underfoot causes a fall, contact arrests it, relocation st
         assert.ok(a.grounded && a.y===5);
     }
 });
-const load=(type,h)=>c.loadForestActor(type,h,({stag:'elk',horse:'horse-real'})[type]||type);
+const load=(type,h)=>c.loadForestActor(type,h,({stag:'elk',horse:'horse-real',wolf:'wolf-real'})[type]||type);
 test('Bear and elk GLBs stay over their collision centre throughout travel clips',async()=>{
     for(const [type,h] of [['bear',1.25],['stag',2.2]]){
         const actor=await load(type,h);
@@ -75,7 +75,7 @@ for(const [surface,ground] of [
 ])test('Skinned animal geometry contacts the '+surface+' through the gait cycle',async()=>{
     const v=new THREE.Vector3();
     const stance=vm.runInContext('animalStance',c);
-    for(const [type,h] of Object.entries({bear:1.25,deer:1.43,stag:2.2,horse:1.85,wolf:.86,husky:.66,fox:.57})){
+    for(const [type,h] of Object.entries({bear:1.25,deer:1.43,stag:2.2,horse:1.85,wolf:1,husky:.66,fox:.57})){
         const actor=await load(type,h),a={x:0,z:0};
         c.supportAnimal(a,ground,0,stance[type][0],stance[type][1],.1);
         actor.body.rotation.set(a.pitch,Math.PI,a.roll,'YXZ');

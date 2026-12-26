@@ -14,7 +14,9 @@ The stag (`elk.glb`) and the bear (`bear.glb`) are Sketchfab models by WildMesh 
 
 The horse (`horse-real.glb`) is "Horse" by henrysteve973 (Henry S) on Sketchfab, converted the same way; its saddle and bridle are shown only on a tamed horse. [Source](https://sketchfab.com/3d-models/horse-a6f860e43e364619bccb174a1ac7d0c9) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 
-Quaternius created the deer, fox, wolf and husky (and the older stag and horse, `stag.glb`, `horse.glb`) in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
+The wolf (`wolf-real.glb`) is "Gray Wolf (Northwestern Wolf) Rigged, Animated" by [Animal Animator](https://animalanimator.com), lightened for phones by `tools/real-wolf.mjs`: fewer triangles, fur strands and bones, merged textures, four clips. [Source](https://sketchfab.com/3d-models/gray-wolf-northwestern-wolf-rigged-animated-747ff8f2e4ca4a4c8df2ae315db97c7b) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+
+Quaternius created the deer, fox and husky (and the older stag and horse, `stag.glb`, `horse.glb`) in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
 
 The fishing rod, reel, guides, line and lightweight catch mesh are original game geometry.
 
@@ -198,6 +200,7 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 ## Парк аттракционов (22.12.2026)
 - city/fun/models.glb — Poly Haven, CC0 (https://polyhaven.com/license), упрощены (`tools/fun-park-models.mjs`): horse_statue_01 (кони карусели, без подставки), CoffeeCart_01, wooden_picnic_table; city/fun/flowers.glb — celandine_01 из nature-props.glb.
 - city/fun/paint.webp — blue_metal_plate (обесцвечена), rubber.webp — rubberized_track, sand.webp — playground_sand, wood.webp — wood_floor_worn: текстуры Poly Haven, CC0.
+- city/fun/carousel.webp, carousel-nor.webp и роспись коней в models.glb — собраны из моделей Poly Haven ornate_mirror_01, fancy_picture_frame_01, fancy_picture_frame_02, lion_head, horse_statue_01 и панорам venice_sunset, neurathen_rock_castle, table_mountain_1, lilienstein, всё CC0 (`tools/carousel/bake.js`, затем `art.py`, затем `tools/fun-park-models.mjs`).
 - city/fun/icons/{popcorn,cocoa}.webp — [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), MIT, Microsoft; остальные значки — снимки самих аттракционов.
 - Карусель, колесо обозрения, качели, горка, качалка и батуты собраны для игры из труб и досок (`fun-park.js`). Зимой карусель играет «Щедрик» М. Леонтовича (1916, общественное достояние).
 
