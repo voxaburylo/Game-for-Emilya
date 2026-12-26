@@ -36,13 +36,14 @@ function createDriftFx(T,root,ground,{coarse=false,light=()=>1}={}){
     function spray(i,c,w,yaw,v,slip,film,pool,snowy,dt){
         const go=Math.min(1,Math.max(0,v-4)/14),power=Math.min(1,Math.max(film,snowy)*(go+Math.min(.6,slip*.09)));
         if(power<.08||typeof createRacePuffs!=='function')return;
-        owed[i]+=dt*power*(coarse?9:18)*(1+1.4*pool);
-        if(owed[i]<1)return;
+        owed[i]+=dt*power*(coarse?14:26)*(1+1.4*pool);
+        const n=Math.min(6,Math.floor(owed[i]));   // на медленном кадре — сразу несколько, облако такое же густое
+        if(!n)return;
         owed[i]%=1;
         puffs??=createRacePuffs(T,root,ground,coarse?90:200);
         const s=Math.sin(yaw),k=Math.cos(yaw),side=Math.sign((w.x-c.x)*k-(w.z-c.z)*s)||1,y=ground(w.x,w.z)+.12,snow=snowy>film;
-        puffs.emit(w.x-s*.3,y,w.z-k*.3,{vx:s*v*.35,vz:k*v*.35,vy:.5+.8*power,size:snow?.4:.34,grow:snow?3:3.6,life:snow?.8:.6,
-            alpha:(snow?.34:.2)*power,tone:snow?[.86,.89,.94]:[.66,.7,.74]});
+        for(let j=0;j<n;j++){const late=dt*j/n*v*.8;puffs.emit(w.x-s*(.3+late),y,w.z-k*(.3+late),{vx:s*v*.35,vz:k*v*.35,vy:.8+1.1*power,size:snow?.5:.46,grow:snow?3:3.4,life:snow?.9:.75,
+            alpha:(snow?.6:.46)*power,tone:snow?[.86,.89,.94]:[.72,.76,.8]});}
         if(pool>.35&&v>3)for(let n=0;n<(coarse?2:4);n++)puffs.emit(w.x,y,w.z,{vx:s*v*.4+k*side*(1+2.6*Math.random()),vz:k*v*.4-s*side*(1+2.6*Math.random()),
             vy:1.2+2.2*Math.random()*(.4+go),fall:9,size:.16,grow:.5,life:.6,alpha:.6,tone:[.6,.65,.7]});
     }
