@@ -59,8 +59,8 @@ function mireFeet(state,x,z,surface,dt,moving,jumped){
     return Math.max(.22,1-drag);
 }
 
-function createBog(THREE,scene,{ground,texture,skip}){
-    const TILE=16,STEP=1,N=TILE/STEP+1,RANGE=56;
+function createBog(THREE,scene,{ground,texture,skip,earth=null}){
+    const TILE=16,STEP=.5,N=TILE/STEP+1,RANGE=56;
     const tiles=new Map();
     const material=new THREE.MeshStandardMaterial({color:0x6a5c4c,roughness:.28,metalness:0,
         vertexColors:true,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
@@ -88,11 +88,12 @@ function createBog(THREE,scene,{ground,texture,skip}){
         const amount=new Float32Array(N*N),height=new Float32Array(N*N);
         let any=false;
         for(let b=0;b<N;b++)for(let a=0;a<N;a++){
-            const x=x0+a*STEP,z=z0+b*STEP,y=ground(x,z),k=b*N+a;
-            height[k]=y;amount[k]=skip?.(x,z)?0:bogZoneAt(x,z);
+            const x=x0+a*STEP,z=z0+b*STEP,k=b*N+a;
+            amount[k]=skip?.(x,z)?0:bogZoneAt(x,z);
             if(amount[k]>0)any=true;
         }
         if(!any)return null;
+        for(let k=0;k<N*N;k++)height[k]=ground(x0+(k%N)*STEP,z0+Math.floor(k/N)*STEP);
         const pos=[],uv=[],col=[],idx=[],map=new Int32Array(N*N).fill(-1);
         const vert=k=>{
             if(map[k]>=0)return map[k];
@@ -120,8 +121,29 @@ function createBog(THREE,scene,{ground,texture,skip}){
         return mesh;
     }
 
+    // Колесо продавило колею — жижа опускается вместе с землёй. Раньше она лежала крышкой, и след торчал из неё кусками.
+    let revision=null;
+    function followRuts(){
+        if(!earth)return;
+        const now=earth.wildRevision+'/'+earth.terrainRevision;
+        if(now===revision)return;
+        const near=revision?.split('/')[1]===String(earth.terrainRevision);   // менялась только дикая земля — знаем где
+        const box=near?earth.wildBounds:null;revision=now;
+        for(const mesh of tiles.values()){
+            if(!mesh)continue;
+            const pos=mesh.geometry.attributes.position,s=mesh.geometry.boundingSphere;
+            if(box&&(s.center.x+s.radius<box.x0||s.center.x-s.radius>box.x1||s.center.z+s.radius<box.z0||s.center.z-s.radius>box.z1))continue;
+            let moved=false;
+            for(let i=0;i<pos.count;i++){
+                const y=ground(pos.getX(i),pos.getZ(i))+.03;
+                if(Math.abs(y-pos.getY(i))>.002){pos.setY(i,y);moved=true;}
+            }
+            if(moved){pos.needsUpdate=true;mesh.geometry.computeVertexNormals();}
+        }
+    }
     function update(p,dt=0,moving=0){
         if(!p)return;
+        followRuts();
         wobble.time.value+=dt;wobble.hero.value.set(p.x,p.y,p.z);
         const inside=bogZoneAt(p.x,p.z);
         stir+=((inside>0?.35+.65*Math.min(1,moving):0)-stir)*Math.min(1,dt*3);
