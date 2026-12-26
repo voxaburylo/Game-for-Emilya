@@ -100,11 +100,11 @@ function raceTraction(t,wet,snow,speed){
 //   предел считается от того, куда на самом деле движется передняя ось, поэтому сам подходит к дождю, грязи и другим шинам.
 //   Зад повело — колёса сами поворачиваются по ходу движения (контрруль), тем слабее, чем сильнее водитель рулит сам.
 // turn −1…1, плюс — вправо. front, rear — куда движутся оси относительно носа, рад; yaw — вращение вправо, рад/с.
-const SLIP=.115;   // рад, ~6,5°
+const SLIP=.21,SLIP_DIRT=.115;   // рад, асфальт ~12° и грунт ~6,5°; подобрано по кругам шести машин (tools/race-laps.cjs): на асфальте меньше — сносит к отбойнику, на грунте больше — разворачивает
 function steerAssist(c,turn,{v,front,rear,yaw,lock=.55,help=1},dt){
     const amount=Math.abs(turn),sign=Math.sign(turn),fade=help*Math.min(1,Math.max(0,(v-3)/5));
     // В развороте назад и на месте помощи нет, руль ходит до упора.
-    const best=SLIP*(.5+.5*(c.roadGrip??1)),inward=best+Math.max(-best*.45,sign*front);   // roadGrip — скользкая дорога, шина срывается раньше
+    const best=(c.dirt?SLIP_DIRT:SLIP)*(.5+.5*(c.roadGrip??1)),inward=best+Math.max(-best*.7,sign*front);   // roadGrip — скользкая дорога, шина срывается раньше
     // Водитель сам ловит занос: даём повернуть колёса по ходу движения и ещё немного дальше.
     const catching=sign&&sign*rear>.08?Math.min(1,(sign*rear-.08)/.1):0;
     const want=Math.min(lock,Math.max(.03,inward+(Math.max(inward,sign*rear+best*.6)-inward)*catching));
@@ -618,7 +618,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const hold=raceMud(mire,flat,Math.min(.75,t.mud))*info.mass/flat*Math.min(6,dt*60);
             chassis.applyForce(new C.Vec3(-vel.x*hold,0,-vel.z*hold));
         }
-        c.mire=mire;c.offroad=offroad;
+        c.mire=mire;c.offroad=offroad;if(touching)c.dirt=offroad>0;   // в прыжке помним, с чего взлетели: руль для грунта и асфальта разный
         // Вязкая грязь тормозит машину целиком (как будто тянет назад за колёса).
         if(touching&&flat>.05){
             // С разгона лужу и рыхлый грунт проскакивает, а медленно — вязнет.

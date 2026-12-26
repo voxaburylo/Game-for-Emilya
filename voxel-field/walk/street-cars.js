@@ -194,7 +194,6 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     const terrain=ground;
     ground=(x,z)=>Math.max(terrain(x,z),earth.foundationAt?.(x,z)?.deck??-Infinity);
     let spray=null,driftFx=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,dark=false,time=0,clock=0,info='',until=0;
-    let panel;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
     let audioThrottle=0;
     let physics=null,physicsLoading=null,rutClock=0,shake=0,bang=0,bangId=0;
@@ -228,6 +227,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     /* T5: «выйти» и скорость там же и такие же, как у трактора (tractor.js .tractor-pin.loader-exit, #drive-meter):
        круглая кнопка-дверь со стрелкой справа вверху, скорость — плашка слева от меню. */
     #autoDash .car-view{all:unset;position:static;pointer-events:auto;cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+    #autoDash output::after{content:'';display:block;height:4px;margin-top:4px;border-radius:2px;background:linear-gradient(90deg,#62d98a 65%,#ffc83a 65% 88%,#ff4b3a 88%);clip-path:inset(0 calc(100% - var(--rpm,0)*100%) 0 0 round 2px)}
     #autoDash .car-view:active output{background:#295745}
     #autoDash output{position:fixed;top:var(--hud-top,10px);right:calc(var(--hud-right,10px) + 52px);left:auto;bottom:auto;margin:0;
       min-width:86px;box-sizing:border-box;text-align:center;font:800 15px/1.2 var(--ui-font,system-ui)!important;font-variant-numeric:tabular-nums}
@@ -238,7 +238,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     #car-drive .pedal{overflow:hidden;isolation:isolate}
     #car-drive .pedal::before{content:'';position:absolute;inset:0;z-index:-1;background:#89df9b;transform-origin:bottom;transform:scaleY(var(--press,0))}
     #car-drive .reverse::before{background:#ffda84}
-    #car-drive .gas.on{background:#145339ec}#car-drive .gas.on svg,#car-drive .reverse.on svg{color:#123623}#car-drive .reverse.on{background:#483b25ee}
+    #car-drive .gas.on{background:#145339ec}#car-drive .pedal.down svg,#car-drive .pedal.down kbd{color:#123623}#car-drive .reverse.on{background:#483b25ee}
     #car-drive .steering{height:calc(var(--k) + 18px)}
     @media(max-width:330px){#car-drive{--left:6px;--right:6px;--wheel:128px}}
     body.in-car:has(#race-hud:not([hidden])) :is(#autoDash .car-exit,#garage-key){display:none}
@@ -671,8 +671,10 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         rumble(dt,c,gamepad);
         pad.hidden=dash.hidden=false;
         // Полоска в педали — насколько она нажата.
-        for(const [b,n] of [[gasPedal,drive.gas],[backPedal,drive.brake]]){const s=n.toFixed(2);if(b.press!==s){b.press=s;b.el?.style.setProperty('--press',s);}}
+        for(const [b,n] of [[gasPedal,drive.gas],[backPedal,drive.brake]]){const s=n.toFixed(2);if(b.press!==s){b.press=s;b.el?.style.setProperty('--press',s);b.el?.classList.toggle('down',n>.45);}}
         rim.style.transform='rotate('+(c.steer/(c.steerMax||.52)*95)+'deg)';
+        const revs=Math.min(1,(c.rpm||0)/(globalThis.engineSpecs?.[c.model]?.limit||6700)).toFixed(2);
+        if(speed.revs!==revs){speed.revs=revs;speed.style.setProperty('--rpm',revs);}
         const label=time<until?info:(c.v<-.15?'R  ':'')+Math.round(Math.abs(c.v)*3.6)+' км/ч';
         if(speed.textContent!==label)speed.textContent=label;
         if(exit&&phase===1){
@@ -711,7 +713,6 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         return 1;
     }
     function follow(){
-        if(panel)panel.visible=false;
         if(!car||!inside||phase<1)glassOn();
         if(!car){if(baseFov)wideView(0);return;}
         const show=garage()?.view(car,camera.fov);
@@ -772,9 +773,9 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     function cabin(step){
         const c=car,m=c.mesh,fit=globalThis.CarStyle?.fit?.[c.model],s=carSpec(c).flip?-1:1,rise=c.look?.rise||0,open=!fit||fit.shell;
         m.visible=true;m.updateMatrixWorld(true);
-        const V=globalThis.CABV||{},roof=salonRoof[c.model]||9;
-        const [x,y,z]=open?[0,(fit?.bonnet[1]??1)+(V.by??.42),(fit?.bonnet[0]??1.4)+(V.bz??-.45)]:
-            [fit.seat[0],Math.min(carSpec(c).eye+(V.y??0),roof-.17),fit.seat[2]+(V.z??0)];
+        const roof=salonRoof[c.model]||9;
+        const [x,y,z]=open?[0,(fit?.bonnet[1]??1)+.42,(fit?.bonnet[0]??1.4)-.45]:
+            [fit.seat[0],Math.min(carSpec(c).eye,roof-.17),fit.seat[2]];
         glassOff(c);
         eye3.set(x*s,y+rise,z*s);
         // Голова: в повороте смотрит внутрь дуги, при ударе и на кочках чуть кивает.
@@ -787,13 +788,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         camera.matrix.lookAt(eye3,aim3,up3);camera.quaternion.setFromRotationMatrix(camera.matrix);
         shake*=Math.exp(-9*step);
         if(open)return;
-        // Руль поворачивается вместе с колёсами. Стоит там же, где его держит житель (streetDriver).
-        panel??=driverWheel(T);
-        if(panel.parent!==m)m.add(panel);
-        panel.visible=true;
-        const base=fit.seat[1]+rise;
-        panel.position.set(x,base+Math.min(.345,((salonRoof[c.model]||1.4)-fit.seat[1])*.44)+(V.wy??.01),fit.seat[2]+.418+(V.wz??-.02));
-        panel.rotation.set(-Math.acos(.88)+(V.wt??0),0,0);panel.children[0].rotation.z=c.steer*3;
+        (c.salon?.mesh===m?c.salon:c.salon=carSalon(T,c,fit)).drive(c,step);
     }
     // Стёкла затемняют всю дорогу, поэтому из салона их не рисуем.
     let glazed=null;
@@ -841,13 +836,75 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
 }
 // Высота потолка над водителем — по моделям с настоящим салоном.
 const salonRoof={Hybrid:1.365,niva:1.49,zhiguli:1.35,muscle:1.31,coupe:1.205,supercar:1.09};
-function driverWheel(T){
-    const group=new T.Group(),wheel=new T.Group();group.add(wheel);
-    const leather=new T.MeshStandardMaterial({color:0x2b2f36,roughness:.7}),alloy=new T.MeshStandardMaterial({color:0x8b969c,metalness:.3,roughness:.5});
-    const part=(g,mat,x=0,y=0,z=0)=>{const m=new T.Mesh(g,mat);m.position.set(x,y,z);wheel.add(m);return m;};
-    part(new T.TorusGeometry(.17,.018,10,40),leather);
-    for(const a of [0,Math.PI,-Math.PI/2])part(new T.BoxGeometry(.13,.028,.012),alloy,.1*Math.cos(a),.1*Math.sin(a)).rotation.z=a;
-    part(new T.CylinderGeometry(.055,.05,.035,28),leather).rotation.x=Math.PI/2;
-    part(new T.BoxGeometry(.03,.042,.042),new T.MeshStandardMaterial({color:0xffa929,roughness:.6}),0,.17);   // метка «руль прямо»
-    return group;
+// Живой салон: руль модели крутится, стрелки на щитке показывают скорость и обороты.
+// Руль вшит в сетку салона, поэтому один раз отделяем его куски: самое большое кольцо перед водителем и всё, что внутри него.
+function carSalon(T,c,fit){
+    const m=c.mesh,seat=fit.seat,rise=c.look?.rise||0,spin=new T.Group(),v=new T.Vector3(),inv=m.matrixWorld.clone().invert(),found=[];
+    m.traverse(o=>{
+        if(!o.isMesh||!o.geometry.index||/Paint|Glass|Rim|Tyre|Window|steklo|stecloTon/.test(o.material?.name))return;
+        const P=o.geometry.attributes.position,I=o.geometry.index,n=P.count,local=inv.clone().multiply(o.matrixWorld),par=Int32Array.from({length:n},(_,i)=>i);
+        const top=i=>{while(par[i]!==i)i=par[i]=par[par[i]];return i;},same=new Map(),at=new Float32Array(n*3);
+        for(let i=0;i<n;i++){
+            v.fromBufferAttribute(P,i).applyMatrix4(local);v.toArray(at,i*3);
+            const k=Math.round(v.x*2e3)+','+Math.round(v.y*2e3)+','+Math.round(v.z*2e3);
+            if(same.has(k))par[top(i)]=top(same.get(k));else same.set(k,i);
+        }
+        for(let i=0;i<I.count;i+=3){const a=top(I.getX(i));par[top(I.getX(i+1))]=a;par[top(I.getX(i+2))]=a;}
+        const boxes=new Map();
+        for(let i=0;i<n;i++){const r=top(i);let b=boxes.get(r);if(!b)boxes.set(r,b=new T.Box3());b.expandByPoint(v.fromArray(at,i*3));}
+        found.push({o,I,top,boxes,local});
+    });
+    // Кольцо: по ширине 32–44 см, стоит прямо перед сиденьем.
+    let ring=null;const size=new T.Vector3(),mid=new T.Vector3();
+    for(const f of found)for(const b of f.boxes.values()){
+        b.getSize(size);b.getCenter(mid);
+        if(size.x>.31&&size.x<.45&&size.y>.24&&size.y<.42&&size.z<.3&&Math.abs(mid.x-seat[0])<.06&&mid.z>seat[2]+.1&&mid.z<seat[2]+.6&&(!ring||size.x>ring.w))
+            ring={w:size.x,box:b.clone(),mid:mid.clone(),tilt:Math.atan2(size.z,size.y)};
+    }
+    if(ring){
+        const hold=new T.Group(),zone=ring.box.clone().expandByScalar(.025);
+        hold.position.copy(ring.mid);hold.rotation.x=ring.tilt;hold.add(spin);hold.updateMatrix();
+        const back=hold.matrix.clone().invert();
+        for(const {o,I,top,boxes,local} of found){
+            const mine=new Set([...boxes].filter(([,b])=>zone.containsBox(b)).map(([k])=>k));
+            if(!mine.size)continue;
+            const wheel=[],rest=[];
+            for(let i=0;i<I.count;i+=3)(mine.has(top(I.getX(i)))?wheel:rest).push(I.getX(i),I.getX(i+1),I.getX(i+2));
+            if(!wheel.length)continue;
+            // Вершины общие, отдельными становятся только списки треугольников.
+            const cut=list=>{const g=new T.BufferGeometry();for(const [k,a] of Object.entries(o.geometry.attributes))g.setAttribute(k,a);g.setIndex(list);g.boundingSphere=o.geometry.boundingSphere;g.boundingBox=o.geometry.boundingBox;return g;};
+            const part=new T.Mesh(cut(wheel),o.material);
+            o.geometry=cut(rest);part.matrixAutoUpdate=false;part.matrix.multiplyMatrices(back,local);spin.add(part);
+        }
+        m.add(hold);
+    }
+    // Щиток приборов: живые стрелки поверх нарисованных.
+    let dial=null,clock=0;
+    const screen=found.filter(f=>f.o.material.name==='Screens').flatMap(f=>[...f.boxes.values()]).find(b=>Math.abs((b.min.x+b.max.x)/2-seat[0])<.05);
+    if(screen){
+        const canvas=document.createElement('canvas');canvas.width=384;canvas.height=136;
+        const map=new T.CanvasTexture(canvas),mesh=new T.Mesh(new T.PlaneGeometry(screen.max.x-screen.min.x,screen.max.y-screen.min.y),new T.MeshBasicMaterial({map,toneMapped:false}));
+        if('colorSpace' in map)map.colorSpace=T.SRGBColorSpace;
+        screen.getCenter(mesh.position);mesh.position.z=screen.min.z-.003;mesh.rotation.y=Math.PI;m.add(mesh);
+        dial={g:canvas.getContext('2d'),map,mesh};
+    }
+    function paint(c){
+        const g=dial.g;g.fillStyle='#05080a';g.fillRect(0,0,384,136);
+        const limit=globalThis.engineSpecs?.[c.model]?.limit||6700;
+        for(const [x,part,red] of [[78,Math.abs(c.v)*3.6/160,2],[306,(c.rpm||0)/(limit*1.08),.86]]){
+            const a=k=>Math.PI*(.78+1.44*Math.min(1,k));
+            g.lineWidth=9;g.strokeStyle='#39464d';g.beginPath();g.arc(x,74,54,a(0),a(1));g.stroke();
+            if(red<1){g.strokeStyle='#e53a2c';g.beginPath();g.arc(x,74,54,a(red),a(1));g.stroke();}
+            g.strokeStyle=part>red?'#ff5a48':'#f4f7f2';g.beginPath();g.arc(x,74,54,a(0),a(Math.max(.01,part)));g.stroke();
+            g.strokeStyle='#ff9a2b';g.lineWidth=5;g.beginPath();g.moveTo(x,74);g.lineTo(x+44*Math.cos(a(part)),74+44*Math.sin(a(part)));g.stroke();
+        }
+        g.fillStyle='#fff';g.textAlign='center';g.font='bold 46px system-ui';g.fillText(Math.round(Math.abs(c.v)*3.6),192,84);
+        g.fillStyle='#ffc83a';g.font='bold 26px system-ui';g.fillText(c.gear<0?'R':c.gear||1,192,122);
+        dial.map.needsUpdate=true;
+    }
+    let shown=0;
+    return {mesh:m,ring,drive(c,dt){
+        shown+=(c.steer*5-shown)*(1-Math.exp(-20*dt));spin.rotation.z=shown;
+        if(dial&&(clock-=dt)<=0){clock=.07;paint(c);}
+    }};
 }
