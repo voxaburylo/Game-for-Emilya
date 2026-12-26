@@ -2,15 +2,17 @@
 // Дрифт (23.12.2026): дым из-под задних колёс и чёрные полосы резины на асфальте. Только своя машина (street-cars.js).
 // Полосы — одна сетка с кольцевым запасом: старые куски уходят первыми, память не растёт.
 // marks.wheel(key,{x,z,yaw,half,dark}) — след колеса, dark 0…1; колесо перестало скользить — marks.lift(key).
-function createSkidMarks(T,root,ground,count=1200){
+// tone — цвет полосы, map — рисунок (прозрачность), плитка tile метров вдоль следа: так же рисуется грязь на асфальте (mud-carry.js).
+function createSkidMarks(T,root,ground,count=1200,{tone=[.012,.012,.014],map=null,tile=1.6,name='skid-marks'}={}){
     const pos=new Float32Array(count*12),col=new Float32Array(count*16),index=new Uint16Array(count*6);
     for(let i=0;i<count;i++)index.set([0,1,2,1,3,2].map(k=>k+i*4),i*6);
     const g=new T.BufferGeometry();
     const at=new T.BufferAttribute(pos,3),tint=new T.BufferAttribute(col,4);
     g.setAttribute('position',at);g.setAttribute('color',tint);g.setIndex(new T.BufferAttribute(index,1));g.setDrawRange(0,0);
-    const m=new T.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,
+    const uv=map&&new T.BufferAttribute(new Float32Array(count*8),2);if(uv)g.setAttribute('uv',uv);
+    const m=new T.MeshBasicMaterial({map,vertexColors:true,transparent:true,depthWrite:false,side:T.DoubleSide,
         polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4});
-    const mesh=new T.Mesh(g,m);mesh.name='skid-marks';mesh.frustumCulled=false;mesh.visible=false;mesh.renderOrder=1;root.add(mesh);
+    const mesh=new T.Mesh(g,m);mesh.name=name;mesh.frustumCulled=false;mesh.visible=false;mesh.renderOrder=1;root.add(mesh);
     const last=new Map();let next=0,used=0;
     function wheel(key,{x,z,yaw,half=.1,dark=1}){
         const p=last.get(key),step=p?Math.hypot(x-p.x,z-p.z):0;
@@ -19,15 +21,16 @@ function createSkidMarks(T,root,ground,count=1200){
         const dx=p&&step<2?(x-p.x)/step:Math.sin(yaw),dz=p&&step<2?(z-p.z)/step:Math.cos(yaw);
         const across=half*(1+.9*Math.abs(Math.sin(yaw)*dz-Math.cos(yaw)*dx));
         const edge=[1,-1].map(s=>{const ex=x+dz*across*s,ez=z-dx*across*s;return [ex,ground(ex,ez)+.06,ez];});
-        const now={x,z,edge,dark:Math.max(0,Math.min(1,dark))*.62};
+        const now={x,z,edge,s:((p?.s||0)+step/tile)%64,dark:Math.max(0,Math.min(1,dark))*.62};
         last.set(key,now);
         if(!p||step>2){now.dark=0;return;}   // начало полосы — плавно из ничего
         const i=next++%count;used=Math.min(count,used+1);
         pos.set([...p.edge[0],...p.edge[1],...now.edge[0],...now.edge[1]],i*12);
-        for(const [k,a] of [p.dark,p.dark,now.dark,now.dark].entries())col.set([.012,.012,.014,a],i*16+k*4);
+        for(const [k,a] of [p.dark,p.dark,now.dark,now.dark].entries())col.set([...tone,a],i*16+k*4);
+        if(uv){const from=p.s,to=from+step/tile;uv.array.set([0,from,1,from,0,to,1,to],i*8);uv.needsUpdate=true;}
         at.needsUpdate=tint.needsUpdate=true;g.setDrawRange(0,used*6);mesh.visible=true;
     }
-    return {wheel,lift:key=>last.delete(key),mesh,get count(){return used;}};
+    return {wheel,lift:key=>last.delete(key),clear(){last.clear();next=used=0;g.setDrawRange(0,0);mesh.visible=false;},mesh,get count(){return used;}};
 }
 function createDriftFx(T,root,ground,{coarse=false,light=()=>1}={}){
     let puffs=null,marks=null;
