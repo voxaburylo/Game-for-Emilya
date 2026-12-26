@@ -111,7 +111,7 @@ function rideAssets(THREE){
     const loader=new THREE.GLTFLoader(),assets=new Map();
     return function load(id){
         if(assets.has(id))return assets.get(id);
-        const promise=loader.loadAsync(rideKinds[id].url+'?v=24');
+        const promise=loader.loadAsync(rideKinds[id].url+'?v=25');
         assets.set(id,promise);
         promise.catch(()=>assets.delete(id));
         return promise;
@@ -256,7 +256,8 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
                 steering,axis:steering?new THREE.Vector3().fromArray(steering.userData.axis).normalize():null,
                 gripL:part('gripL'),gripR:part('gripR'),shoeL:part('shoeL'),shoeR:part('shoeR'),
                 front:part('frontWheel'),rear:part('rearWheel'),
-                crank:part('crank'),left:part('pedalL'),right:part('pedalR')
+                crank:part('crank'),left:part('pedalL'),right:part('pedalR'),
+                chain:part('chain'),prop:part('stand')
             };
         }).catch(()=>{
             delete models[id];resident.remove(g);
@@ -325,6 +326,12 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         }
         else if(kickWeight<.01)kick=0;
     }
+    // Подножка: на стоянке опущена, в пути сложена назад вдоль колеса.
+    function propUp(parts,up,dt){
+        if(!parts.prop)return;
+        const k=parts.prop.userData.up=damp(parts.prop.userData.up??0,up?1:0,9,dt);
+        parts.prop.rotation.set(1.45*k,0,-.3*k);
+    }
     function spin(parts,kind,path,size,dt,falling,remotePhase){
         let metres=path;
         if(falling){
@@ -343,6 +350,9 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             parts.crank.rotation.x=(parts.crank.rotation.x+Math.min(path/gear,dt*110/60)*turn)%turn;
         }
         parts.left.rotation.x=parts.right.rotation.x=-parts.crank.rotation.x;
+        // Цепь идёт вместе со звездой: сдвиг на одно звено замыкается сам в себя.
+        const links=parts.chain?.userData.linksPerRadian*parts.crank.rotation.x;
+        if(links>=0)parts.chain.children[0].morphTargetInfluences[0]=links%1;
     }
     function ridingPose(m,kind,dt,support){
         const j=person.joints,parts=m.userData.parts,scale=resident.scale.y||1;
@@ -670,8 +680,10 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
                 shoreTimer=Math.max(0,shoreTimer-dt);shake*=Math.exp(-dt*7);
                 if(!state.riding)view.relax(dt);
                 restoreParked();walkUp();
-                for(const key in state.parked)if(models[key]?.userData.parts)
+                for(const key in state.parked)if(models[key]?.userData.parts){
                     globalThis.VehicleFinish?.distance(models[key],resident.position);
+                    propUp(models[key].userData.parts,false,dt);
+                }
                 const id=parkedNear(),m=id&&models[id];
                 if(parkPin){
                     parkPin.hidden=!id;
@@ -739,6 +751,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             steer=Number.isFinite(remoteSteer)?clamp(remoteSteer,-.6,.6):
                 damp(steer,clamp(desired,-.48,.48),13,dt);
             if(parts.steering)parts.steering.quaternion.setFromAxisAngle(parts.axis,steer);
+            propUp(parts,true,dt);
             spin(parts,kind,moved<3?moved/Math.cos(pitch):0,size,dt,falling,remotePhase);
             m.position.x=0;
             ridingPose(m,kind,dt,support);
