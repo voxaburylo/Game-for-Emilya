@@ -41,11 +41,17 @@ test('узор луж: есть и лужи, и чистые места, чис�
     assert.ok(wet/n>.05&&wet/n<.35,'луж '+wet/n);assert.ok(snow/n>.35&&snow/n<.85,'снега '+snow/n);
 });
 for(const model of ['hatchback','muscle','niva','supercar','suv'])test(model+': на мокром и снегу тормозит дольше, поворачивает шире, но не крутится волчком',async()=>{
-    const [dry,wet,snow]=[await bench(model,{}),await bench(model,{wet:1}),await bench(model,{snow:.9})];
+    const [dry,wet,snow]=[await bench(model,{}),await bench(model,{wet:1}),await bench(model,{pack:true})];
     assert.ok(wet.stop>=dry.stop&&snow.stop>dry.stop*1.15,[dry.stop,wet.stop,snow.stop].join());
     assert.ok(wet.radius>dry.radius*1.08&&snow.radius>wet.radius,[dry.radius,wet.radius,snow.radius].join());
     assert.ok(snow.launch>dry.launch*1.1&&snow.launch<12);
     assert.ok(!wet.spun&&!snow.spun&&snow.stop<45);
+});
+for(const model of ['muscle','zhiguli','coupe'])for(const o of [{pool:true},{pack:true}])test(model+': '+(o.pool?'в луже':'на снегу')+' зад заносит под газом, но отпустил руль — машина выравнивается',async()=>{
+    const m=await make(model,o);for(let i=0;i<900&&m.c.v<11;i++)m.step(1);
+    let most=0;for(let i=0;i<m.hz*2;i++){m.step(1,1);most=Math.max(most,m.c.drift);}
+    for(let i=0;i<m.hz*2.5;i++)m.step(.0,0);
+    assert.ok(most<1.1,'угол '+most*57.3);assert.ok(m.c.drift<.12,'после руля '+m.c.drift*57.3);
 });
 test('частота кадров не меняет тормозной путь на мокром',async()=>{
     const a=await bench('hatchback',{wet:1,hz:60}),b=await bench('hatchback',{wet:1,hz:20});

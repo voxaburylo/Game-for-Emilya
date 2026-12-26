@@ -47,8 +47,9 @@ function roadGrip(t,s,speed,caked=0,spilt=0){
     return Math.max(.26,k);
 }
 // Скорость соперника в гонке на той же дороге: в повороте решает сцепление, на прямой почти нет.
+// Подобрано по кругу игрока (tools/race-laps.cjs, WET=1 и SNOW=.9): в дождь около −6%, в снег около −14%.
 function roadPace(wet,snow,bend){
-    const q=Math.sqrt(1-Math.max(.27*Math.min(1,wet),.4*Math.min(1,snow)));
+    const q=Math.sqrt(1-Math.max(.15*Math.min(1,wet),.32*Math.min(1,snow)));
     return 1-(1-q)*(.3+.7*Math.min(1,Math.abs(bend)*2.5));
 }
 // Сцепление колеса для createCarPhysics: пишет в колесо film, pool, snowy и отдаёт множитель.

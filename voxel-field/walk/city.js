@@ -1318,7 +1318,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const U=globalThis.WorldWeather?.uniforms;
             sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxSnow=U?.wxSnow||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
         };
-        m.customProgramCacheKey=()=>'asphalt-no-tiling-wet2';mergeShader(m,'world');
+        m.customProgramCacheKey=()=>'asphalt-no-tiling-wet';mergeShader(m,'world');
         return m;
     }
     // Old town walls: darker and dirtier near the ground (splashes, damp), streaks of rain
