@@ -180,9 +180,10 @@ function createFunPark(kit){
     const W=typeof WorldWeather!=='undefined'?WorldWeather:null,winter=!!W?.winter;
     let gone=false;
     // ---------- материалы ----------
-    const texLoader=new THREE.TextureLoader();
+    const texLoader=new THREE.TextureLoader(),pictures=[];
+    const picture=path=>{let t;pictures.push(new Promise(done=>{t=texLoader.load(path,done,undefined,done);}));return t;};
     function tex(path){
-        const t=texLoader.load(path);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=mobile?2:4;return t;
+        const t=picture(path);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=mobile?2:4;return t;
     }
     const snowy=m=>{W?.patchSnow?.(m);return m;};
     const wear=tex('city/fun/paint.webp'),plank=tex('city/fun/wood.webp');
@@ -206,7 +207,7 @@ function createFunPark(kit){
     const twin=(m,share,open=true)=>{const c=m.clone();c.userData={};c.onBeforeCompile=()=>{};delete c.customProgramCacheKey;return cosy(open?snowy(c):c,share);};
     const showPaint=twin(paint,.42,false),showRoof=twin(roofPaint,.5),showWood=twin(wood,.4,false),wheelPaint=twin(paint,.3);
     // Резьба карусели (tools/carousel/art.py): львы, золотые рамы с картинами, зеркала — один лист на всё.
-    const relief=texLoader.load('city/fun/carousel-nor.webp');relief.anisotropy=mobile?2:4;
+    const relief=picture('city/fun/carousel-nor.webp');relief.anisotropy=mobile?2:4;
     const carved=cosy(new THREE.MeshStandardMaterial({map:tex('city/fun/carousel.webp'),normalMap:relief,roughness:.42,metalness:.1}),.6);
     // Лампочки: две очереди, чтобы вечером огоньки «бежали». Света не дают, только светятся сами.
     const bulbs=[0,1].map(()=>new THREE.MeshStandardMaterial({color:0xfff1d0,emissive:0xffb648,emissiveIntensity:.05,roughness:.35}));
@@ -645,7 +646,7 @@ function createFunPark(kit){
     })();
 
     return finishFunPark(kit,{G,world,high,lot,mobile,winter,spin,tent,wheel,wy,tubs,hoods,frames,swingSeats,sy,seesaw,ey,mats,sagMat,ly,bulbs,lampGlow,haze,balloons,sway,obstacles,solid,
-        get horse(){return horseMesh;},poles,dummy,isGone:()=>gone,end(){gone=true;}});
+        get horse(){return horseMesh;},poles,dummy,ready:Promise.all(pictures),isGone:()=>gone,end(){gone=true;}});
 }
 
 // ---------- жизнь парка: движение, катание героя, дети и взрослые, значки, музыка ----------
@@ -1146,7 +1147,7 @@ function finishFunPark(kit,park){
         for(const p of people)if(p.actor){VenueCrewKit.release(THREE,p.actor.body);p.actor=null;}
     }
     move(0);
-    return {update,obstacles:park.obstacles,pick,dispose,start,people,state:S,get run(){return run;},park};
+    return {ready:park.ready,update,obstacles:park.obstacles,pick,dispose,start,people,state:S,get run(){return run;},park};
 }
 if(typeof CityParts!=='undefined')CityParts.add('fun',kit=>createFunPark(kit));
 if(typeof module!=='undefined')module.exports={funPark,funBatch,createFunPark};

@@ -114,3 +114,16 @@ test('Карусель: резная, но не тяжелее для телеф
     // Маска масти и попоны живёт в прозрачности: без MASK сжатие картинок её выбрасывает.
     assert.equal(j.materials[mesh('horseLite').material].alphaMode,'MASK');
 });
+
+test('Часть города появляется, когда её картинки загрузились: иначе она чёрная',async()=>{
+    const vm=require('node:vm'),order=[];let loaded;
+    const context=vm.createContext({console,setTimeout,Promise,Map,Set,Math,Object,cityLots:{fun:{x:0,z:0,w:10,d:10}},prepareForScreen:async()=>{order.push('prepare');}});
+    context.globalThis=context;
+    vm.runInContext(fs.readFileSync(path.join(WALK,'city-parts.js'),'utf8')+';globalThis.make=createCityParts;globalThis.parts=CityParts;',context);
+    context.parts.add('fun',()=>({ready:new Promise(r=>{loaded=r;}),update(){}}));
+    const scene=new THREE.Scene(),city=context.make(THREE,{scene,mobile:true,shared:new Set()});
+    city.update(.1,{x:0,y:0,z:0},{});
+    await new Promise(r=>setTimeout(r,30));assert.equal(scene.children.length,0);assert.deepEqual(order,[]);
+    loaded();await new Promise(r=>setTimeout(r,30));
+    assert.equal(scene.children.length,1);assert.deepEqual(order,['prepare']);
+});

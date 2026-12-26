@@ -46,7 +46,9 @@ function createCityParts(THREE,{scene,mobile,shared,lots=cityLots,makers=CityPar
         root.updateMatrixWorld(true);
         const show=()=>{if(live.get(id)===part&&!root.parent){scene.add(root);onChange?.();}};
         const prepare=globalThis.prepareForScreen;
-        if(typeof prepare==='function')Promise.resolve().then(()=>prepare(root)).catch(()=>{}).then(show);
+        // part.ready — картинки части: пока их нет, поверхности чёрные. Ждём не дольше 8 с.
+        const pictures=()=>part.ready&&Promise.race([part.ready,new Promise(r=>setTimeout(r,8000))]);
+        if(typeof prepare==='function')Promise.resolve().then(pictures).then(()=>live.get(id)===part&&prepare(root)).catch(()=>{}).then(show);
         else show();
     }
     function close(id){
