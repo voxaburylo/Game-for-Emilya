@@ -444,6 +444,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
         try{if(on){raised=-1;raise();}else if(bar.matches(':popover-open'))bar.hidePopover();}catch{}
     }
     function paintCall(){
+        globalThis.GameAudio?.setCall?.(call?voice:null);
         clearInterval(clock);
         if(!call){showBar(false);bar.replaceChildren();paint();return;}
         if(panel.open)panel.close();showBar(true);

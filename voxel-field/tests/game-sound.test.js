@@ -99,9 +99,10 @@ test('Разные тембры без постоянной составляющ
 test('Три удара топором за движение. Нет шагов в воздухе, на рыбалке и при выключенном звуке',async()=>{
     const s=simulate(),{tick,bus,emit}=s;emit('pointerdown');
     const axe={kind:'chop',time:0};
-    for(let i=0;i<72;i++){axe.time=i*.05;tick(null,.05,axe,true);}
+    for(let i=0;i<72;i++){axe.time=i*.05;tick(null,.05,axe,true);await flush();}
     await flush();
-    assert.equal(s.sources.filter(s=>s.type==='triangle').length,3);
+    assert.deepEqual(s.sources.map(o=>o.buffer?.name).filter(n=>n?.includes('axe')),
+        ['sounds/axe.mp3','sounds/axe2.mp3','sounds/axe.mp3']);
     const steps=()=>s.sources.filter(s=>s.buffer?.name?.includes('steps')).length;
     assert.equal(steps(),0);
     bus.fishing={rain:true};

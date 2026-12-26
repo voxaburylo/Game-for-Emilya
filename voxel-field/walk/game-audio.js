@@ -3,7 +3,7 @@
 // One context per game. The remote microphone stream belongs to the call,
 // never to the game mixer. Create the graph only after a user gesture.
 globalThis.GameAudio=(()=>{
-    let ctx,master,noise,lastTap=-1;
+    let ctx,master,game,voice,noise,lastTap=-1;
     const allowed=()=>typeof gardenSoundEnabled==='undefined'||gardenSoundEnabled;
     const enabled=()=>allowed()&&!document.hidden;
     function wake(){
@@ -15,6 +15,9 @@ globalThis.GameAudio=(()=>{
                 ctx=new Audio();noise=null;
                 master=ctx.createGain();
                 master.gain.value=.88;
+                game=ctx.createGain();
+                game.gain.value=voice?.32:1;
+                game.connect(master);
                 const limiter=ctx.createDynamicsCompressor?.();
                 if(limiter){
                     limiter.threshold.value=-10;limiter.knee.value=7;limiter.ratio.value=10;
@@ -26,7 +29,15 @@ globalThis.GameAudio=(()=>{
             return ctx;
         }catch{return;}
     }
+    // Рингтон і голос співрозмовника не конкурують із грою.
+    function setCall(element){
+        if(voice===element)return;
+        voice=element;
+        if(voice)voice.muted=!allowed();
+        game?.gain.setTargetAtTime(voice?.32:1,ctx.currentTime,voice?.055:.24);
+    }
     function sync(){
+        if(voice)voice.muted=!allowed();
         if(enabled())wake();
         if(!master)return;
         master.gain.setTargetAtTime(enabled()?.88:0,ctx.currentTime,.012);
@@ -70,8 +81,8 @@ globalThis.GameAudio=(()=>{
         g.gain.exponentialRampToValueAtTime(.00005,end);
         tail.connect(g);
         if(pan&&ctx.createStereoPanner){
-            const side=ctx.createStereoPanner();side.pan.value=pan;g.connect(side).connect(master);
-        }else g.connect(master);
+            const side=ctx.createStereoPanner();side.pan.value=pan;g.connect(side).connect(game);
+        }else g.connect(game);
         if(type==='noise')source.start(t,Math.random()*1.9);
         else source.start(t);
         source.stop(end+.003);
@@ -87,9 +98,9 @@ globalThis.GameAudio=(()=>{
         burst(1960,970,.032,.017,{type:'noise'});
     },true);
     function placement(furniture=false){
-        burst(furniture?137:194,62,.21,.098,{type:'triangle'});
-        burst(furniture?780:1730,306,.146,.119,{type:'noise'});
-        if(!furniture)burst(264,130,.14,.061,{delay:.126,type:'triangle'});
+        if(!enabled())return;
+        playClip?.(furniture?'put':'build',furniture?.13:.16,1,0,0,3500);
+        if(!furniture)playClip?.('tool',.078,.93,0,.13,2800);
     }
     // Музика має власну настройку. Загальний вимикач заглушає весь мікс.
     let music=true,playClip,refreshMusic;
@@ -137,5 +148,5 @@ globalThis.GameAudio=(()=>{
         if(d?.act==='toilet'&&d.phase==='end'&&d.completed)cue('flush');
     });
     function attachSounds(play,musicChanged){playClip=play;refreshMusic=musicChanged;}
-    return {cue,attachSounds,setMusic,get music(){return music;},wake,sync,enabled,burst,grain,placement,fishing:null,get context(){return ctx;},get output(){return master;}};
+    return {setCall,get game(){return game;},cue,attachSounds,setMusic,get music(){return music;},wake,sync,enabled,burst,grain,placement,fishing:null,get context(){return ctx;},get output(){return master;}};
 })();

@@ -3130,7 +3130,7 @@ ${bedLight('terrainPoint.y')}
             rain:weather?weather.state.w.rain:town.rainVisible,snow:weather?.state.snow,snowing:weather?.snowing,
             hens:farm.hens,yard:country?.hens,pets:pets?.pets,
             activity:acts.soundKind,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
-            room:city.venue?.s||(currentLevel?.home?.size&&!garden.building?'home':null),
+            room:city.homes.active?'apartment':city.venue?.s||(currentLevel?.home?.size?'home':null),
             car:autos.sound};
     },()=>autos.sound);
     globalThis.walkAmbience=ambience;   // для проверки звуков

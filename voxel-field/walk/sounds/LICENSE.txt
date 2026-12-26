@@ -1,9 +1,9 @@
-Sounds in this folder (all CC0 1.0, public domain: https://creativecommons.org/publicdomain/zero/1.0/)
+Credits by recording. CC0 1.0 = https://creativecommons.org/publicdomain/zero/1.0/
 
-steps-grass/wood/stone/gravel/carpet.mp3
+steps-grass/wood/stone/gravel/carpet.mp3 (CC0 1.0)
   Kenney "Impact Sounds" (www.kenney.nl), footstep_grass/wood/concrete/snow/carpet_000-004.ogg.
   Trimmed, levelled, packed several steps per file (one every 0.9 s), mono mp3.
-steps-dirt.mp3
+steps-dirt.mp3 (CC0 1.0)
   Kenney "RPG Audio" (www.kenney.nl), footstep00-03, 06-08.ogg. Same processing.
 river-loop.mp3, wind-loop.mp3
   "Ninja Adventure" asset pack by Pixel-boy and AAA (https://pixel-boy.itch.io/ninja-adventure-asset-pack),
@@ -11,13 +11,13 @@ river-loop.mp3, wind-loop.mp3
 
 Copies were taken from github.com/series-ai/jam-ready-assets, which keeps each pack's original License.txt.
 
-shower.mp3, bird.mp3, duck.mp3, wings.mp3, wings2.mp3
-  Ninja Adventure by Pixel-boy and AAA, CC0 1.0. Rain2.wav (Ambient) and Bird.wav,
+spray.mp3, duck.mp3, wings.mp3, wings2.mp3
+  Ninja Adventure by Pixel-boy and AAA, CC0 1.0. Rain.wav (Ambient),
   Duck.wav, Wings.wav, Wings2.wav (Creature). Filtered, levelled, converted to mono;
   rain crossfaded for looping. Source:
   https://github.com/series-ai/jam-ready-assets/tree/main/ninja-adventure/2D/top-down-rpg/Audio/Sounds
 
-avenue.mp3, motor.mp3, bell.mp3, cups.mp3, latch.mp3, spray.mp3
+motor.mp3, bell.mp3, latch.mp3
   Original procedural sound effects for this game (filtered noise, harmonics,
   resonant decays and envelopes). No third-party samples.
 
@@ -31,12 +31,50 @@ avenue.mp3, motor.mp3, bell.mp3, cups.mp3, latch.mp3, spray.mp3
   Kenney, Foley Sounds 1.0, https://kenney.nl/assets/foley-sounds
   https://github.com/series-ai/jam-ready-assets/tree/main/kenney-foley-sounds/audio
     basin, drain, drop, flush — sinkWater1.ogg, sinkDrain1.ogg, drip2.ogg, toiletFlush.ogg
-  Pixel-boy та AAA, Ninja Adventure (посилання вище)
-    dog — Audio/Sounds/Creature/Dog.wav
+  Kenney, RPG Audio
+    door-in2, door-out2, pot2, axe — doorOpen_2.ogg, doorClose_1.ogg, metalPot2.ogg, chop.ogg
+  Kenney, Foley Sounds
+    cups, cups2 — Plating/platesHit3.ogg, platesHit6.ogg
+    dig, dig2 — Rocks/stoneDrag1.ogg, stoneDrag2.ogg
+    drop2 — Water/drip3.ogg
+  Kenney, Impact Sounds, https://kenney.nl/assets/impact-sounds
+  https://github.com/series-ai/jam-ready-assets/tree/main/kenney-impact-sounds/audio
+    build, build2 — impactPlank_medium_000.ogg, impactPlank_medium_001.ogg
+    tool, tool2 — impactMetal_light_000.ogg, impactMetal_light_001.ogg
+    put, put2 — impactSoft_medium_000.ogg, impactSoft_medium_001.ogg
+    axe2 — impactWood_medium_002.ogg
 
-music-morning, music-evening, music-winter, purr, hen
-  Оригінальні мелодії й синтезовані звуки гри без сторонніх семплів.
+OpenGameArt — CC0 1.0. Скорочено, відфільтровано, вирівняно рівні, для фону
+згладжено стики. Моно MP3, 24 кГц, 48 кбіт/с.
+  avenue, night-road — IgnasD, різні відрізки gatve Varniu_2.ogg
+    https://opengameart.org/content/high-traffic-road-sounds
+  crickets — Wolfgang_, crickets_1.mp3
+    https://opengameart.org/content/crickets-ambient-noise-loopable
+  shower — Ylmir, Rain OGG.zip, 2.ogg
+    https://opengameart.org/content/rain-loopable
+  window — alxl, rain_on_window_loop.wav, обрано CC0
+    https://opengameart.org/content/rain-on-window-loop
+  wade, wade2 — Peludo, splash1_0.wav, splash2_0.wav
+    https://opengameart.org/content/water-splash-and-sand-footsteps
+  boil — TinyWorlds, cooking_without_cover_01_0.ogg
+    https://opengameart.org/content/boiling-water-loops
+  bird, bird2 — syncopika, різні фрагменти birdchirping071414.wav
+    https://opengameart.org/content/bird-chirping-sounds
+  crow — zeroisnotnull, crow_caw.wav
+    https://opengameart.org/content/crow-caw
+  dog, dog2 — HaelDB, різні фрагменти dog_barking_mono.wav
+    https://opengameart.org/content/dog-barking-mono
+  purr, purr2 — Kerzoven, cat_purrsleepy_loop.wav, cat_purractive_loop.wav
+    https://opengameart.org/content/cat-purr-meow
 
+CC BY 3.0 Unported — https://creativecommons.org/licenses/by/3.0/
+  hen.mp3, hen2.mp3 — IMadeIt, “Chicken Sound Effect”
+    https://opengameart.org/content/chicken-sound-effect
+    Два уривки Chicken Sound Effect.ogg, обрізано, відфільтровано, вирівняно
+    гучність, додано плавний початок і закінчення, конвертовано в моно MP3.
+
+music-morning, music-evening, music-winter
+  Оригінальні мелодії гри без сторонніх семплів.
 
 engines/*.mp3
   Synthesised for this game with Engine Sound Synth, not recordings of real vehicles.

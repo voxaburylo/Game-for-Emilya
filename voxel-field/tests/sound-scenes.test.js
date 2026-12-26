@@ -48,7 +48,8 @@ test('Вода у раковині, книга, клавіатура й двер
 test('Ранок, вечір, зима, сон і окремий вимикач музики',async()=>{
     const s=game();s.emit('pointerdown');await s.tick();
     const first=s.started('music-morning');assert.ok(first?.loop);
-    assert.equal(first.out.out.out,s.fx.output); // музика → гучність → середовище → загальний звук
+    assert.equal(first.out.out.out,s.fx.game);
+    assert.equal(s.fx.game.out,s.fx.output); // під час дзвінка тихіше, загальний вимикач спільний
     assert.equal(s.loads.filter(n=>n.startsWith('music')).length,1);
     await s.tick({minute:1090});assert.ok(s.started('music-evening'));
     assert.equal(first.out.gain.value,0);assert.ok(first.out.gain.fade>.2);
@@ -70,7 +71,8 @@ test('Дощ за вікном і плавна зміна оточення',asyn
     const full=breeze.out.out.gain.value;
     await s.tick({room:'home',rain:.8,minute:20});
     assert.ok(breeze.out.out.gain.value<full);assert.ok(breeze.out.out.gain.fade>=.2);
-    assert.ok(s.started('shower'));assert.ok(s.started('drop'));
+    assert.ok(s.started('window'));assert.ok(s.started('drop'));
+    assert.ok(!s.loads.includes('shower'));
     assert.ok(!s.loads.some(n=>n.startsWith('music')));
     await s.tick({room:'shop'});assert.ok(s.started('bell'));assert.ok(s.started('motor'));
     await s.tick({room:null,rain:0});assert.equal(s.started('motor').out.out.gain.value,0);
@@ -136,4 +138,67 @@ test('Замерзла річка мовчить, після відлиги зн
     const s=game({music:false,ground:x=>x>1?-1:3});s.ctx.WorldWeather.winter=true;
     s.emit('pointerdown');await s.tick();assert.ok(!s.started('river-loop'));
     s.ctx.WorldWeather.winter=false;await s.tick();assert.ok(s.started('river-loop'));
+});
+
+test('Різні записи для сусідніх дій, звуки інструментів з’являються тільки при будівництві',async()=>{
+    const s=game({music:false});s.emit('pointerdown');await s.tick();
+    assert.deepEqual(s.loads,[]);
+    await s.tick({room:'apartment'});
+    assert.ok(!s.loads.includes('door-in2'));
+    await s.tick({room:null});await s.tick({room:'apartment'});
+    await s.tick({room:null});
+    for(const name of ['door-in','door-out','door-in2','door-out2'])assert.ok(s.started(name),name);
+    assert.ok(!s.loads.includes('build'));
+    s.fx.placement();await s.tick();s.fx.placement();await s.tick();
+    for(const name of ['build','tool','build2','tool2'])assert.ok(s.started(name),name);
+    await s.tick({activity:'cook'});assert.ok(s.started('boil')?.loop);
+    await s.tick({activity:null});assert.equal(s.started('boil').out.out.gain.value,0);
+    await s.tick({},2);assert.ok(s.started('boil').stopped);
+});
+test('Вулиця змінюється вночі, за стіною тихіше і глухіше, далеку дорогу не чути',async()=>{
+    const s=game({music:false});s.emit('pointerdown');
+    let gap=0;
+    s.ctx.cityPlan={liveAt:()=>({road:{kind:'lane'},roadGap:gap}),layout:{items:[]}};
+    await s.tick({minute:640});
+    const day=s.started('avenue'),level=day.out.out.gain.value,cut=day.out.frequency.value;
+    assert.ok(!s.loads.includes('night-road'));
+    gap=8;await s.tick();assert.ok(day.out.out.gain.value<level);
+    gap=0;await s.tick({room:'apartment'});
+    assert.ok(day.out.out.gain.value<level*.12&&day.out.frequency.value<cut);
+    await s.tick({room:null,minute:10});
+    assert.equal(day.out.out.gain.value,0);
+    const night=s.started('night-road');assert.ok(night.out.out.gain.value<level);
+    gap=20;await s.tick();assert.equal(night.out.out.gain.value,0);
+});
+test('Дзвінок приглушує гру, вимикач глушить і рингтон, і голос, вихід повертає гучність',async()=>{
+    const s=game();s.emit('pointerdown');await s.tick();
+    const voice={muted:false},main=s.fx.output.gain.value;
+    s.fx.setCall(voice);
+    assert.equal(s.fx.output.gain.value,main);assert.ok(s.fx.game.gain.value<.4);
+    s.ctx.gardenSoundEnabled=false;s.fx.sync();
+    assert.ok(voice.muted);assert.equal(s.fx.output.gain.value,0);
+    s.ctx.gardenSoundEnabled=true;s.fx.sync();
+    assert.ok(!voice.muted);s.fx.setCall(null);
+    assert.equal(s.fx.game.gain.value,1);
+});
+test('Птахи прив’язані до слухача, масштаб камери не змінює відстань',async()=>{
+    const s=game({music:false});s.emit('pointerdown');await s.tick();
+    const camera=new T.PerspectiveCamera();camera.position.set(95,1,0);
+    s.a.birdCall('sparrow',{x:95,y:2,z:0},camera,true);
+    assert.equal(s.loads.length,0);
+    s.a.birdCall('sparrow',{x:3,y:2,z:0},camera,true);await new Promise(setImmediate);await s.tick({},1);
+    s.a.birdCall('sparrow',{x:18,y:2,z:0},camera,true);await s.tick();
+    assert.ok(s.started('bird').out.out.gain.value>s.started('bird2').out.out.gain.value);
+});
+test('Вимкнення зупиняє заплановані звуки і скасовує запізнілі записи',async()=>{
+    const s=game({music:false});s.emit('pointerdown');await s.tick();
+    s.fx.placement();await s.tick();
+    let release;
+    s.ctx.fetch=()=>new Promise(done=>release=()=>done({ok:true,arrayBuffer:()=> 'dog'}));
+    s.fx.cue('dog');
+    s.ctx.gardenSoundEnabled=false;s.fx.sync();await s.tick();
+    assert.ok(s.started('tool').stopped);
+    s.ctx.gardenSoundEnabled=true;s.fx.sync();await s.tick();
+    release();await s.tick();
+    assert.ok(!s.started('dog'));
 });
