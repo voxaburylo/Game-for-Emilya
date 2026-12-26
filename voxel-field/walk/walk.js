@@ -2348,7 +2348,7 @@ ${bedLight('terrainPoint.y')}
     const rutHeal={clock:17,count:0};
     // Трясина у реки: видимая мокрая грязь (bog.js).
     const mud=globalThis.walkMud={sink:0,slow:1};   // насколько ноги ушли в трясину и во сколько медленнее шаг
-    const bog=!frozen&&typeof createBog==='function'?createBog(THREE,scene,{ground,texture,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
+    const bog=!frozen&&typeof createBog==='function'?createBog(THREE,scene,{ground,texture,earth,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
     // Переодевание в шкафу: игра открывает редактор, а после «Готово» житель возвращается на то же место.
     globalThis.openWardrobe=()=>{
         try{sessionStorage.setItem('riverside.return',JSON.stringify({x:resident.position.x,y:resident.position.y,z:resident.position.z,r:resident.rotation.y}));}catch{}

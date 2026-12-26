@@ -193,7 +193,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
     // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
     const terrain=ground;
     ground=(x,z)=>Math.max(terrain(x,z),earth.foundationAt?.(x,z)?.deck??-Infinity);
-    let spray=null,driftFx=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,dark=false,time=0,clock=0,info='',until=0;
+    let spray=null,driftFx=null,mudCarry=null,mudPuffs=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,dark=false,time=0,clock=0,info='',until=0;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
     let audioThrottle=0;
     let physics=null,physicsLoading=null,rutClock=0,shake=0,bang=0,bangId=0;
@@ -202,11 +202,11 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         physicsLoading=import('./vendor/cannon-es.min.js').then(C=>{
             physics=createCarPhysics(C,{ground,collision,
                 soft:(x,z)=>earth.wheelSoftness?.(x,z)||0,
-                traction:(x,z,t,v)=>{
+                // Мокрая и снежная дорога, лужи, грязь на шинах — на любом твёрдом покрытии (road-grip.js). В гараже сухо.
+                traction:createRoadGrip({roofed:(x,z)=>!!earth.foundationAt?.(x,z),weather:()=>{
                     const wx=globalThis.WorldWeather?.uniforms;
-                    if(!wx||!(wx.wxWet.value||wx.wxSnow.value)||typeof racePavedAt!=='function'||!racePavedAt(x,z))return 1;
-                    return raceTraction(t,wx.wxWet.value,wx.wxSnow.value,v);
-                },
+                    return {wet:wx?.wxWet.value||0,snow:wx?.wxSnow.value||0};
+                }}),
                 smash,
                 rally:(x,z)=>typeof raceMudAt==='function'?raceMudAt(x,z):null,
                 verge:(x,z)=>typeof raceVerge==='function'?raceVerge(x,z):null,
@@ -390,25 +390,52 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         if(typeof carMudCoat==='function'){
             // Одна копия материалов на машину; тюнинг мог собрать её заново.
             if(c.mudCoat?.mesh!==c.mesh)c.mudCoat={mesh:c.mesh,...carMudCoat(T,c)};
-            c.mudCoat.drive(soil,scrubbing*dt*50,distance,terrain(c.x,c.z)<riverLevel+.05);
+            c.mudCoat.drive(soil,scrubbing*dt*50,distance,terrain(c.x,c.z)<riverLevel+.05,
+                q.wheels.some(w=>w.caked!==undefined)?Math.max(...q.wheels.map(w=>w.caked||0)):null);
         }
         rutClock+=dt;
         if(rutClock>.4){rutClock=0;tyres.commit();}
         if(!distance&&!gas&&Math.abs(c.v)<.05&&rutClock===0)tyres.save();
     }
     // Комья из-под буксующего колеса: песок светлый, земля и грязь тёмные. m — корень машины.
+    const rootOf=m=>{while(m.parent)m=m.parent;return m;};
     function mudFx(w,s,spin,loose,dt,m){
+        sludge(w,s,dt,m);
         const slip=s.slipV??spin*w.radius*.6;
         if(!s.contact||Math.abs(slip)<.9||loose<.06||typeof tyreSpray!=='function')return;
         // В сырой земле летит гуще, сухая только пылит мелкими комьями.
         w.throw=(w.throw||0)+dt*Math.min(16,Math.abs(slip))*(1.6+5*loose);
         if(w.throw<1)return;
         w.throw%=1;
-        let root=m;while(root.parent)root=root.parent;
-        spray??=tyreSpray(T,root,ground);
+        spray??=tyreSpray(T,rootOf(m),ground);
         const sand=earth.sandAt?.(s.x,s.z)>.3;
         spray.emit(s.x,ground(s.x,s.z)+.06,s.z,car.rot+(carSpec(car).flip?Math.PI:0)-(w.front?car.steer:0),w.pivot.position.x>0?1:-1,
             slip,Math.min(1,.2+loose*1.4),sand?[.42,.34,.2]:null);
+    }
+    // Жижа под колесом (mud-wheels.js): влетел в грязь — волна в стороны, буксует — фонтан назад, едет — летит с шины.
+    function sludge(w,s,dt,m){
+        const deep=s.contact?s.mud||0:0,was=w.wasMud||0,v=car.v,yaw=car.rot+(carSpec(car).flip?Math.PI:0),out=w.pivot.position.x>0?1:-1;
+        w.wasMud=deep>was?deep:was+(deep-was)*(1-Math.exp(-6*dt));
+        if(deep<.12||typeof createRacePuffs!=='function')return;
+        const coarse=matchMedia?.('(pointer:coarse)').matches,way=Math.abs(v),throwing=Math.abs(s.slipV||0),f=Math.sin(yaw),k=Math.cos(yaw);
+        const side=out*(carSpec(car).flip?-1:1);
+        const drop=(sideways,back,up,size,alpha)=>{
+            mudPuffs??=createRacePuffs(T,rootOf(m),ground,coarse?150:340,{splat:true});
+            const tone=.75+Math.random()*.6;
+            mudPuffs.emit(s.x+k*side*.15,ground(s.x,s.z)+.1,s.z-f*side*.15,{vx:k*side*sideways+f*back,vz:-f*side*sideways+k*back,vy:up,fall:9,
+                size,grow:.5,life:.6+Math.random()*.4,alpha,tone:[.088*tone,.058*tone,.036*tone]});
+        };
+        if(deep>.25&&was<.12&&way>3.5){   // удар о лужу: чем быстрее, тем выше волна
+            const n=coarse?9:18,p=Math.min(1,way/14);
+            for(let i=0;i<n;i++)drop((1+3.6*Math.random())*(.5+p),v*(.3+.45*Math.random()),1+4.2*p*Math.random(),.3+.45*p*Math.random(),2.2);
+        }
+        w.sludge=(w.sludge||0)+dt*deep*(Math.min(12,throwing)*2.4+Math.min(14,way)*1.5)*(coarse?.55:1);
+        while(w.sludge>=1){
+            w.sludge--;
+            // Протектор уносит жижу назад, ход машины выдавливает её вбок.
+            const p=Math.min(1,throwing/7);
+            drop(.3+Math.random()*(.5+way*.16),way*Math.sign(v)*.5-Math.sign(s.slipV||1)*p*(2+4*Math.random()),.8+Math.random()*(1+2.8*p+way*.12),.18+.3*Math.random(),2);
+        }
     }
     // Площадка внедорожников (offroadSpecs выше). Модель грузится, когда житель подходит (lotCarNeed);
     // потом машины — обычные машины города. Убранное место грузится, только если машина уже куплена.
@@ -535,6 +562,8 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         time+=dt;
         if(wanted&&car&&city.cars.some(o=>o.key===wanted))swap(wanted);
         spray?.update(dt);
+        if(mudPuffs){mudPuffs.light=night?.()?.25:1;mudPuffs.update(dt);}
+        mudCarry?.update(dt);
         driftFx?.update(dt);if(!car)driftFx?.lift();
         offroadLot();
         if(!car)rentLot();
@@ -626,7 +655,13 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
                 mudFx(w,s,spin,loose,dt,m);
             }
             tracks(q,dt,gas,distance);
-            if(c.skid>.15&&!driftFx&&globalThis.createDriftFx)driftFx=createDriftFx(T,city.root.parent||city.root,ground,
+            // Выехал из грязи на асфальт — колёса тянут за собой грязный след, с шин летят комья.
+            if(typeof createMudCarry==='function'&&q.wheels.some(w=>w.caked>.05)){
+                mudCarry??=createMudCarry(T,rootOf(m),ground,{coarse:matchMedia?.('(pointer:coarse)').matches,light:()=>night?.()?.25:1,
+                    hard:(x,z)=>!(earth.wheelSoftness?.(x,z)>0),clod:(x,z,yaw,side,speed,much)=>{spray??=tyreSpray(T,rootOf(m),ground);spray.emit(x,ground(x,z)+.1,z,yaw,side,speed,much);}});
+                mudCarry.drive(c,q.wheels,c.rot+(carSpec(c).flip?Math.PI:0),c.tune?.race?.12:[.1,.125,.15][c.tune?.tyre||0],dt);
+            }
+            if((c.skid>.15||q.wheels.some(w=>w.film>.2||w.snowy>.2))&&!driftFx&&globalThis.createDriftFx)driftFx=createDriftFx(T,city.root.parent||city.root,ground,
                 {coarse:matchMedia?.('(pointer:coarse)').matches,light:()=>night?.()?.25:1});
             driftFx?.drive(c,q.wheels,c.rot+(carSpec(c).flip?Math.PI:0),c.tune?.race?.12:[.09,.11,.13][c.tune?.tyre||0],dt);
             // Удар: камера вздрагивает, телефон коротко вибрирует, слышен стук.
