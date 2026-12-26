@@ -32,3 +32,11 @@ test('Дальние птицы и бабочки двигаются реже, �
     assert.strictEqual(count.get(far),2,'дальше 20 м — раз в 3 кадра');
     assert.strictEqual(count.get(behind)||0,0,'за спиной камеры — не считаем');
 });
+test('Лиса — реалистичная модель с шерстью, но лёгкая для телефона',()=>{
+    const b=fs.readFileSync(path.join(walk,'models/fox.glb')),json=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
+    const prim=json.meshes[0].primitives[0],mat=json.materials[prim.material];
+    assert.ok(mat.pbrMetallicRoughness.baseColorTexture&&mat.normalTexture,'цвет и рельеф шерсти');
+    assert.ok(json.accessors[prim.indices].count/3<=6000,'не больше 6000 треугольников');
+    assert.ok(b.length<1.3e6,'файл меньше 1,3 МБ');
+    assert.deepStrictEqual(json.animations.map(a=>a.name).sort(),['Eating','Gallop','Idle','Walk']);
+});
