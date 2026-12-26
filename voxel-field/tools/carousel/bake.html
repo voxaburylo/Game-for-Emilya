@@ -1,0 +1,9 @@
+<!doctype html><body><script src="/walk/three.min.js"></script><script src="/walk/gltf-loader.js"></script><script>
+async function bake(u,px){const R=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true,alpha:true,premultipliedAlpha:false});R.outputColorSpace=THREE.LinearSRGBColorSpace;R.setClearColor(0,0);
+ const g=(await new THREE.GLTFLoader().loadAsync(u)).scene,s=new THREE.Scene();s.add(g);const b=new THREE.Box3().setFromObject(g),z=b.getSize(new THREE.Vector3()),c=b.getCenter(new THREE.Vector3());
+ const k=px/Math.max(z.x,z.y);R.setSize(Math.round(z.x*k),Math.round(z.y*k));const cam=new THREE.OrthographicCamera(-z.x/2,z.x/2,z.y/2,-z.y/2,.01,10);cam.position.set(c.x,c.y,b.max.z+1);
+ const out={};const M=[];g.traverse(o=>{if(o.isMesh)M.push([o,o.material]);});
+ for(const mode of ['color','normal','rough']){for(const [o,m] of M){if(mode==='normal')o.material=new THREE.MeshNormalMaterial({normalMap:m.normalMap,normalScale:m.normalScale});else{const t=(mode==='color'?m.map:m.roughnessMap);if(t){t.colorSpace=THREE.NoColorSpace;t.needsUpdate=true;}o.material=new THREE.MeshBasicMaterial({map:t});}}
+  R.render(s,cam);out[mode]=R.domElement.toDataURL('image/png');}
+ out.names=M.map(([o,m])=>m.name);return out;}
+</script>
