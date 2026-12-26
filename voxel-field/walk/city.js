@@ -1319,7 +1319,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
     // Old town walls: darker and dirtier near the ground (splashes, damp), streaks of rain
     // further up and big soft patches, so one picture never looks printed over the whole house.
-    function weathered(m,base){
+    function weathered(m,base,patina=false){
         const uBase={value:base};
         m.onBeforeCompile=sh=>{
             sh.uniforms.uBase=uBase;
@@ -1335,9 +1335,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 float splash=1.-smoothstep(.05,1.5+.5*wNoise(vec2(along*.7,3.)),hY);
                 float streak=wNoise(vec2(along*2.3,hY*.12))*wNoise(vec2(along*.4,7.));
                 float blot=wNoise(vec2(along*.18,hY*.22)+5.);
+                ${patina?'diffuseColor.rgb*=1.-vec3(.21,.24,.26)*smoothstep(.29,.71,streak)*(1.-smoothstep(.4,2.8,hY));':''}
                 diffuseColor.rgb*=(1.-.3*splash)*(1.-.16*smoothstep(.4,.85,streak))*(.88+.16*blot);`);
         };
-        m.customProgramCacheKey=()=>'weathered-wall';mergeShader(m,'world');
+        m.customProgramCacheKey=()=>patina?'weathered-porch':'weathered-wall';mergeShader(m,'world');
         return m;
     }
     const mat={
@@ -1845,9 +1846,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // The five-storey blocks: white silicate brick, or painted panels with dark seams.
         const block=/^(sin-flat|apt-)/.test(o.id||''),panels=block&&Number(o.id.slice(-1))%2===1;
         if(block)b.wallSize=panels?3:2.2;
+        const front=details.houseFront(o);
         const wallMat=weathered(lambert(block?{map:tex(panels?'city/plaster.webp':'city/silicate.webp'),...relief(panels?'plaster':'silicate',1),
             color:panels?new THREE.Color(1.12,1.04,.86):new THREE.Color(1.02,1,.94)}:
-            {map:tex('decor/'+b.wall+'.jpg'),...relief(b.wall,1.4),color:brighten[b.wall]||0xffffff}),base);
+            {map:tex('decor/'+b.wall+'.jpg'),...relief(b.wall,1.4),color:brighten[b.wall]||0xffffff}),base,!!front);
+        if(front)wallMat.color.multiply(new THREE.Color(front.tint));
         const walls=new THREE.Mesh(boxGeo(w,b.h,d,b.wallSize),wallMat);walls.position.y=b.h/2;walls.castShadow=walls.receiveShadow=true;g.add(walls);
         // A parapet round the flat roof, in the wall's own stone, standing on the cornice.
         const pm=merger(),pw=.25,ph=.7,py=b.h+.225+ph/2;
@@ -1879,7 +1882,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             p=off(0,0);wm.box(ww+2*t,t,.12,p[0],y+hh/2+t/2,p[1],ry);wm.box(ww+2*t,t,.12,p[0],y-hh/2-t/2,p[1],ry);
             p=off(-ww/2-t/2,0);wm.box(t,hh,.12,p[0],y,p[1],ry);p=off(ww/2+t/2,0);wm.box(t,hh,.12,p[0],y,p[1],ry);
             // A metal sill under the window, sticking out of the wall.
-            if(hh<2.2){p=off(0,.1);wm.box(ww+.26,.045,.24,p[0],y-hh/2-t-.02,p[1],ry);}
+            if(front&&hh<2.2){
+                front.windows.push([ww,hh,x,y,z,ry]);
+            }else if(hh<2.2){p=off(0,.1);wm.box(ww+.26,.045,.24,p[0],y-hh/2-t-.02,p[1],ry);}
         };
         const doorW=big?1.96:1.4,doorH=2.4;
         const shopW=(w-doorW-2.4)/2;
@@ -1893,16 +1898,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 tm.box(gw,.05,.9,x,.03,fz+.45);}
         }else if((big||!b.awning)&&!b.vitrine){
             frame(doorW,doorH,0,doorH/2+.1,fz+.05);
-            for(const s of [-1,1])for(let k=1;k<=Math.floor((w/2-1.6)/2.2);k++){const x=s*(1.2+k*2.1);glassBox(1.2,1.5,x,1.55,fz+.02);frame(1.2,1.5,x,1.55,fz+.05);}
+            for(const s of [-1,1])for(let k=1;k<=Math.floor((w/2-1.6)/2.2);k++){const x=s*(front&&block?w*.31:1.2+k*2.1);glassBox(1.2,1.5,x,1.55,fz+.02);frame(1.2,1.5,x,1.55,fz+.05);}
         }else{
             frame(doorW,doorH,0,doorH/2+.1,fz+.05);
             if(shopW>.6)for(const s of [-1,1]){const x=s*(doorW/2+.5+shopW/2);glassBox(shopW,2.1,x,1.55,fz+.02);frame(shopW,2.1,x,1.55,fz+.05);}
         }
         // A stone plinth round the foot of the walls; on the front it stops at the door.
-        const pl=merger(),plH=.58,po=.07;
-        pl.box(w+2*po,plH,po*2,0,plH/2,-fz,0,1.6);
-        for(const s of [-1,1])pl.box(po*2,plH,d+2*po,s*w/2,plH/2,0,0,1.6);
-        if(!b.garage){const seg=w/2+po-(doorW/2+.14);for(const s of [-1,1])pl.box(seg,plH,po*2,s*(w/2+po-seg/2),plH/2,fz,0,1.6);}
+        const pl=merger(),foot=front?.18:0,plH=.58+foot,po=.07;
+        pl.box(w+2*po,plH,po*2,0,plH/2-foot,-fz,0,1.6);
+        for(const s of [-1,1])pl.box(po*2,plH,d+2*po,s*w/2,plH/2-foot,0,0,1.6);
+        if(!b.garage){const seg=w/2+po-(doorW/2+.14);for(const s of [-1,1])pl.box(seg,plH,po*2,s*(w/2+po-seg/2),plH/2-foot,fz,0,1.6);}
         // A thin cornice between the floors, in the trim's colour.
         if((big||residential)&&!block)for(let f=1;f<floors;f++)tm.box(w+.14,.13,d+.14,0,f*fh-.12,0);
         for(let f=1;f<floors;f++){
@@ -1919,9 +1924,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 }
             }
             // The entrance: concrete porch step, intercom, a lamp under the canopy.
-            extra.box(0x9a978f,0,.05,fz+.7,2.5,.14,1.35);
-            extra.box(0x2d3134,doorW/2+.3,1.45,fz+.05,.16,.3,.06);extra.box(0x7fb0c4,doorW/2+.3,1.52,fz+.085,.1,.08,.01);
-            extra.can(0xf3efe2,0,2.58,fz+.55,.13,.07,.13);
+            if(!front)extra.box(0x9a978f,0,.05,fz+.7,2.5,.14,1.35);
+            extra.box(0x2d3134,doorW/2+.3,1.45,fz+(front?.035:.05),.16,.3,front?.09:.06);extra.box(0x7fb0c4,doorW/2+.3,1.52,fz+.085,.1,.08,front?.018:.01);
+            extra.can(0xf3efe2,0,2.58,fz+.55,.13,front?.1:.07,.13);
             // Balcony slabs and railings share the existing facade batches.
             const rnd=seeded(o.id);
             for(let f=1;f<floors;f++){
@@ -1972,7 +1977,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const roofMesh=new THREE.Mesh(sheet(faces),cover);roofMesh.castShadow=roofMesh.receiveShadow=true;g.add(roofMesh);
             extra.box(0x904c36,w*.25,peak-.04,-.6,.55,1.55,.57);
             extra.box(0x514543,w*.25,peak+.76,-.6,.7,.15,.72);
-            extra.box(slate,0,2.74,fz+.46,2.2,.15,1.05,0,.17);
+            if(!front)extra.box(slate,0,2.74,fz+.46,2.2,.15,1.05,0,.17);
             for(const s of [-1,1]){
                 const x=s*w*.31;
                 glassBox(1,1.35,x,1.57,fz+.025);frame(1,1.35,x,1.57,fz+.05);
@@ -1980,16 +1985,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 flowerRow(g,[-.44,-.26,-.09,.09,.26,.44].map((u,i)=>[x+u,.89,fz+.18,.72+.1*(i%3)]));
             }
         }
-        for(const side of [-1,1]){
+        if(!front)for(const side of [-1,1]){
             extra.can(0x657073,side*(w/2-.17),b.h/2,fz+.16,.058,b.h,.058);
             for(let y=.55;y<b.h;y+=2.9)extra.box(0x404544,side*(w/2-.17),y,fz+.16,.15,.065,.19);
         }
         if(residential&&!cottage){
             for(let floor=1;floor<floors;floor++){
                 const x=(floor%2?1:-1)*w*.18,y=fh*(floor+.4);
-                extra.box(0xd2d2c8,x,y,fz+.2,.81,.49,.34);
+                extra.box(0xd2d2c8,x,y,fz+(front?.18:.2),.81,.49,front?.38:.34);
                 extra.can(0x606d71,x+.115,y,fz+.38,.185,.045,.185,0,Math.PI/2);
-                for(let k=-2;k<=2;k++)extra.box(0x394344,x+.115,y+k*.058,fz+.41,.33,.014,.012);
+                for(let k=-2;k<=2;k++)extra.box(0x394344,x+.115,y+k*.058,fz+(front?.404:.41),.33,.014,.012);
             }
         }
         const shaped=b.tower||o.s==='school'||block;
@@ -2001,6 +2006,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             tm.box(tw+.4,.35,tw+.4,tx,th+.05,tz);rm.box(tw-.1,.2,tw-.1,tx,th+.3,tz);
             glassBox(.7,1.1,tx,th-1.2,tz+tw/2+.02);frame(.7,1.1,tx,th-1.2,tz+tw/2+.05);
         }
+        if(front)front.porch(extra,(x,z)=>{
+            const [dx,dz]=P.rot(x,fz+z,o.r);
+            return surface(o.x+dx,o.z+dz)-base;
+        });
         const ornament=extra.finish(g);
         // Do not draw all the small facade details again into the mobile shadow map.
         if(ornament&&shaped&&!mobile)ornament.castShadow=true;
@@ -2014,14 +2023,18 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const hall=new THREE.Mesh(new THREE.PlaneGeometry(doorW,doorH),plain('hall',()=>new THREE.MeshBasicMaterial({map:hallTexture()})));
         hall.position.set(0,doorH/2+.1,fz+.015);g.add(hall);
         const hinge=new THREE.Group();hinge.position.set(-doorW/2,doorH/2+.1,fz+.04);g.add(hinge);
-        const edge=.09;
-        const pane=new THREE.Mesh(new THREE.BoxGeometry(doorW-2*edge,doorH-2*edge,.03),residential?steelDoor:doorGlass);pane.position.x=doorW/2;hinge.add(pane);
-        const rails=merger();
-        for(const [w2,h2,x2,y2] of [[doorW,edge,doorW/2,doorH/2-edge/2],[doorW,edge,doorW/2,-doorH/2+edge/2],[edge,doorH,edge/2,0],[edge,doorH,doorW-edge/2,0]]){
-            rails.box(w2,h2,.06,x2,y2,0);
+        let facadeLOD;
+        if(front)facadeLOD=front.lod(ornament,front.leaf(hinge,doorW,doorH));
+        else{
+            const edge=.09;
+            const pane=new THREE.Mesh(new THREE.BoxGeometry(doorW-2*edge,doorH-2*edge,.03),residential?steelDoor:doorGlass);pane.position.x=doorW/2;hinge.add(pane);
+            const rails=merger();
+            for(const [w2,h2,x2,y2] of [[doorW,edge,doorW/2,doorH/2-edge/2],[doorW,edge,doorW/2,-doorH/2+edge/2],[edge,doorH,edge/2,0],[edge,doorH,doorW-edge/2,0]]){
+                rails.box(w2,h2,.06,x2,y2,0);
+            }
+            rails.mesh(residential?steelDoor:trim,hinge);
+            const handle=new THREE.Mesh(new THREE.BoxGeometry(.05,.5,.1),handleMat);handle.position.set(doorW-.2,0,.05);hinge.add(handle);
         }
-        rails.mesh(residential?steelDoor:trim,hinge);
-        const handle=new THREE.Mesh(new THREE.BoxGeometry(.05,.5,.1),handleMat);handle.position.set(doorW-.2,0,.05);hinge.add(handle);
         // Дверь двигается редко: склейка (static-merge.js) рисует её вместе с другими, а пока створка
         // открывается, кусок не совпадает с запомненным местом и рисуется сам.
         hinge.traverse(m=>{if(m.isMesh)m.userData.mergeStatic=true;});
@@ -2041,7 +2054,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             aw.position.set(0,2.7,fz+.8);aw.rotation.x=.28;g.add(aw);
         }
         g.userData.cityItem=o.id;
-        return {obj:g,door};
+        return {obj:g,door,facadeLOD};
     }
 
     // ---------- fountain ----------
@@ -2238,6 +2251,15 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             flowerRow(parent,spots.flatMap(([x,y,z])=>[0,1,2,3].map(k=>[x+.1*Math.sin(k*1.6),y+.42,z+.1*Math.cos(k*1.6),1.1+.1*k])));
         });
     }
+    // Several different GLBs on the boulevard use exactly the same photographed
+    // plaster. Tint only that material on this instance, never the shared windows,
+    // shop signs, geometry or texture. dispose() releases the clone on removal.
+    const boulevard={
+        'south-19':[1.42,1.28,1.04], 'south-20':[.81,1.04,1.19],
+        'south-21':[1.38,.89,.75],  'south-25':[1.32,1.42,1.23],
+        'south-26':[1.56,1.16,.82], 'south-27':[.81,1.09,1.13],
+        'south-28':[1.32,1.19,1.18]
+    };
     function makeModel(o){
         const M=P.models.get(o.m),g=new THREE.Group();
         g.position.set(o.x,baseOf(o,M.w,M.d),o.z);g.rotation.y=o.r;g.userData.cityItem=o.id;
@@ -2245,6 +2267,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const load=()=>modelScene(o.m).then(s=>{
             if(!s||!g.parent)return;
             const house=s.clone();g.add(house);
+            const tint=boulevard[o.id];
+            if(tint)house.traverse(part=>{
+                const m=part.material;
+                if(m?.name!=='BuildingsHouseOld0202_L')return;
+                const plaster=m.clone();
+                plaster.onBeforeCompile=m.onBeforeCompile;
+                plaster.customProgramCacheKey=m.customProgramCacheKey;
+                plaster.color.multiply(new THREE.Color(...tint));
+                part.material=plaster;
+            });
             const lit=windowLife.facade(o);if(lit)g.add(lit);
             // Freestanding planters at the ends of wide, paved frontages.
             if(M.solid&&M.w>=6&&M.h>5){
@@ -2602,6 +2634,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         homes.view(p);
         for(const facade of facades){
             const {o,obj,boxes,room}=facade;
+            facade.entry.facadeLOD?.(camera.position);
             // Fetch decorative GLBs on approach. Copies reuse the same model
             // and textures. Allow a generous lead beyond the fog boundary.
             if(facade.entry.load&&(showAll||Math.hypot(camera.position.x-o.x,camera.position.z-o.z)<(scene.fog?.far??100)+35)){
