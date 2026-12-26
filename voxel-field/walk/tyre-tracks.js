@@ -624,7 +624,7 @@ function carMudCoat(THREE,car){
         if(wash)m*=Math.exp(-travel*.25-.004);
         else if(soil>m)m+=(soil-m)*(1-Math.exp(-travel*.03*(.3+soil)));
         else m*=Math.exp(-travel*.0009);
-        car.muddy=amount.value=m;tyres.value=caked===null?m:Math.max(m*.3,caked);
+        car.muddy=amount.value=m;tyres.value=caked===null?m:Math.max(m*.55,caked);
         inverse.value.copy(car.mesh.matrixWorld).invert();
     }
     return {drive,amount};

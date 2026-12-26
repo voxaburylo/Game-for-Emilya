@@ -40,7 +40,7 @@ function mudWheel(w,{wade=null,deep=0,soft=0,v=0,t={},dt,help=0,raceDrag=()=>0})
         const wet=Math.max(m,Math.min(.6,Math.max(0,soft-.36)*1.4));
         if(wet>.05){
             caked=ease(caked,wet,(Math.abs(v)+slide*.5)*dt*.22);
-            caked*=Math.exp(-Math.max(0,rim-7)*dt*.12);    // раскрутил колесо — комья слетели
+            caked*=Math.exp(-Math.max(0,rim-9)*dt*.05);    // раскрутил колесо — комья слетели
         }else caked*=Math.exp(-Math.max(way,rim*dt)/MUD.clean);
         if(caked<.004)caked=0;
     }

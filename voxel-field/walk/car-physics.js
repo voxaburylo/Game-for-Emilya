@@ -15,17 +15,19 @@
 // stiff — жёсткость пружин (меньше — мягче и дольше качается), sway — плечо крена (выше кузов — сильнее валится),
 // bar — стабилизатор: связывает левое и правое колесо, damp — амортизаторы, lsd — самоблокировка моста, spin — сколько шлифует с места, м/с.
 // gears — до какой скорости тянет каждая передача, м/с; up — на какой доле шкалы переключается вверх (дизель рано, спорткар у отсечки).
+// grip — сцепление шин с асфальтом, nose — доля веса на передних колёсах, bite — угол увода, на котором шина держит лучше всего, рад,
+// down — прижим воздухом (м/с² на (м/с)²), peak — где на шкале оборотов мотор тянет сильнее всего (дизель низко, гоночный высоко).
 var carSpecs={
-    hatchback:{gears:[8.6,13.8,19.4,25.5,33],drive:'front',mass:1100,top:1.35,eye:1.19,stiff:30,sway:.4,bar:.45},
-    Hybrid:{gears:[10,16,22.5,30,38],up:.8,drive:'front',mass:1350,top:1.35,eye:1.19,stiff:26,sway:.43,bar:.4,spin:.6},
-    suv:{gears:[8,12.6,17.6,23.5,31,40],up:.7,drive:'all',mass:1900,top:1.6,eye:1.52,flip:1,awd:1,pull:1.12,power:1.05,stiff:22,sway:.52,bar:.35,load:.75},
-    niva:{gears:[7.6,12.6,18.2,24.5,32],up:.88,drive:'all',mass:1250,top:1.62,eye:1.42,awd:1,pull:1.35,stiff:24,sway:.5,bar:.2,load:.7,lampX:.6,lampY:.72},
+    hatchback:{grip:.98,nose:.6,peak:.68,gears:[8.6,13.8,19.4,25.5,33],fast:1.16,drive:'front',mass:1100,top:1.35,eye:1.19,stiff:30,sway:.4,bar:.45},
+    Hybrid:{grip:.96,nose:.59,peak:.5,gears:[10,16,22.5,30,38],up:.8,fast:1.2,drive:'front',mass:1350,top:1.35,eye:1.19,stiff:26,sway:.43,bar:.4,spin:.6},
+    suv:{grip:.92,nose:.55,bite:.15,peak:.5,gears:[8,12.6,17.6,23.5,31,40],up:.7,fast:1.2,drive:'all',mass:1900,top:1.6,eye:1.52,flip:1,awd:1,pull:1.12,power:1.05,stiff:22,sway:.52,bar:.35,load:.75},
+    niva:{power:1.1,grip:.88,nose:.57,bite:.16,peak:.62,gears:[7.6,12.6,18.2,24.5,32],up:.88,fast:1.08,drive:'all',mass:1250,top:1.62,eye:1.42,awd:1,pull:1.35,stiff:24,sway:.5,bar:.2,load:.7,lampX:.6,lampY:.72},
     // Легковые 22.12.2026: седан семьи, маслкар, спорткупе, суперкар.
     // lamps — место левой фары и левого фонаря (x, y, z) и размер огня по осям, по стеклу фары: у скошенного носа огонь не висит перед бампером.
-    zhiguli:{gears:[8,13.2,19.2,27],up:.9,drive:'rear',tight:1,mass:1030,top:1.41,eye:1.12,pull:.88,power:.8,fast:.95,stiff:21,sway:.5,bar:.2,damp:.8,lamps:[[.515,.67,1.735,1.55,.62,.35],[.5,.69,-2.2,1.6,.7,.35]]},
-    muscle:{gears:[11.5,17.6,25,35],up:.9,drive:'rear',tight:1,mass:1750,top:1.37,eye:1.02,pull:1.6,power:1.2,fast:1.08,stiff:25,sway:.44,bar:.35,damp:.85,lsd:1,spin:3.2,load:.6,lamps:[[.685,.715,2.275,.72,.72,.45],[.5,.825,-2.45,2.3,.5,.4]]},
-    coupe:{gears:[9.6,14.6,20,26,32.5,40],up:.95,drive:'rear',tight:1,mass:1420,top:1.26,eye:.96,pull:1.28,power:1.2,fast:1.12,stiff:38,sway:.34,bar:.7,lsd:1,spin:1.8,lamps:[[.645,.665,1.765,.75,.62,.6],[.62,.745,-2.06,1.6,.42,.7]]},
-    supercar:{gears:[11,16.4,22,28,34.5,42],up:.95,drive:'all',tight:1,mass:1380,top:1.16,eye:.88,awd:1,pull:1.7,power:1.45,fast:1.2,stiff:46,sway:.28,bar:.9,damp:1.1,lsd:1,lamps:[[.645,.555,1.76,.6,.42,.55],[.6,.71,-2.1,2.2,.4,.4]]}};
+    zhiguli:{grip:.88,nose:.54,bite:.15,peak:.66,gears:[8,13.2,19.4,29.5],up:.9,drive:'rear',tight:1,mass:1030,top:1.41,eye:1.12,pull:.88,power:.8,fast:1.06,stiff:21,sway:.5,bar:.2,damp:.8,lamps:[[.515,.67,1.735,1.55,.62,.35],[.5,.69,-2.2,1.6,.7,.35]]},
+    muscle:{grip:.97,nose:.55,bite:.13,peak:.6,gears:[11.5,18,26.5,40],up:.9,drive:'rear',tight:1,mass:1750,top:1.37,eye:1.02,pull:1.6,power:1.2,fast:1.45,stiff:25,sway:.44,bar:.35,damp:.85,lsd:1,spin:3.2,load:.6,lamps:[[.685,.715,2.275,.72,.72,.45],[.5,.825,-2.45,2.3,.5,.4]]},
+    coupe:{grip:1.05,nose:.53,bite:.11,down:.0006,peak:.76,gears:[9.6,14.6,20,26.5,34.5,45],up:.95,drive:'rear',tight:1,mass:1420,top:1.26,eye:.96,pull:1.28,power:1.2,fast:1.55,stiff:38,sway:.34,bar:.7,lsd:1,spin:1.8,lamps:[[.645,.665,1.765,.75,.62,.6],[.62,.745,-2.06,1.6,.42,.7]]},
+    supercar:{grip:1.12,nose:.42,bite:.1,down:.002,peak:.8,gears:[11,16.6,22.6,29.6,38,50],up:.95,drive:'all',tight:1,mass:1380,top:1.16,eye:.88,awd:1,pull:1.7,power:1.45,fast:1.78,stiff:46,sway:.28,bar:.9,damp:1.1,lsd:1,lamps:[[.645,.555,1.76,.6,.42,.55],[.6,.71,-2.1,2.2,.4,.4]]}};
 // Гоночный набор: 2 — дрифт. В дрифт-заезде (driftEvent, race-track.js) любая машина едет как дрифтовая: ведущие только задние.
 const raceKit=c=>c.driftEvent?2:c.tune?.race||0;
 // Ведущее ли колесо: завод + тюнинг (drive 1–2 — полный привод, race 2 — дрифт, только задние).
@@ -37,7 +39,7 @@ function carSpec(c){return carSpecs[c?.model]||carSpecs.hatchback;}
 // Гоночные настройки (22.12.2026). Меняются здесь, проверка — tools/race-laps.cjs и tests/car-control.test.js.
 //   grip — сцепление шин с асфальтом; power — Вт на кг; top — потолок без тюнинга, м/с; pull — тяга с места, м/с²
 //   loose — насколько зад отпускает в крутом повороте; stop — тормоза
-const RACE=globalThis.RACE_TUNE||{grip:1.16,power:97,top:20.6,pull:5.4,first:1.8,loose:.33,stop:.034};
+const RACE=globalThis.RACE_TUNE||{grip:1.2,power:106,top:20.6,pull:5.4,first:1.8,loose:.2,stop:.038};
 // Коробка передач. Схема (передачи по скорости, пауза тяги при переключении) — из Sketchbook,
 // https://github.com/swift502/Sketchbook, Car.ts, MIT © 2020 swift502. Передачи у каждой машины свои (carSpecs.gears).
 // ease 0…1 — мотор почти не нужен (ровный ход): переходим на высокую передачу, как спокойный водитель.
@@ -77,7 +79,7 @@ function tuneOf(c){
         // на мягкой земле, песке, в грязи грязевые намного лучше (с расширителями шина шире); слики там скользят
         soft:race===1?.85:race===2?.62:[.5,.3,.14][tyre]*(t.flares&&tyre?.85:1),
         mud:race===1?1.5:race===2?1.15:[1,.72,.48][tyre],   // как сильно вязнут в трясине
-        rearGrip:rwd?.94:1,              // дрифт-шины держат чуть слабее; сам занос — drifting()
+        rearGrip:rwd?.94:1.05,            // дрифт-шины держат чуть слабее; сам занос — drifting()
         slide:.26,                       // до какого угла заноса зад ещё «отпускает» (~15°)
         // насколько зад уводит в резком повороте: слики держат, спойлер прижимает
         loose:(race===1?.22:RACE.loose)*(t.wing?.6:1),
@@ -289,11 +291,14 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // Лифт: ход подвески длиннее и мягче — колёса дольше держат землю на кочках.
         const rest=.32,stiff=(carSpec(c).stiff||30)*(t.lift>0?.82:t.lift<0?1.2:1)*t.spring,damp=t.bounce*1.35*(carSpec(c).damp||1),sag=9.82/(4*stiff);
         const drive=[],axis=f=>{const a=wheels.filter(w=>w.front===f);return a.reduce((n,w)=>n+w.pivot.position.z*sign,0)/a.length;};
+        // Развесовка: у переднеприводной мотор впереди, у суперкара сзади. Центр тяжести сдвинут на cog от начала модели,
+        // пружины тяжёлой оси жёстче ровно на её долю веса, поэтому кузов стоит ровно.
+        const nose=carSpec(c).nose||.55,za=axis(true),zb=axis(false),cog=zb+(za-zb)*nose;
         for(const w of wheels){
             const x=w.pivot.position.x*sign,z=w.pivot.position.z*sign;
             const i=vehicle.addWheel({radius:w.radius||radius,directionLocal:new C.Vec3(0,-1,0),axleLocal:new C.Vec3(-1,0,0),
                 chassisConnectionPointLocal:new C.Vec3(x,w.hub-hub+rest-sag,z),suspensionRestLength:rest,
-                suspensionStiffness:stiff,dampingRelaxation:damp,dampingCompression:.8*damp,maxSuspensionForce:1e6,
+                suspensionStiffness:stiff*2*(w.front?nose:1-nose),dampingRelaxation:damp,dampingCompression:.8*damp,maxSuspensionForce:1e6,
                 maxSuspensionTravel:t.lift>0?.32:t.lift<0?.16:.22,rollInfluence:t.roll,frictionSlip:1.1,isFrontWheel:w.front,
                 useCustomSlidingRotationalSpeed:false});
             Object.assign(vehicle.wheelInfos[i],{omega:0,slipV:0,slipSide:0,load:0,soft:0,push:0,hold:0,side:Math.sign(x)});
@@ -306,7 +311,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const hit=Math.abs(e.contact.getImpactVelocityAlongNormal());
             if(hit>1.2&&car){car.hit=Math.max(car.hit||0,hit);if(e.body?.tag)car.hitTag=e.body.tag;globalThis.walkBlackbox?.event('car-hit',hit,0,e.body?.tag||'');}
         });
-        info={track:Math.abs(wheels[0].pivot.position.x)*2||1.5,mass,base,tune:t,spec:carSpec(c),sign,hub,drive,wheels,rest,sag,rev:c.tuneRev||0,length:Math.abs(axis(true)-axis(false))||2.5};
+        info={cog,nose,track:Math.abs(wheels[0].pivot.position.x)*2||1.5,mass,base,tune:t,spec:carSpec(c),sign,hub,drive,wheels,rest,sag,rev:c.tuneRev||0,length:Math.abs(axis(true)-axis(false))||2.5};
         stand(c.x,c.z,yaw,.02);
         refreshWalls();
         last=null;
@@ -322,6 +327,9 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             w.suspensionForce=Math.max(0,M*(w.suspensionStiffness*(w.press*w.clippedInvContactDotSuspension+over*over*45+bar*(w.press-mate.press))
                 -(v<0?w.dampingCompression:w.dampingRelaxation)*v));
         }
+        // Пружины толкают кузов относительно центра тяжести, а не середины модели.
+        chassis.vectorToWorldFrame(arm.set(info.cog*W.reduce((n,w)=>n+w.suspensionForce,0),0,0),arm);
+        chassis.torque.vadd(arm,chassis.torque);
     }
     // Шины. У колеса своя скорость вращения: мотор его раскручивает, тормоз держит, дорога тянет обратно.
     // Сила шины не больше нагрузка × сцепление, одна на разгон и поворот вместе: буксуешь — хуже рулишь.
@@ -358,8 +366,11 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const v=at.dot(along),side=at.dot(axle),slipV=w.omega*r-v;
             const slip=Math.hypot(slipV,side)/Math.max(3,Math.abs(v),Math.abs(w.omega*r));
             // Сорвалась на твёрдом — держит хуже; на рыхлом срыва почти нет, колесо гребёт.
-            const fall=1-(.2-.17*Math.min(1,w.soft*2.5))*Math.min(1,Math.max(0,slip-.15)/.45);
-            const limit=w.frictionSlip*fall*w.suspensionForce*h*(1.06-.06*Math.min(2,w.load));
+            // Вода под шиной (film) рвёт сцепление резче и раньше, на снегу (snowy) срыва почти нет — road-grip.js.
+            const loose=Math.min(1,w.soft*2.5),hard=w.soft<.12?1:0,film=hard*(w.film||0),snowy=hard*(w.snowy||0);
+            const drop=(.2+.14*film-.17*loose)*(1-snowy)+.06*snowy;
+            const fall=1-drop*Math.min(1,Math.max(0,slip-.15*(1-.25*film+.5*snowy))/.45);
+            const limit=w.frictionSlip*fall*w.suspensionForce*h*(1.1-.1*Math.min(2,w.load));
             const m=M*.24,LONG=w.long;
             let hold=w.hold;
             if(flat>1.5&&!w.locked)hold=Math.min(hold,limit*LONG*.9);   // ABS: тормоз не доводит колесо до юза
@@ -372,7 +383,11 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
                 push=(w.omega*r-v)/(1/m+r*r/I);
                 if(stop&&(w.omega-push*r/I)*v<=0){push=need;w.omega=0;keep=true;}   // тормоз остановил колесо, но не раскрутил назад
             }
-            let across=-side*M*.2;
+            // Боковая сила растёт с углом увода: шина сначала подкручивается, держит лучше всего у bite, дальше скользит.
+            // Поэтому машина входит в поворот плавно, а перегруженная ось уезжает наружу первой. Почти стоя шина просто держит.
+            const bite=(spec.bite||.12)*(t.race===1?.85:t.tyre?1+.07*t.tyre:1)*(1+.4*loose+.4*snowy),u=Math.min(1,Math.atan2(Math.abs(side),Math.abs(v))/bite);
+            const roll=Math.min(1,Math.max(0,Math.abs(v)-2)/4),curve=1-roll*(1-u*(1.5-.5*u*u));
+            let across=-Math.sign(side)*Math.min(Math.abs(side)*M*.2,limit*curve);
             const ask=Math.hypot(push/LONG,across);
             if(ask>limit){const k=limit/ask;push*=k;across*=k;w.sliding=true;}
             if(!keep)w.omega-=push*r/I;
@@ -380,7 +395,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             // Грязь держит колесо: не больше, чем нужно, чтобы его остановить, поэтому назад не толкает.
             if(w.drag){const go=v*M*.24+push;push-=Math.sign(go)*Math.min(Math.abs(go),w.drag*M*.25*h);}
             // Точка приложения — от центра тяжести машины: разгон приседает на корму, тормоз клюёт носом, поворот валит набок.
-            p.vsub(chassis.position,arm);chassis.vectorToLocalFrame(arm,arm);
+            p.vsub(chassis.position,arm);chassis.vectorToLocalFrame(arm,arm);arm.z-=info.cog;
             arm.y=-high*.9;chassis.vectorToWorldFrame(arm,at);
             along.scale(push,kick);chassis.applyImpulse(kick,at);
             arm.y=-high*safe;chassis.vectorToWorldFrame(arm,at);
@@ -416,7 +431,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         else if(!c.sliding){if(ask&&(hand&&way>4.5||t.rwd&&gas>0&&way>(c.driftEvent?4.5:6.5)))c.sliding=1;}
         else if(!ask&&Math.abs(slide)<.22)c.sliding=0;
         if(!c.sliding)return null;
-        const most=t.rwd?.72:.58,angle=turn*most*(gas>0||hand?1:.55);
+        const most=t.rwd?.76:.58,angle=turn*most*(gas>0||hand?1:.55);
         // Чем круче руль, тем теснее круг: на полном руле машина крутит «пятаки», на половине идёт длинной дугой.
         const pace=8.6+(1-Math.abs(turn))*9,over=Math.max(0,Math.min(1,(pace-way)/2.5+.35));
         return {angle,pace,path:c.bend*(ask?1:.6),kick:Math.abs(angle)>.2&&slide*Math.sign(angle)<Math.abs(angle)*.5,pull:ask?3.4:4.2,power:1.25*over};
@@ -432,7 +447,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         const f=forward(),v=chassis.velocity.dot(f);
         // Руль: плавно. На скорости колёса поворачиваются не сильнее, чем шины могут удержать
         // (с небольшим запасом на занос): полный руль — крутой вираж, а не срыв и разворот.
-        const max=Math.min(.55,Math.atan(info.length*9.7*RACE.grip*t.grip*STEER/Math.max(1,v*v)));
+        const max=Math.min(.55,Math.atan(info.length*9.7*RACE.grip*t.grip*(info.spec.grip||1)*STEER/Math.max(1,v*v)));
         c.steerMax=max;
         const rate=!turn||turn*c.steer<0?13:9;
         // Угол заноса: плюс — нос смотрит правее, чем едет машина.
@@ -481,7 +496,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             // В дрифте зад скользит всё время, а перед держит дорогу и тянет машину в поворот.
             const caught=!D?1:w.isFrontWheel?1.12:D.kick?.55:.84;
             const surface=w.isInContact&&traction?traction(p.x,p.z,t,flat):1;
-            w.frictionSlip=(hand&&!w.isFrontWheel?.42:1)*RACE.grip*t.grip*(1-t.soft*s)*(D?1:loose)*caught*steep*surface*under.grip*(drive.includes(i)?climb:1);
+            w.frictionSlip=(hand&&!w.isFrontWheel?.42:1)*RACE.grip*t.grip*(1+((carSpec(c).grip||1)-1)*Math.max(0,1-2.5*s))*(1-t.soft*s)*(D?1:loose)*caught*steep*surface*under.grip*(drive.includes(i)?climb:1);
             w.soft=s;w.long=LONG*(1.8-.8*t.mass)*(1-.55*wade)*(1-.55*s);
             w.locked=hand&&!w.isFrontWheel;
             if(w.isFrontWheel)vehicle.setSteeringValue(-c.steer,i);
@@ -541,29 +556,37 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // Первая передача тянет сильно (до 0,6 g), дальше мощность ограничена.
         // c.boost: мотор после тюнинга (до ×1,5) или сломанная машина (меньше 1), garage.js.
         const boost=c.boost||1;
-        const spec=info.spec,power=mass*RACE.power*(spec.power||1)*boost,pull=mass*(RACE.pull+RACE.first*Math.max(0,1-Math.abs(v)/6))*(carSpec(c).pull||1)*t.pull*Math.min(1.25,boost),top=gas>0?Math.min(38,RACE.top*(spec.fast||1)*boost*t.top):6;
+        const spec=info.spec,power=mass*RACE.power*(spec.power||1)*boost,pull=mass*(RACE.pull+RACE.first*Math.max(0,1-Math.abs(v)/6))*(carSpec(c).pull||1)*t.pull*Math.min(1.25,boost),top=gas>0?RACE.top*(spec.fast||1)*t.top:6;
         // Обороты идут от ведущих колёс, а не от скорости машины: колёса сорвались — мотор взвыл.
         const spinning=drive.map(i=>vehicle.wheelInfos[i]),rim=spinning.reduce((n,w)=>n+Math.abs(w.omega*w.radius),0)/(spinning.length||1);
-        const gate=gas>0?shiftGear(c,Math.max(Math.abs(v),Math.min(rim*.98,Math.abs(v)+2)),dt,c.cruise||0):1;
+        const G=gearsOf(c),gate=gas>0?shiftGear(c,Math.max(Math.abs(v),Math.min(rim*.98,Math.abs(v)+2)),dt,c.cruise||0):1;
         let engine=0,want=0;
         if(gas&&!c.brake){
             engine=Math.min(pull,power/Math.max(1,Math.abs(v)));
-            // К потолку скорости тяга спадает плавно, а не обрывается.
-            const spare=Math.sign(v)===Math.sign(gas)?Math.max(0,Math.min(1,(top-Math.abs(v))/1.6+.12)):1;
-            engine*=Math.abs(v)>top+.2&&Math.sign(v)===Math.sign(gas)?0:spare;
-            want=.3+.7*spare;
+            // Потолка скорости вперёд нет: дальше не пускает воздух (ниже). Назад — упор передачи.
+            const spare=gas>0?1:Math.sign(v)===Math.sign(gas)?Math.max(0,Math.min(1,(top-Math.abs(v))/1.6+.12)):1;
+            engine*=gas<0&&v<-top-.2?0:spare;
+            want=.3+.7*Math.max(0,1-Math.max(0,v/top-.82)/.3);
             engine*=1-.4*mire*Math.min(.75,t.mud);
             engine*=c.throttle*gate;
+            // Мотор тянет не везде одинаково: у каждого своя полка, у отсечки выдыхается, на высокой передаче внизу вялый.
+            if(gas>0){const x=rim/G[Math.max(1,c.gear||1)-1],off=x-(spec.peak||.65);if(c.gear>1||off>0)engine*=1.04-(off>0?1.1:.8)*off*off;}
                 // В повороте мотор тянет слабее, чтобы ведущие колёса держали дорогу. У дрифт-машины этого нет.
             if(D)engine*=D.power;
             else if(flat>4)engine*=1-(offroad?.18:.45)*Math.min(1,Math.abs(c.steer)/max);
             // На твёрдом колёса чуть шлифуют и ловят дорогу (spin у каждой машины свой); на рыхлом крутятся сколько хотят.
             const wheelspin=Math.max(0,...spinning.map(w=>w.soft<.12?w.slipV*Math.sign(gas):0));
-            if(!t.rwd&&!D)engine*=Math.max(.15,1-Math.max(0,wheelspin-(spec.spin||1)-.06*Math.abs(v))/2);
+            if(!t.rwd&&!D)engine*=Math.max(.15,1-Math.max(0,wheelspin-(spec.spin||1)*(1-.75*Math.min(1,Math.abs(c.steer)/max))-.06*Math.abs(v))/2);
         }
         c.cruise=(c.cruise||0)+((want?Math.max(0,1-(want-.3)/.45):0)-(c.cruise||0))*(1-Math.exp(-2.5*dt));
-        const G=gearsOf(c),gear=Math.max(1,c.gear||1),peak=(gas<0?7:G[gear-1])*1.05,cut=rim>peak&&(gas<0||gear<G.length);
+        const gear=Math.max(1,c.gear||1),peak=(gas<0?7:G[gear-1])*1.05,cut=rim>peak&&(gas<0||gear<G.length);
         if(cut)engine=0;
+        // Воздух: сопротивление круто растёт со скоростью и на полном газу уравнивает мотор у top (потолок в игре ниже настоящего, трассы короткие); спойлер и низкий кузов прижимают к дороге.
+        if(flat>1){
+            const top=RACE.top*(spec.fast||1)*t.top*Math.sqrt(Math.max(1,boost)),cd=Math.max(0,RACE.power*(spec.power||1)/top-.02*top)/top**4,sub=Math.min(6,dt*60);
+            const k=-mass*cd*flat**3*sub,down=((spec.down||0)+(c.tune?.wing?.0012:0))*flat*flat*mass*sub;
+            chassis.applyForce(new C.Vec3(vel.x*k,-(touching>1?down:0),vel.z*k));
+        }
         // Для звука и приборов: обороты, передача, нагрузка мотора.
         const rev=globalThis.engineSpecs?.[c.model]||{},idle=rev.idle||860,redline=rev.limit||6700;
         const clutch=Math.abs(c.throttle)*.3*Math.max(0,1-rim/4);
@@ -576,10 +599,10 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // Отпустил газ на ходу — машина тормозит мотором (~2 м/с²) и сама останавливается,
         // под горку тоже: добавляем столько, сколько разгоняет склон.
         const slope=Math.max(0,-f.y*Math.sign(v))*9.82;
-        const brake=c.brake?mass*RACE.stop*t.brakes*(t.rwd?1:1-.4*Math.min(1,Math.abs(c.steer)/max)):hold||rollback?mass*.03*t.brakes*(rollback?Math.max(0,1-1.4*Math.abs(c.throttle)):1):gas?0:chassis.mass*(1.5+slope)/240;
+        const brake=c.brake?mass*RACE.stop*(spec.grip||1)*t.brakes*(t.rwd?1:1-.4*Math.min(1,Math.abs(c.steer)/max)):hold||rollback?mass*.03*t.brakes*(rollback?Math.max(0,1-1.4*Math.abs(c.throttle)):1):gas?0:chassis.mass*(.8+.6*Math.min(1,rim/gearsOf(c)[Math.max(1,c.gear||1)-1])+slope)/240;
         for(const [i,w] of vehicle.wheelInfos.entries()){
             w.push=drive.includes(i)?engine/drive.length:0;
-            w.hold=hand?(w.isFrontWheel?0:mass*.05):brake;
+            w.hold=hand?(w.isFrontWheel?0:mass*.05):brake*(c.brake?w.isFrontWheel?1.3:.7:1);   // при торможении вес уходит вперёд — и тормоза там сильнее
         }
         c.mire=mire;c.offroad=offroad;
         c.mud=touching?Math.max(mud/touching,mire):0;
