@@ -89,8 +89,21 @@ const ResidentChoice=(()=>{
         const start=document.createElement('button');start.type='submit';start.textContent='▶ Начать игру';start.className='choose-start';
         const nickBox=document.createElement('label');nickBox.className='nick-field';
         nickBox.innerHTML='<span class="kid-emoji" title="Имя в игре" style="font-size:24px">👤</span>';
-        const nickInput=document.createElement('input');nickInput.name='nick';nickInput.required=true;nickInput.maxLength=16;
+        const nickInput=document.createElement('input');nickInput.name='nick';nickInput.setAttribute('aria-label','Имя в игре');nickInput.maxLength=16;
         nickInput.placeholder='Например, Солнышко';nickInput.autocomplete='nickname';nickInput.value=nick;nickInput.enterKeyHint='go';
+        // Не открываем клавиатуру при входе. Предложенное имя меняется вместе с
+        // портретом, пока ребёнок или взрослый не написал своё.
+        const suggested=id=>{
+            const name=(cards.find(c=>c.id===id)||cards[0]).name;
+            return globalThis.ukTr?.(name)||name;
+        };
+        if(!nick){
+            nickInput.value=suggested(card);
+            let custom=false;
+            nickInput.oninput=()=>{custom=!!nickInput.value.trim();};
+            options.addEventListener('change',e=>{if(!custom)nickInput.value=suggested(e.target.value);});
+            start.autofocus=true;start.className+=' kid-choice';
+        }
         nickBox.append(nickInput);
         // Характер: две черты из списка Mood (mood.js). Третья снимает самую старую.
         let traitBox=null;
@@ -152,8 +165,7 @@ const ResidentChoice=(()=>{
         dialog.addEventListener('cancel',event=>event.preventDefault());
         return new Promise(resolve=>{form.onsubmit=event=>{
             event.preventDefault();
-            const n=nickInput.value.replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16);
-            if(!n){nickInput.focus();nickInput.reportValidity?.();return;}
+            const n=nickInput.value.replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||suggested(form.elements.resident.value);
             traitBox?.save();
             nick=n;try{localStorage.setItem('riverside.nick',nick);}catch{}
             pick(form.elements.resident.value);

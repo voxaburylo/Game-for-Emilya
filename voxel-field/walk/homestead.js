@@ -577,11 +577,12 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
     goBtn.onclick=async()=>{
         if(!selected||busy)return;
         busy=true;paint();
-        const id=selected,res=await H.claim(id);busy=false;
+        const first=!H.mine.size,id=selected,res=await H.claim(id);busy=false;
         if(!res.ok){message?.(res.why||'Не получилось занять участок.');selected=null;paint();return;}
+        if(first)globalThis.kidGuide?.claimed(id);
         const l=H.byId.get(id);close();
         const s=H.spawn();if(s)go(s.x,s.z);
-        message?.('Участок «'+l.name+'»'+(l.group==='home'?'':' в районе «'+l.place+'»')+' твой! Здесь можно копать, сажать и строить.');
+        message?.(globalThis.kidGuide?.active?'':'Участок «'+l.name+'»'+(l.group==='home'?'':' в районе «'+l.place+'»')+' твой! Здесь можно копать, сажать и строить.');
     };
     box.querySelector('.hp-later').onclick=()=>close();
     // Пока своего участка нет, сверху висит кнопка, чтобы открыть выбор снова («Посмотрю сам»).
@@ -596,7 +597,9 @@ body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;docume
     H.onChange(chipState);
     let off=null;
     function show(){
-        if(open||H.visiting)return;open=true;box.hidden=false;document.body.classList.add('home-picking');lines.visible=true;selected=null;
+        if(open||H.visiting)return;
+        box.classList.toggle('kid-map',!H.mine.size);
+        open=true;box.hidden=false;document.body.classList.add('home-picking');lines.visible=true;selected=null;
         // Начинаем с места, где твой участок; если его нет — с долины, если там есть место, иначе с района.
         place=places.find(p=>placeLots(p.id).some(l=>H.mine.has(l.id)))||places.find(p=>placeLots(p.id).some(l=>!H.taken(l.id)))||places[0];
         aimReady=false;

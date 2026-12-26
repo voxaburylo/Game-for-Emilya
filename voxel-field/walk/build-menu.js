@@ -216,7 +216,7 @@
         const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group&&!i.arrow);
         const coins=globalThis.walkEarth?.family?.coins;
         itemsEl.innerHTML=list.length?list.map((it,i)=>it.arrow?`<i class="bm-arrow" aria-hidden="true">${ICON.arrow}</i>`:it.group?(it.img?`<b class="bm-group bm-group-pic"><img alt="" src="${it.img}"><span>${it.group}</span></b>`:`<b class="bm-group">${it.group}</b>`):
-            `<button type="button" class="bm-card${it.danger?' bm-danger':''}${it.locked?' bm-locked':''}${it.blink?' bm-blink':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)||!!it.on}"${it.locked?' aria-disabled="true"':''}>`+
+            `<button type="button" class="bm-card${it.danger?' bm-danger':''}${it.locked?' bm-locked':''}${it.blink?' bm-blink':''}" data-i="${lastItems.indexOf(it)}" data-item="${it.furn||it.btn?.dataset.tool||''}" aria-pressed="${on.has(it.id)||!!it.on}"${it.locked?' aria-disabled="true"':''}>`+
             `<i class="bm-pic${it.svg?' bm-svg':''}">${it.svg?ICON[it.svg]:it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}${it.locked?`<b class="bm-lock">${ICON.lock}</b>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
             :'<p class="bm-empty">Скоро здесь появятся вещи</p>';
         // 3D-модели мебели этого раздела качаются заранее (в фоне, по одной), чтобы окно с предметом открывалось сразу

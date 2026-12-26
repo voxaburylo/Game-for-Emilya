@@ -175,6 +175,14 @@ const Account=(()=>{
             line.setAttribute('aria-label','Сейчас заходит много игроков. Подожди, игра войдёт сама');
             for(const c of ['🧒','👦','👧','🚪','🏡'])line.append(Object.assign(document.createElement('span'),{textContent:c}));
             error.after(line);
+            // Для первого входа на устройстве игра без пароля видна до полей ввода.
+            let known=true;
+            try{known=!!localStorage.getItem('riverside.account.known');}catch{}
+            if(!nickInput.value&&!known){
+                left.prepend(guest);guest.classList.add('kid-choice');guest.autofocus=true;
+                left.addEventListener('pointerdown',e=>{if(!guest.contains(e.target))guest.classList.remove('kid-choice');});
+                form.addEventListener('input',()=>guest.classList.remove('kid-choice'),{once:true});
+            }
             form.append(title,left,right);
             box.append(form);document.body.append(box);box.showModal();
             box.addEventListener('cancel',e=>e.preventDefault());

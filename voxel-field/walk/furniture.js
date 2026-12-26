@@ -1103,6 +1103,7 @@ body.furn-drag canvas{cursor:grabbing}
         const price=from||gift?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
         if(short>0)message((earth.buildReason?earth.buildReason(price):'Не хватает ₵ '+short+'.')+' Заработай на огороде или рыбалке.');
+        else if(globalThis.kidGuide?.goal===id)message('');
         else if(stepMaterials[id])message('Коснись земли у края дома: ступеньки встанут к фундаменту.');
         else if(railingIds.includes(id))message('Торкнися краю підлоги, щоб поставити поручні.');
         else if(curtainColors[id])message('Коснись стены изнутри, лучше там, где окно.');
@@ -1401,7 +1402,7 @@ body.furn-drag canvas{cursor:grabbing}
         if(!shelfBack())finish();
         // G2: меню стройки сворачивается в полоску (build-menu.js), чтобы ребёнок увидел вещь, которую поставил.
         document.dispatchEvent(new CustomEvent('furniture-placed',{detail:{id:item.id}}));
-        message('Поставлено. Коснись предмета, чтобы повернуть, переставить или убрать.');
+        if(!globalThis.kidGuide?.active)message('Поставлено. Коснись предмета, чтобы повернуть, переставить или убрать.');
     }
     function finish(){
         cancelGhost();selected=null;bar.hidden=true;
@@ -1672,7 +1673,11 @@ body.furn-drag canvas{cursor:grabbing}
     function openShelf(){closeCatalog();document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));shopping=true;editing=true;bar.hidden=true;shelf.hidden=false;message('');}
     function hideShelf(){shelf.hidden=true;}
     // Новое меню стройки (build-menu.js) рисует свою полку и зовёт мебель через это.
-    globalThis.furnitureShop={roomSets,setPrice,buySet,get catalog(){return catalog;},priceOf,typeOf,roomsOf,inSection,types:furnitureTypes,
+    globalThis.furnitureShop={roomSets,setPrice,buySet,
+        get hasDoor(){return placed.some(o=>o.id.startsWith('door'));},
+        get furnished(){return placed.some(standing);},
+        get placing(){return ghost?.id;},
+        get catalog(){return catalog;},priceOf,typeOf,roomsOf,inSection,types:furnitureTypes,
         open:openShelf,preview:instance,prefetch,warm(id){load(id).catch(()=>{});},
         pick(id){shopping=true;hideShelf();begin(id);},
         // Подарок (gifts.js): ставится бесплатно, магазин при этом не открывается.
