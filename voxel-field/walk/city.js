@@ -1302,6 +1302,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 if(wxWet>.01){
                     float puddle=smoothstep(.42,.62,aNoise(vMapUv*.21+11.)*.75+aNoise(vMapUv*.9)*.25);
                     float wet=wxWet*(.55+.45*puddle);
+                    // One impact per cell. Fade before the next impact and at distance.
+                    if(wxRain>.01&&puddle>.05&&vViewPosition.z<28.){
+                        vec2 cell=vMapUv*7.;
+                        float seed=fract(dot(floor(cell),vec2(.75487767,.56984029)));
+                        float phase=fract(.5*wxPhase+seed)*2.;
+                        vec2 delta=fract(cell)-.36-.28*vec2(seed,fract(seed*13.));
+                        float ring=abs(length(delta)-.34*phase);
+                        float ripple=(1.-smoothstep(.012,.047,ring))*max(0.,1.-phase);
+                        outgoingLight+=vec3(.48,.62,.8)*ripple*puddle*wxRain*wet*wxDay*(1.-smoothstep(12.,28.,vViewPosition.z));
+                    }
                     vec3 viewDir=normalize(vViewPosition);
                     float fres=pow(1.-clamp(dot(viewDir,normal),0.,1.),4.);
                     vec3 ray=inverseTransformDirection(reflect(-viewDir,normal),viewMatrix);
@@ -1310,8 +1320,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                     outgoingLight=mix(outgoingLight,sky,wet*(.06+.55*fres)*(.35+.65*puddle));
                 }
                 #include <opaque_fragment>`)
-            .replace('#include <common>','#include <common>\nuniform float wxWet,wxDay;uniform samplerCube wxSky;');
+            .replace('#include <common>','#include <common>\nuniform float wxWet,wxDay,wxRain,wxPhase;uniform samplerCube wxSky;');
             const U=globalThis.WorldWeather?.uniforms;
+            sh.uniforms.wxRain=U?.wxRain||{value:0};sh.uniforms.wxPhase=U?.wxPhase||{value:0};
             sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
         };
         m.customProgramCacheKey=()=>'asphalt-no-tiling-wet';mergeShader(m,'world');
@@ -1768,6 +1779,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
     // Roof cover of the small private houses: profiled metal sheet or grey wavy sheets,
     // Poly Haven photos (the same ones as the players' roofs, walk/roof/).
+    globalThis.WorldWeather?.roofFinish?.(mat.roof);
     const roofCovers=new Map(),roofPictures=new Map();
     function roofCover(name,size,tint=0xffffff){
         const key=name+tint;
@@ -1776,7 +1788,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 const id=name+file;if(roofPictures.has(id))return roofPictures.get(id);
                 const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/size,1/size);t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;roofPictures.set(id,t);return t;};
             const m=lambert({map:load('diff',true),...(mobile?{}:{normalMap:load('nor_gl')}),color:tint,side:THREE.DoubleSide});
-            shared.add(m);roofCovers.set(key,m);
+            globalThis.WorldWeather?.roofFinish?.(m);shared.add(m);roofCovers.set(key,m);
         }
         return roofCovers.get(key);
     }

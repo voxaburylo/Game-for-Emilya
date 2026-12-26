@@ -191,7 +191,7 @@ const WorldWeather=(()=>{
     }
 
     // Шейдерные вставки: земля и трава белеют от снега, темнеют от дождя.
-    const uniforms={wxSnow:{value:winter?.9:0},wxWet:{value:0},wxDay:{value:1}};
+    const uniforms={wxSnow:{value:winter?.9:0},wxWet:{value:0},wxDay:{value:1},wxRain:{value:0},wxPhase:{value:0},wxCover:{value:winter?.9:0},wxFilm:{value:0}};
     // Объёмный снег (20.12): рельеф и узор из фото-текстуры снега Poly Haven «Snow 02»
     // (Rob Tuytel, CC0, плитка 2×2 м). Она лежит в зелёном и синем каналах той же
     // картинки soil-detail-snow.webp, что и зерно земли (красный канал), — у земли
@@ -281,6 +281,37 @@ const WorldWeather=(()=>{
     }
     // Снег на вещах, которые лежат под открытым небом (камни, пни, брёвна, мусор):
     // белая шапка сверху с неровным краем, бока остаются как были.
+    // Only exterior materials. Reuse normal and sky light, no extra reflection pass.
+    function roofFinish(m){
+        if(!m||m.userData.snowCap)return m;
+        m.userData.snowCap=true;
+        const compile=m.onBeforeCompile,key=m.customProgramCacheKey;
+        m.onBeforeCompile=function(shader,...args){
+            compile?.call(this,shader,...args);
+            shader.uniforms.wxSnow=uniforms.wxCover;
+            shader.uniforms.wxFilm=uniforms.wxFilm;
+            shader.uniforms.wxDay=uniforms.wxDay;
+            shader.fragmentShader='uniform float wxSnow,wxFilm,wxDay;\n'+shader.fragmentShader
+                .replace('#include <emissivemap_fragment>',`
+                if(wxSnow>.01){
+                    float wxCap=smoothstep(.19,.55,dot(normal,viewMatrix[1].xyz))*min(1.,wxSnow*1.16);
+                    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.86,.92),wxCap);
+                }
+                #include <emissivemap_fragment>`)
+                .replace('#include <opaque_fragment>',`
+                if(wxFilm>.01){
+                    float film=wxFilm*(1.-wxSnow)*smoothstep(.05,.65,dot(normal,viewMatrix[1].xyz));
+                    float edge=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
+                    outgoingLight=outgoingLight*(1.-.23*film)+vec3(.65,.78,.94)*wxDay*film*(.035+.46*edge*edge*edge);
+                }
+                #include <opaque_fragment>`);
+        };
+        m.customProgramCacheKey=function(){return (key?.call(this)||"")+'-roof-film';};
+        return m;
+    }
+    function mist(minute,cloud){
+        return smooth(290,380,minute)*(1-smooth(380,550,minute))*(1-.55*cloud);
+    }
     function patchSnow(m){
         if(!m||m.userData.snowCap)return m;
         m.userData.snowCap=true;
@@ -339,14 +370,21 @@ const WorldWeather=(()=>{
                 void main(){
                     vec3 d=normalize(vDir);
                     float up=clamp(d.y,0.,1.);
-                    vec3 col=tint;float a=tintA;
+                    vec3 col=mix(tint,vec3(.045,.084,.16),stars*(1.-smoothstep(.0,.42,up))*.54);float a=tintA;
                     // закат: тёплая полоса у горизонта, сильнее со стороны солнца
                     float side=.55+.45*dot(normalize(vec3(d.x,0.,d.z)),normalize(vec3(sunDir.x,0.,sunDir.z)));
                     float band=glowA*side*(1.-smoothstep(0.,.45,up));
-                    col=mix(col,glow,band/max(a+band,1e-3));a=max(a,band);
+                    vec3 horizon=mix(glow,vec3(.84,.29,.41),smoothstep(.04,.32,up));
+                    col=mix(col,horizon,band/max(a+band,1e-3));a=max(a,band);
                     vec3 c=floor(d*260.);float s=h3(c);
-                    float star=stars*step(.9965,s)*smoothstep(.02,.25,up)*(.5+.5*h3(c+3.1));
-                    float m=moon*smoothstep(.9993,.9997,dot(d,sunDir));
+                    float radius=length(fract(d*260.)-.5);
+                    float star=stars*step(.994,s)*smoothstep(.02,.25,up)*(1.-smoothstep(.1,.52,radius))*(.5+.5*h3(c+3.1));
+                    float m=moon*smoothstep(.99942,.99954,dot(d,sunDir));
+                    if(m>0.){
+                        vec3 q=(d-sunDir)*31.;
+                        float maria=length(q-vec3(.22,.16,-.23))+.09*sin(11.*q.x+q.y*7.);
+                        m*=.78+.14*smoothstep(.24,.55,maria)+.08*(1.-dot(q,q));
+                    }
                     float halo=moon*.25*smoothstep(.97,.9995,dot(d,sunDir));
                     vec3 light=vec3(.9,.93,1.)*max(star,m)+vec3(.55,.62,.8)*halo;
                     gl_FragColor=vec4(col*(1.-max(star,m))+light,clamp(a+max(star,m)+halo,0.,1.));
@@ -366,26 +404,43 @@ const WorldWeather=(()=>{
             g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('wxEnd',new THREE.BufferAttribute(end,1));
             return g;
         }
-        const fallU=()=>({shift:{value:new THREE.Vector3()},cam:{value:new THREE.Vector3()},size:{value:box},
+        const bounds=Array.from({length:8},()=>new THREE.Vector4());
+        const ceilings=new Float32Array(8);
+        const coverCount={value:0};
+        const fallU=()=>({bounds:{value:bounds},ceilings:{value:ceilings},coverCount,
+            shift:{value:new THREE.Vector3()},cam:{value:new THREE.Vector3()},size:{value:box},
             amount:{value:0},vel:{value:new THREE.Vector3(0,-1,0)},len:{value:.85},scale:{value:1}});
         const wrap=`uniform vec3 shift,cam,size,vel;uniform float amount,len,scale;attribute float wxEnd;varying float vA;
+            uniform vec4 bounds[8];uniform float ceilings[8];uniform int coverCount;
+            void shelter(vec3 p){
+                for(int i=0;i<8;i++){
+                    if(i>=coverCount)break;
+                    vec4 b=bounds[i];
+                    if(p.y<ceilings[i]&&all(greaterThanEqual(p.xz,b.xy))&&all(lessThanEqual(p.xz,b.zw)))vA=0.;
+                }
+            }
             vec3 place(){
                 vec3 o=cam-size*.5;
                 vec3 p=o+mod(position+shift-o,size);
                 float seed=fract(position.x*7.13+position.z*3.71);
-                vA=step(seed,amount)*(1.-smoothstep(.3,.5,length((p.xz-cam.xz)/size.xz)));
+                vA=smoothstep(seed*.94,seed*.94+.06,amount)*(1.-smoothstep(.3,.5,length((p.xz-cam.xz)/size.xz)));
                 return p;
             }`;
         const rainU=fallU();
         const rain=new THREE.LineSegments(field(mobile?1400:3200,true),new THREE.ShaderMaterial({uniforms:rainU,transparent:true,depthWrite:false,fog:false,
-            vertexShader:wrap+`void main(){vec3 p=place();p+=vel*len*wxEnd;gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);if(vA<.01)gl_Position=vec4(2.,2.,2.,1.);}`,
+            vertexShader:wrap+`void main(){vec3 p=place();float q=fract(position.y*7.17);
+                vec3 tip=p+vel*len*(.22+.91*q);
+                shelter(tip);p=mix(p,tip,wxEnd);
+                // Cull both endpoints together before the tail alpha gradient.
+                gl_Position=vA<.01?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(p,1.);
+                vA*=(.46+.48*q)*(.44+.56*wxEnd);}`,
             fragmentShader:`varying float vA;void main(){gl_FragColor=vec4(.8,.86,.92,.6*vA);}`}));
         const snowU=fallU();
         const snow=new THREE.Points(field(mobile?1300:3000,false),new THREE.ShaderMaterial({uniforms:snowU,transparent:true,depthWrite:false,fog:false,
             vertexShader:wrap+`uniform float time;void main(){vec3 p=place();float s=fract(position.y*5.3);
-                p.x+=sin(time*.9+s*40.)*.35;p.z+=cos(time*.7+s*31.)*.35;
+                p.x+=sin(time*.9+s*40.)*.35;p.z+=cos(time*.7+s*31.)*.35;shelter(p);
                 vec4 mv=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
-                gl_PointSize=scale*(.07+.05*s)/max(.5,-mv.z);if(vA<.01)gl_Position=vec4(2.,2.,2.,1.);}`,
+                gl_PointSize=clamp(scale*(.033+.098*s*s)/max(.5,-mv.z),1.2,15.);if(vA<.01)gl_Position=vec4(2.,2.,2.,1.);}`,
             fragmentShader:`varying float vA;void main(){float r=length(gl_PointCoord-.5);if(r>.5)discard;gl_FragColor=vec4(.96,.97,1.,vA*.9*(1.-smoothstep(.2,.5,r)));}`}));
         snowU.time={value:0};
         for(const m of [rain,snow]){m.frustumCulled=false;m.visible=false;m.renderOrder=5;scene.add(m);}
@@ -510,7 +565,12 @@ const WorldWeather=(()=>{
             // Плавно, чтобы смена была незаметной (в первом кадре — сразу как есть).
             const k=started?1-Math.exp(-dt*.8):1;started=true;
             for(const key of ['rain','snow','cloud'])show[key]+=(state.w[key]-show[key])*k;
-            const {e,light}=daylight(state.minute);
+            const {e,light}=daylight(total%day);
+            uniforms.wxRain.value=show.rain;
+            uniforms.wxPhase.value=(time*1.6)%1024;
+            uniforms.wxFilm.value+=(Math.max(state.wet,show.rain*.7)-uniforms.wxFilm.value)*k;
+            uniforms.wxCover.value+=(state.snow*(1-.95*show.rain)-uniforms.wxCover.value)*k;
+            state.mist=mist(total%day,show.cloud);
             state.light=light;
             uniforms.wxDay.value=(.12+.88*light)*(1-.5*show.cloud);
             const dusk=Math.max(0,1-Math.abs(e)/.3)*(1-.6*show.cloud);   // рассвет и закат
@@ -524,7 +584,7 @@ const WorldWeather=(()=>{
             renderer.toneMappingExposure=base.exposure*(1+.35*night);
             if(scene.fog){
                 tmpColor.copy(base.fog).lerp(greyFog,.7*cloud).lerp(dawnFog,.45*dusk*light).lerp(nightFog,night);
-                scene.fog.color.copy(tmpColor);
+                scene.fog.color.copy(tmpColor).lerp(dawnFog,.23*state.mist);
             }
             scene.backgroundIntensity=.12+.88*light*(1-.25*cloud);
             // Небо: ночью тёмно-синее со звёздами и луной, в тучах серое, на закате тёплое у горизонта.
@@ -537,6 +597,17 @@ const WorldWeather=(()=>{
             dome.position.copy(camera.position);
             dome.visible=domeU.tintA.value>.01||domeU.glowA.value>.01||domeU.stars.value>.01;
             // Осадки
+            coverCount.value=0;
+            if(!indoors&&Math.max(show.rain,show.snow)>.02){
+                const c=camera.position,range=box.x*.5+1;
+                for(const r of globalThis.walkRoofs?.shelters||[]){
+                    if(c.x<r.x0-range||c.x>r.x1+range||c.z<r.z0-range||c.z>r.z1+range)continue;
+                    const i=coverCount.value++;
+                    bounds[i].set(r.x0-.6,r.z0-.6,r.x1+.6,r.z1+.6);
+                    ceilings[i]=r.top;
+                    if(coverCount.value===bounds.length)break;
+                }
+            }
             const pr=renderer.getPixelRatio(),h=renderer.domElement.height||600;
             for(const [mesh,u,amount,speed,wind] of [[rain,rainU,show.rain,11,1.4],[snow,snowU,show.snow,1.3,.5]]){
                 mesh.visible=!indoors&&amount>.02;
@@ -551,7 +622,7 @@ const WorldWeather=(()=>{
                 u.vel.value.set(wind,-speed,wind*.35).normalize();
                 u.scale.value=h*pr/2;
             }
-            snowU.time.value=time%1000;
+            snowU.time.value=time%(200*Math.PI);
             // Фонари загораются в сумерках.
             if((lampCheck-=dt)<=0){lampCheck=5;buildLamps();}
             glowU.on.value=smooth(.15,.75,night+.35*cloud);
@@ -570,7 +641,7 @@ const WorldWeather=(()=>{
     }
     // Для TownLife (зонтики у горожан): идёт ли дождь в момент total.
     function raining(total){const w=at(total);return w.rain>.3;}
-    return {season,month:calendarMonth,winter,autumn,growingTime,winterTree,patchIce,at,daylight,plan,create,patchGround,patchSnow,liftOverSnow,patchGrass,raining,uniforms,day};
+    return {season,month:calendarMonth,winter,autumn,growingTime,winterTree,patchIce,at,daylight,plan,create,mist,roofFinish,patchGround,patchSnow,liftOverSnow,patchGrass,raining,uniforms,day};
 })();
 globalThis.WorldWeather=WorldWeather;   // другие файлы спрашивают globalThis.WorldWeather
 if(typeof module!=='undefined')module.exports=WorldWeather;

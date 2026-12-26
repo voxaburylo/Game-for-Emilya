@@ -175,8 +175,9 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
                 // Берём уже загруженную панораму. Отражение лака усиливается на скользящих углах,
                 // в тени и ночью не светится. На старых моделях окна входят в атлас кузова.
                 sh.uniforms.carSky={value:scene.background};
+                sh.uniforms.carFilm=globalThis.WorldWeather?.uniforms?.wxFilm||{value:0};
                 sh.uniforms.carDay=globalThis.WorldWeather?.uniforms?.wxDay||{value:1};
-                sh.fragmentShader='uniform samplerCube carSky; uniform float carDay;\n'+sh.fragmentShader
+                sh.fragmentShader='uniform samplerCube carSky; uniform float carDay,carFilm;\n'+sh.fragmentShader
                     .replace('#include <map_fragment>',`#include <map_fragment>
                     float coatMask=${m?'texture2D(tuneMask,vMapUv).r':'1.'};
                     float carGlass=${atlasGlass?`(1.-coatMask)*smoothstep(.12,.48,diffuseColor.g)*
@@ -187,7 +188,8 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
                     vec3 ray=inverseTransformDirection(reflect(-eyeDir,normal),viewMatrix);
                     vec3 skyLight=textureCube(carSky,vec3(-ray.x,ray.yz)).rgb*carDay;
                     float grazing=pow(1.-clamp(dot(eyeDir,normal),0.,1.),4.);
-                    float gloss=(.058+.29*grazing)*coatMask+(.24+.32*grazing)*carGlass;
+                    float rainCoat=carFilm*smoothstep(-.1,.65,dot(normal,viewMatrix[1].xyz));
+                    float gloss=(.058+.29*grazing+rainCoat*(.12+.22*grazing))*coatMask+(.24+.32*grazing)*carGlass;
                     outgoingLight=mix(outgoingLight,skyLight,gloss*smoothstep(-.12,.32,ray.y)*(1.-.84*tuneDirt));
                     #include <opaque_fragment>`);
             }
