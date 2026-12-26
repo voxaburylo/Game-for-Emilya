@@ -14,7 +14,11 @@ The stag (`elk.glb`) and the bear (`bear.glb`) are Sketchfab models by WildMesh 
 
 The horse (`horse-real.glb`) is "Horse" by henrysteve973 (Henry S) on Sketchfab, converted the same way; its saddle and bridle are shown only on a tamed horse. [Source](https://sketchfab.com/3d-models/horse-a6f860e43e364619bccb174a1ac7d0c9) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 
-Quaternius created the deer, fox, wolf and husky (and the older stag and horse, `stag.glb`, `horse.glb`) in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
+The wolf (`wolf-real.glb`) is "Gray Wolf (Northwestern Wolf) Rigged, Animated" by [Animal Animator](https://animalanimator.com), lightened for phones by `tools/real-wolf.mjs`: fewer triangles, fur strands and bones, merged textures, four clips. [Source](https://sketchfab.com/3d-models/gray-wolf-northwestern-wolf-rigged-animated-747ff8f2e4ca4a4c8df2ae315db97c7b) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+
+Quaternius created the deer and husky (and the older stag and horse, `stag.glb`, `horse.glb`) in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
+
+The fox (`fox.glb`) is "Fox Realistic" by locvin, Sketchfab Free Standard licence (games and commercial use allowed, no attribution required). [Source](https://sketchfab.com/3d-models/fox-realistic-53c896520e5343a382297d419de32f4e). It is simplified from 230,614 to 6,000 triangles, given fur detail and fitted to the skeleton and clips of the Quaternius fox (CC0, pack linked above) with `tools/fox-coat/`.
 
 The fishing rod, reel, guides, line and lightweight catch mesh are original game geometry.
 
@@ -198,6 +202,7 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 ## Парк аттракционов (22.12.2026)
 - city/fun/models.glb — Poly Haven, CC0 (https://polyhaven.com/license), упрощены (`tools/fun-park-models.mjs`): horse_statue_01 (кони карусели, без подставки), CoffeeCart_01, wooden_picnic_table; city/fun/flowers.glb — celandine_01 из nature-props.glb.
 - city/fun/paint.webp — blue_metal_plate (обесцвечена), rubber.webp — rubberized_track, sand.webp — playground_sand, wood.webp — wood_floor_worn: текстуры Poly Haven, CC0.
+- city/fun/carousel.webp, carousel-nor.webp и роспись коней в models.glb — собраны из моделей Poly Haven ornate_mirror_01, fancy_picture_frame_01, fancy_picture_frame_02, lion_head, horse_statue_01 и панорам venice_sunset, neurathen_rock_castle, table_mountain_1, lilienstein, всё CC0 (`tools/carousel/bake.js`, затем `art.py`, затем `tools/fun-park-models.mjs`).
 - city/fun/icons/{popcorn,cocoa}.webp — [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), MIT, Microsoft; остальные значки — снимки самих аттракционов.
 - Карусель, колесо обозрения, качели, горка, качалка и батуты собраны для игры из труб и досок (`fun-park.js`). Зимой карусель играет «Щедрик» М. Леонтовича (1916, общественное достояние).
 
@@ -221,6 +226,12 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 # City ship build
 
 `city/town-ship.glb` holds `dutch_ship_medium`, one barrel of `wooden_barrels_01`, `treasure_chest` and `wooden_lantern_01` from Poly Haven (CC0), simplified, sorted in building order and packed by `tools/town-ship.mjs`, then `tools/ktx2-compress.sh` and `tools/meshopt-compress.mjs`. [Poly Haven licence](https://polyhaven.com/license). The gangplank, stairs, wheel, benches, life rings and flag are original game geometry.
+
+# City castle, tree house, cable car and observatory builds
+
+`city/town-castle.glb`, `city/town-tree.glb`, `city/town-sky.glb` (`tools/town-models.mjs`, then `tools/ktx2-compress.sh` and `tools/meshopt-compress.mjs`) — Poly Haven, CC0 (https://polyhaven.com/license), simplified: `modular_fort_01`, `large_castle_door`, `cannon_01`, `kite_shield` (red paint recoloured to blue), `gothic_statue`, `ArmChair_01`, `treasure_chest`, `wooden_lantern_01`, `wooden_barrels_01`, `old_tyre`, `wooden_crate_02`, `wicker_basket_01`, `throw_pillows_01`, `binoculars`, `moon_rock_01`, `moon_rock_03`, `vintage_spacecraft_instrument`, `vintage_telephone_wall_clock`. The tree is the game's own `forest_oak`; the cable car, cabin, slide, dome and telescope are original game geometry.
+
+`city/sky/planets.webp` — maps of Jupiter, Saturn, Mars, Venus, Neptune and Earth and a photo of the Moon from [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) (free and without copyright, see its readme).
 
 ## Мастерская у пенька (22.12.2026, `walk/wood-shop.js`)
 Poly Haven, лицензия CC0 (https://polyhaven.com/license): models/wood-shop.glb — tree_stump_01, handsaw_wood, wooden_hammer_01, wooden_axe_03, упрощены и сжаты (`tools/woodshop.mjs`, `tools/ktx2-compress.sh`). Кора и доски — bark_brown_02 и brown_planks_09 из furniture/tex. Верстак и поленница — собственная геометрия игры.
