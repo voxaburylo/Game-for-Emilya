@@ -1751,7 +1751,7 @@
   "coop": {
    "name": "Курятник",
    "file": "icons/farm/coop.webp",
-   "lum": 0.399
+   "lum": 0.433
   },
   "fence-wood": {
    "name": "Забор",
