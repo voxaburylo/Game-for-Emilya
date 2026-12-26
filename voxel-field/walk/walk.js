@@ -1181,9 +1181,17 @@ ${groundDetailShader('landY','lawnBump')}
             vec4 bedData=texture2D(bedMap,maskUV);
             vec2 local=fract(cell)-.5;
             if(bedData.g>.5 && dot(local,local)<.19*.19)discard;
-            float micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
             vec2 plot=floor(soilXZ+.5);
             bool working=soilStroke.z>=-1. && all(equal(plot,soilStroke.xy));
+            // The fine soil grain is used only by a spade stroke and on garden soil
+            // (wet stains, furrows: gardenCover>0). Lawn pixels skip this read.
+            float micro=0.;
+#if __VERSION__ >= 300
+            vec2 microUV=soilXZ*3.3,microDx=dFdx(microUV),microDy=dFdy(microUV);
+            if(working||gardenCover>0.)micro=textureGrad(soilDetail,microUV,microDx,microDy).r-.5;
+#else
+            if(working||gardenCover>0.)micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
+#endif
             if(working){
                 vec2 texel=1./vec2(${width}.0,${depth}.0);
                 vec2 neighbor=vec2(texture2D(bedMap,maskUV+vec2(sign(local.x)*texel.x,0.)).r,
