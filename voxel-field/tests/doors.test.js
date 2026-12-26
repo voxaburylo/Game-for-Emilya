@@ -96,6 +96,11 @@ test('Двери пропускают с обеих сторон, створки
         assert.ok(motion.open);
         motion.toggle(far);approach(4,30);
         assert.ok(!motion.open);
+        const pet={x:item.x+.22,y:6,z:0,doing:'walk'};
+        f.update(.03,far,null,null,null,[pet]);
+        assert.equal(motion.progress,1);
+        pet.x+=3;approach(4,60);
+        assert.equal(motion.progress,0);
     }
     assert.deepEqual(JSON.parse(records.get(storage)),data);
 });

@@ -46,7 +46,7 @@ const PetGear=(()=>{
             const rot=new T.Quaternion().setFromAxisAngle(new T.Vector3(1,0,0),angle);
             bone.quaternion.premultiply(parent.clone().invert().multiply(rot).multiply(parent));
         }
-        bend('spine_01_60',.98);bend('neck_01_14',-.48);
+        bend('spine_01_60',.98);bend('neck_01_14',.28);bend('head_12',-.24);
         for(const side of ['L','R']){
             bend(side==='L'?'upperarmL_33':'upperarmR_54',-.56);
             bend(side==='L'?'forearmL_31':'forearmR_52',-1.63);

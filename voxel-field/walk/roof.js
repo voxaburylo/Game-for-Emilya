@@ -513,7 +513,7 @@ function createRoofs(THREE,scene,earth){
     }
     globalThis.WorldWeather?.patchSurface?.(flatMat);
     let shelters=[];
-    const supports=new WeakMap();
+    const supports=new WeakMap(),covered=new Set();
     let cutHouse=null;
     let signature='',shown=localStorage.getItem('riverside.walk.roof')!=='off';
     function rebuild(){
@@ -522,6 +522,7 @@ function createRoofs(THREE,scene,earth){
         const cells=closedCells();
         shelters=rectangles(cells);
         for(const r of shelters)r.top=r.deck+(earth.foundationAt(r.x0,r.z0)?.ceiling??wallHeight)+.15;
+        covered.clear();for(const cell of cells)covered.add(cell);
         const add=(roof,cell)=>{roof.position.y+=(cell.ceiling??wallHeight)-wallHeight;supports.set(roof,cell);group.add(roof);};
         if(style==='gable'){
             for(const r of shelters)add(roofFor(r),earth.foundationAt(r.x0,r.z0));
@@ -619,6 +620,7 @@ function createRoofs(THREE,scene,earth){
         get shelters(){return shelters;},
         swatch,model,styles:Object.keys(styles),get colors(){return Object.fromEntries(Object.entries(colors).map(([k,v])=>[k,v[0]]));},
         get shown(){return shown;},get any(){return group.children.length>0;},
+        coveredAt(x,z){return shown&&covered.has(earth.foundationAt(x,z));},
         hasFor(home){return group.children.some(roof=>home.has(supports.get(roof)));},
         closePanel(){if(!panel.hidden)panel.hidden=true;},
         // окно «Тип и цвет крыши» открывается из окна стройки
