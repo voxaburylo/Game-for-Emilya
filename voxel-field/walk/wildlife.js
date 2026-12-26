@@ -42,7 +42,8 @@ const forestSpecies={
     // Медведь (models/bear.glb): шаг 1,67 с, бег 0,53 с. На карте сверху не рисуется.
     bear:{walk:.95,run:3.6,stride:1.24,gallop:3.09,fear:5,range:11,leg:1.2,rest:7,turn:2.2,space:2.8,browse:.4,frames:[40,12.8],span:3.2,body:.95},
     fox:{walk:.86,run:2.95,stride:.53,gallop:1.09,fear:5,range:9,leg:1.1,rest:2.4,turn:3.9,space:1.5,browse:.45,frames:[25.6,13.6],sprite:6,span:1.9,body:.4},
-    wolf:{walk:1.27,run:3.9,stride:.78,gallop:1.65,fear:8,range:12,leg:1.8,rest:2.8,turn:2.7,space:2.5,browse:.15,frames:[25.6,13.6],sprite:10,span:2.3,body:.6},
+    // Волк — реалистичная модель (models/wolf-real.glb): шаг 0,87 с, галоп 0,47 с.
+    wolf:{walk:1.1,run:3.9,stride:.67,gallop:2.49,fear:8,range:12,leg:1.8,rest:2.8,turn:2.7,space:2.5,browse:.15,frames:[20.8,11.2],sprite:10,span:2.3,body:.6},
 };
 // Как зовут, чем угощать (сколько доверия даёт угощение), можно ли приручить.
 // herd — с кем зверь держится вместе. trust — доверие при первой встрече.
@@ -78,7 +79,7 @@ const wildlifeStorage='riverside.walk.animals.v1';
 // Нос и хвост не определяют плоскость опоры.
 const animalStance={
     bear:[.42,.21,.78],stag:[.5,.14,.93],horse:[.54,.14,.68],deer:[.43,.13,.94],
-    husky:[.22,.085,.84],wolf:[.29,.105,.90],fox:[.21,.08,.95]
+    husky:[.22,.085,.84],wolf:[.335,.12,.90],fox:[.21,.08,.95]
 };
 
 // Проверяем не только намеченный маршрут. При повороте, испуге или после
