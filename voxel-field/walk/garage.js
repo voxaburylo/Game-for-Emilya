@@ -193,6 +193,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             }
         };
         mat.customProgramCacheKey=()=>'car-tune-'+(coat?'coat':'')+(atlasGlass?'glass':'')+(flat?'flat':m?'body':'rim')+ref;
+        if(!rim)globalThis.WorldWeather?.patchSurface?.(mat,false);
         return u;
     }
     function own(c){

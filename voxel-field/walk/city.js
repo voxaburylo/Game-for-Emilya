@@ -1308,11 +1308,13 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                     vec3 sky=textureCube(wxSky,vec3(-ray.x,abs(ray.y),ray.z)).rgb*wxDay;
                     outgoingLight*=1.-.42*wet;
                     outgoingLight=mix(outgoingLight,sky,wet*(.06+.55*fres)*(.35+.65*puddle));
+                    // wx-puddle
                 }
                 #include <opaque_fragment>`)
             .replace('#include <common>','#include <common>\nuniform float wxWet,wxDay;uniform samplerCube wxSky;');
             const U=globalThis.WorldWeather?.uniforms;
             sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
+            globalThis.WorldWeather?.patchPuddle?.(sh,true);
         };
         m.customProgramCacheKey=()=>'asphalt-no-tiling-wet';mergeShader(m,'world');
         return m;
@@ -1451,6 +1453,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     };
     light?.applyTerrain(dirtMat);mergeShader(dirtMat,'world');overSnow(dirtMat);
     const plankMat=lambert({map:tex('furniture/tex/rough_pine_door_Diffuse.jpg'),color:0xb79b78});
+    globalThis.WorldWeather?.patchSurface?.(mat.roof);mergeShader(mat.roof,'world');
     const shared=new Set(Object.values(mat).concat(dirtMat,plankMat));
     let curbWallMat=null;
     const details=createCityDetails(THREE,{shared,mobile,sky});
@@ -1776,6 +1779,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 const id=name+file;if(roofPictures.has(id))return roofPictures.get(id);
                 const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/size,1/size);t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;roofPictures.set(id,t);return t;};
             const m=lambert({map:load('diff',true),...(mobile?{}:{normalMap:load('nor_gl')}),color:tint,side:THREE.DoubleSide});
+            globalThis.WorldWeather?.patchSurface?.(m);mergeShader(m,'world');
             shared.add(m);roofCovers.set(key,m);
         }
         return roofCovers.get(key);

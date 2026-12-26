@@ -276,6 +276,7 @@ function createRoofs(THREE,scene,earth){
     const soffit=new THREE.MeshStandardMaterial({color:0xd8cdbb,roughness:.9,side:THREE.DoubleSide});
     const gable=new THREE.MeshStandardMaterial({color:0xe8e2d4,roughness:.9,side:THREE.DoubleSide});
     const trim=new THREE.MeshStandardMaterial({color:0xf3efe6,roughness:.7});
+    for(const m of [tiles,capMat])globalThis.WorldWeather?.patchSurface?.(m);
     function paintRoof(){
         const [,swatch,,tint,cap]=colors[color],t=textures();
         if(tiles.map!==t.map){Object.assign(tiles,t);tiles.needsUpdate=true;}
@@ -292,6 +293,7 @@ function createRoofs(THREE,scene,earth){
             const [name,,rx,ry]=kinds[id];
             const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
             capTiles[id]=new THREE.MeshStandardMaterial({map:load('diff',true),normalMap:load('nor_gl'),roughness:.9,side:THREE.DoubleSide});
+            globalThis.WorldWeather?.patchSurface?.(capTiles[id]);
         }
         capTiles[id].color.setHex(colors[color][3]);return capTiles[id];
     }
@@ -490,6 +492,7 @@ function createRoofs(THREE,scene,earth){
     }
     // «Плоская»: one flat slab over the whole house with a low rim around its outside.
     const flatMat=new THREE.MeshStandardMaterial({roughness:.95});
+    globalThis.WorldWeather?.patchSurface?.(flatMat);
     function flatRoof(house){
         const g=new THREE.Group(),top=house[0].deck+wallHeight+lift,inside=new Set(house.map(c=>c.x+','+c.z));
         for(const r of rectangles(house)){
