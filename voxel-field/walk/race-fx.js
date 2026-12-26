@@ -2,20 +2,27 @@
 // Пыль из-под колёс на грунтовке и дым от шин в заносе (автодром, 22.12.2026).
 // Один объект и один вызов отрисовки на все машины: точки, у каждой свой размер и прозрачность.
 //   puffs.emit(x,y,z,{vx,vz,size,life,alpha,tone}) — клуб; puffs.wheels(car…) — из-под задних колёс.
-function createRacePuffs(T,root,ground,count=180){
+// splat — вместо мягкого клуба горсть капель и комков: брызги жидкой грязи (street-cars.js).
+function createRacePuffs(T,root,ground,count=180,{splat=false}={}){
     const pos=new Float32Array(count*3),col=new Float32Array(count*4),size=new Float32Array(count);
     const pool=Array.from({length:count},()=>({age:1,life:0}));
     const g=new T.BufferGeometry();
     g.setAttribute('position',new T.BufferAttribute(pos,3).setUsage(T.DynamicDrawUsage));
     g.setAttribute('color',new T.BufferAttribute(col,4).setUsage(T.DynamicDrawUsage));
     g.setAttribute('puff',new T.BufferAttribute(size,1).setUsage(T.DynamicDrawUsage));
-    const c=document.createElement('canvas');c.width=c.height=64;
+    const c=document.createElement('canvas');c.width=c.height=splat?128:64;
     const d=c.getContext('2d');
+    let seed=7;const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    if(splat)for(let i=0;i<120;i++){
+        // Много мелких капель, несколько крупных комков; капли вытянуты от середины.
+        const a=rand()*6.283,r=58*rand()**.75,q=.5+5.5*rand()**6;
+        d.fillStyle='rgba(255,255,255,'+(.6+.4*rand()).toFixed(2)+')';d.beginPath();d.ellipse?.(64+Math.cos(a)*r,64+Math.sin(a)*r,q*(1+rand()*1.6),q,a,0,7);d.fill();
+    }
     // Рваный клуб: несколько мягких пятен вместо ровного кружка.
-    for(const [x,y,r,a] of [[32,32,30,.5],[22,26,18,.35],[42,28,17,.35],[30,42,18,.35]]){
+    for(const [x,y,r,a] of splat?[[64,64,40,.3]]:[[32,32,30,.5],[22,26,18,.35],[42,28,17,.35],[30,42,18,.35]]){
         const q=d.createRadialGradient(x,y,0,x,y,r);
         q?.addColorStop?.(0,'rgba(255,255,255,'+a+')');q?.addColorStop?.(1,'rgba(255,255,255,0)');
-        d.fillStyle=q;d.fillRect(0,0,64,64);
+        d.fillStyle=q;d.fillRect(0,0,c.width,c.height);
     }
     const m=new T.PointsMaterial({map:new T.CanvasTexture(c),vertexColors:true,transparent:true,depthWrite:false,sizeAttenuation:true,size:1});
     m.onBeforeCompile=s=>{s.vertexShader='attribute float puff;\n'+s.vertexShader.replace('gl_PointSize = size;','gl_PointSize = size*puff;');

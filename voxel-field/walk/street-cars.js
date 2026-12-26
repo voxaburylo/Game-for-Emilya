@@ -411,20 +411,21 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         const coarse=matchMedia?.('(pointer:coarse)').matches,way=Math.abs(v),throwing=Math.abs(s.slipV||0),f=Math.sin(yaw),k=Math.cos(yaw);
         const side=out*(carSpec(car).flip?-1:1);
         const drop=(sideways,back,up,size,alpha)=>{
-            mudPuffs??=createRacePuffs(T,rootOf(m),ground,coarse?110:220);
-            mudPuffs.emit(s.x+k*side*.15,ground(s.x,s.z)+.12,s.z-f*side*.15,{vx:k*side*sideways+f*back,vz:-f*side*sideways+k*back,vy:up,fall:9,
-                size,grow:.7,life:.55+Math.random()*.4,alpha,tone:[.05,.031,.018]});
+            mudPuffs??=createRacePuffs(T,rootOf(m),ground,coarse?150:340,{splat:true});
+            const tone=.75+Math.random()*.6;
+            mudPuffs.emit(s.x+k*side*.15,ground(s.x,s.z)+.1,s.z-f*side*.15,{vx:k*side*sideways+f*back,vz:-f*side*sideways+k*back,vy:up,fall:9,
+                size,grow:.5,life:.6+Math.random()*.4,alpha,tone:[.088*tone,.058*tone,.036*tone]});
         };
         if(deep>.25&&was<.12&&way>3.5){   // удар о лужу: чем быстрее, тем выше волна
-            const n=coarse?5:9,p=Math.min(1,way/14);
-            for(let i=0;i<n;i++)drop((1.2+2.8*Math.random())*(.5+p),v*(.35+.3*Math.random()),1.2+3.4*p*Math.random(),.16+.22*p*Math.random(),1.5);
+            const n=coarse?9:18,p=Math.min(1,way/14);
+            for(let i=0;i<n;i++)drop((1+3.6*Math.random())*(.5+p),v*(.3+.45*Math.random()),1+4.2*p*Math.random(),.3+.45*p*Math.random(),2.2);
         }
-        w.sludge=(w.sludge||0)+dt*deep*(Math.min(12,throwing)*1.5+Math.min(14,way)*.55)*(coarse?.6:1);
+        w.sludge=(w.sludge||0)+dt*deep*(Math.min(12,throwing)*2.4+Math.min(14,way)*1.5)*(coarse?.55:1);
         while(w.sludge>=1){
             w.sludge--;
             // Протектор уносит жижу назад, ход машины выдавливает её вбок.
             const p=Math.min(1,throwing/7);
-            drop(.3+Math.random()*(.5+way*.12),way*Math.sign(v)*.45-Math.sign(s.slipV||1)*p*(2+4*Math.random()),.7+Math.random()*(1+2.6*p+way*.08),.1+.16*Math.random(),1.3);
+            drop(.3+Math.random()*(.5+way*.16),way*Math.sign(v)*.5-Math.sign(s.slipV||1)*p*(2+4*Math.random()),.8+Math.random()*(1+2.8*p+way*.12),.18+.3*Math.random(),2);
         }
     }
     // Площадка внедорожников (offroadSpecs выше). Модель грузится, когда житель подходит (lotCarNeed);

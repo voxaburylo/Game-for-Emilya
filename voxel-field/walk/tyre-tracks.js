@@ -210,6 +210,8 @@ function trackMaterial(THREE,scene,eco){
             // В луже на дороге следа под водой почти не видно.
             float under=vTrackRoad*smoothstep(.80,.94,vTrack.z);
             alpha*=1.-.82*under;pool*=1.-under;
+            // В жидком болотце колею тут же затягивает жижей: зеркала воды в ней нет.
+            pool*=1.-.8*smoothstep(.8,.95,vTrack.z)*(1.-vTrackRoad);
             // По снегу колёса выносят грязь: след серый, на дне тёмный. Грунтовки накатаны, снега на них нет.
             float snowy=clamp(wxSnow,0.,1.)*(1.-vTrackRoad);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.43,.45,.49)*(.75+.4*tt.g),snowy*mix(.85,.45,mud)*(1.-.4*sink));
@@ -252,7 +254,7 @@ function trackMaterial(THREE,scene,eco){
             }
             #include <opaque_fragment>`);
     };
-    mat.customProgramCacheKey=()=>'tyre-track-v5';
+    mat.customProgramCacheKey=()=>'tyre-track-v6';
     return mat;
 }
 

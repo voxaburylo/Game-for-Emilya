@@ -18,7 +18,7 @@ const MUD={
     hold:11,       // сопротивление на полной глубине, м/с²
     drag:.38,      // добавка за скорость (густая жижа), 1/с
     plough:2.6,    // сопротивление вырытой ямки на трассе, м/с²
-    clean:16};     // путь по чистой дороге, на котором грязь на шине убывает в e раз, м
+    clean:20};     // путь по чистой дороге, на котором грязь на шине убывает в e раз, м
 // w — колесо cannon-es (slipV, load, omega, radius заполняет tyres()).
 // wade — лужа на гоночной грунтовке 0…1 или null; deep — глубина болотца bogDepth, м; soft — мягкость земли 0…1.
 // t — tuneOf(car). Возвращает {drop,grip}: на сколько опустить пружину и множитель сцепления.
@@ -39,7 +39,7 @@ function mudWheel(w,{wade=null,deep=0,soft=0,v=0,t={},dt,help=0,raceDrag=()=>0})
         firm=bottom?Math.min(1,firm+dt/1.8):firm*Math.exp(-way/4-dt*.1);
         const wet=Math.max(m,Math.min(.6,Math.max(0,soft-.36)*1.4));
         if(wet>.05){
-            caked=ease(caked,wet,(Math.abs(v)+slide*.5)*dt*.22);
+            caked=ease(caked,wet,(Math.abs(v)+slide*.5)*dt*.4);
             caked*=Math.exp(-Math.max(0,rim-9)*dt*.05);    // раскрутил колесо — комья слетели
         }else caked*=Math.exp(-Math.max(way,rim*dt)/MUD.clean);
         if(caked<.004)caked=0;
@@ -48,12 +48,15 @@ function mudWheel(w,{wade=null,deep=0,soft=0,v=0,t={},dt,help=0,raceDrag=()=>0})
     const base=Math.min(1.4,soft*soft)*7/(1+Math.max(0,Math.abs(v)-3)*.16);   // рыхлая земля и песок, как раньше
     let drag=0;
     if(raced)drag=raceDrag(m,Math.abs(v),Math.min(.75,tyre))+MUD.plough*tyre*m*dig/most;
-    else if(m>0)drag=m*tyre*(MUD.hold*Math.pow(depth,1.25)*(1-.8*firm)*(1-.75*help)+MUD.drag*Math.abs(v));
+    else if(m>0)drag=m*tyre*(MUD.hold*Math.pow(depth,1.25)*(1-.8*firm)*(1-.85*help)+MUD.drag*Math.abs(v));
     if(!raced)drag=Math.max(drag,base*tyre*(1-.8*m)*Math.min(1,Math.abs(v)/1.5));
     Object.assign(w,{mud:m,boggy:raced?0:m,sunk,dig,firm,caked,drag:air?0:drag*Math.max(.25,Math.min(2,w.load||1))});
     // Забитый протектор: дорожная шина превращается в гладкую, грязевая сама чистится.
     const slick=1-.3*caked*Math.min(1,tyre)*Math.min(1,m*2);
-    return {drop:Math.min(raced?.13:.2,sunk+dig),grip:slick*(1+.8*firm*m)*(1+.35*help*m)};
+    // Ниже 16 см брюхо скребёт по кочкам; засевшую машину утоптанная земля приподнимает.
+    const drop=Math.min(raced?.13:.16,sunk+dig)*(1-.6*help);
+    w.bury=raced?0:Math.max(0,Math.min(.3,(sunk+dig)*(1-.6*help))-drop);   // на сколько ещё погрузить машину на картинке
+    return {drop,grip:slick*(1+.8*firm*m)*(1+.6*help*m)};
 }
 // Засела: газ давят, а машина стоит. Под колёсами понемногу утаптывается (0…1), и она выползает сама, без переноса.
 // Раскачка «вперёд — назад» утаптывает намного быстрее, как в жизни.

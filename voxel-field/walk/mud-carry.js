@@ -41,11 +41,11 @@ function createMudCarry(T,root,ground,{coarse=false,light=()=>1,hard=()=>true,cl
             if(!much){marks?.lift(i);continue;}
             if(!marks){
                 if(typeof createSkidMarks!=='function')return;
-                marks=createSkidMarks(T,root,ground,coarse?600:1400,{tone:[.082,.05,.028],map:mudCarryTexture(T),name:'road-mud'});
+                marks=createSkidMarks(T,root,ground,coarse?600:1400,{tone:[.17,.112,.068],map:mudCarryTexture(T),name:'road-mud'});
             }
             if(shown<=.02)marks.clear();
             shown=Math.max(shown,.6);
-            marks.wheel(i,{x:w.x,z:w.z,yaw:yaw-(c.rig?.wheels[i]?.front?c.steer||0:0),half:half*1.15,dark:Math.min(1,much*1.5)});
+            marks.wheel(i,{x:w.x,z:w.z,yaw:yaw-(c.rig?.wheels[i]?.front?c.steer||0:0),half:half*1.15,dark:Math.min(1,much*2.4)});
             layRoadMud(w.x,w.z,Math.min(1,much*1.2));
             // Комья слетают с шины тем чаще, чем быстрее едешь.
             if(clod&&Math.abs(speed)>4&&Math.random()<dt*much*Math.min(18,Math.abs(speed))*.8)clod(w.x,w.z,yaw,w.x*Math.cos(yaw)-w.z*Math.sin(yaw)>c.x*Math.cos(yaw)-c.z*Math.sin(yaw)?1:-1,speed,much);

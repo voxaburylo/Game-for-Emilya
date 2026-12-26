@@ -301,7 +301,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
                 suspensionStiffness:stiff*2*(w.front?nose:1-nose),dampingRelaxation:damp,dampingCompression:.8*damp,maxSuspensionForce:1e6,
                 maxSuspensionTravel:t.lift>0?.32:t.lift<0?.16:.22,rollInfluence:t.roll,frictionSlip:1.1,isFrontWheel:w.front,
                 useCustomSlidingRotationalSpeed:false});
-            Object.assign(vehicle.wheelInfos[i],{omega:0,slipV:0,slipSide:0,load:0,soft:0,push:0,hold:0,side:Math.sign(x)});
+            Object.assign(vehicle.wheelInfos[i],{omega:0,slipV:0,slipSide:0,load:0,soft:0,push:0,hold:0,caked:c.tyreMud?.[i]||0,side:Math.sign(x)});
             if(carDriven(c,w.front))drive.push(i);
         }
         vehicle.updateSuspension=springs;vehicle.updateFriction=tyres;
@@ -488,6 +488,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             // Насколько колесо утонуло, закопалось и как его держит — mud-wheels.js.
             const deep=w.isInContact&&!raced?sink(p.x,p.z):0;
             const under=mudCode.mudWheel(w,{wade:track,deep,soft:raced?0:s,v,t,dt,help,raceDrag:raceMud});
+            (c.tyreMud??=[])[i]=w.caked;   // вышел и снова сел — шины всё ещё в грязи
             w.suspensionRestLength+=(info.rest-under.drop-w.suspensionRestLength)*(1-Math.exp(-(raced?8:5)*dt));
             if(w.isInContact){touching++;if(raced){offroad++;mire+=wade;}else{mud+=(s*s+deep*3)*t.mud;bogged=Math.max(bogged,w.mud);}}
             // Лёгкий занос: в резком повороте на скорости задние колёса держат слабее.
@@ -743,6 +744,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // иначе на 90/120 Гц и при неровных кадрах машина мелко дёргается.
         const at=chassis.interpolatedPosition,q=chassis.interpolatedQuaternion.clone();
         const base=q.vmult(new C.Vec3(0,-info.hub,0)).vadd(at);
+        base.y-=vehicle.wheelInfos.reduce((n,w)=>n+(w.bury||0),0)/4;   // вязкое дно ниже, чем считает движок: иначе брюхо цепляется
         if(info.sign<0)q.mult(new C.Quaternion().setFromAxisAngle(new C.Vec3(0,1,0),Math.PI),q);
         return {x:base.x,y:base.y,z:base.z,q,
             wheels:vehicle.wheelInfos.map((w,i)=>({lift:w.isInContact?w.suspensionRestLength-info.sag-w.suspensionLength:-info.sag,contact:w.isInContact,
