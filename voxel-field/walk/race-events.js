@@ -153,7 +153,10 @@ function raceOpponent(t,i){
             const top=raceBotSpeed[pad?'pad':dirt?'dirt':'asphalt'];
             const way=avoid();
             // В яме соперник сбавляет: там его и обгоняют.
-            const speed=(1-.15*bot.mud)*Math.min(way.top,top*bot.ease*(bot.ms?.62:1)*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend)));
+            // Дождь и снег: на асфальте соперники сбавляют в поворотах, как и игрок (road-grip.js).
+            const wx=dirt?null:globalThis.WorldWeather?.uniforms;
+            const slick=wx&&typeof roadPace==='function'?roadPace(wx.wxWet.value,wx.wxSnow.value,pad?1:bend):1;
+            const speed=slick*(1-.15*bot.mud)*Math.min(way.top,top*bot.ease*(bot.ms?.62:1)*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend)));
             bot.braking=speed<bot.v-.55;
             bot.offV+=Math.max(-.4,Math.min(.4,((way.to-bot.u)*6-bot.offV*4.9)*dt));
             if(bot.offV>0&&bot.u+bot.offV*.35>way.hi||bot.offV<0&&bot.u+bot.offV*.35<way.lo)bot.offV*=.55;
