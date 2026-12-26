@@ -3,7 +3,7 @@
 const path=require('node:path'),fs=require('node:fs'),vm=require('node:vm');
 const WALK=path.join(__dirname,'../walk');
 const ctx=vm.createContext({console,Math});
-for(const f of ['car-physics.js','road-grip.js'])vm.runInContext(fs.readFileSync(path.join(WALK,f),'utf8'),ctx);
+for(const f of ['mud-wheels.js','car-physics.js','road-grip.js'])vm.runInContext(fs.readFileSync(path.join(WALK,f),'utf8'),ctx);
 // pool — вся площадка одна лужа, pack — вся в укатанном снегу; иначе узор луж и снега настоящий, и путь зависит от того, на что попали колёса.
 async function make(model,{wet=0,snow=0,pool=false,pack=false,caked=0,tune={},hz=30}={}){
     const C=await import(path.join(WALK,'vendor/cannon-es.min.js'));

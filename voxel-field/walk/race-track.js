@@ -1408,6 +1408,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         if(!puffs)return;
         const wx=globalThis.WorldWeather?.uniforms,wet=Math.max(wx?.wxWet.value||0,wx?.wxSnow.value||0),v=Math.abs(car.v||0);
         if(t.kind!=='dirt'&&globalThis.createDriftFx)return;   // дым и полосы на асфальте — drift-fx.js, по колёсам физики
+        if(car.mire>.25&&globalThis.createMudCarry)return;   // жижу из-под каждого колеса рисует street-cars.js (sludge)
         const dirt=t.kind==='dirt',flip=typeof carSpec==='function'&&carSpec(car).flip?Math.PI:0;
         puffs.wheels('me',{x:p.x,z:p.z,yaw:(car.rot||0)+flip,v:car.v||0,hw:car.hw||.9,hd:car.hd||1.9,dt,kind:dirt?(car.mire>.25?'mud':'dust'):'smoke',soft:car.mire>.25?.9:.55,
             power:car.mire>.25?Math.min(1,car.mire*Math.max(.35+v/12,car.slip||0)):wet>.3?0:dirt?Math.min(1,v/11):v>4?Math.max(0,(car.drift||0)-.2)*2.4:0});
