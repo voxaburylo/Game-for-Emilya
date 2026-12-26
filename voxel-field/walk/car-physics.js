@@ -55,7 +55,6 @@ function shiftGear(c,v,dt,ease=0){
 // Одна формула для игрока и для соперников (race-events.js): все буксуют одинаково.
 function raceMud(deep,v,tyre=1){return deep*tyre*(.4+.42*Math.max(0,v-1));}
 const LONG=1.3;    // шина вдоль держит крепче, чем вбок
-const STEER=1.06;  // запас руля сверх сцепления: 1 — без заноса, больше — легче пустить боком
 const carMass=Object.fromEntries(Object.entries(carSpecs).map(([k,v])=>[k,v.mass]));
 // Тюнинг машины в числа для физики. c.tune заполняет garage.js (dress).
 // Гонки (race-garage.js, 19.12.2026): race 1 — слики, 2 — дрифт-шины вместе с блокировкой
@@ -92,6 +91,26 @@ function raceTraction(t,wet,snow,speed){
     const film=Math.min(1,Math.max(0,wet))*(.65+.35*Math.min(1,Math.abs(speed)/18));
     const loss=film*(t.race===1?.48:t.race===2?.35:t.tyre===2?.33:.24);
     return 1-Math.max(loss,Math.min(1,Math.max(0,snow))*(t.tyre?.39:t.race===1?.68:.55));
+}
+// Руль с помощью водителю (26.12.2026). Упрощённый перенос calcCorrectedSteering из Advanced Gamepad Assist
+// для Assetto Corsa: https://github.com/adam10603/AC-Advanced-Gamepad-Assist, MIT © 2023 Adam D. (vendor/LICENSE-gamepad-assist.txt)
+//   Полный руль ставит передние колёса под угол, при котором шина держит лучше всего (SLIP), а не выворачивает их до упора:
+//   предел считается от того, куда на самом деле движется передняя ось, поэтому сам подходит к дождю, грязи и другим шинам.
+//   Зад повело — колёса сами поворачиваются по ходу движения (контрруль), тем слабее, чем сильнее водитель рулит сам.
+// turn −1…1, плюс — вправо. front, rear — куда движутся оси относительно носа, рад; yaw — вращение вправо, рад/с.
+const SLIP=.115;   // рад, ~6,5°
+function steerAssist(c,turn,{v,front,rear,yaw,lock=.55,help=1},dt){
+    const amount=Math.abs(turn),sign=Math.sign(turn),fade=help*Math.min(1,Math.max(0,(v-3)/5));
+    // В развороте назад и на месте помощи нет, руль ходит до упора.
+    const inward=SLIP+Math.max(-SLIP*.45,sign*front);
+    // Водитель сам ловит занос: даём повернуть колёса по ходу движения и ещё немного дальше.
+    const catching=sign&&sign*rear>.08?Math.min(1,(sign*rear-.08)/.1):0;
+    const want=Math.min(lock,Math.max(.03,inward+(Math.max(inward,sign*rear+SLIP*.6)-inward)*catching));
+    c.steerLimit=(c.steerLimit??lock)+(want-(c.steerLimit??lock))*(1-Math.exp(-14*dt));
+    const max=lock+(c.steerLimit-lock)*fade;
+    const self=Math.max(-.42,Math.min(.42,Math.sign(rear)*Math.max(0,Math.abs(rear)-.035)*.9-yaw*.035))*fade*(1-amount);
+    c.steerMax=max;
+    return Math.max(-lock,Math.min(lock,turn*max+self));
 }
 function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null,home=null,rivals=null,rally=null,verge=null}){
     const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});
@@ -426,11 +445,6 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         if(Math.hypot(chassis.position.x-field.x,chassis.position.z-field.z)>7)makeField(chassis.position.x,chassis.position.z);
         if((wallClock-=dt*Math.max(1,flatSpeed()/6))<=0||!wallKey){wallClock=.5;refreshWalls();}   // быстрее едем — чаще смотрим вперёд
         const f=forward(),v=chassis.velocity.dot(f);
-        // Руль: плавно. На скорости колёса поворачиваются не сильнее, чем шины могут удержать
-        // (с небольшим запасом на занос): полный руль — крутой вираж, а не срыв и разворот.
-        const max=Math.min(.55,Math.atan(info.length*9.7*RACE.grip*t.grip*STEER/Math.max(1,v*v)));
-        c.steerMax=max;
-        const rate=!turn||turn*c.steer<0?13:9;
         // Угол заноса: плюс — нос смотрит правее, чем едет машина.
         const v2=chassis.velocity,way=Math.hypot(v2.x,v2.z),lat=v2.x*f.z-v2.z*f.x,fore=v2.x*f.x+v2.z*f.z;
         const slide=way>2&&fore>0?Math.atan2(lat,fore):0;
@@ -440,12 +454,12 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const want=Math.max(-.72,Math.min(.72,-slide+turn*.24));
             c.steer+=(want-c.steer)*(1-Math.exp(-14*dt));
         }else{
-            // Зад повело сильнее ~7° — руль сам чуть доворачивает в сторону заноса, как руки гонщика.
-            // Угол именно задней оси: в обычном крутом повороте на малом ходу он почти ноль, и помощь не мешает рулить.
-            const yawOff=v>4&&!hand?Math.atan2(lat-chassis.angularVelocity.y*info.length/2,fore):0;
-            const save=way>4?-Math.sign(yawOff)*Math.min(.22,Math.max(0,Math.abs(yawOff)-.12)*.7):0;
-            c.steer+=(turn*max+save-c.steer)*(1-Math.exp(-rate*dt));
+            // Куда движутся передняя и задняя оси относительно носа (плюс — вправо).
+            const spin=-chassis.angularVelocity.y,half=info.length/2,ahead=Math.max(2,Math.abs(fore));
+            const want=steerAssist(c,turn,{v:hand?0:fore,front:Math.atan2(-lat+spin*half,ahead),rear:Math.atan2(-lat-spin*half,ahead),yaw:spin},dt);
+            c.steer+=(want-c.steer)*(1-Math.exp(-18*dt));
         }
+        const max=c.steerMax||.55;
         // Угол заноса: насколько скорость смотрит мимо носа машины.
         const vel=chassis.velocity,flat=Math.hypot(vel.x,vel.z);
         const raw=flat>2?Math.abs(Math.atan2(vel.x*f.z-vel.z*f.x,vel.x*f.x+vel.z*f.z)):0;
@@ -570,7 +584,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // Отпустил газ на ходу — машина тормозит мотором (~2 м/с²) и сама останавливается,
         // под горку тоже: добавляем столько, сколько разгоняет склон.
         const slope=Math.max(0,-f.y*Math.sign(v))*9.82;
-        const brake=c.brake?mass*RACE.stop*t.brakes*(t.rwd?1:1-.4*Math.min(1,Math.abs(c.steer)/max)):hold||rollback?mass*.03*t.brakes*(rollback?Math.max(0,1-1.4*Math.abs(c.throttle)):1):gas?0:chassis.mass*(1.5+slope)/240;
+        const brake=c.brake?mass*RACE.stop*t.brakes*(braking>0&&braking<1?braking:1)*(t.rwd?1:1-.4*Math.min(1,Math.abs(c.steer)/max)):hold||rollback?mass*.03*t.brakes*(rollback?Math.max(0,1-1.4*Math.abs(c.throttle)):1):gas?0:chassis.mass*(1.5+slope)/240;
         for(const [i,w] of vehicle.wheelInfos.entries()){
             w.push=drive.includes(i)?engine/drive.length:0;
             w.hold=hand?(w.isFrontWheel?0:mass*.05):brake;
@@ -740,4 +754,4 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
     const stale=()=>!!info&&(car?.tuneRev||0)!==info.rev;
     return {canDrift,get body(){return chassis;},get stale(){return stale();},attach,detach,step,pose,get active(){return !!vehicle;},world};
 }
-if(typeof module!=='undefined')module.exports={createCarPhysics,raceMud,carDriven,carSpecs};
+if(typeof module!=='undefined')module.exports={createCarPhysics,steerAssist,raceMud,carDriven,carSpecs};
