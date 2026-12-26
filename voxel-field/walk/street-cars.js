@@ -203,11 +203,11 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         physicsLoading=import('./vendor/cannon-es.min.js').then(C=>{
             physics=createCarPhysics(C,{ground,collision,
                 soft:(x,z)=>earth.wheelSoftness?.(x,z)||0,
-                traction:(x,z,t,v)=>{
+                // Мокрая и снежная дорога, лужи, грязь на шинах — на любом твёрдом покрытии (road-grip.js). В гараже сухо.
+                traction:createRoadGrip({roofed:(x,z)=>!!earth.foundationAt?.(x,z),weather:()=>{
                     const wx=globalThis.WorldWeather?.uniforms;
-                    if(!wx||!(wx.wxWet.value||wx.wxSnow.value)||typeof racePavedAt!=='function'||!racePavedAt(x,z))return 1;
-                    return raceTraction(t,wx.wxWet.value,wx.wxSnow.value,v);
-                },
+                    return {wet:wx?.wxWet.value||0,snow:wx?.wxSnow.value||0};
+                }}),
                 smash,
                 rally:(x,z)=>typeof raceMudAt==='function'?raceMudAt(x,z):null,
                 verge:(x,z)=>typeof raceVerge==='function'?raceVerge(x,z):null,
@@ -642,7 +642,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
                     hard:(x,z)=>!(earth.wheelSoftness?.(x,z)>0),clod:(x,z,yaw,side,speed,much)=>{spray??=tyreSpray(T,rootOf(m),ground);spray.emit(x,ground(x,z)+.1,z,yaw,side,speed,much);}});
                 mudCarry.drive(c,q.wheels,c.rot+(carSpec(c).flip?Math.PI:0),c.tune?.race?.12:[.1,.125,.15][c.tune?.tyre||0],dt);
             }
-            if(c.skid>.15&&!driftFx&&globalThis.createDriftFx)driftFx=createDriftFx(T,city.root.parent||city.root,ground,
+            if((c.skid>.15||q.wheels.some(w=>w.film>.2||w.snowy>.2))&&!driftFx&&globalThis.createDriftFx)driftFx=createDriftFx(T,city.root.parent||city.root,ground,
                 {coarse:matchMedia?.('(pointer:coarse)').matches,light:()=>night?.()?.25:1});
             driftFx?.drive(c,q.wheels,c.rot+(carSpec(c).flip?Math.PI:0),c.tune?.race?.12:[.09,.11,.13][c.tune?.tyre||0],dt);
             // Удар: камера вздрагивает, телефон коротко вибрирует, слышен стук.
