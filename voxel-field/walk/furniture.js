@@ -166,7 +166,7 @@ function createDoorMotion(item){
                 pinned=true;closedByHand=false;
             }
         },
-        update(dt,p,low=false,operator){
+        update(dt,p,low=false,operator,pets){
             if(lowered!==low){
                 lowered=low;
                 for(const piece of model.children){
@@ -174,7 +174,29 @@ function createDoorMotion(item){
                     else for(const part of piece.children)part.visible=(part.name==='door-cutaway')===low;
                 }
             }
-            if(!phase&&!pinned&&p&&(Math.abs(p.x-item.x)>2||Math.abs(p.z-item.z)>2)){
+            // A pet crossing the threshold needs clearance even when the
+            // resident is far away. Never run the resident's hand IK for it.
+            const prev=phase;
+            let petSide=0;
+            if(pets?.length){
+                let distance=Infinity,side=1;
+                for(const pet of pets){
+                    if(pet.carried||Math.abs(pet.x-item.x)>1.7||Math.abs(pet.z-item.z)>1.7||
+                        Math.abs(pet.y-item.y)>.75)continue;
+                    const q=local(pet),d=Math.abs(q.z);
+                    if(Math.abs(q.x)>half+.08||d>(pet.doing==='walk'?1.45:.5))continue;
+                    if(d<distance){distance=d;side=q.z<0?-1:1;}
+                }
+                if(distance<Infinity){
+                    const owner=local(p);
+                    if(!phase&&!pinned&&(Math.abs(owner.x)>half+.14||Math.abs(owner.z)>1.55)){
+                        petSide=side;
+                    }
+                    hold=Math.max(hold,.47);
+                    phase=Math.max(phase,Math.min(1,(1.32-distance)/.94));
+                }
+            }
+            if(!phase&&!pinned&&!hold&&p&&(Math.abs(p.x-item.x)>2||Math.abs(p.z-item.z)>2)){
                 closedByHand=false;return;
             }
             const {x,z}=local(p),d=Math.abs(z);
@@ -187,8 +209,7 @@ function createDoorMotion(item){
             if(occupied||near&&!closedByHand)hold=.42;
             else hold=Math.max(0,hold-dt);
             if(!phase&&!this.open)return;
-            if(!phase&&!pinned)direction=z<0?-1:1;
-            const prev=phase;
+            if(!prev&&!pinned)direction=petSide||(z<0?-1:1);
             phase=this.open?Math.min(1,phase+dt/.38):Math.max(0,phase-dt/.57);
             // Even a fast approach on a slow frame must clear the passage.
             if(aligned&&this.open){
@@ -1968,7 +1989,7 @@ body.furn-drag canvas{cursor:grabbing}
     }
     return {door,ready,reload,storage,tap,grab,dragTo,drop,get dragging(){return !!dragging;},get ghost(){return ghost;},exit,solids,steps,pick,hitTest,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
-        update(dt=0,walker,level=null,next=null,operator=null){
+        update(dt=0,walker,level=null,next=null,operator=null,pets=null){
             steps();
             if(next!==transition){
                 fade?.clear();transition=next;
@@ -1989,7 +2010,7 @@ body.furn-drag canvas{cursor:grabbing}
                 if(!item.obj.visible||!item.wall)continue;
                 const lowered=!!low?.size&&item.wall.some(k=>low.has(k)),motion=door(item);
                 item.obj.visible=!!motion||!lowered;
-                motion?.update(dt,walker,lowered,operator);
+                motion?.update(dt,walker,lowered,operator,pets);
             }
             if(selected&&!selected.obj.visible)exit();
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};

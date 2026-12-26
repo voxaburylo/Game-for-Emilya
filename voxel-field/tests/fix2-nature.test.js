@@ -70,7 +70,7 @@ function petWorld(saved){
     ctx.window=ctx;
     vm.runInContext(walk('pets.js')+';globalThis.make=createPets;',ctx);
     const items=[],hero={x:0,z:0};
-    const collision={free:()=>true,move:(a,b,x,z)=>({x,z}),route:(a,b,x,z)=>[{x,z}]};
+    const collision={noWall:()=>true,free:()=>true,move:(a,b,x,z)=>({x,z}),route:(a,b,x,z)=>[{x,z}]};
     const pets=ctx.make(ctx.THREE,new O(),{earth:{landscape:new Map(),revision:0,foundationAt:()=>null,family:{coins:0}},
         floor:()=>0,collision,furniture:{items},message:t=>messages.push(t),hero:()=>hero});
     const run=(seconds,step)=>{for(let i=0;i<seconds*20;i++){step?.(1/20);clock+=50;pets.update(1/20,hero);}};

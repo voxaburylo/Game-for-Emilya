@@ -509,13 +509,14 @@ function createRoofs(THREE,scene,earth){
         }
         return g;
     }
-    const supports=new WeakMap();
+    const supports=new WeakMap(),covered=new Set();
     let cutHouse=null;
     let signature='',shown=localStorage.getItem('riverside.walk.roof')!=='off';
     function rebuild(){
         for(const c of [...group.children]){group.remove(c);c.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});}
         paintRoof();
         const cells=closedCells();
+        covered.clear();for(const cell of cells)covered.add(cell);
         const add=(roof,cell)=>{roof.position.y+=(cell.ceiling??wallHeight)-wallHeight;supports.set(roof,cell);group.add(roof);};
         if(style==='gable'){
             for(const r of rectangles(cells))add(roofFor(r),earth.foundationAt(r.x0,r.z0));
@@ -612,6 +613,7 @@ function createRoofs(THREE,scene,earth){
     return {
         swatch,model,styles:Object.keys(styles),get colors(){return Object.fromEntries(Object.entries(colors).map(([k,v])=>[k,v[0]]));},
         get shown(){return shown;},get any(){return group.children.length>0;},
+        coveredAt(x,z){return shown&&covered.has(earth.foundationAt(x,z));},
         hasFor(home){return group.children.some(roof=>home.has(supports.get(roof)));},
         closePanel(){if(!panel.hidden)panel.hidden=true;},
         // окно «Тип и цвет крыши» открывается из окна стройки

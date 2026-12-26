@@ -2045,6 +2045,7 @@ ${bedLight('terrainPoint.y')}
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Домашние питомцы: кошка и собака живут в доме (pets.js).
     const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,ground,furniture,acts,person,
+        raining:()=>weather?.raining,covered:roofs.coveredAt,
         get collision(){return collision;},message:t=>{hint.textContent=t;hint.hidden=!t;},hero:()=>resident.position}):null;
     // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
     const designButton=document.querySelector('#design'),panelOpen=()=>furnitureOpen()||decor.active;
@@ -3831,7 +3832,7 @@ ${bedLight('terrainPoint.y')}
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView(dt);
         doorContact.begin(onFoot&&!editing&&!body.falling&&!ride.riding,dt);
-        furniture.update(dt,resident.position,currentLevel,levels.transition,doorContact);
+        furniture.update(dt,resident.position,currentLevel,levels.transition,doorContact,pets?.pets);
         homeWindows?.update(dt);
         doorContact.finish();
         roofs.update(currentLevel?.home);

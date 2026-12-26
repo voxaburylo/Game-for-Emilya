@@ -29,11 +29,11 @@
 
 const petKinds={
     cat:{name:'Кошка',baby:'котёнок',price:150,file:'models/pet-cat.glb',height:.36,body:.16,
-        walk:.5,run:1.5,walkClip:'Walk',runClip:'Trot',stride:.29,runStride:.34,idle:'Idle',sit:'Lick',sitAt:0,
+        mealNear:.165,walk:.5,run:1.5,walkClip:'Walk',runClip:'Trot',stride:.29,runStride:.34,idle:'Idle',sit:'Lick',sitAt:0,
         sleep:'CatRest',sleepAt:0,tricks:['Jump','Pounce','Stalk'],beg:'Lick',
         sounds:['Мяу!','Мур-мур…','Мррр!'],names:['Мурка','Барсик','Пушок','Снежок','Луна','Тиша']},
     dog:{name:'Собака',baby:'щенок',price:200,file:'models/pet-dog.glb',height:.56,body:.2,
-        walk:.85,run:2.1,walkClip:'Walk',runClip:'Trot',stride:.43,runStride:.68,idle:'Idle',sit:'Sit',sitAt:3,
+        mealNear:.145,walk:.85,run:2.1,walkClip:'Walk',runClip:'Trot',stride:.43,runStride:.68,idle:'Idle',sit:'Sit',sitAt:3,
         sleep:'Sleep',sleepAt:4,tricks:['Shake','Roll'],beg:'Sit',
         sounds:['Гав!','Гав-гав!','Ву-у-у!'],names:['Рекс','Шарик','Бим','Лайка','Джек','Тузик']},
 };
@@ -127,6 +127,101 @@ function dogGaits(THREE,root,base){
     return clips;
 }
 
+// Small, reversible offsets on top of the GLB clips. Restore before the next
+// mixer tick, including paused actions whose unchanged tracks aren't rewritten.
+function petPose(T,p,root){
+    const dog=p.kind==='dog',vec=()=>new T.Vector3(),quat=()=>new T.Quaternion();
+    const joints=new Map(),changed=[],parent=quat(),axis=vec(),delta=quat(),v=vec();
+    root.traverse(b=>{if(b.isBone)joints.set(b.name.replace(/\d+$/,''),b);});
+    const head=joints.get(dog?'head_jnt':'head_'),neck=joints.get(dog?'neck_base_jnt':'neck_01_');
+    const tail=joints.get('tail_1_jnt'),jaw=joints.get(dog?'jaw_jnt':'jaw_');
+    const rest=new Map(),legs=[];
+    function keep(b){
+        if(!rest.has(b))rest.set(b,quat());
+        if(changed.includes(b))return;
+        rest.get(b).copy(b.quaternion);changed.push(b);
+    }
+    function bend(b,angle,yaw=false){
+        if(!b||Math.abs(angle)<.0001)return;
+        keep(b);
+        b.parent.getWorldQuaternion(parent).invert();
+        axis.set(yaw?0:1,yaw?1:0,0).applyQuaternion(p.model.quaternion).applyQuaternion(parent);
+        b.quaternion.premultiply(delta.setFromAxisAngle(axis,angle));
+    }
+    for(const side of ['L','R'])for(const front of [true,false]){
+        const end=joints.get(dog?side+(front?'_hand_jnt':'_foot_jnt'):(front?'hand':'foot')+side+'_');
+        if(!end)continue;
+        const tip=dog?end.parent:end;
+        legs.push({end,front,chain:[tip.parent.parent,tip.parent,tip],anchor:vec(),rotation:quat(),locked:false});
+    }
+    let time=0,look=0,wag=0,meal=0;
+    function restore(){
+        while(changed.length){const b=changed.pop();b.quaternion.copy(rest.get(b));}
+    }
+    function apply(dt,h){
+        time+=dt;
+        const a=p.anim,awake=p.doing!=='sleep'&&p.doing!=='trick'&&!p.lesson&&!p.game&&!p.groom;
+        const close=h&&Math.hypot(h.x-p.x,h.z-p.z)<4;
+        const focus=awake&&close&&p.doing!=='eat'&&!p.sick;
+        const angle=focus?Math.atan2(h.x-p.x,h.z-p.z)-p.model.rotation.y:0;
+        const aim=Math.atan2(Math.sin(angle),Math.cos(angle));
+        const ease=1-Math.exp(-dt*8);
+        look+=((Math.abs(aim)<2.25?Math.max(-.64,Math.min(.64,aim)):0)-look)*ease;
+        const eager=p.doing==='greet'||p.heart>Date.now();
+        wag+=((focus?(eager?.64:.29):0)-wag)*ease;
+        const feeding=p.doing==='eat'&&p.dish;
+        meal+=((feeding?1:0)-meal)*(1-Math.exp(-dt*9));
+        if(meal>.001){
+            // Lower the shoulders and fold the elbows, keeping the paws planted.
+            for(const leg of legs)if(leg.front){
+                leg.chain[2].getWorldPosition(leg.anchor);
+                leg.chain[2].getWorldQuaternion(leg.rotation);
+                leg.anchor.addScaledVector(axis.set(0,0,-1).applyQuaternion(p.model.quaternion),meal*(dog?.038:.10));
+            }
+            bend(joints.get(dog?'spine_1_jnt':'spine_01_'),meal*(dog?1.05:.53));
+            for(const leg of legs)if(leg.front){
+                const chain=leg.chain;
+                chain.forEach(keep);
+                chain[2].getWorldPosition(v);
+                fitLimb(...chain,v.subVectors(leg.anchor,v),axis.set(0,0,-1).applyQuaternion(p.model.quaternion));
+                chain[2].quaternion.copy(chain[2].parent.getWorldQuaternion(parent).invert().multiply(leg.rotation));
+            }
+            bend(neck,meal*((dog?.22:.38)+.075*Math.sin(time*7)));
+        }else if(dog&&awake){
+            bend(neck,look,true);
+            bend(head,focus?-.11:0);
+        }
+        if(dog&&awake)bend(tail,wag*Math.sin(time*12),true);
+        if(p.doing==='eat')bend(jaw,.11*(1+Math.sin(time*15)));
+        if(p.doing==='sleep')bend(neck,.022*Math.sin(time*2.7));
+        if(p.doing==='invite'){
+            bend(neck,.25+.19*Math.sin(time*7));
+            bend(head,-.22);
+        }
+        if(p.doing==='beg')bend(head,-.18+.07*Math.sin(time*4));
+        if(p.doing==='greet'&&!dog)bend(head,-.16+.09*Math.sin(time*5));
+    }
+    // Hold a planted paw in world space until toe-off. Limit the adjustment
+    // so a sharp turn, a teleport or a missed frame cannot stretch the limbs.
+    function plant(active){
+        for(const leg of legs){
+            if(!active){leg.locked=false;continue;}
+            leg.end.getWorldPosition(v);
+            const offset=v.y-p.model.position.y;
+            const low=dog?.031:leg.front?.039:.078;
+            if(offset>low+.009){leg.locked=false;continue;}
+            if(!leg.locked||v.distanceToSquared(leg.anchor)>.0016){
+                leg.anchor.copy(v);leg.locked=offset<=low;continue;
+            }
+            v.subVectors(leg.anchor,v);v.y=0;
+            if(v.lengthSq()<1e-7)continue;
+            leg.chain.forEach(keep);
+            fitLimb(...leg.chain,v);
+        }
+    }
+    return {restore,apply,plant};
+}
+
 // ---------- лежанка и миска в каталоге мебели ----------
 if(globalThis.furnitureBuilds)Object.assign(globalThis.furnitureBuilds,{
     pet_kennel:(T,options)=>PetGear.kennel(T,options),
@@ -158,7 +253,11 @@ if(globalThis.furnitureBuilds)Object.assign(globalThis.furnitureBuilds,{
     },
 });
 
-function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,message,hero,acts,person}){
+function createPets(THREE,scene,{earth,floor:level,ground=level,collision,furniture,message,hero,acts,person,raining=()=>false,covered}){
+    const stairs=furniture?.steps&&typeof createBodyPhysics==='function'?
+        createBodyPhysics({floor:level,steps:()=>furniture.steps()}):null;
+    const floor=stairs?stairs.support:level;
+    let wet=false,wasHome;
     const approach=createCompanionInteraction({person,acts,collision,message});
     const storage='riverside.walk.pets.v1',root=new THREE.Group();root.name='pets';scene.add(root);
     let pets=[],food=0,bowlFood=0,dirty=false,nextId=1;
@@ -222,10 +321,12 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             // оглядывается в клипе Idle. Для поглаживания берём темя.
             const mouth=o.getObjectByName(p.kind==='cat'?'tongue_05_0':'R_upperlip_1_jnt91');
             p.anim={turn,mixer,actions,current:idle,weights:new Map([[idle,1]]),holding:false,name:K.idle,mouth,head};
+            p.anim.pose=petPose(THREE,p,o);
             p.anim.feet=animalFootContacts(p.model,K.height,()=>0);
             // Команда могла прийти, пока модель ещё загружалась.
             if(p.doing==='sleep')play(p,K.sleep,{hold:K.sleepAt});
-            else if(['sit','eat','beg'].includes(p.doing))play(p,K.sit,{hold:K.sitAt});
+            else if(p.doing==='eat'&&p.dish)play(p,K.idle,{hold:p.kind==='dog'?3:0});
+            else if(['sit','eat','beg','shelter'].includes(p.doing))play(p,K.sit,{hold:K.sitAt});
         }).catch(e=>console.warn('pet model',e));
     }
     // Плавно переключить анимацию. hold — остановить на этом кадре (сидит, спит).
@@ -268,7 +369,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             // The curled Sleep clip shifts the dog's body left of its rig.
             const w=a.weights.get(a.actions.get('Sleep'))||0;
             a.turn.position.set(.21*w,.006*w,-.035*w);
-        }
+        }else a.turn.position.y=.001*(a.weights.get(a.actions.get('CatRest'))||0);
     }
 
     // Табличка над питомцем: 🍖 💤 🎾 🤒 ❤ …
@@ -281,7 +382,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         g.font='56px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(text,64,64);
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;badgeCache.set(text,t);
         // One texture per need, shared by all pets. Keep the glyph until the image loads.
-        const icon={'❓':'help','💤':'sleep','😴':'sleep','❤️':'heart','🍖':'food','🎾':'ball_game','🤒':'ambulance'}[text];
+        const icon={'🏠':'house','❓':'help','💤':'sleep','😴':'sleep','❤️':'heart','🍖':'food','🎾':'ball_game','🤒':'ambulance'}[text];
         if(icon&&globalThis.WalkPanels){
             const img=WalkPanels.picture(icon);
             img.onload=()=>{
@@ -290,6 +391,18 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             };
         }
         return t;
+    }
+    function needPicture(p){
+        if(p.lost)return '❓';
+        if(p.sick)return '🤒';
+        if(p.doing==='sleep')return '💤';
+        if(p.doing==='eat')return null;
+        const intent=p.goal?.then||p.doing;
+        if(p.rest?.rain||intent==='shelter')return '🏠';
+        if(intent==='beg')return '🍖';
+        if(intent==='invite'||p.game)return '🎾';
+        if(p.doing==='greet'||p.heart>now())return '❤️';
+        return p.food<25?'🍖':p.fun<25?'🎾':p.energy<20?'😴':null;
     }
     function setBadge(p,text){
         if(p.badgeText===text)return;p.badgeText=text;
@@ -300,7 +413,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         const K=petKinds[kind];
         const model=new THREE.Group();root.add(model);
         const badge=new THREE.Sprite(new THREE.SpriteMaterial({depthTest:false,transparent:true}));
-        badge.scale.setScalar(.32);badge.position.y=K.height+.3;badge.visible=false;badge.renderOrder=5;model.add(badge);
+        badge.scale.setScalar(.26);badge.position.y=K.height+.3;badge.visible=false;badge.renderOrder=5;model.add(badge);
         const p={id:s.id||nextId++,kind,name,character:petCharacters[s.character]?s.character:Object.keys(petCharacters)[Math.floor(Math.random()*3)],
             x,z,yaw:+s.yaw||0,homeX:Number.isFinite(s.homeX)?s.homeX:x,homeZ:Number.isFinite(s.homeZ)?s.homeZ:z,
             mode:['home','follow','stay'].includes(s.mode)?s.mode:'home',sick:!!s.sick,lost:!!s.lost,
@@ -309,7 +422,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             skills:Object.fromEntries(lessons.map(k=>[k,points(s.skills?.[k],3)])),
             love:Number.isFinite(s.love)?s.love:30,bad:+s.bad||0,born:s.born||now(),
             model,badge,badgeText:null,anim:null,doing:'idle',path:null,goal:null,until:0,think:Math.random()*2,speed:0,
-            trick:0,greeted:0,said:0,lostX:Number.isFinite(s.lostX)?s.lostX:x,lostZ:Number.isFinite(s.lostZ)?s.lostZ:z};
+            trick:0,greeted:0,lostX:Number.isFinite(s.lostX)?s.lostX:x,lostZ:Number.isFinite(s.lostZ)?s.lostZ:z};
         model.position.set(x,floor(x,z),z);model.rotation.y=p.yaw;
         pets.push(p);loadModel(p);return p;
     }
@@ -374,34 +487,91 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         }else go(p,{x,z,near:.015,then:'sleep'});
     }
     function wake(p){
-        p.rest=null;p.caring=false;p.goal=p.path=null;p.until=0;p.doing='idle';play(p,petKinds[p.kind].idle);
+        p.rest=null;p.dish=null;p.caring=false;p.goal=p.path=null;p.until=0;p.doing='idle';play(p,petKinds[p.kind].idle);
     }
 
     // ---------- «мозг» ----------
     // Каждое возможное дело получает «важность» из потребностей и характера.
     // Питомец берёт самое важное (с капелькой случайности, чтобы не был роботом).
+    function atBowl(p,bowl,then){
+        // The food dish is offset from the origin of the two-bowl mat.
+        const r=bowl.rot||0;
+        go(p,{x:bowl.x-.06*Math.cos(r),z:bowl.z+.06*Math.sin(r),
+            near:then==='eat'?petKinds[p.kind].mealNear:.38,then});
+    }
+    function underCover(x,z){
+        return covered?covered(x,z):insideHome(x,z);
+    }
+    function shelterFromRain(p){
+        if(now()<(p.seekAfter||0))return false;
+        p.seekAfter=now()+5000;
+        refreshHome();
+        const kennel=bedFor(p,'pet_kennel');
+        const spot=nearest(homeCells.filter(c=>Math.hypot(p.x-c.x,p.z-c.z)<32&&
+            Math.hypot(p.homeX-c.x,p.homeZ-c.z)<14&&underCover(c.x,c.z)&&
+            collision.free(c.x,c.z,petKinds[p.kind].body)),p.x,p.z);
+        if(kennel&&(!spot||Math.hypot(kennel.x-p.x,kennel.z-p.z)<Math.hypot(spot.x-p.x,spot.z-p.z))){
+            toBed(p,kennel);p.rest.rain=true;
+        }else if(spot)go(p,{...spot,then:'shelter',near:.08,fast:true});
+        else return false;
+        return true;
+    }
+    // Wait on the indoor side, off the line the resident walks through.
+    function meetAtDoor(p,h){
+        if(now()-(p.metAtDoor||0)<15000||Math.hypot(h.x-p.homeX,h.z-p.homeZ)>16)return false;
+        const door=nearest((furniture?.items||[]).filter(o=>o.id?.startsWith('door_')&&
+            o.obj?.visible!==false&&Math.hypot(o.x-h.x,o.z-h.z)<2),h.x,h.z);
+        if(!door)return false;
+        const s=Math.sin(door.rot||0),c=Math.cos(door.rot||0);
+        for(const sign of [1,-1])for(const side of [1,-1]){
+            const x=door.x+.86*s*sign+.62*c*side,z=door.z+.86*c*sign-.62*s*side;
+            if(!insideHome(x,z)||!collision.free(x,z,petKinds[p.kind].body)||
+                pets.some(q=>q!==p&&Math.hypot((q.goal?.x??q.x)-x,(q.goal?.z??q.z)-z)<.48))continue;
+            p.metAtDoor=p.greeted=now();
+            go(p,{x,z,near:.10,then:'greet',fast:true});return true;
+        }
+        return false;
+    }
+    function reactAtHome(p,h){
+        if(p.sick||p.doing==='eat'||p.doing==='trick')return false;
+        if(!wet&&(p.goal?.then==='shelter'||p.doing==='shelter')){wake(p);return false;}
+        if(p.doing==='walk'&&p.goal?.then!=='look')return false;
+        if(wet&&!underCover(p.x,p.z)&&shelterFromRain(p))return true;
+        if(p.doing==='sleep')return false;
+        if(p.arrival&&now()<p.arrival&&now()>(p.doorCheck||0)){
+            p.doorCheck=now()+350;
+            if(meetAtDoor(p,h)){p.arrival=0;return true;}
+        }
+        return false;
+    }
     function choose(p,h){
         const C=petCharacters[p.character],K=petKinds[p.kind];
-        const heroNear=Math.hypot(h.x-p.x,h.z-p.z),bowl=bowlFood>0?nearest(items('pet_bowl'),p.x,p.z):null;
+        const heroNear=Math.hypot(h.x-p.x,h.z-p.z);
+        const dish=nearest(items('pet_bowl').filter(b=>b.obj.visible!==false&&(!wet||underCover(b.x,b.z))),p.x,p.z);
+        const bowl=bowlFood>0?dish:null;
+        if(p.food<35&&dish)return atBowl(p,dish,bowl?'eat':'beg');
+        if(wet&&underCover(p.x,p.z)&&p.energy>24&&!(bowl&&p.food<75)){
+            p.doing='shelter';p.until=now()+3500;play(p,K.sit,{hold:K.sitAt});return;
+        }
         const options=[
             ['eat',bowl&&p.food<75?(100-p.food)*1.3:0],
             ['beg',!bowl&&p.food<35&&heroNear<12?(100-p.food)*.9:0],
             ['sleep',(100-p.energy)*1.1*C.sleep+(p.sick?25:0)],
             ['play',heroNear<10&&p.energy>25?(100-p.fun)*.8*C.play:0],
-            ['greet',heroNear<7&&now()-p.greeted>90e3&&p.love>20?35+p.love*.2:0],
+            ['greet',heroNear<4&&now()-p.greeted>90e3&&p.love>20&&collision.noWall(p.x,p.z,h.x,h.z)?28:0],
             ['wander',24*C.wander],
             ['sit',18*(p.character==='lazy'?1.5:1)],
         ];
         for(const o of options)o[1]+=Math.random()*12;
         options.sort((a,b)=>b[1]-a[1]);
         const pick=options[0][0];
-        if(pick==='eat')return go(p,{x:bowl.x,z:bowl.z,near:.32,then:'eat'});
+        if(pick==='eat')return atBowl(p,bowl,'eat');
         if(pick==='beg')return go(p,{x:h.x,z:h.z,near:.8,then:'beg'});
         if(pick==='sleep'){
             const bed=bedFor(p);
             return bed?toBed(p,bed):go(p,{...homeSpot(p),then:'sleep'});
         }
-        if(pick==='play')return go(p,{x:h.x,z:h.z,near:1,then:'trick',fast:true});
+        if(pick==='play')return go(p,{x:h.x,z:h.z,near:1,then:'invite',fast:true});
         if(pick==='greet'){p.greeted=now();return go(p,{x:h.x,z:h.z,near:.9,then:'greet',fast:true});}
         if(pick==='sit'){p.doing='sit';p.until=now()+6e3+Math.random()*8e3;play(p,K.sit,{hold:K.sitAt});return;}
         go(p,{...homeSpot(p),then:'look'});
@@ -427,13 +597,21 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         const K=petKinds[p.kind],goal=p.goal,what=goal?.then||'idle';p.goal=null;p.path=null;
         // A route can terminate at the nearest free point, short of its goal.
         if(goal&&Math.hypot(goal.x-p.x,goal.z-p.z)>goal.near+.09&&
-            (p.game||p.rest||what==='eat')){cancel(p);return;}
+            (p.game||p.rest||['eat','beg','invite','greet','shelter'].includes(what))){cancel(p);return;}
         if(what==='door'&&p.rest)return go(p,{x:p.rest.x,z:p.rest.z,near:.015,then:'sleep'});
         if(p.game)return caught(p,h,what);
         if(what==='eat'){
-            if(bowlFood>0){bowlFood--;p.food=clamp(p.food+45);p.doing='eat';p.until=now()+5e3;play(p,K.sit,{hold:K.sitAt});faceTo(p,nearest(items('pet_bowl'),p.x,p.z));showBowls();reward(p);}
+            const bowl=nearest(items('pet_bowl').filter(o=>o.obj.visible!==false),p.x,p.z);
+            if(bowlFood>0&&bowl&&Math.hypot(bowl.x-p.x,bowl.z-p.z)<.41&&collision.noWall(p.x,p.z,bowl.x,bowl.z)){
+                bowlFood--;p.food=clamp(p.food+45);p.doing='eat';p.until=now()+5e3;
+                p.dish=bowl;play(p,K.idle,{hold:p.kind==='dog'?3:0});faceTo(p,goal);showBowls();reward(p);
+            }
             else p.doing='idle';
             return;
+        }
+        if(what==='shelter'||(what==='sleep'&&p.rest?.rain)){
+            if(p.rest){p.shelter=p.rest.item;p.yaw=p.rest.rot;}
+            p.doing='shelter';p.until=now()+3500;play(p,K.sit,{hold:K.sitAt});return;
         }
         if(what==='sleep'){
             if(p.rest){
@@ -443,15 +621,22 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             p.doing='sleep';p.until=now()+20e3+Math.random()*25e3;
             play(p,K.sleep,{hold:K.sleepAt,fade:.6});return;
         }
-        if(what==='beg'){p.doing='beg';p.until=now()+6e3;faceTo(p,h);play(p,K.beg,{hold:K.sitAt});say(p,'🍖 '+K.sounds[0]+' Хочу есть!');return;}
-        if(what==='trick'||what==='greet'){faceTo(p,h);trick(p,what==='greet');return;}
+        if(what==='beg'){
+            p.doing='beg';p.until=now()+6000;faceTo(p,h);play(p,K.beg,{hold:K.sitAt});return;
+        }
+        if(what==='greet'){
+            p.doing='greet';p.until=now()+4000;p.love=clamp(p.love+2);dirty=true;faceTo(p,h);play(p,K.idle);return;
+        }
+        if(what==='trick'){faceTo(p,h);trick(p);return;}
+        if(what==='invite'&&Math.hypot(p.x-h.x,p.z-h.z)<2&&collision.noWall(p.x,p.z,h.x,h.z)){
+            p.doing='invite';p.until=now()+2200;faceTo(p,h);play(p,K.idle,{hold:0});return;
+        }
         p.doing='look';p.until=now()+2e3+Math.random()*4e3;play(p,K.idle);
     }
-    function trick(p,greet){
+    function trick(p){
         const K=petKinds[p.kind],name=K.tricks[Math.floor(Math.random()*K.tricks.length)];
         const t=play(p,name,{once:true,fade:.2});p.doing='trick';p.until=now()+Math.max(1.2,t)*1000;
-        if(greet){p.love=clamp(p.love+2);}
-        else{p.fun=clamp(p.fun+12);p.energy=clamp(p.energy-4);}
+        p.fun=clamp(p.fun+12);p.energy=clamp(p.energy-4);
         dirty=true;
     }
     function faceTo(p,o){if(o)p.yaw=Math.atan2(o.x-p.x,o.z-p.z);}
@@ -466,7 +651,6 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         }
         message(text);
     }
-    function say(p,text){if(now()-p.said<60e3)return;p.said=now();message(p.name+': '+text);}
 
     // Temporary activities never enter the save. Only finished actions count.
     function gear(p,key){
@@ -597,7 +781,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         faceTo(p,h);
         if(g.fetch){
             const K=petKinds[p.kind];p.doing='sit';p.until=now()+1800;play(p,K.sit,{hold:K.sitAt});
-        }else trick(p,false);
+        }else trick(p);
         reward(p,g.fetch?'fetch':null);
     }
 
@@ -606,7 +790,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         const K=petKinds[p.kind],step=p.path?.[0];
         if(!step){arrive(p,h);return;}
         const last=p.path.length===1,dx=step.x-p.x,dz=step.z-p.z,d=Math.hypot(dx,dz);
-        const stopAt=last?p.goal.near:.12;
+        const stopAt=last?p.goal.near:.025;
         if(d<=stopAt+.02){p.path.shift();if(!p.path.length)arrive(p,h);return;}
         const far=p.goal?.fast||d>4||p.mode==='follow'&&Math.hypot(h.x-p.x,h.z-p.z)>4;
         // Сильно отстал от хозяина — догоняет вдвое быстрее.
@@ -615,18 +799,23 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         const want=Math.atan2(dx,dz);let turn=want-p.yaw;turn=Math.atan2(Math.sin(turn),Math.cos(turn));
         p.yaw+=Math.sign(turn)*Math.min(Math.abs(turn),dt*(d<.6?10:6));
         // Сильно не туда смотрит — сначала разворот на месте, иначе кружит вокруг цели.
-        const facing=Math.cos(turn),go=facing<.5?0:Math.min(d-stopAt,speed*dt)*facing;
+        const facing=Math.cos(turn),advance=facing<.5?0:Math.min(d-stopAt,speed*dt)*facing;
         const fromX=p.x,fromZ=p.z;
-        const moved=collision.move(p.x,p.z,p.x+Math.sin(p.yaw)*go,p.z+Math.cos(p.yaw)*go,K.body);
+        const moved=collision.move(p.x,p.z,p.x+Math.sin(p.yaw)*advance,p.z+Math.cos(p.yaw)*advance,K.body);
         // Дверные пороги и лестницы дома обрабатывает collision.move.
-        if(insideHome(p.x,p.z)||insideHome(moved.x,moved.z)||animalPassable(ground,p.x,p.z,moved.x,moved.z,K.body,.95)){
+        if(stairs?.tread(p.x,p.z)||stairs?.tread(moved.x,moved.z)||insideHome(p.x,p.z)||insideHome(moved.x,moved.z)||animalPassable(ground,p.x,p.z,moved.x,moved.z,K.body,.95)){
             p.x=moved.x;p.z=moved.z;
         }
         // Застрял (впереди дерево, стена, мебель): ждём чуть-чуть, потом либо «почти дошёл»,
         // либо бросаем эту цель и думаем заново.
         const left=Math.hypot(step.x-p.x,step.z-p.z);
-        p.stuck=go>1e-4&&left>d-go*.3?(p.stuck||0)+dt:0;
-        if(p.stuck>1.2){p.stuck=0;if(last&&left<.8)arrive(p,h);else cancel(p);return;}
+        p.stuck=advance>1e-4&&left>d-advance*.3?(p.stuck||0)+dt:0;
+        if(p.stuck>1.2){
+            if(!p.goal.retried){
+                const goal=p.goal;go(p,goal);p.goal.retried=true;
+            }else cancel(p);
+            return;
+        }
         // Считаем путь после столкновений, включая уклон. Поворот на месте
         // даёт короткое переступание, упор в стену не запускает бег.
         const distance=Math.hypot(p.x-fromX,p.z-fromZ)*Math.hypot(1,p.grade||0);
@@ -678,7 +867,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         const bowl=p.food<45&&bowlFood>0?nearest(items('pet_bowl'),p.x,p.z):null;
         if(bowl&&Math.hypot(bowl.x-p.x,bowl.z-p.z)<14&&now()>(p.tried||0)){
             p.tried=now()+20e3;if(!p.post&&!following)p.post={x:p.x,z:p.z};
-            p.caring=true;go(p,{x:bowl.x,z:bowl.z,near:.32,then:'eat'});return true;
+            p.caring=true;atBowl(p,bowl,'eat');return true;
         }
         if(p.energy<22){
             p.caring=true;
@@ -691,11 +880,16 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
     }
     function update(dt,h,treatment){
         watchHero(dt,h);
+        wet=!!raining();
+        const home=insideHome(h.x,h.z);
+        if(wasHome===false&&home)for(const p of pets)if(p.mode==='home')p.arrival=now()+3500;
+        wasHome=home;
         dt=Math.min(dt,.1);clock+=dt;saveClock+=dt;
         const minutes=dt/60;
         for(const p of pets){
             const K=petKinds[p.kind];
             p.anim?.feet.restore();
+            p.anim?.pose.restore();
             // Borrow only the model for the examination. A save during this
             // animation still records the pet's real home and walking route.
             if(treatment?.kind==='pet'&&p.id===treatment.pet){
@@ -729,9 +923,12 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
                 const b=nearest(items('pet_bowl'),p.x,p.z),d=Math.hypot(b.x-p.x,b.z-p.z);
                 if(d>=14&&d<80){p.mode='home';p.post=null;p.until=0;dirty=true;message('🏠 '+p.name+' побежал'+(p.kind==='cat'?'а':'')+' домой.');}
             }
+            if(p.dish&&p.doing==='eat'&&now()>=p.until){p.dish=null;p.doing='look';play(p,K.idle);}
+            if(p.doing!=='eat')p.dish=null;
+            if(p.dish&&(!furniture.items.includes(p.dish)||Math.hypot(p.x-p.dish.x,p.z-p.dish.z)>.43))wake(p);
             if(p.rest){
                 const {item,x,z,y,rot}=p.rest;
-                if(!furniture.items.includes(item)||!item.obj||item.obj.visible===false||x!==item.x||z!==item.z||
+                if((p.rest.rain&&!wet)||!furniture.items.includes(item)||!item.obj||item.obj.visible===false||x!==item.x||z!==item.z||
                     y!==item.y||rot!==(item.rot||0)||p.doing==='sleep'&&now()>=p.until&&p.energy>=98)wake(p);
             }
             if(p.invited&&!p.invited())p.invited=p.request=null;
@@ -759,7 +956,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             }else if(p.mode==='follow'&&p.carried){
                 if(p.doing==='walk'){p.path=null;p.goal=null;p.doing='look';p.until=0;play(p,K.idle);}
             }else if(p.mode==='follow'){
-                if(p.caring&&heroD>4&&p.doing==='walk'){p.caring=false;p.goal=null;}
+                if(p.caring&&heroD>4&&p.doing==='walk')wake(p);
                 if(selfCare(p,h,heroD)){}else
                 if(heroD>1.6&&(!p.goal||Math.hypot(p.goal.x-h.x,p.goal.z-h.z)>1)){go(p,{x:h.x,z:h.z,near:1.2,then:'look'});}
                 else if(heroD<=1.6&&p.doing==='walk'){p.path=null;p.goal=null;p.doing='look';p.until=now()+1500;play(p,K.idle);faceTo(p,h);}
@@ -771,9 +968,15 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
                 else if(p.doing==='walk')arrive(p,h);
                 else if(now()>p.until){p.doing='sit';p.until=now()+8e3;play(p,K.sit,{hold:K.sitAt});}
             }else{
+                if(p.doing==='greet'||p.doing==='beg'||p.doing==='invite')faceTo(p,h);
+                if(p.doing==='invite'&&now()>=p.until){
+                    if(heroD<2&&collision.clearReach(p.x,p.z,h.x,h.z)&&collision.free(p.x,p.z,K.body+.29))trick(p);
+                    else wake(p);
+                }
+                const reacted=reactAtHome(p,h);
                 // дома: думаем, когда закончили прошлое дело
                 if(p.doing==='sleep'&&p.energy>=98)p.until=0;
-                if(p.doing!=='walk'&&now()>p.until){p.think-=dt;if(p.think<=0){p.think=.5+Math.random()*1.5;choose(p,h);}}
+                if(!reacted&&p.doing!=='walk'&&now()>p.until){p.think-=dt;if(p.think<=0){p.think=.5+Math.random()*1.5;choose(p,h);}}
                 // если игрок далеко, а питомец гуляет вне дома — пусть идёт домой
                 if(p.doing!=='walk'&&Math.hypot(p.x-p.homeX,p.z-p.homeZ)>18&&now()>p.until)go(p,{...homeSpot(p),then:'look'});
             }
@@ -781,7 +984,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             if((p.doing!=='walk'||p.grounded===false)&&p.anim?.travel)play(p,K.idle,{fade:.2});
             // позиция и поворот модели
             const dy=p.yaw-p.model.rotation.y;
-            const yaw=p.model.rotation.y+Math.atan2(Math.sin(dy),Math.cos(dy))*(p.doing==='walk'?1:1-Math.exp(-dt*10));
+            const yaw=p.model.rotation.y+Math.max(-6*dt,Math.min(6*dt,Math.atan2(Math.sin(dy),Math.cos(dy))));
             supportAnimal(p,floor,yaw,K.body,K.body*.42,dt,ground);
             const onBed=p.rest&&(p.doing==='sleep'||Math.hypot(p.x-p.rest.x,p.z-p.rest.z)<.46);
             const lift=onBed?(p.rest.y??p.y)-p.y+.1:0;
@@ -791,16 +994,27 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             }
             p.model.position.set(p.x,p.y+(p.lift||0),p.z);
             const indoor=insideHome(p.x,p.z);
-            if(indoor||onBed)p.pitch=p.roll=0;
+            if(indoor||onBed||stairs?.tread(p.x,p.z))p.pitch=p.roll=0;
             p.model.rotation.set(-p.pitch,yaw,-p.roll,'YXZ');
             // табличка
-            setBadge(p,p.lost?'❓':p.sick?'🤒':p.doing==='sleep'?'💤':p.heart>now()?'❤️':p.food<25?'🍖':p.fun<25?'🎾':p.energy<20?'😴':null);
+            p.badge.position.y=(p.doing==='sleep'?K.height*.42:K.height)+.20;
+            setBadge(p,needPicture(p));
             animatePet(p,dt);
+            p.anim?.pose.apply(dt,h);
+            // Keep the horizontal lock on level ground. The slope solver
+            // has the last word on vertical clearance, especially at a crest.
+            p.anim?.pose.plant(p.grounded&&heroD<12&&p.anim.travel&&!onBed&&!p.lift&&
+                Math.abs(p.pitch)+Math.abs(p.roll)+p.bend<.10);
             if(p.leashed||p.groom||p.game)showGear(p,h,dt);
             // Поправляем только отрисовку. Опора тела, маршрут и падение
             // остаются за физикой. Трюк или положение на лежанке задаёт клип.
-            if(p.anim&&p.grounded&&heroD<20&&!indoor&&(p.anim.travel||p.anim.name===K.idle)){
+            if(p.anim&&p.grounded&&heroD<20&&!onBed&&!p.lift&&(p.anim.travel||p.anim.name===K.idle||p.anim.name===K.sit)){
                 p.anim.feet(floor,p,heroD<12);
+            }
+            // A seated hock is lower than the toe samples in the standing rig.
+            if(p.anim?.name===K.sit){
+                const weight=p.anim.weights.get(p.anim.current)||0;
+                p.model.position.y+=weight*(p.kind==='dog'?.002:.0004);
             }
         }
         if(clock>1){clock=0;showBowls();if(!panel.hidden)renderPanel();}
