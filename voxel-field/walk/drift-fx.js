@@ -31,16 +31,33 @@ function createSkidMarks(T,root,ground,count=1200){
 }
 function createDriftFx(T,root,ground,{coarse=false,light=()=>1}={}){
     let puffs=null,marks=null;
+    // Из-под колёс на мокром летит водяная пыль, из лужи — брызги в стороны, на снегу — снежная пыль.
+    const owed=[0,0,0,0];
+    function spray(i,c,w,yaw,v,slip,film,pool,snowy,dt){
+        const go=Math.min(1,Math.max(0,v-4)/14),power=Math.min(1,Math.max(film,snowy)*(go+Math.min(.6,slip*.09)));
+        if(power<.08||typeof createRacePuffs!=='function')return;
+        owed[i]+=dt*power*(coarse?9:18)*(1+1.4*pool);
+        if(owed[i]<1)return;
+        owed[i]%=1;
+        puffs??=createRacePuffs(T,root,ground,coarse?90:200);
+        const s=Math.sin(yaw),k=Math.cos(yaw),side=Math.sign((w.x-c.x)*k-(w.z-c.z)*s)||1,y=ground(w.x,w.z)+.12,snow=snowy>film;
+        puffs.emit(w.x-s*.3,y,w.z-k*.3,{vx:s*v*.35,vz:k*v*.35,vy:.5+.8*power,size:snow?.4:.34,grow:snow?3:3.6,life:snow?.8:.6,
+            alpha:(snow?.34:.2)*power,tone:snow?[.86,.89,.94]:[.66,.7,.74]});
+        if(pool>.35&&v>3)for(let n=0;n<(coarse?2:4);n++)puffs.emit(w.x,y,w.z,{vx:s*v*.4+k*side*(1+2.6*Math.random()),vz:k*v*.4-s*side*(1+2.6*Math.random()),
+            vy:1.2+2.2*Math.random()*(.4+go),fall:9,size:.16,grow:.5,life:.6,alpha:.6,tone:[.6,.65,.7]});
+    }
     // c — машина, wheels — physics.pose().wheels, half — полширины шины.
     function drive(c,wheels,yaw,half,dt){
-        const wx=globalThis.WorldWeather?.uniforms,wet=Math.max(wx?.wxWet.value||0,wx?.wxSnow.value||0);
         const v=Math.abs(c.v||0),way=Math.hypot(c.v||0,v*Math.tan(Math.min(1.2,c.drift||0)));
         let smoke=0;
         for(const [i,w] of wheels.entries()){
             // Скользит ли шина по твёрдому: пробуксовка вдоль или снос вбок.
-            const slip=w.contact&&!(w.soft>.12)?Math.hypot(w.slipV||0,w.slipSide||0):0,dark=wet>.3?0:Math.min(1,(slip-1.6)/5);
-            if(dark>0){(marks??=createSkidMarks(T,root,ground,coarse?700:1600)).wheel(i,{x:w.x,z:w.z,yaw,half,dark});if(w.driven)smoke=Math.max(smoke,dark);}
+            const slip=w.contact&&!(w.soft>.12)?Math.hypot(w.slipV||0,w.slipSide||0):0,film=w.film||0,snowy=w.snowy||0;
+            // На сухом — резина, на снегу колесо стирает снег до асфальта, на мокром следа нет.
+            const dark=film>.3?0:snowy>.3?(w.contact&&v>.6?.5*snowy+.3*Math.min(1,slip/4):0):Math.min(1,(slip-1.6)/5);
+            if(dark>0){(marks??=createSkidMarks(T,root,ground,coarse?700:1600)).wheel(i,{x:w.x,z:w.z,yaw,half,dark});if(w.driven&&snowy<.2)smoke=Math.max(smoke,dark);}
             else marks?.lift(i);
+            if(w.contact&&(film>.15||snowy>.15))spray(i,c,w,yaw,v,slip,film,w.pool||0,snowy,dt);
         }
         smoke*=Math.min(1,Math.max(0,(c.drift||0)-.12)*3+(way<5?.5:0));
         if(smoke>.05&&!puffs&&typeof createRacePuffs==='function')puffs=createRacePuffs(T,root,ground,coarse?90:200);

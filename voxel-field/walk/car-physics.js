@@ -460,6 +460,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         // Обычная машина трогается и на травяном склоне до ~27°: на малом ходу ведущие колёса цепляются крепче.
         // Круче — как раньше: буксует, нужны полный привод или разгон.
         const climb=gas&&f.y*gas>.1&&Math.abs(v)<5?1+.9*Math.min(1,(f.y*gas-.1)/.25)*Math.max(0,Math.min(1,(.55-tilt)/.08)):1;
+        let road=0,steered=0;
         for(const [i,w] of vehicle.wheelInfos.entries()){
             const p=w.raycastResult.hitPointWorld;
             // Грунт автодрома (rally, race-track.js): грязь по дорожным правилам — см. raceMud ниже.
@@ -474,12 +475,19 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             const loose=w.isFrontWheel?1:t.rearGrip*(1-t.loose*Math.min(1,Math.abs(c.steer)/.3)*Math.min(1,Math.max(0,Math.abs(v)-5)/6)*Math.max(0,1-beta/t.slide));
             // В дрифте зад скользит всё время, а перед держит дорогу и тянет машину в поворот.
             const caught=!D?1:w.isFrontWheel?1.12:D.kick?.55:.84;
-            const surface=w.isInContact&&traction?traction(p.x,p.z,t,flat):1;
-            w.frictionSlip=(hand&&!w.isFrontWheel?.42:1)*RACE.grip*t.grip*(1-t.soft*s)*(D?1:loose)*caught*steep*surface*(drive.includes(i)?climb:1);
-            w.soft=s;w.long=LONG*(1.8-.8*t.mass)*(1-.55*wade)*(1-.55*s);
+            // Мокрый асфальт, лужа, снег, грязь на шинах (road-grip.js). Колесо переходит с пятна на пятно за ~0,1 м пути, а не мгновенно.
+            w.soft=s;
+            const under=w.isInContact&&traction?traction(p.x,p.z,t,flat,w):1;
+            const surface=w.surface=(w.surface??under)+(under-(w.surface??under))*(1-Math.exp(-14*dt));
+            if(w.isFrontWheel){road+=surface;steered++;}
+            // Скользкая горка: трогаемся с места чуть цепче, иначе ребёнок застрянет на заснеженном подъёме.
+            const slope=gas&&f.y*gas>.05&&Math.abs(v)<6?1+(1-surface)*.9:1;
+            w.frictionSlip=(hand&&!w.isFrontWheel?.42:1)*RACE.grip*t.grip*(1-t.soft*s)*(D?1:loose)*caught*steep*surface*(drive.includes(i)?climb*slope:1);
+            w.long=LONG*(1.8-.8*t.mass)*(1-.55*wade)*(1-.55*s)*(1-.34*(w.film||0)-.42*(w.snowy||0));   // на мокром и снегу тормозной путь растёт сильнее, чем радиус поворота
             w.locked=hand&&!w.isFrontWheel;
             if(w.isFrontWheel)vehicle.setSteeringValue(-c.steer,i);
         }
+        c.roadGrip=steered?road/steered:1;   // сцепление передних колёс с дорогой: 1 — сухой асфальт
         offroad=touching?offroad/touching:0;mire=touching?mire/touching:0;
         // Бугор не катапульта: у настоящей машины его съедают ход подвески, шины и вес колёс. Наверх кузов летит не быстрее,
         // чем поднималась дорога за последние метры, поэтому с длинного трамплина прыжок есть, а с кочки машина не взлетает.
@@ -652,7 +660,8 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         for(const [i,w] of vehicle.wheelInfos.entries())if(w.isInContact){
             const slide=Math.abs(w.slipV);
             if(gas&&drive.includes(i))spin=Math.max(spin,Math.min(1,Math.max(0,slide-.25)/(2.5+.25*Math.abs(c.v))));
-            if(w.sliding&&w.soft<.12)skid=Math.max(skid,Math.min(1,Math.hypot(slide,w.slipSide)/6));
+            // На воде и снегу шина не визжит, а шуршит.
+            if(w.sliding&&w.soft<.12)skid=Math.max(skid,Math.min(1,Math.hypot(slide,w.slipSide)/6)*(1-.75*(w.film||0))*(1-.9*(w.snowy||0)));
         }
         c.slip=spin;c.skid=skid;c.soft=Math.max(...vehicle.wheelInfos.map(w=>w.soft));
         return moved;
@@ -734,7 +743,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             wheels:vehicle.wheelInfos.map((w,i)=>({lift:w.isInContact?w.suspensionRestLength-info.sag-w.suspensionLength:-info.sag,contact:w.isInContact,
                 x:w.raycastResult.hitPointWorld.x,z:w.raycastResult.hitPointWorld.z,sliding:w.sliding,
                 // load 1 — обычный вес, slipV — протектор относительно дороги (плюс — буксует), omega — рад/с, press — сжатие 0…1
-                load:w.load,slipV:w.slipV,slipSide:w.slipSide,omega:w.omega,soft:w.soft,press:Math.min(1,(w.press||0)/.22),driven:info.drive.includes(i)}))};
+                load:w.load,slipV:w.slipV,slipSide:w.slipSide,omega:w.omega,soft:w.soft,film:w.film||0,pool:w.pool||0,snowy:w.snowy||0,press:Math.min(1,(w.press||0)/.22),driven:info.drive.includes(i)}))};
     }
     // Тюнинг поменял шины или подвеску — собрать машину заново (garage.js увеличивает c.tuneRev).
     const stale=()=>!!info&&(car?.tuneRev||0)!==info.rev;

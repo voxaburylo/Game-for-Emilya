@@ -518,8 +518,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function wetRoad(){
         const wx=globalThis.WorldWeather?.uniforms,wet=wx?.wxWet.value||0,snow=wx?.wxSnow.value||0;
         for(const m of [asphaltMat,padMat]){
-            m.roughness=.84-.5*wet;
-            m.color.setScalar(1-.38*wet+.65*snow);
+            m.roughness=.84-.36*wet;
+            m.color.setScalar(1-.34*wet);   // лужи и снег пятнами — в шейдере ниже
         }
     }
     // Резкие стыки краски даже на длинных сегментах кривой.
@@ -540,6 +540,9 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             sh.uniforms.rivals=opponents;sh.uniforms.carPos=carPos;sh.uniforms.carAxes=carAxes;
             // Снег поднимает землю (weather.js patchGround, до 7 см) — лента поднимается вместе с ним.
             sh.uniforms.wxSnow=globalThis.WorldWeather?.uniforms?.wxSnow||{value:0};
+            sh.uniforms.wxWet=globalThis.WorldWeather?.uniforms?.wxWet||{value:0};
+            sh.uniforms.wxDay=globalThis.WorldWeather?.uniforms?.wxDay||{value:1};
+            const paved=(mat===asphaltMat||mat===padMat)&&typeof roadPatchGLSL==='string';
             sh.vertexShader='uniform float wxSnow;varying vec2 roadPoint;uniform vec3 carPos;uniform vec4 carAxes;varying vec3 underCar;\n'+sh.vertexShader
                 .replace('#include <begin_vertex>',`#include <begin_vertex>
                     transformed.y+=wxSnow*.09;
@@ -559,6 +562,16 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                     }
                     outgoingLight*=1.-.76*shade;
                     #include <opaque_fragment>`);
+            // Лужи блестят, снег лежит пятнами там же, где скользят колёса (road-grip.js).
+            if(paved)sh.fragmentShader='uniform float wxSnow,wxWet,wxDay;\n'+roadPatchGLSL+sh.fragmentShader
+                .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+                    vec2 patches=wxWet+wxSnow>.01?roadPatch(roadPoint):vec2(0.);
+                    float puddle=patches.x*wxWet*(1.-wxSnow),packed=wxSnow*(.12+.7*patches.y);
+                    diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.45*puddle),vec3(.5,.53,.58),packed);
+                    roughnessFactor=mix(mix(roughnessFactor,.07,puddle),.9,packed);`)
+                .replace('#include <opaque_fragment>',`float glance=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),4.);
+                    outgoingLight=mix(outgoingLight,vec3(.42,.49,.56)*wxDay,puddle*(.04+.7*glance));
+                    #include <opaque_fragment>`);
             // Одна шкала UV на всех дистанциях. Крупная неоднородность остаётся за
             // пределами первого mip, а мелкая крошка и блеск плавно затухают.
             if(mat===asphaltMat)sh.fragmentShader=sh.fragmentShader
@@ -569,9 +582,9 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                         diffuseColor.rgb*=mix(vec3(1.),clamp(aggregate*7.4,vec3(.62),vec3(1.38)),.26+.17*distantRoad);
                     #endif`)
                 .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-                    normal=normalize(mix(normal,nonPerturbedNormal,.18+.57*distantRoad));`);
+                    normal=normalize(mix(normal,nonPerturbedNormal,max(.18+.57*distantRoad,puddle)));`);
         };
-        mat.customProgramCacheKey=()=>mat===asphaltMat?'race-asphalt-v3':'race-contact-snow';
+        mat.customProgramCacheKey=()=>mat===asphaltMat?'race-asphalt-v4':mat===padMat?'race-pad-wet':'race-contact-snow';
     }
     function roadTexture(source,normal){
         const t=source.clone();
