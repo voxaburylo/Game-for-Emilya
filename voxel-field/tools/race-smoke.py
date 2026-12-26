@@ -61,7 +61,7 @@ def drive(page):
     tap('#race-gate-pin')
     tap('#cup .cup-heading button')
     wait('!RaceTrack.hold')
-    tap('#autoDash button')
+    tap('#autoDash .car-exit')
     wait("!walkAutos.active && document.querySelector('#pad').getBoundingClientRect().width>0")
     print('walk',read('walkResident.position.toArray()'))
     tap('#life-menu summary')
