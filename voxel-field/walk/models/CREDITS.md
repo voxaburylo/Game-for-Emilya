@@ -84,7 +84,7 @@ The litter and dump props are Poly Haven models converted to compact GLBs with 2
 
 # Tractor and trailer
 
-The tractor (`tractor.glb`) is "David Brown 25D tractor" by Lassi Kaukonen (a photo scan) and the trailer (`trailer.glb`) is "tractor trailer_farm trailer_21_MB" by Mehdi Shahsavan, both on Sketchfab. They were simplified and converted to compact GLBs with 1024 px WebP textures. [Tractor source](https://sketchfab.com/3d-models/david-brown-25d-tractor-85720bad20b341ec8508ddbc84f11795) · [Trailer source](https://sketchfab.com/3d-models/tractor-trailer-farm-trailer-21-mb-e4cdf59e867a4e3ca1cd49cf19ca19c2) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+The tractor (`tractor.glb`) is "David Brown 25D tractor" by Lassi Kaukonen (a photo scan) and the trailer (`trailer.glb`) is "tractor trailer_farm trailer_21_MB" by Mehdi Shahsavan, both on Sketchfab. They were simplified and converted to compact GLBs. In `tractor.glb` the tyres, rims, seat and steering wheel are new geometry made for the game, the scan's colours were corrected and its self-illumination removed (`tools/tractor-model.mjs`). [Tractor source](https://sketchfab.com/3d-models/david-brown-25d-tractor-85720bad20b341ec8508ddbc84f11795) · [Trailer source](https://sketchfab.com/3d-models/tractor-trailer-farm-trailer-21-mb-e4cdf59e867a4e3ca1cd49cf19ca19c2) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 
 # Fishing mini-game (`walk/fishing/`, `fishing-*.js`)
 
