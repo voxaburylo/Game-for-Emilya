@@ -85,3 +85,7 @@ test('выехал из болотца на асфальт: шины в гряз
     assert.ok(mud[130].caked<.05&&mud[130].grip>.99,JSON.stringify(mud));
     assert.equal(dry[18].grip,1);
 });
+test('страница загружает всё, что нужно физике машины, и раньше неё',()=>{
+    const html=fs.readFileSync(path.join(WALK,'index.html'),'utf8'),at=f=>html.indexOf('src="'+f+'?v=');
+    for(const f of ['mud-wheels.js','mud-carry.js','road-grip.js'])assert.ok(at(f)>0&&at(f)<at('car-physics.js'),f);
+});
