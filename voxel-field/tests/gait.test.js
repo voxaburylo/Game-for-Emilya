@@ -84,8 +84,8 @@ test('Wildlife steps into a turn, then switches to gallop with a finite lead and
 
 test('Walking stride stays close to the support phase of the animated paws',async()=>{
     const types=vm.runInContext('forestSpecies',c);
-    for(const [type,h] of Object.entries({wolf:.86,fox:.57,husky:.66,deer:1.43,horse:1.85})){
-        const actor=await c.loadForestActor(type,h,type==='horse'?'horse-real':type);
+    for(const [type,h] of Object.entries({wolf:1,fox:.57,husky:.66,deer:1.43,horse:1.85})){
+        const actor=await c.loadForestActor(type,h,({horse:'horse-real',wolf:'wolf-real'})[type]||type);
         const feet=Object.values(actor.joints).filter(b=>/^FF(B)?[RL]$|^BN_[LR]_Toe.*end/.test(b.name));
         assert.equal(feet.length,4);
         const tracks=feet.map(()=>[]),n=90;
@@ -134,7 +134,7 @@ test('Running, turning and leaving the pose for another action do not accumulate
     }
 });
 test('Head lead is temporary and does not distort the underlying clip',async()=>{
-    const actor=await c.loadForestActor('wolf',.86),neck=actor.joints.Neck1;
+    const actor=await c.loadForestActor('wolf',1,'wolf-real'),neck=Object.values(actor.joints).find(b=>b.name.startsWith('BN_Neck_00_'));
     const wolf={grounded:true,pitch:0,y:0,lead:.28,anim:'walk'};
     actor.play('walk',24,1,.4);
     const base=neck.quaternion.clone();

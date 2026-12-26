@@ -1849,11 +1849,11 @@ ${bedLight('terrainPoint.y')}
     const shadePlane=new THREE.PlaneGeometry(1,1);
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
-    const heights={resident:1.76,horse:1.85,wolf:.86,husky:.66,stag:2.2,deer:1.43,fox:.57,bear:1.25};
+    const heights={resident:1.76,horse:1.85,wolf:1,husky:.66,stag:2.2,deer:1.43,fox:.57,bear:1.25};
     // Какие звери попадают в кадр (см. цикл зверей в кадре игры).
     const animalView=new THREE.Frustum(),animalViewMatrix=new THREE.Matrix4(),animalSphere=new THREE.Sphere();let animalFrame=0;
     // Реалистичные модели со Sketchfab (авторы в models/CREDITS.md); остальные звери пока Quaternius.
-    const animalModels={stag:'elk',bear:'bear',horse:'horse-real'};
+    const animalModels={stag:'elk',bear:'bear',horse:'horse-real',wolf:'wolf-real'};
     async function spawn(type){
         const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:animalModels[type]||type,type==='resident'&&typeof PersonLook!=='undefined'?PersonLook.mine():null,
             {shapes:['muscle']});   // мышцы героя растут от спорта (ride.js)
@@ -3691,6 +3691,9 @@ ${bedLight('terrainPoint.y')}
             // Дальние звери (дальше 40 м) меняют позу через кадр, дальше 80 м — раз в 3 кадра:
             // издалека разницы не видно, а телефону легче. Время копится, движение не замедляется.
             a.skipDt=(a.skipDt||0)+dt;
+            // Пряди шерсти волка (отдельный кусочек) дальше 30 м не различить: рисуем одно тело.
+            if(a.actor.fur===undefined){a.actor.fur=null;a.actor.body.traverse(n=>{if(n.isMesh&&n.material.name==='WolfFur')a.actor.fur=n;});}
+            if(a.actor.fur)a.actor.fur.visible=camSq<30**2;
             const every=camSq>80**2?3:camSq>40**2?2:1;
             if(every>1&&(animalFrame+a.index)%every)continue;
             a.actor.play(a.anim||a.mood,a.rate,Math.min(a.skipDt,.25));a.skipDt=0;
