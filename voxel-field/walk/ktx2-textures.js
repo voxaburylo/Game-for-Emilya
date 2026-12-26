@@ -25,6 +25,7 @@
         /^decor\/(?:[\w-]+\.(?:jpg|webp)|relief\/[\w-]+-(?:ao|s)\.webp)$/,
         /^city\/(?:asphalt2|paving-tile|cobble|concrete|plaster|silicate|green-metal)\.(?:jpg|webp)$/,
         /^city\/relief\/[\w-]+\.webp$/,
+        /^city\/fun\/(?:paint|wood|rubber|sand|carousel|carousel-nor)\.webp$/,
         /^city\/inside\/(?:floor-tile|linoleum|prints|wall-tile)\.webp$/,
         /^roof\/[a-z0-9_]+_(?:diff|nor_gl|rough)\.jpg$|^roof\/box_profile_metal_sheet_grey\.webp$/,
         /^race\/(?:asphalt|mud|pad)(?:-nor)?\.webp$/,
