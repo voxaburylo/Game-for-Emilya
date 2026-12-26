@@ -210,6 +210,8 @@ function trackMaterial(THREE,scene,eco){
             // В луже на дороге следа под водой почти не видно.
             float under=vTrackRoad*smoothstep(.80,.94,vTrack.z);
             alpha*=1.-.82*under;pool*=1.-under;
+            // В жидком болотце колею тут же затягивает жижей: зеркала воды в ней нет.
+            pool*=1.-.8*smoothstep(.8,.95,vTrack.z)*(1.-vTrackRoad);
             // По снегу колёса выносят грязь: след серый, на дне тёмный. Грунтовки накатаны, снега на них нет.
             float snowy=clamp(wxSnow,0.,1.)*(1.-vTrackRoad);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.43,.45,.49)*(.75+.4*tt.g),snowy*mix(.85,.45,mud)*(1.-.4*sink));
@@ -252,7 +254,7 @@ function trackMaterial(THREE,scene,eco){
             }
             #include <opaque_fragment>`);
     };
-    mat.customProgramCacheKey=()=>'tyre-track-v5';
+    mat.customProgramCacheKey=()=>'tyre-track-v6';
     return mat;
 }
 
@@ -573,7 +575,7 @@ function tyreSpray(THREE,scene,ground){
 // Материалы города общие, поэтому у машины, на которой едут, они один раз копируются.
 //   coat.drive(мягкость под колёсами 0…1, пробуксовка м/с, путь м, в воде ли) — раз в кадр.
 function carMudCoat(THREE,car){
-    const amount={value:car.muddy||0},inverse={value:new THREE.Matrix4()};
+    const amount={value:car.muddy||0},tyres={value:car.muddy||0},inverse={value:new THREE.Matrix4()};
     const eco=lowTrackBudget(),copies=new Map(),wheels=new Set((car.rig?.wheels||[]).map(w=>w.pivot)),size=new THREE.Vector3();
     car.mesh.updateMatrixWorld(true);
     function coat(source,wheel,scale){
@@ -585,7 +587,7 @@ function carMudCoat(THREE,car){
         mat.userData.mudCoat=true;
         mat.onBeforeCompile=function(shader,...rest){
             before?.call(this,shader,...rest);
-            Object.assign(shader.uniforms,{mudAmount:amount,mudFrame:inverse,mudScale:{value:scale}});
+            Object.assign(shader.uniforms,{mudAmount:wheel?tyres:amount,mudFrame:inverse,mudScale:{value:scale}});
             shader.vertexShader='uniform mat4 mudFrame;uniform float mudScale;varying vec3 mudAt,mudSkin;\n'+shader.vertexShader.replace('#include <begin_vertex>',
                 `#include <begin_vertex>
                 mudSkin=position*mudScale;mudAt=(mudFrame*modelMatrix*vec4(position,1.)).xyz;`);
@@ -617,13 +619,14 @@ function carMudCoat(THREE,car){
         const scale=o.getWorldScale(size).x||1;
         o.material=Array.isArray(o.material)?o.material.map(fit):fit(o.material);
     });
-    function drive(soft,slip,path,wash){
+    // caked — сколько грязи на шинах по расчёту колёс (mud-wheels.js): на асфальте они очищаются раньше кузова.
+    function drive(soft,slip,path,wash,caked=null){
         const soil=Math.max(0,Math.min(1,(soft-.36)/.4)),travel=Math.abs(path)+Math.abs(slip)*.02;
         let m=car.muddy||0;
         if(wash)m*=Math.exp(-travel*.25-.004);
         else if(soil>m)m+=(soil-m)*(1-Math.exp(-travel*.03*(.3+soil)));
         else m*=Math.exp(-travel*.0009);
-        car.muddy=amount.value=m;
+        car.muddy=amount.value=m;tyres.value=caked===null?m:Math.max(m*.55,caked);
         inverse.value.copy(car.mesh.matrixWorld).invert();
     }
     return {drive,amount};
