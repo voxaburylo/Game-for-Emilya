@@ -1295,12 +1295,15 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 sampledDiffuseColor.rgb=mix(sampledDiffuseColor.rgb,second,smoothstep(.3,.7,n)*.6);
                 float wear=aNoise(vMapUv*.35+7.)*.65+aNoise(vMapUv*1.1+3.)*.35;
                 sampledDiffuseColor.rgb*=.84+.3*smoothstep(.25,.75,wear);
-                diffuseColor*=sampledDiffuseColor;`)
-            // Мокрый асфальт после дождя (weather.js, wxWet): темнее, в лужах отражается небо.
+                diffuseColor*=sampledDiffuseColor;
+                vec2 patches=wxWet+wxSnow>.01?roadPatch(vRoadXZ):vec2(0.);
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.53,.58),wxSnow*(.12+.7*patches.y)*(.75+.25*aNoise(vRoadXZ*3.1)));`)
+            // Мокрый асфальт после дождя (weather.js, wxWet): темнее, в лужах отражается небо. Зимой — пятна укатанного снега.
+            // Место луж и снега — roadPatch (road-grip.js), то же, что чувствуют колёса.
             // Одно чтение неба на пиксель и только пока асфальт мокрый — телефону не тяжело.
             .replace('#include <opaque_fragment>',`
                 if(wxWet>.01){
-                    float puddle=smoothstep(.42,.62,aNoise(vMapUv*.21+11.)*.75+aNoise(vMapUv*.9)*.25);
+                    float puddle=patches.x*(1.-wxSnow);
                     float wet=wxWet*(.55+.45*puddle);
                     vec3 viewDir=normalize(vViewPosition);
                     float fres=pow(1.-clamp(dot(viewDir,normal),0.,1.),4.);
@@ -1310,9 +1313,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                     outgoingLight=mix(outgoingLight,sky,wet*(.06+.55*fres)*(.35+.65*puddle));
                 }
                 #include <opaque_fragment>`)
-            .replace('#include <common>','#include <common>\nuniform float wxWet,wxDay;uniform samplerCube wxSky;');
+            .replace('#include <common>','#include <common>\nvarying vec2 vRoadXZ;uniform float wxWet,wxDay,wxSnow;uniform samplerCube wxSky;'+roadPatchGLSL);
+            sh.vertexShader='varying vec2 vRoadXZ;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRoadXZ=(modelMatrix*vec4(transformed,1.)).xz;');
             const U=globalThis.WorldWeather?.uniforms;
-            sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
+            sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxSnow=U?.wxSnow||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
         };
         m.customProgramCacheKey=()=>'asphalt-no-tiling-wet';mergeShader(m,'world');
         return m;
