@@ -14,7 +14,9 @@ The stag (`elk.glb`) and the bear (`bear.glb`) are Sketchfab models by WildMesh 
 
 The horse (`horse-real.glb`) is "Horse" by henrysteve973 (Henry S) on Sketchfab, converted the same way; its saddle and bridle are shown only on a tamed horse. [Source](https://sketchfab.com/3d-models/horse-a6f860e43e364619bccb174a1ac7d0c9) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 
-Quaternius created the deer, fox, wolf and husky (and the older stag and horse, `stag.glb`, `horse.glb`) in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
+The wolf (`wolf-real.glb`) is "Gray Wolf (Northwestern Wolf) Rigged, Animated" by [Animal Animator](https://animalanimator.com), lightened for phones by `tools/real-wolf.mjs`: fewer triangles, fur strands and bones, merged textures, four clips. [Source](https://sketchfab.com/3d-models/gray-wolf-northwestern-wolf-rigged-animated-747ff8f2e4ca4a4c8df2ae315db97c7b) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+
+Quaternius created the deer, fox and husky (and the older stag and horse, `stag.glb`, `horse.glb`) in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
 
 The fishing rod, reel, guides, line and lightweight catch mesh are original game geometry.
 

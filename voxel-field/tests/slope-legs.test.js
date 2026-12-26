@@ -11,7 +11,7 @@ c.Image=class{set src(value){this.height=1;queueMicrotask(()=>this.onload());}};
 c.setInterval=()=>{};
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/wildlife.js'),'utf8'),c);
 const slope=(x,z)=>8+.6*z;
-const assets={horse:'horse-real',stag:'elk'};
+const assets={horse:'horse-real',stag:'elk',wolf:'wolf-real'};
 const flat=()=>8;
 async function legLean(type,h,ground){
     const actor=await c.loadForestActor(type,h,assets[type]||type),body=actor.body;
@@ -38,7 +38,7 @@ async function legLean(type,h,ground){
     });
     return {lean:lean.reduce((s,x)=>s+x,0)/lean.length,pitch:a.pitch};
 }
-for(const [type,h] of Object.entries({horse:1.85,deer:1.43,bear:1.25,wolf:.86,stag:2.2})){
+for(const [type,h] of Object.entries({horse:1.85,deer:1.43,bear:1.25,wolf:1,stag:2.2})){
     test(type+' legs stay near vertical on a 0.6 slope',async()=>{
         const level=await legLean(type,h,flat),hill=await legLean(type,h,slope);
         assert.ok(hill.pitch>.45,'body follows the slope');
