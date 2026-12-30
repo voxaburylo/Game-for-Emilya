@@ -1,14 +1,13 @@
 /* Рыбалка — мини-игра (fishing-game.js). Минимум текста, крупные значки. */
-#fishing-game{position:fixed;inset:0;z-index:9000;background:#1d2a24;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;
+#fishing-game{position:fixed;inset:0;z-index:9000;background:transparent;touch-action:none;user-select:none;-webkit-user-select:none;overflow:hidden;
     --fg-glass:#10201acc;--fg-ink:#fff;font-family:var(--ui-font,system-ui)}
 #fishing-game [hidden]{display:none!important}
 #fishing-game canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
 #fishing-game svg{width:100%;height:100%;display:block}
 #fishing-game button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 /* Пока грузится — рыбалка прозрачна, под ней приближается основной мир. */
-#fishing-game:not(.fg-in){background:transparent}
-#fishing-game:not(.fg-in)>:not(.fg-wait){opacity:0}
-#fishing-game>*{transition:opacity .6s}
+#fishing-game:not(.fg-in)>:not(.fg-wait):not(.fg-close){opacity:0;pointer-events:none}
+#fishing-game>*{transition:opacity .24s}
 #fishing-game.fg-in .fg-wait{display:none}
 .fg-wait{position:absolute;left:50%;bottom:18%;width:34px;height:34px;margin-left:-17px;border-radius:50%;border:4px solid #fff6;border-top-color:#fff;
   opacity:0;animation:fg-spin .8s linear infinite,fg-show .3s 1.3s forwards}

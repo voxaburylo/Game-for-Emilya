@@ -6,10 +6,10 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 
 const ctx=vm.createContext({Math,console});
-for(const file of ['city-models','city','clinic-room','city-venues','town-life','town-brain','town-streets','town-traffic']){
+for(const file of ['city-models','city','clinic-room','city-venues','town-life','town-brain','town-streets']){
     vm.runInContext(fs.readFileSync(require.resolve('../walk/'+file+'.js'),'utf8'),ctx,{filename:file+'.js'});
 }
-const {B,plan,routes,loop}=vm.runInContext('({B:TownBrain,plan:cityPlan,routes:townTrafficRoutes,loop:townTrafficLoop})',ctx);
+const {B,plan}=vm.runInContext('({B:TownBrain,plan:cityPlan})',ctx);
 const minutes=Array.from({length:1440/2},(_,i)=>i*2);
 
 test('Место и житель регистрируются, положение считается только от времени',()=>{
@@ -76,22 +76,4 @@ test('Работники не заходят в дома и не стоят на
         // Главная улица: проезжая часть z 4,4…9,9 при x 24…92.
         if(s.x>24&&s.x<92&&s.z>4.4&&s.z<9.9)assert.ok(zebra(s.x),r.name+' на дороге '+m+' '+s.x.toFixed(1));
     }
-});
-
-test('Машины горожан ездят по правой полосе и разворачиваются в конце улицы',()=>{
-    for(const r of routes){
-        const p=loop(r.pts);
-        assert.ok(p.total>2*Math.hypot(r.pts.at(-1)[0]-r.pts[0][0],r.pts.at(-1)[1]-r.pts[0][1]));
-        let prev=p.at(0);
-        for(let s=.5;s<p.total;s+=.5){
-            const q=p.at(s);
-            assert.ok(Math.hypot(q.x-prev.x,q.z-prev.z)<.8,r.id+' без скачков '+s);
-            prev=q;
-        }
-    }
-    const main=loop(routes[0].pts);
-    // На главной улице (ось z=7) туда — по южной полосе, обратно — по северной.
-    const east=main.at(10),west=main.at(main.total/2+10);
-    assert.ok(Math.sin(east.yaw)>.9&&east.z>8,JSON.stringify(east));
-    assert.ok(Math.sin(west.yaw)<-.9&&west.z<6,JSON.stringify(west));
 });

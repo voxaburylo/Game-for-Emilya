@@ -95,3 +95,17 @@ test('Вода ниже обода ведра, при всплеске дно о
     assert.equal(ring.visible,false);
     assert.equal(root.children[0].rotation.z,0);
 });
+
+test('Каміння на березі використовує один пакет і звільняє буфер',()=>{
+    const {world}=lake();
+    const stones=world.land.children.find(o=>o.isInstancedMesh);
+    assert.ok(stones&&stones.count>=20);
+    const matrix=new T.Matrix4(),pos=new T.Vector3();
+    for(let i=0;i<stones.count;i++){
+        stones.getMatrixAt(i,matrix);pos.setFromMatrixPosition(matrix);
+        assert.ok(Math.abs(pos.y-world.landHeight(pos.x,pos.z))<.06);
+        assert.ok(Math.abs(pos.x)>.5);
+    }
+    let count=0;stones.addEventListener('dispose',()=>count++);
+    world.dispose();assert.equal(count,1);
+});

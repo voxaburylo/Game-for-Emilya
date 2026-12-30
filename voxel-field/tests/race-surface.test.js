@@ -44,6 +44,7 @@ test('Пружины сохраняются отдельно от клиренс
     for(const spring of [undefined,0,7,1.5,'1'])assert.equal(ctx.carTune({spring}).spring,undefined);
 });
 const physicsSource=fs.readFileSync(path.join(WALK,'car-physics.js'),'utf8');
+vm.runInContext(fs.readFileSync(path.join(WALK,'mud-wheels.js'),'utf8'),ctx);
 vm.runInContext(physicsSource,ctx);
 test('На мокром асфальте слики теряют преимущество, на снегу сцепление ещё ниже',()=>{
     const slick=ctx.tuneOf({tune:{race:1}}),road=ctx.tuneOf({});
@@ -52,7 +53,9 @@ test('На мокром асфальте слики теряют преимущ�
     assert.ok(grip(slick,1)<grip(road,1));
     assert.ok(grip(road,1,1)<grip(road,1));
 });
-test('Настройка пружин меняет реальный ход колёс в яме на 15, 30 и 60 Гц',async()=>{
+test('Настройка пружин меняет реальный ход колёс в яме на 15, 30 и 60 Гц',async t=>{
+    // cannon-es бросает подшаги, если компьютер занят (сверяется с часами): под нагрузкой числа плыли. Часы стоят — счёт всегда один.
+    t.mock.method(performance,'now',()=>0);
     const C=await import('../walk/vendor/cannon-es.min.js');
     function drive(spring,hz){
         const p=ctx.createCarPhysics(C,{ground:(x,z)=>ctx.raceRoughness(z+65,x),collision:{gather:()=>[]}});

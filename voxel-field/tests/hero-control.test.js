@@ -94,3 +94,13 @@ test('Значок мира прячется, если лёг бы на джой
     assert.equal(P.covers(pad,200,612),false);
     assert.equal(P.covers([],56,612),false);
 });
+
+test('Под джойстиком пусто: ни кнопки «Задачи», ни значков мира',()=>{
+    const pins=vm.createContext({});
+    vm.runInContext(fs.readFileSync(require.resolve('../ui/world-pins.js'),'utf8')+'\nglobalThis.P=WorldPins;',pins);
+    const zone=pins.P.padZone({left:10,top:566,right:102,bottom:658},740);
+    assert.equal(pins.P.covers([zone],65,708),true,'значок под джойстиком прячется');
+    assert.equal(pins.P.covers([zone],200,708),false);
+    const css=fs.readFileSync(require.resolve('../ui/calm-hud.css'),'utf8');
+    assert.match(css,/body:not\(\.calm-mouse\) #life-hud #goals-toggle\[data-art\]\{\s*left:auto!important;right:/);
+});

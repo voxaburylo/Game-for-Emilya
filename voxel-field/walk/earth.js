@@ -502,6 +502,8 @@ function forestEarth(world,{district=false,job=null}={}){
     const RUT_SPAN=1440,PIT_SPAN=3*1440;
     const rutBorn=new Map(),pitRest=new Map(),pitBorn=new Map();
     const wild=world.frontier?.ruts;
+    const pit=district&&typeof quarryDevelopment==='function'?world.frontier?.openPit?.():null;
+    pit?.onChange(()=>revision++);  // wake parked suspension after the support changes
     const permits=new Set(),permitPrice=50;
     let plots=null,ownPlots=null,namespace='';
     function bindPlots(h){
@@ -572,6 +574,7 @@ function forestEarth(world,{district=false,job=null}={}){
             }
             const receipt=wallet?.preview();
             const state={family:receipt?{...family,wallet:receipt}:family,projects:[...projects.values()],shift:job?.state,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],unfit:unfit.size?[...unfit]:undefined,beds:[...beds.values()].filter(b=>!b.remote),grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],rutBorn:[...rutBorn].map(([k,b])=>[k,+b[0].toFixed(1),+b[1].toFixed(1)]),pits:[...pitRest].map(([k,v])=>{const b=pitBorn.get(k);return b?[k,v,+b[0].toFixed(1),+b[1].toFixed(1)]:[k,v];}),wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),bulk:[...bulk].filter(([k])=>loose[k]>0),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
+            if(pit)state.quarry=pit.pack();
             const tyres=tyreHistory?.pack();
             // Деталь на примерке в гараже (garage.js) не сохраняется: на время записи машина как до примерки.
             const back=globalThis.carGarage?.hideTrial?.();
@@ -1165,6 +1168,7 @@ function forestEarth(world,{district=false,job=null}={}){
                 sum+=w;nodes.push({a,b,w});
             }
         const dump=edge===undefined;
+        const mining=!dump&&pit&&quarryDiggable(x,z),cuts=mining?[]:null;
         const bite=dump?0:surveyHeight(world,x,z)-edge;
         let moved=0;
         for(const {a,b,w} of nodes){
@@ -1179,10 +1183,14 @@ function forestEarth(world,{district=false,job=null}={}){
                     Math.min(room,loose)+Math.max(0,room-loose)/SOIL.swell);
                 if(d<=1e-7)continue;
                 const top=Math.min(d,loose);
-                wild.grade(a,b,delta-d,loose-top);
+                if(mining){
+                    if(top>0)wild.grade(a,b,delta-top,loose-top);
+                    if(d>top)cuts.push({a,b,y:h-d-delta+top+wild.rutAt(a,b)});
+                }else wild.grade(a,b,delta-d,loose-top);
                 moved+=top+(d-top)*SOIL.swell;
             }
         }
+        if(mining)pit.scoop(cuts,moved);
         return moved;
     }
     function bladePass(o){
@@ -1378,6 +1386,7 @@ function forestEarth(world,{district=false,job=null}={}){
     // Обновить землю на экране и сохранить (зовут несколько раз в секунду, не каждый кадр).
     // Отмены у техники нет: земля после неё сама оседает, как настоящая.
     function bladeCommit(final){
+        pit?.flush();
         wild?.commit();
         if(!bladeEdits?.size){if(final)save();return;}
         rememberGround(bladeEdits.keys());
@@ -1439,7 +1448,7 @@ function forestEarth(world,{district=false,job=null}={}){
         // Limit plastic deformation locally. Even repeated traffic cannot
         // cut a deep trench into firm, dry ground.
         // На гоночной грунтовке колея мельче: машина не должна садиться на брюхо.
-        const limit=(.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55)))*(typeof raceDirtAt==='function'&&raceDirtAt(x,z)?.55:1);
+        const limit=Math.min(.22,.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55))+(soft>.35?.04*soaked():0))*(typeof raceDirtAt==='function'&&raceDirtAt(x,z)?.55:1);
         if(!(d>0)||!rutFree(x,z))return 0;
         if(outside(x,z))return wild.press(x,z,d,limit,rutFree);
         const u=(x-left)*2,v=(z-top)*2,c0=Math.floor(u),r0=Math.floor(v),fu=u-c0,fv=v-r0;
@@ -1528,10 +1537,17 @@ function forestEarth(world,{district=false,job=null}={}){
         if(loose[k]>.015)return densityOf(k);
         return disturb[k]>BARE.paint?layer(loose[k]-grades[k]).density:0;
     }
+    function soaked(){
+        const wx=globalThis.WorldWeather?.uniforms;
+        return wx?wx.wxWet.value*Math.max(0,1-3*wx.wxSnow.value):0;
+    }
     function wheelSoftness(x,z){
         const road=dirtRoad(x,z);
         if(!rutFree(x,z,road))return 0;
-        if(road)return .21+.79*road.wet;
+        // Дождь размачивает землю (weather.js): грунтовка и луг раскисают, но не больше .5 —
+        // иначе городская машина встанет посреди дороги. Под снегом земля мёрзлая.
+        const rain=soaked();
+        if(road)return Math.max(.21+.79*road.wet,Math.min(.5,.21+.79*road.wet+.27*rain));
         const k=rutKey(x,z),y=surveyHeight(world,x,z);
         // Estimate moisture from the undepressed surface. A rut is not
         // a source of water. Distinguish dry backfill from saturated banks.
@@ -1543,7 +1559,8 @@ function forestEarth(world,{district=false,job=null}={}){
         const compact=1-.65*Math.min(1,depth/.06);
         const looseFactor=broken&&loose[k]>.015?property(densityOf(k),'soft'):.36;
         const support=broken&&loose[k]<=.015?layer(loose[k]-grades[k]).hardness:1;
-        const base=Math.min(1,(.18+looseFactor*broken*compact*(1-wet))/support+.82*wet*wet);
+        const firm=Math.min(1,(.18+looseFactor*broken*compact*(1-wet))/support+.82*wet*wet);
+        const base=Math.max(firm,Math.min(.5,firm+.3*rain));
         // Сухой песок у реки: колёса проваливаются и буксуют (сырой у воды держит лучше).
         const sand=sandAt(x,z,surface)*(1-wet);
         return sand?Math.max(base,.4+.45*sand):base;
@@ -2490,6 +2507,7 @@ function forestEarth(world,{district=false,job=null}={}){
             if(Number.isFinite(r[2])&&Number.isFinite(r[3])&&r[3]>=r[2])pitBorn.set(k,[r[2],r[3]]);
         }
         wild?.restore(data?.wildRuts,data?.excavation);
+        pit?.restore(data?.quarry);
         if(Array.isArray(data?.permits))for(const key of data.permits)if(typeof key==='string')permits.add(key);
         tyreHistory?.restore(data?.tyres);
         for(let [k,v] of data?.loose||[]){k=remap(k);if(graded.has(k)&&Number.isFinite(v)&&v>0&&v<100)loose[k]=v;}
@@ -2599,7 +2617,24 @@ function forestEarth(world,{district=false,job=null}={}){
     // Грядки соседей и друзей (net.js): только показать. Помечены remote — не сохраняются
     // на этом устройстве, не считаются в лимит, уход за ними делает лишь хозяин (landOwns).
     // На месте своей грядки чужая не ставится.
+    // Соседи присылают дом целиком при каждой правке (мебель, стены), с теми же грядками.
+    // Те же чужие грядки на тех же местах — ничего не меняем: иначе вся земля долины,
+    // маска огорода и берег пересчитывались заново (рывок 0,3 с на iPhone).
+    let remoteSeen=null;
+    function remoteSignature(list){
+        const keys=new Set(),out=[];
+        for(const raw of Array.isArray(list)?list:[]){
+            if(!Number.isInteger(raw?.x)||!Number.isInteger(raw.z)||Math.abs(raw.x)>=10000||Math.abs(raw.z)>=10000)continue;
+            const key=raw.x+','+raw.z,b=beds.get(key);
+            if(keys.has(key)||b&&!b.remote)continue;
+            keys.add(key);out.push(raw);
+        }
+        let remote=0;for(const b of beds.values())if(b.remote)remote++;
+        return remote+'|'+JSON.stringify(out);
+    }
     function setRemoteBeds(list){
+        const seen=remoteSignature(list);
+        if(seen===remoteSeen)return false;
         let changedAny=false;
         for(const [k,b] of beds)if(b.remote){beds.delete(k);changedAny=true;}
         for(const raw of Array.isArray(list)?list:[]){
@@ -2618,6 +2653,7 @@ function forestEarth(world,{district=false,job=null}={}){
             beds.set(key,bed);changedAny=true;
         }
         if(changedAny){revision++;terrainRevision++;}
+        remoteSeen=remoteSignature(list);
         return changedAny;
     }
     // Уход за грядкой (garden-care.js): сорняки, жуки, компост, здоровье, сухая земля.
@@ -2785,7 +2821,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildPurse,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;return save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,balconyFits,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,saleTotal,sellMany,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {pit,spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildPurse,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;return save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,planRoom,balconyFits,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,saleTotal,sellMany,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -4059,6 +4095,80 @@ function restTool(tool,body,pose){
     tool.quaternion.premultiply(body.quaternion);
 }
 
+// Земля долины целиком пересчитывается после каждой правки (колея затянулась, сосед
+// посадил грядку). THREE.computeVertexNormals/computeBoundingSphere читают каждую вершину
+// через getX/fromBufferAttribute: на iPhone это сотни миллисекунд (чёрный ящик 23.12,
+// «Персонаж и действия» 302 мс). Те же формулы в том же порядке прямо по массивам дают
+// побитно те же нормали и границы (tests/land-refresh.test.js).
+function attributeView(a){
+    if(!a||a.normalized)return null;
+    if(a.isInterleavedBufferAttribute)return {array:a.data.array,stride:a.data.stride,offset:a.offset};
+    return a.array?{array:a.array,stride:a.itemSize,offset:0}:null;
+}
+function landVertexNormals(geometry){
+    const position=geometry.attributes.position,index=geometry.index;
+    if(!position)return;
+    let normal=geometry.attributes.normal;
+    if(!normal){normal=new THREE.BufferAttribute(new Float32Array(position.count*3),3);geometry.setAttribute('normal',normal);}
+    const P=attributeView(position),N=attributeView(normal);
+    if(!P||!N||!index||normal.itemSize!==3){geometry.computeVertexNormals();return;}
+    const p=P.array,ps=P.stride,po=P.offset,n=N.array,ns=N.stride,no=N.offset,ix=index.array,count=index.count,total=normal.count;
+    for(let i=0;i<total;i++){const k=i*ns+no;n[k]=n[k+1]=n[k+2]=0;}
+    for(let i=0;i<count;i+=3){
+        const a=ix[i],b=ix[i+1],c=ix[i+2];
+        const ka=a*ps+po,kb=b*ps+po,kc=c*ps+po;
+        const bx=p[kb],by=p[kb+1],bz=p[kb+2];
+        const cbx=p[kc]-bx,cby=p[kc+1]-by,cbz=p[kc+2]-bz;
+        const abx=p[ka]-bx,aby=p[ka+1]-by,abz=p[ka+2]-bz;
+        const x=cby*abz-cbz*aby,y=cbz*abx-cbx*abz,z=cbx*aby-cby*abx;
+        // Как в three: сначала читаем все три нормали, потом пишем (вырожденный треугольник).
+        const na=a*ns+no,nb=b*ns+no,nc=c*ns+no;
+        const ax0=n[na]+x,ay0=n[na+1]+y,az0=n[na+2]+z;
+        const bx0=n[nb]+x,by0=n[nb+1]+y,bz0=n[nb+2]+z;
+        const cx0=n[nc]+x,cy0=n[nc+1]+y,cz0=n[nc+2]+z;
+        n[na]=ax0;n[na+1]=ay0;n[na+2]=az0;
+        n[nb]=bx0;n[nb+1]=by0;n[nb+2]=bz0;
+        n[nc]=cx0;n[nc+1]=cy0;n[nc+2]=cz0;
+    }
+    for(let i=0;i<total;i++){
+        const k=i*ns+no,x=n[k],y=n[k+1],z=n[k+2];
+        const s=1/(Math.sqrt(x*x+y*y+z*z)||1);
+        n[k]=x*s;n[k+1]=y*s;n[k+2]=z*s;
+    }
+    normal.needsUpdate=true;
+}
+function landBounds(geometry){
+    const position=geometry.attributes.position,P=attributeView(position);
+    if(!P||geometry.morphAttributes.position){geometry.computeBoundingSphere();geometry.computeBoundingBox();return;}
+    const p=P.array,ps=P.stride,po=P.offset,total=position.count;
+    let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+    for(let i=0;i<total;i++){
+        const k=i*ps+po,x=p[k],y=p[k+1],z=p[k+2];
+        x0=Math.min(x0,x);y0=Math.min(y0,y);z0=Math.min(z0,z);
+        x1=Math.max(x1,x);y1=Math.max(y1,y);z1=Math.max(z1,z);
+    }
+    const box=geometry.boundingBox||(geometry.boundingBox=new THREE.Box3());
+    box.min.set(x0,y0,z0);box.max.set(x1,y1,z1);
+    const sphere=geometry.boundingSphere||(geometry.boundingSphere=new THREE.Sphere());
+    const center=box.getCenter(sphere.center);
+    let radius=0;
+    for(let i=0;i<total;i++){
+        const k=i*ps+po,dx=center.x-p[k],dy=center.y-p[k+1],dz=center.z-p[k+2];
+        radius=Math.max(radius,dx*dx+dy*dy+dz*dz);
+    }
+    sphere.radius=Math.sqrt(radius);
+}
+// Новый список треугольников. Если длина и тип те же, пишем в старый буфер видеокарты
+// (без нового выделения). Иначе старые буферы освобождаем (dispose) и ставим новый индекс.
+function landIndex(geometry,indices){
+    const old=geometry.index;
+    let wide=false;for(let i=indices.length-1;i>=0;i--)if(indices[i]>=65535){wide=true;break;}
+    if(old&&!old.isInterleavedBufferAttribute&&old.count===indices.length&&(old.array instanceof Uint32Array)===wide&&
+        (wide||old.array instanceof Uint16Array)){
+        old.array.set(indices);old.needsUpdate=true;return false;
+    }
+    geometry.dispose();geometry.setIndex(indices);return true;
+}
 function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergrowth){
     const clods=createClodVisuals(THREE,scene);
     const toe=new THREE.Vector3(),bowl=new THREE.Vector3(),pinch=new THREE.Vector3();
@@ -4129,8 +4239,11 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         }
         const geometry=land.geometry,old=geometry.attributes.position;
         const total=baseCount+earth.beds.size*soilWidth*soilWidth;
-        geometry.dispose();
-        if(total!==old.count){
+        // Буферы видеокарты пересоздаём, только если меняется их размер: иначе после
+        // каждой правки вся земля заново выделялась и грузилась в видеокарту.
+        let rebuilt=total!==old.count;
+        if(rebuilt){
+            geometry.dispose();
             const xyz=new Float32Array(total*3),uv=new Float32Array(total*2);
             xyz.set(old.array.subarray(0,baseCount*3));uv.set(geometry.attributes.uv.array.subarray(0,baseCount*2));
             geometry.setAttribute('position',new THREE.BufferAttribute(xyz,3));
@@ -4232,10 +4345,11 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
                 for(let n=0;n<edge.length;n++)indices.push(k+stride+1,edge[n],edge[(n+1)%edge.length]);
             }
             offsets[w*h]=indices.length;land.userData.cellOffsets=offsets;
-            land.geometry.setIndex(indices);
+            if(landIndex(geometry,indices))rebuilt=true;
         }
-        geometry.attributes.soilChurn.needsUpdate=true;vertices.needsUpdate=true;land.geometry.computeVertexNormals();
-        land.geometry.computeBoundingSphere();land.geometry.computeBoundingBox();texture.needsUpdate=true;
+        if(!rebuilt&&earth.beds.size)geometry.attributes.uv.needsUpdate=true;
+        geometry.attributes.soilChurn.needsUpdate=true;vertices.needsUpdate=true;landVertexNormals(geometry);
+        landBounds(geometry);texture.needsUpdate=true;
     }
     function holeSurface(h){
         if(lastHole!==h){

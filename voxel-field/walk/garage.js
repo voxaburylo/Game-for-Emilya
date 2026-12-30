@@ -164,6 +164,13 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
                     float n=fract(sin(dot(floor(${flat?'gl_FragCoord.xy*.5':'vMapUv*360.'}),vec2(12.9898,78.233)))*43758.5453);
                     diffuseColor.rgb*=1.-tuneDirt*(${rim?'.15':'.32'}+.25*step(.85,n));
                 }`);
+            if(!coat&&atlasGlass&&m&&ref===paintRef.hatchback){
+                // No environment cube in the workshop studio or on some devices.
+                sh.fragmentShader=sh.fragmentShader.replace('// style-paint',`
+                    if(k<.25&&l>.16&&abs(diffuseColor.r-diffuseColor.b)<.12)
+                        diffuseColor.rgb=mix(vec3(.018,.036,.052),vec3(.145,.21,.25),l);
+                    // style-paint`);
+            }
             if(coat){
                 // Берём уже загруженную панораму. Отражение лака усиливается на скользящих углах,
                 // в тени и ночью не светится. На старых моделях окна входят в атлас кузова.
@@ -204,7 +211,9 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     }
     function dress(c){
         if(c?.farm)return dressFarm(c);
-        if(!c?.mesh||!record(c))return;
+        if(!c?.mesh)return;
+        globalThis.VehicleFinish?.apply(c.mesh,c.model);
+        if(!record(c))return;
         const r=record(c),look=own(c);
         r.hp??=100;
         for(const u of look.body){u.on.value=r.paint!==undefined?1:0;if(r.paint!==undefined)u.color.value.setHex(r.paint);u.dirt.value=(1-r.hp/100)*.8;}
@@ -354,7 +363,8 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     function boostOf(c){
         const r=record(c);if(!r)return 1;
         const hp=r.hp??100;
-        return (1+[0,.15,.3,.5][r.engine||0])*(hp<=0?.25:hp<35?.6:1);
+        // Побитая машина теряет немного тяги. Раньше оставалось 25%, и внедорожник полз 10 км/ч, пока его не починишь.
+        return (1+[0,.15,.3,.5][r.engine||0])*(hp<=0?.8:hp<35?.9:1);
     }
     // Задняя часть городской модели: утопленные насадки, рёбра диффузора и номер.
     // Только у гоночного хэтчбека, привязка к его бамперу, а не к колёсам.
@@ -1148,9 +1158,9 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
         if(typeof tuneOf!=='function')return null;
         const r=record(c),t=tuneOf(c),spec=carSpec(c),m=(typeof carMass!=='undefined'&&carMass[c.model])||1200;
         const clamp=v=>Math.max(0,Math.min(1,v));
-        const speed=clamp(((1+[0,.15,.3,.5][r.engine||0])*t.top*m/(m*(t.mass||1)+t.extra)-.8)/.75+.2+(t.race===1?.1:0));   // облегчение и слики — быстрее
+        const speed=clamp(((1+[0,.15,.3,.5][r.engine||0])*t.top*m/(m*(t.mass||1)+t.extra)-.8)/.75+.2+((spec.fast||1.16)-1.16)*.5+(t.race===1?.1:0));   // облегчение и слики — быстрее
         const off=clamp((1-t.soft/.5)*.4+(t.rwd?0:t.drive)*.17+(t.lift>0?.15:t.lift<0?-.12:0)+(r.snork?.08:0)+(r.sliders?.05:0)+(r.flares?.03:0)+(spec.awd?.05:0));
-        const steady=clamp(.75-(t.roll-.05)*6+(t.brakes-1)*.35+(r.wing?.08:0)+((t.grip||1)-1)*1.5-(t.rwd?.35:0));   // слики держат, дрифт-шины скользят
+        const steady=clamp(.75-(t.roll-.05)*6+(t.brakes-1)*.35+(r.wing?.08:0)+((t.grip||1)-1)*1.5+((spec.grip||.98)-.98)*1.5-(t.rwd?.35:0));   // слики держат, дрифт-шины скользят
         return [speed,off,steady];
     }
     const ARROW={up:'<svg viewBox="0 0 18 18"><path d="M9 2 16 11H11v5H7v-5H2Z" fill="#3d9a5a"/></svg>',down:'<svg viewBox="0 0 18 18"><path d="M9 16 2 7h5V2h4v5h5Z" fill="#d2473a"/></svg>'};

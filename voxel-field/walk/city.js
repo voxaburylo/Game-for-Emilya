@@ -83,6 +83,10 @@ const cityPlan=(()=>{
         const end=src[src.length-1];if(Math.hypot(end.x-out[out.length-1].x,end.z-out[out.length-1].z)>.3)out.push(end);else out[out.length-1]=end;
         samples.push(...out);
     }
+    // Keep the approach tangent to the extended masonry deck, including
+    // the metre triangles that straddle its ends.
+    for(const p of samples)if(p.x<14)p.y=deckY+(p.y-deckY)*smoothRamp(p.x);
+    function smoothRamp(x){const t=Math.max(0,Math.min(1,Math.max(-11-x,x-13)/2.5));return t*t*(3-2*t);}
     const B0=key[bridge.a],B1=key[bridge.b],bx=B1[0]-B0[0],bz=B1[1]-B0[1],blen=Math.hypot(bx,bz);
     const bdir={x:bx/blen,z:bz/blen,len:blen};
     // The bridge into town is a brick bridge with three arches, the big one over the river
@@ -108,10 +112,15 @@ const cityPlan=(()=>{
     // All roads: the asphalt one and the dirt roads to the districts (city-roads.js).
     const dirt=(typeof cityDirtRoads==='undefined'?[]:cityDirtRoads).map(r=>({
         // 4.8 m wide: a car keeps both wheels on the road and two can pass slowly.
-        ...r,kind:'dirt',half:2.4,core:3.1,blend:5,
+        ...r,kind:'dirt',half:2.4,core:3.65,blend:8,
         samples:r.pts.map(([x,z,y,b])=>({x,z,y,bridge:!!b})),
     }));
-    const roads=[{kind:'asphalt',to:'Центр',half:street.half,core:4.5,blend:7.5,samples},...dirt];
+    // Заезды от дорог к участкам игроков (plot-drives.js). Они вписаны в готовую землю: см. driveCut.
+    const drives=(typeof plotDrives==='undefined'?[]:plotDrives).map(r=>({
+        access:true,kind:'dirt',half:2.4,core:3,to:r.to,from:r.from,
+        samples:r.pts.map(([x,z,y])=>({x,z,y,bridge:false,wet:0,pool:0})),
+    }));
+    const roads=[{kind:'asphalt',to:'Центр',half:street.half,core:4.5,blend:7.5,samples},...dirt,...drives];
     // Bridges: the stone one into town and a small wooden one wherever a dirt road meets water.
     const bridges=[{a:B0,b:B1,y:deckY,half:bridge.half,rail:bridge.rail,stone:true}];
     for(const r of dirt){
@@ -127,10 +136,21 @@ const cityPlan=(()=>{
     // Round little squares where a dirt road reaches its district: the road never just stops.
     // Дорога к карьеру кончается воротами двора (quarry-world.js): без площадки, вывески и лавок.
     const ends=dirt.filter(r=>r.to!=='Карьер').map(r=>{const p=r.samples[r.samples.length-1];return {x:p.x,z:p.z,y:p.y,r:4.5,name:r.to};});
+    // Вывеска района стоит у края площадки там, где не проходит ни одна дорога, лицом к центру.
+    function endSign(e){
+        let best=null;
+        for(let k=0;k<16;k++){
+            const a=(k%2?-1:1)*Math.ceil(k/2)*Math.PI/8,x=e.x+Math.cos(a)*(e.r+.6),z=e.z+Math.sin(a)*(e.r+.6);
+            const gap=Math.min(...roads.map(r=>lineGap(r.samples,x,z)-r.half));
+            if(!best||gap>best.gap)best={x,z,gap,yaw:Math.atan2(-Math.cos(a),-Math.sin(a))};
+            if(gap>1.5)break;
+        }
+        return best;
+    }
     // Spatial index of road pieces in 8 m cells so the ground can ask quickly.
     const CELL=8,index=new Map(),reach=12;
     let bx0=Infinity,bx1=-Infinity,bz0=Infinity,bz1=-Infinity;
-    roads.forEach((r,ri)=>{
+    function indexRoad(r,ri){
         for(let i=0;i<r.samples.length-1;i++){
             const a=r.samples[i],b=r.samples[i+1];
             const x0=Math.floor((Math.min(a.x,b.x)-reach)/CELL),x1=Math.floor((Math.max(a.x,b.x)+reach)/CELL);
@@ -138,7 +158,8 @@ const cityPlan=(()=>{
             for(let cz=z0;cz<=z1;cz++)for(let cx=x0;cx<=x1;cx++){const k=(cx+32768)*65536+cz+32768;if(!index.has(k))index.set(k,[]);index.get(k).push(ri,i);}
             bx0=Math.min(bx0,a.x);bx1=Math.max(bx1,a.x);bz0=Math.min(bz0,a.z);bz1=Math.max(bz1,a.z);
         }
-    });
+    }
+    roads.forEach(indexRoad);
     const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,sinPad.x1,typeof cityEastPads==='undefined'?0:290)+reach+sinPad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1,south.z1)+reach+south.blend};
     const eastLots=typeof cityLots!=='undefined';   // new quarters (city-east.js)
     const inBound=(x,z)=>x>=bound.x0&&x<=bound.x1&&z>=bound.z0&&z<=bound.z1;
@@ -178,7 +199,29 @@ const cityPlan=(()=>{
     // Shape the terrain: level ground for the town, a gentle bed for every road, flat
     // little squares at the road ends. homeGap is how far the point is from the home plot.
     function shape(x,z,h,homeGap){
-        if(!inBound(x,z))return h;
+        return inBound(x,z)?driveCut(x,z,shapeRoads(x,z,h,homeGap),1):h;
+    }
+    // Земля под заездами к участкам — одна для всех игроков. keep (0…1) гасит правку у площадок
+    // под дом; у построенных домов и на участках в районах (homestead.js driveKeep) её нет совсем.
+    function driveCut(x,z,h,keep){
+        if(!keep||!drives.length)return h;
+        const hits=near(x,z);
+        if(!hits.some(r=>r.road.access))return h;
+        if(typeof driveKeep==='function')keep*=driveKeep(x,z);
+        // Улица с гостиницей под холмом: заезд идёт по склону над ней и её землю не трогает.
+        keep*=smooth(0,1.5,outsideRect(x,z,{x0:40,x1:south.x1,z0:south.z0,z1:south.z1}));
+        if(typeof cityEastPads!=='undefined'&&x>78&&x<290)for(const p of cityEastPads)keep*=smooth(0,1.5,outsideRect(x,z,p));
+        // На самой дороге, от которой отходит заезд, её полотно не меняется.
+        for(const r of hits)if(!r.road.access)keep*=smooth(r.road.half,r.road.core+.5,r.d);
+        if(keep>0)for(const r of hits.filter(r=>r.road.access).reverse()){
+            const blend=Math.max(3.5,Math.min(9,1.8*Math.abs(r.y-h)));
+            // Насыпь не сползает к реке: берег остаётся пологим.
+            const bank=r.y>h?1-smooth(0,2,r.d-r.road.core)*(1-smooth(riverLevel+.5,riverLevel+4,h)):1;
+            h+=(r.y-h)*(1-smooth(0,blend,r.d-r.road.core))*keep*bank;
+        }
+        return h;
+    }
+    function shapeRoads(x,z,h,homeGap){
         const fade=smooth(0,6,homeGap);
         const p=outsideRect(x,z,pad);
         if(p<pad.blend)h+=(level-h)*(1-smooth(0,pad.blend,p))*fade;
@@ -208,15 +251,25 @@ const cityPlan=(()=>{
             if(d<e.r+5)h+=(e.y-h)*(1-smooth(e.r,e.r+5,d));
         }
         h=viaductGround(x,z,h);
+        // Short street ends beyond the two quarter pads. The adjoining
+        // dirt road has the same level at these junctions.
+        if(layout?.sin&&x>84&&x<107&&z>32&&z<56)
+            h+=(level-h)*(1-smooth(4,9,outsideRect(x,z,{x0:93,x1:98,z0:41,z1:47})));
+        if(layout?.east&&x>162&&x<182&&z>-11&&z<19)
+            h+=(level-h)*(1-smooth(4,9,outsideRect(x,z,{x0:171,x1:173,z0:-1,z1:10})));
         // Dirt first, asphalt last: where they meet, the asphalt wins.
-        const hits=near(x,z).sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d);
+        const hits=near(x,z).filter(r=>!r.road.access).sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d);
         for(const r of hits){
             const R=r.road;
             if(r.d>=R.core+R.blend||r.bridge&&h<=r.y)continue;
-            let w=1-smooth(R.core,R.core+R.blend,r.d);
+            // Flat verge, broad shallow drain and a rounded cut/fill tie-in.
+            const verge=r.d-R.core,drain=verge>0&&verge<2.35&&hits.length===1&&!town(x,z,3)?
+                .15*smooth(0,.95,verge)*(1-smooth(.95,2.35,verge)):0;
+            let w=1-smooth(1,R.blend,verge);
+            if(layout?.sin&&verge>0)w*=1-(1-smooth(0,5,outsideRect(x,z,sinPad)))*smooth(0,2.7,verge);
             // Never fill the river: bridges carry the roads over the water.
-            if(r.y>h)w*=smooth(riverLevel+.05,riverLevel+.45,h);
-            h+=(r.y-h)*w*fade;
+            if(r.y>h)w*=smooth(riverLevel+.05,riverLevel+.45,h)*(1-smooth(.3,2.7,verge)*(1-smooth(riverLevel+1,riverLevel+3,h)));
+            h+=(r.y-drain-h)*w*fade;
         }
         // Просёлок «Дальние луга» идёт сразу за Домом культуры: его насыпь не лезет сквозь пол.
         if(layout?.east)h=cityHallGround(x,z,h,level);
@@ -224,8 +277,10 @@ const cityPlan=(()=>{
         for(const b of bridges){
             if(b.stone)continue;
             const ox=x-b.a[0],oz=z-b.a[1],t=ox*b.dir.x+oz*b.dir.z,s=Math.abs(-ox*b.dir.z+oz*b.dir.x);
-            if(t>-.8&&t<b.dir.len+.8&&s>b.half-1&&s<b.half+.4)h=Math.min(h,b.y-.14);
-            else if(t>-.6&&t<b.dir.len+.6&&s<b.half)h=Math.min(h,b.y-.04);
+            // Support the last terrain triangle under each deck lip.
+            if(s<b.half-.45&&Math.min(Math.abs(t),Math.abs(t-b.dir.len))<.8)h=b.y;
+            if(t>0&&t<b.dir.len&&s>b.half-1&&s<b.half+.4)h=Math.min(h,b.y-.14);
+            else if(t>0&&t<b.dir.len&&s<b.half)h=Math.min(h,b.y-.04);
         }
         return h;
     }
@@ -235,10 +290,10 @@ const cityPlan=(()=>{
     function levelHomeRoads(world){
         const W=world.width,west=world.x-.5,north=world.z-.5,h=world.heights,pads=Object.values(world.homePads||{});
         for(let j=0;j<world.depth;j++)for(let i=0;i<W;i++){
-            const x=west+i,z=north+j,hits=near(x,z);
+            const x=west+i,z=north+j,around=near(x,z),hits=around.filter(r=>!r.road.access);
             let y=.5+.5*h[j*W+i];const y0=y;
             y=viaductGround(x,z,y);
-            if(!hits.length){if(y!==y0)h[j*W+i]=(y-.5)*2;continue;}
+            if(!around.length){if(y!==y0)h[j*W+i]=(y-.5)*2;continue;}
             for(const r of hits.sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d)){
                 const R=r.road,core=R.kind==='asphalt'?R.half+1.2:R.half+.8,blend=R.kind==='asphalt'?4:3;
                 if(r.d>=core+blend||r.bridge)continue;
@@ -247,9 +302,18 @@ const cityPlan=(()=>{
                 y+=(r.y-y)*w;
             }
             // A house pad of a player keeps its own height.
-            for(const p of pads){const g=Math.max(Math.abs(x-p.x),Math.abs(z-p.z))-6;if(g<3)y=y0+(y-y0)*smooth(0,3,g);}
+            let keep=1;
+            for(const p of pads){const g=Math.max(Math.abs(x-p.x),Math.abs(z-p.z))-6;if(g<3)y=y0+(y-y0)*smooth(0,3,g);keep*=smooth(1,2.5,g);}
+            y=driveCut(x,z,y,keep);
             h[j*W+i]=(y-.5)*2;
         }
+        // На заездах к участкам в долине не растут деревья, кусты и трава.
+        if(drives.length&&world.turf)world.turf=Array.from(world.turf,(cell,k)=>
+            near(world.x+k%W,world.z+Math.floor(k/W)).some(r=>r.road.access&&r.d<r.road.half+.5)?'0':cell).join('');
+        if(drives.length&&world.plants)world.plants=world.plants.filter(([x,z,type])=>{
+            const r=near(x,z).find(r=>r.road.access);
+            return !r||r.d>r.road.half+(/^(forest_|wild_rock)/.test(type)?1.4:.5);
+        });
     }
     const onBridge=(b,x,z)=>{const ox=x-b.a[0],oz=z-b.a[1];return [ox*b.dir.x+oz*b.dir.z,-ox*b.dir.z+oz*b.dir.x];};
     // Height of a bridge deck under (x,z), or null when not on one.
@@ -352,7 +416,7 @@ const cityPlan=(()=>{
         // Reach the market, square and café directly from the opposite pavement.
         for(const x of [46,center.x,82]){
             add({t:'crossing',x,z:S.z,r:0});
-            for(const side of [-1,1])add({t:'sign',k:'crossing',x:x-side*2.65,z:S.z+side*4,r:side*Math.PI/2});
+            for(const side of [-1,1])add({t:'sign',k:'crossing',x:x-side*2.65,z:S.z+side*4,r:-side*Math.PI/2});   // справа по ходу, лицом к водителю
         }
         // City services at the entrance: the fire station north of the road, the police south of it.
         add({t:'building',s:'fire',name:'Пожарная часть',x:29.5,z:19,r:Math.PI,w:17,d:11,h:7.6});
@@ -471,7 +535,7 @@ const cityPlan=(()=>{
         add({t:'locker',x:44.7,z:12.6,r:Math.PI});
         // The bus stop on the south pavement near the crossing, the sign at the kerb.
         add({t:'busstop',x:56.6,z:13.25,r:Math.PI});
-        add({t:'sign',k:'bus',x:54.4,z:11,r:Math.PI/2});
+        add({t:'sign',k:'bus',x:54.4,z:11,r:-Math.PI/2});
         // A coffee kiosk in the gap between the fire station and the office, a menu board in front.
         add({t:'kiosk',x:40.5,z:15.2,r:Math.PI});
         add({t:'chalkboard',x:39.2,z:13.1,r:Math.PI+.3});
@@ -483,9 +547,10 @@ const cityPlan=(()=>{
         // The flag of Ukraine at the head of the square, behind the fountain.
         add({t:'flagpole',x:center.x,z:-12.9});
         // Road signs: the speed limit at the town gate and «children» by the school.
-        add({t:'sign',k:'speed40',x:S.x0+1.5,z:S.z+S.half+.3,r:Math.PI/2});
-        add({t:'sign',k:'children',x:88.6,z:3.1,r:-Math.PI/2});
-        add({t:'sign',k:'parking',x:S.x0+6,z:S.z-4,r:-Math.PI/2});
+        // Right-hand traffic: a sign stands on the driver's right and faces the driver.
+        add({t:'sign',k:'speed40',x:S.x0+1.5,z:S.z+S.half+.5,r:-Math.PI/2});
+        add({t:'sign',k:'children',x:88.6,z:3,r:Math.PI/2});
+        add({t:'sign',k:'parking',x:S.x0+6,z:S.z-4,r:Math.PI/2});
         return l;
     }
     const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign',
@@ -528,7 +593,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        const out={v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0,east:l?.east>0?l.east&7:0,biz:l?.biz===1?1:0};
+        const out={v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0,east:l?.east>0?l.east&15:0,biz:l?.biz===1?1:0};
         const relief=packRelief(unpackRelief(l?.relief));
         if(relief.length)out.relief=relief;
         return out;
@@ -634,8 +699,8 @@ const cityPlan=(()=>{
             prop('planter',x,-60.3);
         }
         prop('bench',10,-34,Math.PI/2);prop('bin',10,-32);
-        add({t:'sign',k:'giveway',x:14.6,z:4.6,r:Math.PI});
-        add({t:'sign',k:'speed20',x:14.6,z:.8,r:0});
+        add({t:'sign',k:'giveway',x:14.25,z:4.6,r:Math.PI});
+        add({t:'sign',k:'speed20',x:19.75,z:.8,r:0});
         for(const z of [-23,-31,-39,-47]){
             plants.push(['birch',60.2,z],['bush',60.5,z+.9],['flowers',60.1,z+1.7]);
         }
@@ -681,13 +746,13 @@ const cityPlan=(()=>{
         const sign=(k,x,z,r)=>items.push({t:'sign',id:'urban-s'+serial++,k,x,z,r});
         sign('parking',106.4,20.6,-.22);
         sign('parking',136.35,40.65,1.04);
-        sign('giveway',118.4,30.5,0);
-        sign('main',128,26.3,-1.8);
-        sign('speed20',104,6.8,Math.PI/2);
-        sign('crossing',124.4,58,-.54);
-        sign('crossing',130.6,61.2,Math.PI-.54);
+        sign('giveway',124.6,32.2,-.24);
+        sign('main',116.3,29.6,-1.81);
+        sign('speed20',104,6.8,-Math.PI/2);
+        sign('crossing',124.4,58,Math.PI-.54);
+        sign('crossing',130.6,61.2,-.54);
         items.push({t:'crossing',id:'urban-zebra',x:127.55,z:59.55,r:1.04});
-        sign('giveway',138.3,28.1,-1.8);
+        sign('giveway',139.4,34.8,-1.8);
         const roads=town.items.filter(o=>o.t==='road'&&/^(sin-|park-)/.test(o.id)).map(o=>({o,line:smoothLine(o.pts)}));
         const blocks=items.filter(o=>['building','model','area'].includes(o.t)).map(o=>({o,...dims(o)}));
         // Clip both ends at junctions and split at existing paved entrances.
@@ -1023,7 +1088,7 @@ const cityPlan=(()=>{
     for(const road of dirt){
         const line=road.samples;
         line.forEach((p,i)=>{
-            if(i<4||i>=line.length-4||line.slice(i-2,i+3).some(q=>q.bridge)){p.wet=0;return;}
+            if(i<4||i>=line.length-4||line.slice(i-2,i+3).some(q=>q.bridge)){p.pool=p.wet=0;return;}
             let left=p.y,right=p.y;
             for(let j=1;j<=4;j++){
                 left=Math.max(left,line[i-j].y);
@@ -1031,6 +1096,9 @@ const cityPlan=(()=>{
             }
             const slope=Math.abs(line[i+1].y-line[i-1].y)/Math.max(1,Math.hypot(line[i+1].x-line[i-1].x,line[i+1].z-line[i-1].z));
             const retention=smooth(.004,.095,Math.min(left,right)-p.y);
+            // Water can only stand below both drainage sills. This mask is
+            // visual only. Keep the tyre softness and rut channels independent.
+            p.pool=smooth(.001,.048,Math.min(left,right)-p.y)*(1-smooth(.02,.078,slope));
             const clay=.5+.25*Math.sin(p.x*.38+p.z*.12)+.25*Math.cos(p.z*.57-p.x*.15);
             p.wet=(1-smooth(.025,.105,slope))*Math.min(1,.08+.63*clay+.94*retention);
         });
@@ -1088,7 +1156,7 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
+    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,drives,driveCut,bridges,ends,endSign,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         reliefKey,reliefPoint,reliefAt,setRelief,storeRelief,onRelief:fn=>reliefWatchers.push(fn),get relief(){return relief;},get reliefRevision(){return reliefRevision;},
         get layout(){return layout;},get revision(){return revision;}};
@@ -1227,12 +1295,15 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 sampledDiffuseColor.rgb=mix(sampledDiffuseColor.rgb,second,smoothstep(.3,.7,n)*.6);
                 float wear=aNoise(vMapUv*.35+7.)*.65+aNoise(vMapUv*1.1+3.)*.35;
                 sampledDiffuseColor.rgb*=.84+.3*smoothstep(.25,.75,wear);
-                diffuseColor*=sampledDiffuseColor;`)
-            // Мокрый асфальт после дождя (weather.js, wxWet): темнее, в лужах отражается небо.
+                diffuseColor*=sampledDiffuseColor;
+                vec2 patches=wxWet+wxSnow>.01?roadPatch(vRoadXZ):vec2(0.);
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.53,.58),wxSnow*(.12+.7*patches.y)*(.75+.25*aNoise(vRoadXZ*3.1)));`)
+            // Мокрый асфальт после дождя (weather.js, wxWet): темнее, в лужах отражается небо. Зимой — пятна укатанного снега.
+            // Место луж и снега — roadPatch (road-grip.js), то же, что чувствуют колёса.
             // Одно чтение неба на пиксель и только пока асфальт мокрый — телефону не тяжело.
             .replace('#include <opaque_fragment>',`
                 if(wxWet>.01){
-                    float puddle=smoothstep(.42,.62,aNoise(vMapUv*.21+11.)*.75+aNoise(vMapUv*.9)*.25);
+                    float puddle=patches.x*(1.-wxSnow);
                     float wet=wxWet*(.55+.45*puddle);
                     vec3 viewDir=normalize(vViewPosition);
                     float fres=pow(1.-clamp(dot(viewDir,normal),0.,1.),4.);
@@ -1242,9 +1313,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                     outgoingLight=mix(outgoingLight,sky,wet*(.06+.55*fres)*(.35+.65*puddle));
                 }
                 #include <opaque_fragment>`)
-            .replace('#include <common>','#include <common>\nuniform float wxWet,wxDay;uniform samplerCube wxSky;');
+            .replace('#include <common>','#include <common>\nvarying vec2 vRoadXZ;uniform float wxWet,wxDay,wxSnow;uniform samplerCube wxSky;'+roadPatchGLSL);
+            sh.vertexShader='varying vec2 vRoadXZ;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRoadXZ=(modelMatrix*vec4(transformed,1.)).xz;');
             const U=globalThis.WorldWeather?.uniforms;
-            sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
+            sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxSnow=U?.wxSnow||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
         };
         m.customProgramCacheKey=()=>'asphalt-no-tiling-wet';mergeShader(m,'world');
         return m;
@@ -1342,7 +1414,14 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             packedSoil=mix(packedSoil,wetClay,smoothstep(.21,.88,saturation+.12*churn));
             packedSoil*=1.-.27*poolRim;
             vec3 moss=vec3(.136,.202,.048)*(.58+grit*2.1+dustMix*.64);
-            diffuseColor.rgb=mix(packedSoil,moss,shoulder*.84);
+            // Existing grain and low-frequency dust break up gravel and
+            // grass between the lanes, without a new texture or draw call.
+            float chipped=smoothstep(.17,.28,grit+.041*variation);
+            float aggregate=smoothstep(.23,.63,dustMix)*chipped*(1.-tracks*.63);
+            packedSoil=mix(packedSoil,vec3(.32,.28,.22),aggregate*.51*(1.-saturation));
+            float median=1.-smoothstep(.06,.41,abs(roadAcross.y+warp*.64));
+            float growth=median*smoothstep(.22,.55,dustMix+.09*variation)*(1.-churn)*(1.-saturation);
+            diffuseColor.rgb=mix(packedSoil,moss,max(shoulder*.84,growth*.87));
         `).replace('#include <opaque_fragment>',`
             if(waterFilm>.001){
                 vec3 eye=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
@@ -1425,7 +1504,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const p=points[i],q=points[i+1];dense.push(p);
             if(!q)break;
             const n=Math.floor(Math.hypot(q.x-p.x,q.z-p.z)/.5);
-            for(let k=1;k<n;k++)dense.push({x:p.x+(q.x-p.x)*k/n,z:p.z+(q.z-p.z)*k/n,wet:(p.wet||0)+((q.wet||0)-(p.wet||0))*k/n});
+            for(let k=1;k<n;k++)dense.push({x:p.x+(q.x-p.x)*k/n,z:p.z+(q.z-p.z)*k/n,pool:(p.pool||0)+((q.pool||0)-(p.pool||0))*k/n});
         }
         points=dense;
         const across=Math.max(1,Math.ceil((to-from)/.6)),row=across+1;
@@ -1437,7 +1516,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             for(let c=0;c<=across;c++){
                 const s=from+(to-from)*c/across,x=points[i].x-tz*s,z=points[i].z+tx*s;
                 pos.push(x,ground(x,z)+lift-(material===dirtMat&&dirtTuck?dirtTuck(x,z):0),z);
-                if(material===dirtMat)profile.push(Math.min(s-from,to-s),s,roadPoolStrength(x,z,points[i].wet),earth?.rutAt(x,z)||0);
+                if(material===dirtMat)profile.push(Math.min(s-from,to-s),s,roadPoolStrength(x,z,points[i].pool),earth?.rutAt(x,z)||0);
                 if(worldUV)uv.push(x/uScale,z/uScale);else uv.push((s-from)/uScale,run/vScale);
             }
             if(i)for(let c=0;c<across;c++){const k=i*row+c,p=k-row;idx.push(p,p+1,k,p+1,k+1,k);}
@@ -2549,7 +2628,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Three uses mesh.visible in both passes. Keep casters inside the
         // *current* sun volume, even behind the wall or outside the camera.
         let shadow=null;
-        if(!showAll&&sun?.castShadow){
+        // Phones draw the sun's map only now and then (phone-shadows.js): between
+        // those frames nothing behind the camera has to stay shown for it.
+        if(!showAll&&sun?.castShadow&&!sun.userData.shadowIdle){
             sun.updateMatrixWorld();sun.target.updateMatrixWorld();
             sun.shadow.updateMatrices(sun);
             shadow=sun.shadow.getFrustum();
@@ -2666,10 +2747,34 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             wall.lineTo(c+r,bottom);wall.lineTo(c+r,spring);wall.absarc(c,spring,r,0,Math.PI,false);wall.lineTo(c-r,bottom);
         }
         wall.closePath();
-        const brickGeo=new THREE.ExtrudeGeometry(wall,{depth:V.half*2,bevelEnabled:false,curveSegments:12});
-        brickGeo.translate(0,0,-V.half);brickGeo.rotateY(-Math.PI/2);brickGeo.translate(0,0,dt);
-        {const uv=brickGeo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/2.6,uv.getY(i)/2.6);}
-        const brick=new THREE.Mesh(brickGeo,lambert({map:tex('decor/large_red_bricks.jpg'),color:0xd9cfc4,side:THREE.DoubleSide}));
+        // One repeat of the brick photo (12 courses) is BRICK metres.
+        const BRICK=1.5,parts=[];
+        const wallGeo=new THREE.ExtrudeGeometry(wall,{depth:V.half*2,bevelEnabled:false,curveSegments:12});
+        wallGeo.translate(0,0,-V.half);
+        {const uv=wallGeo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/BRICK,uv.getY(i)/BRICK);}
+        parts.push(wallGeo);
+        // A ring of upright bricks round every arch, 4 cm proud of the wall; it lines the vault too.
+        for(const [c,r,spring] of arches){
+            const ring=new THREE.Shape(),out=r+.42,inn=r-.03,deep=V.half+.04;
+            ring.absarc(0,0,out,0,Math.PI,false);ring.lineTo(-inn,0);ring.absarc(0,0,inn,Math.PI,0,true);ring.closePath();
+            const geo=new THREE.ExtrudeGeometry(ring,{depth:deep*2,bevelEnabled:false,curveSegments:16});
+            geo.translate(0,0,-deep);
+            const at=geo.attributes.position,n=geo.attributes.normal,uv=geo.attributes.uv;
+            for(let i=0;i<at.count;i++){
+                const x=at.getX(i),y=at.getY(i),face=Math.abs(n.getZ(i))>.5;
+                uv.setXY(i,(face?Math.hypot(x,y)-inn:at.getZ(i))/BRICK,Math.atan2(Math.max(0,y),x)*r/BRICK);
+            }
+            geo.translate(c,spring,0);parts.push(geo);
+        }
+        const brickGeo=new THREE.BufferGeometry();
+        for(const [name,size] of [['position',3],['normal',3],['uv',2]]){
+            const all=new Float32Array(parts.reduce((k,q)=>k+q.attributes[name].array.length,0));let k=0;
+            for(const q of parts){all.set(q.attributes[name].array,k);k+=q.attributes[name].array.length;}
+            brickGeo.setAttribute(name,new THREE.BufferAttribute(all,size));
+        }
+        for(const q of parts)q.dispose();
+        brickGeo.rotateY(-Math.PI/2);brickGeo.translate(0,0,dt);
+        const brick=new THREE.Mesh(brickGeo,lambert({map:tex('decor/large_red_bricks.jpg'),color:0xb4b0b2,side:THREE.DoubleSide}));
         brick.name='town-bridge';brick.castShadow=brick.receiveShadow=true;brick.matrixAutoUpdate=true;g.add(brick);
         // A pale stone band under the road and a low stone kerb along both edges.
         const stone=merger(),rail=merger(),L=V.end*2-.6,off=V.half-.22;
@@ -2698,8 +2803,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const plate=new THREE.Mesh(new THREE.BoxGeometry(w,w*180/512,.05),[mat.iron,mat.iron,mat.iron,mat.iron,face,face]);plate.position.y=2.1;
         g.add(pole,plate);return g;
     }
-    const k0=P.key[0];
-    signpost(k0[0]+4.6,k0[1]-1.5,Math.PI*.15,signTexture([['ЦЕНТР  →',64],['город, площадь, работа',30]]),1.6,lanes);
+    // На обочине у выезда на мост: раньше столб стоял посреди асфальта (23.12.2026).
+    signpost(-10.8,18.5,Math.PI*.15,signTexture([['ЦЕНТР  →',64],['город, площадь, работа',30]]),1.6,lanes);
     signpost(S.x0-1,S.z-S.half-1.2,Math.PI/2,signTexture([['Добро пожаловать',38],['в город ЦЕНТР',52]],'#7a3b4a'),2.4);
 
     // ---------- dirt roads to every district ----------
@@ -2707,11 +2812,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const trails=new THREE.Group();trails.name='city-trails';scene.add(trails);
     const hard=['asphalt','lane','path'],boxOf=(pts,m)=>[Math.min(...pts.map(p=>p.x))-m,Math.max(...pts.map(p=>p.x))+m,Math.min(...pts.map(p=>p.z))-m,Math.max(...pts.map(p=>p.z))+m];
     const within=(b,x,z)=>!!b&&b[0]<=x&&x<=b[1]&&b[2]<=z&&z<=b[3],mainBox=boxOf(P.roads[0].samples,P.roads[0].half);
-    for(const r of P.dirt){
+    for(const r of [...P.dirt,...P.drives]){
         const s=r.samples;let run=[];
         // Under asphalt, paving and the parent dirt road (at least 35 cm in from their edge) the
         // dirt is sunk 30 cm below the ground: they cover it, and the dirt starts at their kerb.
-        const parent=P.dirt.find(q=>q.to===r.from);
+        const parent=P.dirt.find(q=>q.to===r.from)||P.drives.find(q=>q!==r&&q.to===r.from);
         const parentBox=parent&&boxOf(parent.samples,parent.half);
         dirtTuck=(x,z)=>{
             const m=-.35;
@@ -2738,6 +2843,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const ux=s[1].x-s[0].x,uz=s[1].z-s[0].z,ul=Math.hypot(ux,uz)||1;
             groundFan(s[0],ux/ul,uz/ul,r.half*1.25,.035,dirtMat,3,trails,0,Math.PI);
         }
+        if(r.access){   // заезд к участку кончается полукругом, без указателя
+            const e=s.at(-1),q=s.at(-2),l=Math.hypot(e.x-q.x,e.z-q.z)||1;
+            groundFan(e,(e.x-q.x)/l,(e.z-q.z)/l,r.half,.035,dirtMat,3,trails,0,Math.PI);
+            dirtTuck=null;continue;
+        }
         const a=s[Math.min(4,s.length-1)],b=s[Math.min(6,s.length-1)],ang=Math.atan2(b.x-a.x,b.z-a.z);
         const nx=Math.cos(ang),nz=-Math.sin(ang);
         signpost(a.x+nx*(r.half+.9),a.z+nz*(r.half+.9),ang+Math.PI/2,signTexture([['→ '+r.to,r.to.length>13?44:54]],'#5a4632'),1.7,trails);
@@ -2763,7 +2873,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // Every dirt road ends on a little round square with the district's sign.
     for(const e of P.ends){
         groundFan(e,1,0,e.r,.04,dirtMat,3,trails,0,Math.PI*2);
-        signpost(e.x+e.r+.6,e.z,-Math.PI/2,signTexture([[e.name,e.name.length>13?46:58]],'#2f5d46'),1.9,trails);
+        const s=P.endSign(e);signpost(s.x,s.z,s.yaw,signTexture([[e.name,e.name.length>13?46:58]],'#2f5d46'),1.9,trails);
     }
 
     // ---------- the notice board button and window ----------

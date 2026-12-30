@@ -26,7 +26,7 @@ function createFrontier(world){
     const V=world.valley||world,vw=V.x-.5,vn=V.z-.5,ve=vw+V.width-1,vs=vn+V.depth-1,E=world.estate||null;
     const home=(x,z)=>x>=vw&&x<=ve&&z>=vn&&z<=vs||!!E&&x>=E.x0-.5&&x<=E.x1+.5&&z>=E.z0-.5&&z<=E.z1+.5;
     // No trees on the house pads of district plots, whoever lives there (homestead.js).
-    const padClear=(x,z)=>typeof estatePadAt==='function'&&estatePadAt(x,z,1);
+    const padClear=(x,z)=>reserved(x,z)||typeof estatePadAt==='function'&&estatePadAt(x,z,1);
     const within=(x,z)=>Math.abs(x)<=limit&&Math.abs(z)<=limit;
     const mix=(a,b,t)=>a+(b-a)*t;
     function smooth(a,b,x){const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
@@ -69,8 +69,12 @@ function createFrontier(world){
         for(let z=Math.floor(z0)+.5;z<=z1;z++)for(let x=Math.floor(x0)+.5;x<=x1;x++)vertexMemo.delete((z+4096.5)*16384+x+4096.5);
     }
     // Автодром на «Дальних лугах» (race-track.js): луг выровнен, трассы со своим рельефом.
+    let pit;
     function shapedVertex(x,z){
-        const y=pitElevation(x,z,plainVertex(x,z));
+        // Inside the designed pit the profile replaces the old hills entirely.
+        // Do not regenerate mountains and streams for each blasted vertex.
+        const profile=pit&&quarryNear(x,z)&&quarryPolar(x,z).r<57;
+        const y=pitElevation(x,z,profile?quarryPlan.level:plainVertex(x,z),pit);
         return typeof raceTrackShape==='function'?raceTrackShape(x,z,y,plainVertex):y;
     }
     function plainVertex(x,z){
@@ -90,14 +94,14 @@ function createFrontier(world){
         }
         h=Math.max(h,mountLift(x,z));
         h+=.65*Math.sin(x*.11+z*.047)+.36*Math.cos(z*.131-x*.065);
-        const u=z-10;
-        const channel=2.3*Math.sin(u*.058)+.9*Math.sin(u*.12)+smooth(24,64,Math.abs(u))*(7*Math.sin(u*.027)+2*Math.sin(u*.063));
+        const channel=riverAxis(z);
         // Repeating tributaries cut side valleys and meet the main channel.
         const side=z-.27*Math.abs(x)-24*Math.sin(x*.014);
         const creek=Math.abs(side-320*Math.round((side-160)/320)-160);
         // Русло и ручьи с пологими берегами (riverBank в river.js); урез воды прежний.
         const keep=bridgeKeep(x,z),steep=keep>0?Math.min(h,1.8+.91*Math.max(0,Math.abs(x-channel)-2.4),2.8+creek*.74):0;
-        h=Math.min(h,riverBank(Math.abs(x-channel)-2.4-(riverLevel-1.8)/.91,x,z,.91,riverLevel-1.8),
+        const cut=riverBank(Math.abs(x-channel)-2.4-(riverLevel-1.8)/.91,x,z,.91,riverLevel-1.8);
+        h=Math.min(h,riverSection(x,z,channel,cut),
             riverBank(creek-(riverLevel-2.8)/.74,x,z,.74,riverLevel-2.8));
         if(keep>0)h+=(steep-h)*keep;
         const rimX=Math.max(vw,Math.min(ve,x)),rimZ=Math.max(vn,Math.min(vs,z));
@@ -112,6 +116,15 @@ function createFrontier(world){
     // estates that belong to other districts. Inactive estates also use this
     // generator when they are opened for the first time.
     const estates=typeof homeEstates==='undefined'?[]:homeEstates;
+    function drainage(x,z){
+        if(typeof slopeGrid==='undefined')return 0;
+        const u=(x+300.5)/3,v=(z+300.5)/3;
+        if(u<=0||v<=0||u>=200||v>=200)return 0;
+        const i=Math.floor(u),j=Math.floor(v),a=slopeGrid[j],b=slopeGrid[j+1];
+        const top=mix(a.charCodeAt(i),a.charCodeAt(i+1),u-i);
+        const bottom=mix(b.charCodeAt(i),b.charCodeAt(i+1),u-i);
+        return (mix(top,bottom,v-j)-98)/12*smooth(0,5,Math.min(u,v,200-u,200-v));
+    }
     function mountainVertex(x,z){
         const y=heightVertex(x,z);
         // The highest road is below 23 m. Only sculpt the upper slopes, after
@@ -138,7 +151,7 @@ function createFrontier(world){
         const ridge=4.25*(.63-Math.abs(Math.sin(u)));
         const saddle=2.36*(.57-Math.abs(Math.sin(v)))+1.43*Math.sin(.59*v);
         const ledge=.27*Math.sin(2.4*u+1.72*v)+.11*Math.cos(5.1*u-1.2*v);
-        return y+strength*(ridge+saddle+ledge);
+        return y+strength*(ridge+saddle+ledge+drainage(x,z)*(1-.94*smooth(39,43,y)*(1-forest)));
     }
     // Streamed terrain has metre vertices at half-integer coordinates. Keep
     // its edits sparse and in world space, independent of loaded chunk IDs.
@@ -315,6 +328,27 @@ function createFrontier(world){
         }
         return best;
     }
+    // The two river terraces have different soils. Break up the edge of
+    // each stand in world coordinates so that neighbouring chunks agree.
+    function habitat(x,z,y){
+        if(y>30)return 'rock';
+        if(y<riverLevel+1.42)return 'bank';
+        if(x>=-53&&x<=-31&&z>=-30&&z<=-12)return 'field';
+        const wave=Math.sin(.083*x+.032*z)+Math.cos(.097*z-.051*x);
+        if(groveMask(x,z)>.3||y>22+wave)return 'pine';
+        const terrace=Math.sin(.033*x+.024*z)+Math.cos(.031*z-.02*x);
+        if(terrace+.32*wave>.62)return 'birch';
+        if(terrace+.28*wave<-.48&&y<17)return 'meadow';
+        return 'mixed';
+    }
+    function treeKind(zone,r,original){
+        if(zone==='pine')return r%7<5?2:3;
+        if(zone==='birch')return r%9?1:0;
+        return original;
+    }
+    function reserved(x,z){
+        return estates.some(e=>x>=e.x0-.5&&x<=e.x1+.5&&z>=e.z0-.5&&z<=e.z1+.5);
+    }
     const groveKinds=[3,3,2,3,2,0,1,3];
     // Extra trees of the dense forest, on a 3 m lattice inside each 8 m cell.
     function extras(gx,gz){
@@ -330,7 +364,7 @@ function createFrontier(world){
             if(y<riverLevel+1.15||y>38)continue;
             if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))continue;
             const patch=Math.sin(x*.05+1.3)+Math.cos(z*.043);
-            const kind=patch>.9?(r%3===0?1:0):groveKinds[(r>>5)%groveKinds.length];
+            const kind=treeKind(habitat(x,z,y),r,patch>.9?(r%3===0?1:0):groveKinds[(r>>5)%groveKinds.length]);
             list.push({x,z,y:y>30?height(x,z,mountainVertex):y,kind,type:types[kind],turn:(r>>9)%4,scale:.8+hash(x,z,43)%36*.01,grove:true});
         }
         return list;
@@ -342,14 +376,16 @@ function createFrontier(world){
         if(y<riverLevel+.12)return null;
         if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))return null;
         const dense=groveMask(x,z);
-        if(dense>.3&&trailDistance(x,z)<2.4)return null;
+        if(trailDistance(x,z)<2.4)return null;
         const forest=.5+.26*Math.sin(x*.047+z*.023)+.24*Math.cos(z*.053-x*.011)+dense;
         const tree=y>riverLevel+1.15&&y<37&&roll<24+60*forest;
         if(!tree&&roll%4!==0)return null;
-        const kind=tree?(y>20||r%7<3?2+r%2:r%2):4;
+        const zone=habitat(x,z,y);
+        if(tree&&zone==='meadow'&&r%5)return null;
+        const kind=tree?treeKind(zone,r,y>20||r%7<3?2+r%2:r%2):4;
         // Selection still uses the old elevation thresholds. Only move the
         // root to the new surface, without re-rolling props or collision IDs.
-        return {x,z,y:y>30?height(x,z,mountainVertex):y,kind,type:types[kind],turn:r%4,scale:.87+hash(gx,gz,41)%31*.01};
+        return {x,z,y:y>30?height(x,z,mountainVertex):y,kind,type:types[kind],turn:r%4,scale:tree ? .69+hash(gx,gz,41)%55*.01:.87+hash(gx,gz,41)%31*.01};
     }
     function propAt(x,z){
         if(home(x,z)||!within(x,z))return null;
@@ -375,7 +411,10 @@ function createFrontier(world){
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,ruts,height,forget,mapHeight:(x,z)=>liveVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
+    return {id:'riverside-v1',
+        get pit(){return pit;},
+        openPit(){return pit=quarryDevelopment(forget);},
+        size,limit,within,home,ruts,height,forget,mapHeight:(x,z)=>liveVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,habitat,reserved,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep
@@ -423,7 +462,11 @@ function woodlandPlant(field,x,z,y,grove,seed){
         if(roll<.09*(y-25))return null;
         return patch>.48?'wild_heather':'wild_grass';
     }
+    if(field.reserved?.(x,z))return null;
     if(y<riverLevel+2)return 'wild_grass';
+    const zone=field.habitat?.(x,z,y);
+    if(zone==='meadow')return patch>.44&&roll<.57?'wild_flowers':'wild_grass';
+    if(zone==='birch'&&patch>.52)return roll<.45?'wild_fern':'wild_flowers';
     if(trail>2.3&&roll<(.038+.37*grove)*(.34+1.32*patch))return 'wild_bush';
     if(grove>.32)return patch<.56||seed%4===0?'wild_fern':seed%3?'wild_grass':'wild_heather';
     if(patch>.74)return seed%5?'wild_flowers':'wild_grass';
@@ -475,7 +518,11 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             pos.push(x,y,z);uv.push(x/4,z/4);soil.push(churn(x,z));
             if(i===n||j===n||field.home(x+.5,z+.5))continue;
             idx.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
-            if(Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
+            // Keep the small sump indexed while dry. When excavation reaches
+            // the water table, only its depth/colour attributes will change.
+            const pond=field.pit&&quarryPlan.pond;
+            const sump=pond&&Math.abs(x-pond.x)<pond.r+4&&Math.abs(z-pond.z)<pond.r+4;
+            if(sump||Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
                 wet.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
             }
         }
@@ -506,8 +553,23 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             }
             const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
             wg.setAttribute('riverBed',new THREE.Float32BufferAttribute(clearance,1));
-            wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();
-            c.water=new THREE.Mesh(wg,waterMat);c.water.rotation.x=-Math.PI/2;c.water.position.y=riverLevel;scene.add(c.water);
+            wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));
+            // A single index allocation holds both distances. No seam vertices are removed.
+            const far=riverFarIndices(wet,n,clearance);
+            wg.setIndex(far.length<wet.length?wet.concat(far):wet);
+            wg.setDrawRange(0,wet.length);
+            wg.userData.nearCount=wet.length;
+            const box=new THREE.Box3(),point=new THREE.Vector3();
+            for(const i of wet)box.expandByPoint(point.fromBufferAttribute(wg.attributes.position,i));
+            wg.boundingSphere=box.expandByScalar(1.25).getBoundingSphere(new THREE.Sphere());
+            // Both levels are flat in local XY. Avoid accumulating normals twice.
+            const up=new Float32Array(points.length);
+            for(let i=2;i<up.length;i+=3)up[i]=1;
+            wg.setAttribute('normal',new THREE.BufferAttribute(up,3));
+            if(waterMat.transparent)riverFlowMap(THREE,wg,0,0);
+            c.water=new THREE.Mesh(wg,waterMat);c.water.rotation.x=-Math.PI/2;c.water.position.y=riverLevel;
+            trimLandscapeRows(THREE,c.water,1.25);
+            scene.add(c.water);
         }
     }
     function detail(c){
@@ -580,8 +642,14 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         if(r)for(let k=0;k<8;k++)y=Math.min(y,field.height(p.x+r*Math.cos(k*Math.PI/4),p.z+r*Math.sin(k*Math.PI/4)));
         return y;
     }
+    const distant=new Map();
     function populate(c){
         c.near=detail(c);c.models=[];c.keys=[];
+        if(c.water){
+            const g=c.water.geometry,n=g.userData.nearCount;
+            if(c.near||g.index.count===n)g.setDrawRange(0,n);
+            else g.setDrawRange(n,g.index.count-n);
+        }
         const pos=[],uv=[];
         for(const [kind,type] of field.types.entries()){
             // Far away the dense forest keeps one tree in three (none extra on phones): the
@@ -590,12 +658,18 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             if(!props.length)continue;
             if(true){   // every tree is a real 3D model, near or far, as in the district
                 const template=templates.get(type);
-                const mesh=new THREE.InstancedMesh(template.geometry,template.material,props.length);
-                mesh.castShadow=!mobile&&c.near;mesh.receiveShadow=true;
+                let g=template.geometry;
+                if(!c.near&&kind!==4){
+                    if(!distant.has(type))distant.set(type,distantTree(THREE,g));
+                    g=distant.get(type);
+                }
+                const mesh=new THREE.InstancedMesh(g,template.material,props.length);
+                mesh.castShadow=(!mobile||!!globalThis.phoneSunShadow)&&c.near;mesh.receiveShadow=true;   // телефон: карта рисуется редко (phone-shadows.js)
                 const trunks=[];
                 for(let i=0;i<props.length;i++){
                     const p=props[i];
-                    place.rotation.set(0,p.turn*Math.PI/2+(kind===4?0:field.hash(p.x,p.z,83)*.000023),0);
+                    const lean=kind===4?0:(field.hash(p.x,p.z,77)%101-50)*.0013;
+                    place.rotation.set(lean,p.turn*Math.PI/2+(kind===4?0:field.hash(p.x,p.z,83)*.000023),lean*.42,'YXZ');
                     place.scale.setScalar(p.scale);place.position.set(p.x,rootSeat(p,type)-template.geometry.boundingBox.min.y*p.scale-.05,p.z);place.updateMatrix();
                     mesh.setMatrixAt(i,place.matrix);
                     if(kind!==4){
@@ -624,7 +698,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const seed=field.hash(c.cx*n+i,c.cz*n+j,76);
                 const x=c.x+(i+.12+(seed%73)/100)*field.size/n;
                 const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/n;
-                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z)||pitClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z)||typeof countryFarmClear==='function'&&countryFarmClear(x,z)||typeof propertyYardClear==='function'&&propertyYardClear(x,z)||typeof townShipClear==='function'&&townShipClear(x,z,.4))continue;
+                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z)||pitClear(x,z,3)||typeof raceTrackClear==='function'&&raceTrackClear(x,z)||typeof countryFarmClear==='function'&&countryFarmClear(x,z)||typeof propertyYardClear==='function'&&propertyYardClear(x,z)||typeof townBuildClear==='function'&&townBuildClear(x,z,.4))continue;
                 const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;
                 if(y<riverLevel+3.2&&sandMargin(x,z,y)<.05+(seed%19)*.018)continue;
@@ -715,9 +789,9 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     // The same idea as TerraBrush (github.com/spimort/TerraBrush, MIT): sculpt, then
     // updateObjectsHeight at the end of the stroke.
     const remake=new Set();
-    function reshape(box,full){
+    function reshape(box,full,mining=false){
         const n=field.size,stride=n+1;
-        if(box)field.forget(box.x0-1,box.z0-1,box.x1+1,box.z1+1);
+        if(box&&!mining)field.forget(box.x0-1,box.z0-1,box.x1+1,box.z1+1);
         for(const c of stream.active.values()){
             if(box&&(c.x+n<box.x0-1||c.z+n<box.z0-1||c.x>box.x1+1||c.z>box.z1+1))continue;
             if(full||!box){remake.add(c);continue;}
@@ -729,13 +803,25 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 if(c.heights[k]===Math.fround(y))continue;
                 c.heights[k]=y;pos.setY(k,y);dirty=true;
             }
-            if(!dirty)continue;
+            // A changed neighbour can affect this chunk's boundary normals
+            // even when all the vertices on this side kept their heights.
+            if(!dirty&&!mining)continue;
+            if(mining&&dirty&&c.water){
+                const {riverBed,color}=c.water.geometry.attributes;
+                for(let j=j0;j<=j1;j++)for(let i=i0;i<=i1;i++){
+                    const k=j*stride+i,d=riverLevel-c.heights[k],t=Math.max(0,Math.min(1,d/2.3));
+                    waterTint.copy(shallow).lerp(deep,Math.sqrt(t));
+                    riverBed.setX(k,d);color.setXYZW(k,waterTint.r,waterTint.g,waterTint.b,riverAlpha(t));
+                }
+                riverBed.needsUpdate=color.needsUpdate=true;
+            }
             for(let j=Math.max(0,j0-1);j<=Math.min(n,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(n,i1+1);i++){
                 const x=c.x+i,z=c.z+j;
                 normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
                 normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
             }
-            pos.needsUpdate=true;normals.needsUpdate=true;g.computeBoundingSphere();
+            if(dirty){pos.needsUpdate=true;g.computeBoundingSphere();}
+            normals.needsUpdate=true;
         }
     }
     function remakeOne(){
@@ -760,6 +846,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         playerX=x;playerZ=z;stream.update(x,z);
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
+    field.pit?.onChange(box=>reshape(box,false,true));
     return {update,reshape,lands,chunks:stream.active};
 }
 
@@ -959,4 +1046,38 @@ function bindFrontierAtlas(world,position,travel,atlas){
     document.getElementById('world-atlas').onclick=()=>{
         document.getElementById('life-menu').open=false;overview=false;dialog.showModal();paint();
     };
+}
+
+// forest-branches.js ends each mesh with 45 double-sided leaf cards.
+// Share the position, normal and UV buffers. Beyond 30 m, keep all sprays
+// and the main stem, but use a triangle instead of a pentagon for twigs.
+// Unknown topology (including winter variants) retains the source geometry.
+function distantTree(THREE,g){
+    const src=g.index?.array,count=g.attributes.position.count;
+    if(!src||count<1000||src[src.length-12]!==count-4)return g;
+    const end=src.length-540,out=[];
+    let i=0;
+    while(i<end){
+        const start=i;
+        while(i<end&&src[i]===src[start])i+=3;
+        const sides=(i-start)/3+2;
+        if(![5,6,8].includes(sides))return g;
+        const keep=sides===8?[0,1,2,3,4,5,6,7]:sides===6?[0,2,4]:[0,2,3];
+        while(i<end&&src[i]===src[i+3]){
+            for(let j=0;j<keep.length;j++){
+                const a=i+6*keep[j],b=i+6*keep[(j+1)%keep.length];
+                out.push(src[a],src[b],src[b+5],src[a],src[b+5],src[a+5]);
+            }
+            i+=6*sides;
+        }
+        for(let j=0;j<keep.length;j++)
+            out.push(src[i+3*keep[j]],src[i+3*keep[(j+1)%keep.length]],src[i+2]);
+        i+=3*sides;
+    }
+    if(i!==end)return g;
+    const lod=new THREE.BufferGeometry();
+    for(const [name,a] of Object.entries(g.attributes))lod.setAttribute(name,a);
+    lod.setIndex(out.concat(Array.from(src.subarray(end))));
+    lod.boundingBox=g.boundingBox;lod.boundingSphere=g.boundingSphere;
+    return lod;
 }

@@ -19,7 +19,7 @@ function createTipper(THREE){
     const cab=0xe55228,red=0xb5351c,orange=0xf4772d,shade=0xb74622,cream=0xffedc4;
     const frame=0x36383a,rubber=0x222429,steel=0x818688,silver=0xcccdc1,black=0x161a1e;
     const amber=0xffab29,tail=0xf33120;
-    const enamel=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.64,metalness:.08});
+    const enamel=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.45,metalness:.12});
 
     // Склеиваем детали каждого подвижного узла в одну геометрию с цветом по вершинам.
     // Для кузова и борта вычитаем из координат ось вращения.
@@ -83,7 +83,7 @@ function createTipper(THREE){
         wheel.tube(frame,.16,.107*Math.cos(a),.107*Math.sin(a),.016,.03,0,halfPi,6);
     }
     wheel.box(amber,.156,.174,0,.015,.055,.034);
-    wheel.finish();
+    wheel.finish(new THREE.MeshStandardMaterial({vertexColors:true,roughness:.81,metalness:.04}));
     const wheels=[];
     for(const front of [false,true])for(const side of sides){
         const [half,y,z,r]=front?axles.front:axles.rear;

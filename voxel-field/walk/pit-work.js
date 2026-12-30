@@ -53,15 +53,19 @@ function pitRamp(n=26){
     return Array.from({length:n+1},(_,i)=>{const p=quarryRampAt(i/n),q=quarryPoint(p.a,p.r);return [q.x,q.z];});
 }
 let pitRoads=null;
-function pitRoute(){
-    if(pitRoads)return pitRoads;
+function pitRoute(crew=false){
+    if(!crew&&pitRoads)return pitRoads;
     const down=pitRamp(),up=[...down].reverse(),Q=quarryPlan,L=Q.load;
-    pitRoads=Object.freeze([
-        {id:'up',dir:1,line:pitLine([[L.x,L.z],[L.x+.3,62],[428,61],[432,63],[436,68.5],[440.5,77],...up,[348,84.6],[340,84],[334.5,81],[Q.scale.x,76],[Q.scale.x,Q.scale.z]],1)},
+    const {x,z}=Q.bay;
+    const leave=crew?[[x,z],[407,65],[411,73],[429,73],[435,70]]:[[L.x,L.z],[L.x+.3,62],[428,61],[432,63],[436,68.5]];
+    const enter=crew?[[431,80],[428,74],[397,74],[393,70],[395,65],[x,z]]:[[433,81],[427.5,75],[L.x,69],[L.x,L.z]];
+    const roads=Object.freeze([
+        {id:'up',dir:1,line:pitLine([...leave,[440.5,77],...up,[348,84.6],[340,84],[334.5,81],[Q.scale.x,76],[Q.scale.x,Q.scale.z]],1)},
         {id:'back',dir:-1,line:pitLine([[Q.scale.x,Q.scale.z],[Q.scale.x,83.4]],0)},
-        {id:'down',dir:1,line:pitLine([[Q.scale.x,83.4],[333.6,79.5],[337,77.6],[343,79],[350,82.4],...down,[441,79],[438,82],[433,81],[427.5,75],[L.x,69],[L.x,L.z]],1)}
+        {id:'down',dir:1,line:pitLine([[Q.scale.x,83.4],[333.6,79.5],[337,77.6],[343,79],[350,82.4],...down,[441,79],[438,82],...enter],1)}
     ]);
-    return pitRoads;
+    if(!crew)pitRoads=roads;
+    return roads;
 }
 // Один черпок погрузчика: 14 секунд. side 0 — носом к куче камня, 1 — к самосвалу.
 const pitScoop=14;
@@ -154,3 +158,28 @@ function pitStones(n=9,random=Math.random){
     return out;
 }
 if(typeof module!=='undefined')module.exports={pitJobs};
+
+// Лише за тривалої невдалої спроби рушити. Не переривати роботу ковша,
+// стоянку, завантаження або зупинку для огляду.
+function pitRescue(){
+    let last=null,elapsed=0;
+    return (dt,p,intent,vehicle,free)=>{
+        if(!intent||!quarryNear(p.x,p.z)||quarryPolar(p.x,p.z).r>56){
+            last=null;return null;
+        }
+        if(!last||vehicle!==last.vehicle||Math.hypot(p.x-last.x,p.z-last.z)>.55){
+            last={x:p.x,z:p.z,vehicle};elapsed=0;return null;
+        }
+        if((elapsed+=dt)<5)return null;
+        elapsed=4;
+        const road=pitRoute()[0].line;
+        let best=null,d=Infinity;
+        for(let s=42;s<road.length-36;s+=6){
+            const q=pitLineAt(road,s),gap=Math.hypot(q.x-p.x,q.z-p.z);
+            if(gap<5||gap>=d||!free(q))continue;
+            d=gap;best=q;
+        }
+        if(best)last=null;
+        return best;
+    };
+}

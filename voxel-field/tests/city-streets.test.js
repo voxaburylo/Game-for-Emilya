@@ -25,7 +25,7 @@ test('Парковки, машины и знаки оставляют свобо
     assert.ok(walks.reduce((sum,o)=>sum+o.w,0)>70);
     for(const o of walks)for(let i=-.5;i<=.5;i+=.025){
         const [dx,dz]=p.rot(i*o.w,0,o.r);
-        assert.ok(!p.liveAt(o.x+dx,o.z+dz,.77).road,o.id);
+        const road=p.liveAt(o.x+dx,o.z+dz,.77).road;assert.ok(!road||road.kind==='path',o.id);   // пешеходная дорожка от тротуара — можно
     }
 });
 test('Старый город обновляется один раз, изменения улиц и занятые участки сохраняются',()=>{

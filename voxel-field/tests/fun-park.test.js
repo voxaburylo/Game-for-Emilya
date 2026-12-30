@@ -98,3 +98,32 @@ test('Файлы парка на месте и лёгкие для телефо�
     assert.ok(size<2e6,'весит '+size);
     assert.ok(fs.existsSync(path.join(WALK,'icons/pics/balloon.webp')));
 });
+
+test('Карусель: резная, но не тяжелее для телефона',()=>{
+    const b=build(true);
+    try{
+        const {spin,tent}=b.park.park;let n=0,meshes=0;
+        spin.traverse(o=>{if(o.isMesh){meshes++;n+=(o.geometry.index?o.geometry.index.count:o.geometry.attributes.position.count)/3*(o.isInstancedMesh?o.count:1);}});
+        assert.ok(meshes<=8&&n<4600,meshes+' сеток, '+n+' треугольников');   // плюс кони — одна пачка
+        // Щиты карниза спрячутся вместе с шатром: иначе сверху не видно, кто катается.
+        assert.equal(tent.children.length,2);assert.ok(tent.children.every(o=>o.isMesh));
+    }finally{b.end();}
+    const glb=fs.readFileSync(path.join(WALK,'city/fun/models.glb')),j=JSON.parse(glb.subarray(20,20+glb.readUInt32LE(12)));
+    const mesh=name=>j.meshes[j.nodes.find(o=>o.name===name).mesh].primitives[0];
+    assert.ok(j.accessors[mesh('horseLite').indices].count/3<=1200);
+    // Маска масти и попоны живёт в прозрачности: без MASK сжатие картинок её выбрасывает.
+    assert.equal(j.materials[mesh('horseLite').material].alphaMode,'MASK');
+});
+
+test('Часть города появляется, когда её картинки загрузились: иначе она чёрная',async()=>{
+    const vm=require('node:vm'),order=[];let loaded;
+    const context=vm.createContext({console,setTimeout,Promise,Map,Set,Math,Object,cityLots:{fun:{x:0,z:0,w:10,d:10}},prepareForScreen:async()=>{order.push('prepare');}});
+    context.globalThis=context;
+    vm.runInContext(fs.readFileSync(path.join(WALK,'city-parts.js'),'utf8')+';globalThis.make=createCityParts;globalThis.parts=CityParts;',context);
+    context.parts.add('fun',()=>({ready:new Promise(r=>{loaded=r;}),update(){}}));
+    const scene=new THREE.Scene(),city=context.make(THREE,{scene,mobile:true,shared:new Set()});
+    city.update(.1,{x:0,y:0,z:0},{});
+    await new Promise(r=>setTimeout(r,30));assert.equal(scene.children.length,0);assert.deepEqual(order,[]);
+    loaded();await new Promise(r=>setTimeout(r,30));
+    assert.equal(scene.children.length,1);assert.deepEqual(order,['prepare']);
+});

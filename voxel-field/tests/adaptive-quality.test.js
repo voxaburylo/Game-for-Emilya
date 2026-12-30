@@ -430,3 +430,34 @@ test('Слабый планшет (4 ГБ) с сохранённой «Ульт�
     // На компьютере без запаса «Ультра» по-прежнему «Высокое».
     assert.equal(renderQuality(1,false,{maxSide:2048,enhanced:false}).configure('ultra',1920,1080),'high');
 });
+
+test('Телефон 60 Гц: шаг резкости, после которого кадров вдвое меньше, откатывается и не повторяется каждые полминуты',()=>{
+    const q=renderQuality(3,true,capable);
+    q.configure('auto',430,751);
+    const limit=2.3;let changes=0,last=q.ratio,low=0;
+    // 60 кадров, пока картинка не резче limit, иначе ровно 30 (как айфон по vsync).
+    for(let s=0;s<180;s++){
+        const fps=q.ratio<=limit?60:30;
+        for(let i=0;i<fps;i++)q.sample(1/fps);
+        if(q.ratio!==last){changes++;last=q.ratio;}
+        if(q.ratio>limit)low++;
+    }
+    assert.ok(q.ratio<=limit,'ends at a sharpness that keeps 60 fps: '+q.ratio);
+    assert.ok(q.ratio>=2,'keeps sharpness: '+q.ratio);
+    assert.ok(low<=8,'at most a few seconds at 30 fps, got '+low);
+    assert.ok(changes<=8,'no endless up/down, got '+changes);
+});
+
+test('Телефон 60 Гц: 26–28 кадров (кадры то 33, то 50 мс) снижают резкость, ровные 30 Гц — нет', () => {
+    const q=renderQuality(3,true,capable);
+    q.configure('auto',430,751);
+    const start=q.ratio;
+    // Тяжёлая сцена: 37 мс на кадр, пока резкость выше start-0.2.
+    for(let s=0;s<40;s++){const dt=q.ratio>start-.2?.037:.016;for(let t=0;t<1;t+=dt)q.sample(dt);}
+    assert.ok(q.ratio<start,'steps down from '+start+' to '+q.ratio);
+    const p=renderQuality(3,true,capable);
+    p.configure('auto',430,751);
+    const before=p.ratio;
+    for(let s=0;s<40;s++)for(let i=0;i<30;i++)p.sample(1/30);
+    assert.ok(p.ratio>=before,'30 Hz cap keeps sharpness: '+before+' → '+p.ratio);
+});

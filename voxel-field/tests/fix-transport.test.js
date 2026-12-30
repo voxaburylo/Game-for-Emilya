@@ -30,7 +30,8 @@ test('картинка воды лежит рядом со стилем',()=>{
 
 test('педали у трактора и машины общие, без слов',()=>{
     const tr=read('walk/tractor.js'),car=read('walk/street-cars.js');
-    for(const k of ['reverse','brake','gas'])assert.ok(tr.includes('data-k="'+k+'"'),'кнопка '+k);
+    assert.ok(!tr.includes('data-k="brake"'),'отдельного тормоза нет: на ходу тормозит «назад»');
+    for(const k of ['reverse','gas'])assert.ok(tr.includes('data-k="'+k+'"'),'кнопка '+k);
     assert.ok(car.includes('car-exit'),'у машины круглая дверь «выйти»');
     assert.ok(read('walk/ride.js').includes('ride-park-pin'),'оставленный велосипед можно забрать');
 });

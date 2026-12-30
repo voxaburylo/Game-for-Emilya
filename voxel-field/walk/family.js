@@ -75,7 +75,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
     const wet=(x,z)=>typeof riverLevel==='number'&&floor(x,z)<riverLevel+.04;
     const roadLines=()=>{
         if(typeof cityPlan==='undefined')return [];
-        return [...(cityPlan.roads||[]),...(cityPlan.live?.roads||[])].map(r=>r.samples).filter(Array.isArray);
+        return [...(cityPlan.roads||[]).filter(r=>!r.access),...(cityPlan.live?.roads||[])].map(r=>r.samples).filter(Array.isArray);
     };
     const roads=typeof createRoadWay==='function'?createRoadWay({lines:roadLines,wet}):null;
 

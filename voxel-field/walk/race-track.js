@@ -92,7 +92,7 @@ const raceTracks=(()=>{
     // Дрифт-площадка внутри кольца: круглый асфальт с конусами.
     const [driftX,driftZ]=racePut([376,-8]);
     const drift={id:'drift',kind:'pad',x:driftX,z:driftZ,r:15,laps:0,icon:'drift',time:60};
-    drift.start={x:drift.x-drift.r+4,z:drift.z,yaw:0};
+    drift.start={x:drift.x,z:drift.z-6,yaw:0};   // из середины: в какую сторону ни крути, остаёшься на площадке
     drift.grid=[0,1,2,3].map(k=>({x:drift.x-drift.r+4+(k%2)*3.2,z:drift.z-4+Math.floor(k/2)*8,yaw:0}));
     const slide={...ridge,id:'slide',route:'ridge',laps:0,time:60,icon:'drift'};
     return {dirt,ring,drift,ridge,gravel,slide,loops,list:[...loops,drift]};
@@ -518,8 +518,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function wetRoad(){
         const wx=globalThis.WorldWeather?.uniforms,wet=wx?.wxWet.value||0,snow=wx?.wxSnow.value||0;
         for(const m of [asphaltMat,padMat]){
-            m.roughness=.84-.5*wet;
-            m.color.setScalar(1-.38*wet+.65*snow);
+            m.roughness=.84-.36*wet;
+            m.color.setScalar(1-.34*wet);   // лужи и снег пятнами — в шейдере ниже
         }
     }
     // Резкие стыки краски даже на длинных сегментах кривой.
@@ -540,6 +540,9 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             sh.uniforms.rivals=opponents;sh.uniforms.carPos=carPos;sh.uniforms.carAxes=carAxes;
             // Снег поднимает землю (weather.js patchGround, до 7 см) — лента поднимается вместе с ним.
             sh.uniforms.wxSnow=globalThis.WorldWeather?.uniforms?.wxSnow||{value:0};
+            sh.uniforms.wxWet=globalThis.WorldWeather?.uniforms?.wxWet||{value:0};
+            sh.uniforms.wxDay=globalThis.WorldWeather?.uniforms?.wxDay||{value:1};
+            const paved=(mat===asphaltMat||mat===padMat)&&typeof roadPatchGLSL==='string';
             sh.vertexShader='uniform float wxSnow;varying vec2 roadPoint;uniform vec3 carPos;uniform vec4 carAxes;varying vec3 underCar;\n'+sh.vertexShader
                 .replace('#include <begin_vertex>',`#include <begin_vertex>
                     transformed.y+=wxSnow*.09;
@@ -559,6 +562,16 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                     }
                     outgoingLight*=1.-.76*shade;
                     #include <opaque_fragment>`);
+            // Лужи блестят, снег лежит пятнами там же, где скользят колёса (road-grip.js).
+            if(paved)sh.fragmentShader='uniform float wxSnow,wxWet,wxDay;\n'+roadPatchGLSL+sh.fragmentShader
+                .replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+                    vec2 patches=wxWet+wxSnow>.01?roadPatch(roadPoint):vec2(0.);
+                    float puddle=patches.x*wxWet*(1.-wxSnow),packed=wxSnow*(.12+.7*patches.y);
+                    diffuseColor.rgb=mix(diffuseColor.rgb*(1.-.45*puddle),vec3(.5,.53,.58),packed);
+                    roughnessFactor=mix(mix(roughnessFactor,.07,puddle),.9,packed);`)
+                .replace('#include <opaque_fragment>',`float glance=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),4.);
+                    outgoingLight=mix(outgoingLight,vec3(.42,.49,.56)*wxDay,puddle*(.04+.7*glance));
+                    #include <opaque_fragment>`);
             // Одна шкала UV на всех дистанциях. Крупная неоднородность остаётся за
             // пределами первого mip, а мелкая крошка и блеск плавно затухают.
             if(mat===asphaltMat)sh.fragmentShader=sh.fragmentShader
@@ -569,9 +582,9 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                         diffuseColor.rgb*=mix(vec3(1.),clamp(aggregate*7.4,vec3(.62),vec3(1.38)),.26+.17*distantRoad);
                     #endif`)
                 .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-                    normal=normalize(mix(normal,nonPerturbedNormal,.18+.57*distantRoad));`);
+                    normal=normalize(mix(normal,nonPerturbedNormal,max(.18+.57*distantRoad,puddle)));`);
         };
-        mat.customProgramCacheKey=()=>mat===asphaltMat?'race-asphalt-v3':'race-contact-snow';
+        mat.customProgramCacheKey=()=>mat===asphaltMat?'race-asphalt-v4':mat===padMat?'race-pad-wet':'race-contact-snow';
     }
     function roadTexture(source,normal){
         const t=source.clone();
@@ -1091,6 +1104,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     const puffs=typeof createRacePuffs==='function'?createRacePuffs(T,root,ground,matchMedia?.('(pointer:coarse)').matches?90:200):null;
     const townTime=puffs&&typeof TownLife!=='undefined'&&globalThis.WorldWeather?.daylight?TownLife.clock(localStorage):null;
     const fleet=raceFleet(T,root,ground,opponents.value,puffs,tyres);
+    const guide=typeof createRaceLine==='function'?createRaceLine(T,root,ground,raceNear):null;
     const fmt=ms=>{const s=ms/1000,m=Math.floor(s/60);return (m?m+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s))+'.'+Math.floor(s*10%10);};
     const menu=document.createElement('dialog').showModal?raceMenu(start,stop,fmt):null;
     $('cancel').onclick=stop;
@@ -1142,6 +1156,13 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         }
         relocate(mode==='npc'?t.grid[0]:t.start);
         begin(t,mode);
+    }
+    // Дрифт-заезд: любая машина, и прокатная, едет на дрифт-настройке (car-physics.js, raceKit). После заезда — как была.
+    let drifter=null;
+    function driftKit(car){
+        if(drifter===car)return;
+        for(const [c,on] of [[drifter,false],[car,true]])if(c){c.driftEvent=on;c.tuneRev=(c.tuneRev||0)+1;}
+        drifter=car;
     }
     function begin(t,mode,at=3000,heat=null){
         menu?.dismiss();queued=null;
@@ -1277,6 +1298,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function update(dt,walker){
         const car=autos.car,p=car?{x:car.x,z:car.z}:null;
         if(p||walker)ensure(p||walker);
+        guide?.update(race&&!race.t.time&&(race.phase==='count'||race.phase==='go')?race.t:null,car);
         if(root.children.length&&root.visible){
             followRuts();wetRoad();
             if(car?.mesh){
@@ -1293,6 +1315,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         // не съедает отсчёт или весь дрифт. В сети время общее для комнаты.
         const now=race&&race.mode!=='online'
             ?(race.clock+=Math.max(0,Math.min(.1,dt))*1000):performance.now();
+        driftKit(car&&race?.t.time&&race.phase!=='done'?car:null);
         if(!car){
             if(race||queued)stop();
             if(wish){if(w&&Math.hypot(w.x-raceGate.x,w.z-raceGate.z)<60)start(wish.id,wish.mode);else wish=null;}
@@ -1386,6 +1409,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function kick(t,car,p,dt){
         if(!puffs)return;
         const wx=globalThis.WorldWeather?.uniforms,wet=Math.max(wx?.wxWet.value||0,wx?.wxSnow.value||0),v=Math.abs(car.v||0);
+        if(t.kind!=='dirt'&&globalThis.createDriftFx)return;   // дым и полосы на асфальте — drift-fx.js, по колёсам физики
+        if(car.mire>.25&&globalThis.createMudCarry)return;   // жижу из-под каждого колеса рисует street-cars.js (sludge)
         const dirt=t.kind==='dirt',flip=typeof carSpec==='function'&&carSpec(car).flip?Math.PI:0;
         puffs.wheels('me',{x:p.x,z:p.z,yaw:(car.rot||0)+flip,v:car.v||0,hw:car.hw||.9,hd:car.hd||1.9,dt,kind:dirt?(car.mire>.25?'mud':'dust'):'smoke',soft:car.mire>.25?.9:.55,
             power:car.mire>.25?Math.min(1,car.mire*Math.max(.35+v/12,car.slip||0)):wet>.3?0:dirt?Math.min(1,v/11):v>4?Math.max(0,(car.drift||0)-.2)*2.4:0});

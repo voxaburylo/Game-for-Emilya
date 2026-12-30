@@ -153,7 +153,10 @@ function raceOpponent(t,i){
             const top=raceBotSpeed[pad?'pad':dirt?'dirt':'asphalt'];
             const way=avoid();
             // В яме соперник сбавляет: там его и обгоняют.
-            const speed=(1-.15*bot.mud)*Math.min(way.top,top*bot.ease*(bot.ms?.62:1)*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend)));
+            // Дождь и снег: на асфальте соперники сбавляют в поворотах, как и игрок (road-grip.js).
+            const wx=dirt?null:globalThis.WorldWeather?.uniforms;
+            const slick=wx&&typeof roadPace==='function'?roadPace(wx.wxWet.value,wx.wxSnow.value,pad?1:bend):1;
+            const speed=slick*(1-.15*bot.mud)*Math.min(way.top,top*bot.ease*(bot.ms?.62:1)*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend)));
             bot.braking=speed<bot.v-.55;
             bot.offV+=Math.max(-.4,Math.min(.4,((way.to-bot.u)*6-bot.offV*4.9)*dt));
             if(bot.offV>0&&bot.u+bot.offV*.35>way.hi||bot.offV<0&&bot.u+bot.offV*.35<way.lo)bot.offV*=.55;
@@ -208,7 +211,7 @@ function raceFleet(T,root,ground,shadows,puffs=null,tyres=null){
                 c.mesh.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
                 globalThis.carGarage?.dress(c);
                 c.rig??=carRig(T,c);
-                for(const l of c.rig.lamps||[])l.bulb.material.color.setHex(l.end<0?0xff1710:0xfff6d2);
+                for(const l of c.rig.lamps||[])l.bulb.material.emissive.setHex(l.end<0?0xff1710:0xfff6d2);
                 c.mesh.visible=false;root.add(c.mesh);cars.push(c);
             }
             if(active)show(active,0);
@@ -263,7 +266,12 @@ function raceFleet(T,root,ground,shadows,puffs=null,tyres=null){
             c.mesh.rotation.set(fly.pitch,p.yaw,ride.roll.x,'YXZ');
             const dirt=kind==='dirt';
             for(const w of c.rig.wheels)w.pivot.rotation.set((dirt?bot.roll:p.s)/w.radius,w.front?p.steer-p.angle:0,0,'YXZ');
-            for(const l of c.rig.lamps||[])l.bulb.visible=dark||l.end<0&&(bot.braking||bot.v<.5);
+            globalThis.VehicleFinish?.distance(c.mesh,me||globalThis.walkResident?.position);
+            const braking=bot.braking||bot.v<.5;
+            for(const {end,bulb} of c.rig.lamps||[]){
+                bulb.visible=dark||end<0&&braking;
+                if(end<0)bulb.material.emissive.setHex(braking?0xff1710:0x801008);
+            }
             // Колея и комья грязи — те же, что от машины игрока (tyre-tracks.js); в полёте следа нет.
             if(dirt&&tyres&&dt>0)for(const side of [-1,1]){
                 const id='race:'+i+side,wx=p.x+z*side*spec.hw*.8-x*1.1,wz=p.z-x*side*spec.hw*.8-z*1.1;

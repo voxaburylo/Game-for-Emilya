@@ -85,6 +85,21 @@ function estatePadAt(x,z,margin=0){
     }
     return false;
 }
+// Дома, которые дети построили до появления заездов (23.12.2026): [x0,z0,x1,z1]. Земля под ними
+// и вокруг них не меняется ни на сантиметр, иначе дом повис бы в воздухе или ушёл под землю.
+const builtHomes=Object.freeze([[-26,21,-5,38],[-23,57,-8,76],[-16,88,-7,101]]);
+// Сколько заезд (city.js driveCut) может менять землю: 0 — нельзя, 1 — можно.
+// Участки в районах не трогаем совсем: дорога подходит к их границе снаружи.
+function driveKeep(x,z){
+    let k=1;
+    const near=(x0,z0,x1,z1)=>{
+        const d=Math.hypot(Math.max(x0-x,0,x-x1),Math.max(z0-z,0,z-z1));
+        if(d<4){const t=Math.max(0,d-1)/3;k=Math.min(k,t*t*(3-2*t));}
+    };
+    for(const b of builtHomes)near(...b);
+    for(const e of homeEstates)near(e.x0,e.z0,e.x1,e.z1);
+    return k;
+}
 // Где игрок живёт (запомнено на этом устройстве): нужно ещё до того, как построен мир.
 function savedHomeEstate(){
     // В гостях достраиваем усадьбу друга, а не свою.

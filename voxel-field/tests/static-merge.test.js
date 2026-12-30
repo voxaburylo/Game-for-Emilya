@@ -189,7 +189,7 @@ test('город склеивает части домов, дороги и зн�
     assert.ok(html.indexOf('city-render.js')<html.indexOf('static-merge.js'));
     assert.ok(html.indexOf('static-merge.js')<html.indexOf('"city.js?v='));
     for(const f of ['static-merge.js','city.js','city-render.js','city-venues.js','weather.js','winter-fest.js'])
-        assert.match(html,new RegExp(f.replace('.','\\.')+'\\?v=[^"]*-hitch3"'),f);
+        assert.match(html,new RegExp(f.replace('.','\\.')+'\\?v=[^"]*-hitch3(-[^"]*)?"'),f);   // later marks go after it
 });
 
 test('подарки под ёлкой: один материал на цвет и одно кольцо банта на все коробки',()=>{

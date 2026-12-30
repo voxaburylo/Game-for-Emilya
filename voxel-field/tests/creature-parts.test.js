@@ -8,9 +8,9 @@ function parts(file){
     const b=fs.readFileSync(path.join(walk,file)),json=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
     return json.nodes.filter(n=>n.mesh!==undefined).reduce((s,n)=>s+json.meshes[n.mesh].primitives.length,0);
 }
-// Лось: рога не привязаны к скелету и остаются вторым кусочком.
+// Лось: рога не привязаны к скелету и остаются вторым кусочком. У волка второй кусочек — шерсть с прозрачными краями.
 const most={'models/birds/butterfly.glb':1,'models/birds/robin.glb':1,'models/birds/crow.glb':1,'models/birds/pigeon.glb':1,
-    'models/deer.glb':1,'models/fox.glb':1,'models/wolf.glb':1,'models/husky.glb':1,'models/bear.glb':1,'models/elk.glb':2};
+    'models/deer.glb':1,'models/fox.glb':1,'models/wolf-real.glb':2,'models/husky.glb':1,'models/bear.glb':1,'models/elk.glb':2};
 test('Птицы, бабочки и звери рисуются за 1–2 раза, а не кусочками',()=>{
     const heavy=Object.entries(most).filter(([f,n])=>parts(f)>n).map(([f])=>f+': '+parts(f));
     assert.deepStrictEqual(heavy,[],'Склей: node tools/merge-creature.mjs');
@@ -31,4 +31,12 @@ test('Дальние птицы и бабочки двигаются реже, �
     assert.strictEqual(count.get(mid),3,'дальше 12 м — через кадр');
     assert.strictEqual(count.get(far),2,'дальше 20 м — раз в 3 кадра');
     assert.strictEqual(count.get(behind)||0,0,'за спиной камеры — не считаем');
+});
+test('Лиса — реалистичная модель с шерстью, но лёгкая для телефона',()=>{
+    const b=fs.readFileSync(path.join(walk,'models/fox.glb')),json=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
+    const prim=json.meshes[0].primitives[0],mat=json.materials[prim.material];
+    assert.ok(mat.pbrMetallicRoughness.baseColorTexture&&mat.normalTexture,'цвет и рельеф шерсти');
+    assert.ok(json.accessors[prim.indices].count/3<=6000,'не больше 6000 треугольников');
+    assert.ok(b.length<1.3e6,'файл меньше 1,3 МБ');
+    assert.deepStrictEqual(json.animations.map(a=>a.name).sort(),['Eating','Gallop','Idle','Walk']);
 });

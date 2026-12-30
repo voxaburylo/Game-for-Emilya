@@ -43,6 +43,9 @@ function natureCell(cx,cz,ctx){
         return out;
     };
     const {grove,y}=ctx;
+    if(ctx.zone==='meadow'&&patch>.43&&r<.35)
+        return clump(pick(['dandelion_a','celandine_a','periwinkle'],241),242,4);
+    if(ctx.zone==='birch'&&patch>.5&&r<.21)return clump('periwinkle',248,3);
     if(y>27)return r<.07+.04*Math.min(1,(y-27)/8)?one(pick(['moss_rock_a','moss_rock_b','moss_rock_c'],202),203):[];
     if(grove>.3){
         if(r<.07)return one(pick(['stump_a','stump_b'],204),205);
@@ -166,6 +169,25 @@ function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,ap
             list.push({x,z,hw:(b.max.x-b.min.x)/2*size*.95,hd:Math.max(.18,(b.max.z-b.min.z)/2*size),rot:yaw});
         }
     }
+    function willow(x,z,seed){
+        if(!world.wildWillow||nearTrunk(x,z,2.6))return;
+        if(!pools.has('willow')){
+            const [wood,bark,crown,leaf]=world.wildWillow;
+            for(const [name,g,m] of [['willow',wood,bark],['sprays',crown,leaf]]){
+                const mesh=new THREE.InstancedMesh(g,m,mobile?4:9);
+                mesh.count=0;mesh.frustumCulled=false;mesh.receiveShadow=true;
+                pools.set(name,mesh);scene.add(mesh);
+            }
+        }
+        const tree=pools.get('willow'),leaves=pools.get('sprays');
+        if(tree.count>=tree.instanceMatrix.count)return;
+        const y=Math.min(ground(x-.23,z),ground(x+.23,z),ground(x,z-.23),ground(x,z+.23));
+        pose.position.set(x,y-.05,z);pose.rotation.set(0,seed*6.28,0);
+        pose.scale.setScalar(.79+seed*.33);pose.updateMatrix();
+        tree.setMatrixAt(tree.count++,pose.matrix);
+        if(!globalThis.WorldWeather?.winter)leaves.setMatrixAt(leaves.count++,pose.matrix);
+        solidList.push({x,z,r:.29});
+    }
     function update(x,z){
         if(!ready)return;
         const cx=Math.round(x/cell),cz=Math.round(z/cell);
@@ -189,10 +211,16 @@ function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,ap
             const y=ground(mx,mz);
             if(y<riverLevel+.45)continue;
             const grove=home?0:field.groveMask(mx,mz);
-            const items=natureCell(gx,gz,{grove,y,edge:home});
+            const zone=home?null:field.habitat?.(mx,mz,y);
+            if(!home&&field.reserved?.(mx,mz))continue;
+            if(zone==='bank'&&natureHash(gx,gz,284)<.21&&field.trailDistance(mx,mz)>3&&
+                allow(mx,mz)>.05&&!earth.landscapeAt?.(mx,mz)&&!earth.bedAt?.(mx,mz)){
+                willow(mx,mz,natureHash(gx,gz,285));continue;
+            }
+            const items=natureCell(gx,gz,{grove,y,zone,edge:home||zone==='birch'});
             for(const it of items){
                 const big=/rock|stump|log/.test(it.name);
-                if(allow(it.x,it.z)<=.05)continue;
+                if(allow(it.x,it.z)<=.05||field.reserved?.(it.x,it.z))continue;
                 if(field.trailDistance(it.x,it.z)<(big?2.4:1.4))continue;
                 if(earth.foundationAt?.(it.x,it.z)||earth.bedAt?.(it.x,it.z)||earth.landscapeAt?.(it.x,it.z))continue;
                 if(earth.scraped?.has(Math.round(it.x)+','+Math.round(it.z)))continue;

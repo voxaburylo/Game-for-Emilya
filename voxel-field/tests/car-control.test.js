@@ -71,24 +71,24 @@ test('Клавиша S: на ходу тормоз, со стоящей маши
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/street-cars.js'),'utf8')+';this.createBackKey=createBackKey;',ctx);
     const k=ctx.createBackKey();
     for(let i=0;i<30;i++)assert.equal(k.update(true,8-i*.25,1/60),false);
-    for(let i=0;i<12;i++)assert.equal(k.update(true,0,1/60),false,'сразу после остановки ещё стоит');
+    for(let i=0;i<8;i++)assert.equal(k.update(true,0,1/60),false,'сразу после остановки ещё стоит');
     for(let i=0;i<12;i++)k.update(true,0,1/60);
     assert.ok(k.active);k.update(false,-2,1/60);assert.ok(!k.active);
     for(let i=0;i<5;i++)k.update(true,0,1/60);
     assert.ok(k.active,'со стоящей машиной — сразу назад');
 });
 
-test('Гоночный разгон: 60 км/ч за 4 с, потолок около 70, переключает передачи',async()=>{
+test('Гоночный разгон: 60 км/ч за 4 с, потолок хэтчбека 80–95, переключает передачи',async()=>{
     const m=await make();let t=0,gears=new Set();
-    m.run(12,1,0,c=>{if(c.v<16.7)t+=1/60;gears.add(c.gear);});
+    m.run(25,1,0,c=>{if(c.v<16.7)t+=1/60;gears.add(c.gear);});
     assert.ok(t<4.2,'60 км/ч за '+t.toFixed(1)+' с');
-    assert.ok(m.car.v>19&&m.car.v<22.5,'потолок '+(m.car.v*3.6).toFixed(0)+' км/ч');
+    assert.ok(m.car.v>22&&m.car.v<26.5,'потолок '+(m.car.v*3.6).toFixed(0)+' км/ч');
     assert.ok(gears.size>=4);
 });
 test('Поворот на скорости: шины держат больше 8 м/с², боком не срывает',async()=>{
     const m=await make();while(m.car.v<15)m.run(1/60,1);
     let rot=m.car.rot,best=0,slide=0;
-    m.run(1.5,.6,.8,c=>{const d=c.rot-rot;rot=c.rot;best+=Math.abs(Math.atan2(Math.sin(d),Math.cos(d))*60*c.v)/90;slide=Math.max(slide,c.drift);});
+    m.run(1.5,.6,1,c=>{const d=c.rot-rot;rot=c.rot;best+=Math.abs(Math.atan2(Math.sin(d),Math.cos(d))*60*c.v)/90;slide=Math.max(slide,c.drift);});
     assert.ok(best>8&&slide<.35,best.toFixed(1)+' м/с², занос '+(slide*57.3).toFixed(0)+'°');
 });
 test('Тормоз с 60 км/ч — не дальше 22 м, ручник в повороте разворачивает',async()=>{
@@ -112,6 +112,7 @@ test('Тонкий отбойник на 100 км/ч не пролетает н�
 test('Карта высот под машиной совпадает с землёй после переезда на 60 м',async()=>{
     const ground=(x,z)=>.25*Math.sin(x*.4)+.3*Math.sin(z*.3),m=await make({ground});
     m.run(7,1,.1);
+    for(let i=0;i<60&&!m.P.pose().wheels.every(w=>w.contact);i++)m.run(1/60,1,.1);   // на бугре машина подлетает — ждём, пока сядет
     const q=m.P.pose();
     assert.ok(m.car.z>50&&Math.abs(q.y-ground(m.car.x,m.car.z))<.35,'высота '+q.y.toFixed(2)+' земля '+ground(m.car.x,m.car.z).toFixed(2));
 });

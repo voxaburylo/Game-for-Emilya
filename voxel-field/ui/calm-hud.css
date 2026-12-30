@@ -95,3 +95,15 @@ html body #hero-panel #edit-look::before{--icon-size:40px}
     html body #life-hud #life-menu:not(.preferences)>.kid-grid>#friends-open::before{width:46px;height:46px}
     #sale-phone .picture-pages button{font-size:12px!important;gap:3px!important;padding-inline:3px!important}
 }
+/* Под джойстиком ничего нет: большой палец сползает вниз и нажимал «Задачи».
+   На сенсорном экране задания — круглая книжка рядом с портретом героя. Слова читает только голос,
+   что делать — видно в самом окне по картинкам. На ПК с мышью джойстика нет, там кнопка прежняя. */
+html body:not(.calm-mouse) #life-hud #goals-toggle[data-art]{
+    left:auto!important;right:calc(var(--hud-right) + var(--hero-width) + 8px)!important;
+    width:var(--dock-height);min-width:0;min-height:0;padding:0!important;border-radius:50%!important;
+    display:grid;grid-template-columns:1fr!important;place-items:center;justify-items:center
+}
+html body:not(.calm-mouse) #life-hud #goals-toggle[data-art]::before{grid-area:1/1;margin:0;--icon-size:40px}
+body:not(.calm-mouse) #goals-toggle>:is(b,#goal-name){position:absolute!important;width:1px;height:1px;overflow:hidden!important;clip-path:inset(50%);white-space:nowrap}
+/* Освободившееся место до края экрана тоже слушается джойстика. */
+body:not(.calm-mouse) #pad::before{bottom:calc(-1*var(--above-dock))}

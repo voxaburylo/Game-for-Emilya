@@ -133,6 +133,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // Чужие машины с тюнингом (net-cars.js): без физики, плавно по снимкам.
     let tyres=null;   // колея (tyre-tracks.js через трактор): чужие машины тоже оставляют следы
     const netCars=typeof createNetCars==='function'?createNetCars(THREE,scene,{tyres:()=>tyres,ground:floor,allow:pid=>crowd?.car(pid)??true}):null;
+    globalThis.netCars=netCars;   // звук чужих моторов (ambience.js)
     // Кто из чужих игроков получает тело, полное или лёгкое, и плавность движения — net-crowd.js.
     const crowd=typeof createNetCrowd==='function'?createNetCrowd(THREE,{scene,load:loadResident,viewer:self,hidden,shade,
         friend:uid=>isFriendUid(uid),mobile:typeof mobileGraphics==='function'&&mobileGraphics()}):null;

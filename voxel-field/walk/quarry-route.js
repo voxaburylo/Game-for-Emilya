@@ -414,8 +414,7 @@ function quarryDispatch({T,job,renderer,keys,info,work,store,message}){
         if(!run)return;
         const key=(a,b)=>Number(keys.has('Key'+a)||keys.has('Arrow'+b));
         const wasPaid=run.paid;
-        const brake=pedals.brake&&run.speed>0;
-        run.advance(dt,!pedals.brake&&(pedals.gas||key('W','Up')),pedals.reverse||key('S','Down')||brake,pedals.steer||key('D','Right')-key('A','Left'));
+        run.advance(dt,pedals.gas||key('W','Up'),pedals.reverse||key('S','Down'),pedals.steer||key('D','Right')-key('A','Left'));
         if((clock+=dt)>3||!wasPaid&&run.paid){stored=store();clock=0;}
         const t=run.trip,dist=Math.ceil(run.stop()-t.m);
         const ready=!dist&&!run.speed&&Math.abs(t.lane)<=1;

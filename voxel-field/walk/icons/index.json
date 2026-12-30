@@ -1751,7 +1751,7 @@
   "coop": {
    "name": "Курятник",
    "file": "icons/farm/coop.webp",
-   "lum": 0.399
+   "lum": 0.433
   },
   "fence-wood": {
    "name": "Забор",
@@ -1904,7 +1904,7 @@
   "fox": {
    "name": "Лиса",
    "file": "icons/album/fox.webp",
-   "lum": 0.73
+   "lum": 0.695
   },
   "husky": {
    "name": "Хаски",
@@ -1914,7 +1914,7 @@
   "wolf": {
    "name": "Волк",
    "file": "icons/album/wolf.webp",
-   "lum": 0.709
+   "lum": 0.674
   },
   "bear": {
    "name": "Медведь",

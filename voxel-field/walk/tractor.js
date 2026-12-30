@@ -30,6 +30,19 @@ const tractorRules=Object.freeze({
     dealer:{x:-25,z:11,yaw:1.57}
 });
 
+// Off the pine road and both valley approaches. Only move the unpurchased
+// display stock. A saved machine or loan already in use keeps its position.
+function displayParking(which,stored){
+    const {x,z,yaw}=tractorRules.dealer,side=which==='jcb'?-5.5:-1.2;
+    if(stored&&[stored.x,stored.z,stored.yaw].every(Number.isFinite)){
+        const oldSide=which==='jcb'?-7.5:4.4;
+        if(stored.owned||stored.loan||which==='tractor'||stored.yaw!==yaw||
+            Math.hypot(stored.x-x+Math.cos(yaw)*oldSide,stored.z-z-Math.sin(yaw)*oldSide)>.02)return stored;
+    }
+    return {...stored,x:x-(which==='tractor'?0:7)-Math.cos(yaw)*side,
+        z:z+Math.sin(yaw)*side,yaw,owned:false};
+}
+
 // Wheel centres measured on the three GLBs, in game metres after centring.
 // +Z points forward. Keep these points even before streaming finishes so the
 // contact plane and the wheel tracks never jump when a model arrives.
@@ -53,11 +66,59 @@ const farmCab={
     jcb:{step:[.872,.382,.157],rail:[.712,1.39,.214],lever:[-.326,1.552,-.237],rear:[.28,1.617,-.699]},
     tipper:{step:[.843,.4665,2.258],rail:[1.008,1.47,2.035],lever:[.12,1.645,1.576]}
 };
+// У старого трактора нет кабины: поручень из гнутой трубы идёт от рамы к капоту
+// (капот у скана сдвинут влево на 6,5 см),
+// под ним литая ступенька на двух тягах. Всё одной сеткой с цветом в вершинах.
+function fitFarmLadder(THREE,body){
+    const {step,rail}=farmCab.tractor,{x:rx,y:ry,z:rz}=farmRest;
+    const p=[],n=[],c=[],index=[],v=new THREE.Vector3(),m=new THREE.Matrix4(),tint=new THREE.Color();
+    function put(geo,color,matrix){
+        const base=p.length/3,a=geo.attributes.position,b=geo.attributes.normal;
+        tint.setHex(color);
+        for(let i=0;i<a.count;i++){
+            v.fromBufferAttribute(a,i);if(matrix)v.applyMatrix4(matrix);p.push(v.x,v.y,v.z);
+            v.fromBufferAttribute(b,i);n.push(v.x,v.y,v.z);c.push(tint.r,tint.g,tint.b);
+        }
+        for(const i of geo.index.array)index.push(base+i);
+        geo.dispose();
+    }
+    const bar=(points,r,color,steps=points.length*3)=>put(new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(points.map(q=>new THREE.Vector3(...q)),false,'catmullrom',.35),steps,r,6),color);
+    const block=(x,y,z,w,h,d,color)=>put(new THREE.BoxGeometry(w,h,d),color,m.makeTranslation(x,y,z));
+    const iron=0x33302e,tread=0x5b554e,red=0x7d1f22;
+    for(const side of [-1,1]){
+        const [x,y,z]=step,[u,h,w]=rail;
+        // Поручень: прямой участок под ладонью стоит там же, где раньше.
+        bar([[side*.40,.93,w+.02],[side*(u-.10),h-.49,w],[side*(u-.02),h-.46,w],[side*u,h-.37,w],[side*u,h+.355,w],
+            [side*(u-.03),h+.42,w+.02],[side*(u-.12),h+.44,w+.07],[side*(u-.36),h+.31,w+.24],[side*.27-.05,h+.17,w+.31],[side*.18-.065,h+.11,w+.33]],.0165,iron,24);
+        // Ступенька: рамка и насечка поперёк, чтобы нога не скользила.
+        const cx=side*(x-.10),half=.185;
+        for(const o of [-.105,.105])block(cx,y-.022,z+o,2*half,.044,.016,red);
+        for(const o of [-half,half])block(cx+o,y-.022,z,.016,.044,.226,red);
+        for(let i=0;i<7;i++)block(cx+(i-3)*.05,y-.008,z,.022,.016,.20,tread);
+        for(const o of [-.09,.09])bar([[side*.36,.80,z+o*.8],[side*.50,.77,z+o],[side*(x-.29),.66,z+o],[side*(x-.275),y+.02,z+o],[side*(x-.24),y-.02,z+o]],.0145,iron,9);
+        // Подставка для ноги у коробки передач.
+        block(side*rx,ry-.018,rz,.183,.022,.31,red);
+        for(let i=-2;i<=2;i++)block(side*rx,ry-.004,rz+i*.057,.165,.010,.02,tread);
+        for(const o of [-.09,.09])bar([[side*(rx-.02),ry-.02,rz+o],[side*(rx-.03),ry-.14,rz+o],[side*(rx-.09),ry-.27,rz+o]],.013,iron,6);
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+    geo.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
+    geo.setIndex(index);
+    const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.62,metalness:.25}));
+    mesh.name='farmLadder';mesh.castShadow=mesh.receiveShadow=true;
+    body.add(mesh);
+}
 function fitCabHardware(THREE,body,kind){
     const {step,rail,lever,rear}=farmCab[kind],parts=[];
     const part=(x,y,z,w,h,d,color=0x424645)=>parts.push([x,y,z,w,h,d,color]);
+    const farm=kind==='tractor';
+    if(farm)fitFarmLadder(THREE,body);
     for(const side of [-1,1]){
         const [x,y,z]=step,[u,v,w]=rail;
+        if(farm){part(side*u,v,w,.041,.71,.041,0x1b1b1d);continue;}   // резиновая накладка на поручне
         if(kind!=='tipper'){
             part(side*(x-.196),y-.025,z,.607,.05,.265);
             for(const off of [-.088,.088])part(side*.498,y+.145,z+off,.046,.32,.035);
@@ -65,7 +126,6 @@ function fitCabHardware(THREE,body,kind){
         part(side*u,v,w,.037,.78,.037,0x343437);
         const span=kind==='tipper'?.176:.27;
         for(const offset of [-.39,.39])part(side*(u-span/2),v+offset,w,span+.035,.035,.035);
-        if(kind==='tractor')part(side*(u-span),.91,w,.042,.36,.042);
     }
     function handle([x,y,z],dir=1){
         part(dir*x,y-.242,z,.031,.45,.031);
@@ -74,7 +134,7 @@ function fitCabHardware(THREE,body,kind){
     }
     handle(lever);
     if(rear){handle(rear);handle(rear,-1);}
-    const kit=new THREE.InstancedMesh(new THREE.BoxGeometry(),
+    const kit=new THREE.InstancedMesh(farm?new THREE.CylinderGeometry(.5,.5,1,10):new THREE.BoxGeometry(),
         new THREE.MeshStandardMaterial({roughness:.66,metalness:.36}),parts.length);
     kit.name='cabControls';
     const m=new THREE.Matrix4(),tint=new THREE.Color();
@@ -218,7 +278,6 @@ function rigFarmWheels(THREE,body,model,kind){
         mark.name='centreMark';
         steering.add(mark);
         rigAxleJoints(THREE,body,wheels,loader);
-        if(!loader)fitFarmFootrests(THREE,body);
         fitCabHardware(THREE,body,kind);
         finishFarmTyres(THREE,wheels,loader);
     }
@@ -226,25 +285,8 @@ function rigFarmWheels(THREE,body,model,kind){
 }
 
 // The original scan has bare running boards well below the seated feet.
-// Build two ribbed footrests in the clear space beside the transmission.
+// fitFarmLadder builds two ribbed footrests beside the transmission.
 const farmRest={x:.345,y:1,z:-.235};
-function fitFarmFootrests(THREE,body){
-    const pads=new THREE.InstancedMesh(new THREE.BoxGeometry(),
-        new THREE.MeshStandardMaterial({color:0x493d37,roughness:.8,metalness:.36}),16);
-    pads.name='footrests';pads.receiveShadow=pads.castShadow=true;
-    const {x,y,z}=farmRest,pose=new THREE.Object3D();
-    let index=0;
-    for(const side of [-1,1]){
-        const part=(dy,dz,w,h,d)=>{
-            pose.position.set(side*x,y+dy,z+dz);pose.scale.set(w,h,d);
-            pose.updateMatrix();pads.setMatrixAt(index++,pose.matrix);
-        };
-        part(-.023,0,.183,.032,.31);
-        for(const offset of [-.09,.09])part(-.154,offset,.047,.244,.044);
-        for(let i=-2;i<=2;i++)part(-.006,i*.057,.169,.012,.018);
-    }
-    body.add(pads);
-}
 
 // A telescoping shaft ends in a flanged hub. Both parts share one turned
 // profile and draw call. The shaft follows suspension travel, the sleeve
@@ -252,8 +294,8 @@ function fitFarmFootrests(THREE,body){
 function rigAxleJoints(THREE,body,wheels,loader){
     const profile=[[0,0],[.62,0],[.68,.04],[.68,.58],[.74,.61],[.74,.66],
         [.69,.68],[.69,.77],[.94,.79],[1,.83],[1,.95],[.95,1],[0,1]];
-    const shape=new THREE.LatheGeometry(profile.map(([r,h])=>new THREE.Vector2(r,h)),20);
-    const metal=new THREE.MeshStandardMaterial({color:loader?0x443f36:0x503932,roughness:.63,metalness:.42});
+    const shape=new THREE.LatheGeometry(profile.map(([r,h])=>new THREE.Vector2(r,h)),12);
+    const metal=new THREE.MeshStandardMaterial({color:loader?0x443f36:0x2f2926,roughness:.63,metalness:.42});
     const links=new THREE.InstancedMesh(shape,metal,9);
     links.name='axleLinks';
     links.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -274,13 +316,16 @@ function rigAxleJoints(THREE,body,wheels,loader){
     body.userData.updateLinks=()=>{
         for(let i=0;i<wheels.length;i++){
             const w=wheels[i],sign=Math.sign(w.x);
-            pose.position.set(w.x*.37,w.y,w.z);
+            // The scanned front beam already reaches the king pins. Only the
+            // short stub between beam and hub follows the suspension.
+            const stub=w.front&&!loader;
+            pose.position.set(w.x*(stub?.76:.37),w.y,w.z);
             axis.subVectors(w.o.position,pose.position);
-            section(i,w.front?.092:.125,axis.length());
-            const depth=loader?(w.front?.17:.205):(w.front?.185:.235);
+            section(i,stub?.048:w.front?.092:.125,axis.length());
+            const depth=loader?(w.front?.17:.205):(w.front?.115:.235);
             axis.set(sign,0,0).applyQuaternion(w.o.quaternion);
             pose.position.copy(w.o.position).addScaledVector(axis,-depth);
-            section(i+4,w.r*(w.front?.32:.54),depth*.84);
+            section(i+4,w.r*(stub?.2:w.front?.32:.54),depth*.84);
         }
         links.instanceMatrix.needsUpdate=true;
     };
@@ -300,7 +345,7 @@ function finishFarmTyres(THREE,wheels,loader){
             if(!mesh.isMesh)return;
             const local=new THREE.Matrix4().multiplyMatrices(inv,mesh.matrixWorld).premultiply(scale);
             const mat=mesh.material=mesh.material.clone();
-            mat.customProgramCacheKey=()=>loader?'loader-tyre-v3':'tractor-tyre-v3';
+            mat.customProgramCacheKey=()=>loader?'loader-tyre-v3':'tractor-tyre-v4';
             mat.onBeforeCompile=shader=>{
                 shader.uniforms.hubFromMesh={value:local};
                 shader.uniforms.mudLoad=w.coating;
@@ -316,10 +361,10 @@ function finishFarmTyres(THREE,wheels,loader){
                         float edge=max(abs(radius-.81)-.068,min(abs(hubPoint.z)-.058,abs(stripe)-.026));
                         float paint=(1.-smoothstep(-.012,.012,edge))*step(.6,hubPoint.y)*step(.105,hubPoint.x);
                         float soil=max(0.,dot(hubPoint.yz,vec2(.70,-.71))-.48);
-                        vec3 rubber=diffuseColor.rgb*${loader?'0.89':'0.66'}+vec3(.015,.016,.017)+.021*tread;
-                        rubber+=vec3(.24,.135,.06)*soil*(.28+.72*tread);
+                        vec3 rubber=diffuseColor.rgb*${loader?'0.89+vec3(.015,.016,.017)':'1.'}+${loader?'.021':'0.'}*tread;
+                        ${loader?'rubber+=vec3(.24,.135,.06)*soil*(.28+.72*tread);':''}
                         diffuseColor.rgb=mix(diffuseColor.rgb,rubber,tyre);
-                        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.43,.16),paint*.89);
+                        ${loader?'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.43,.16),paint*.89);':''}
                         // Fixed to the tyre, never to screen or world coordinates.
                         float flecks=sin(dot(hubPoint,vec3(45.,-17.,62.)))*sin(46.*hubPoint.y+13.*hubPoint.z);
                         float crust=.5+.21*flecks+.19*sin(32.*stripe+5.*flecks);
@@ -385,21 +430,21 @@ function cabFootboard(THREE,chassis){
 function poseTractorDriver(person,s,motion,dt,gripRim){
     const {body,joints:j}=person;
     const v=(...coords)=>new THREE.Vector3(...coords);
-    body.position.set(s.x,s.y,s.z);
+    if(!s.frame)body.position.set(s.x,s.y,s.z);
     // Сиденье JCB вращается вокруг местной вертикали, включая склон.
     if(motion.arm&&(s.pitch||s.roll)){
         body.rotation.set(s.pitch,s.yaw+Math.PI*motion.arm,s.roll,'YXZ');
         body.rotateY(Math.PI*(1-motion.arm));
     }else body.rotation.set(-s.pitch,s.yaw+Math.PI,-s.roll,'YXZ');
     person.play('sit',24,dt,undefined,true);
-    const scale=person.height/1.76,child=(person.model==='elina'||person.model==='girl');
+    const scale=person.height/1.76*(s.size||1),child=(person.model==='elina'||person.model==='girl');
     // У Элины короче руки. В самосвале она сидит ближе к переднему
     // краю подушки. На кочках оставляем локтям запас для поворота руля.
     const slide=child?(s.tipper?.15:0)+.2*(1.2-person.height):
         s.tipper?.36*Math.max(0,1.68-person.height):0;
     const response=child?.5:1;
     const local=(x,y,z)=>v(x,y,z).applyQuaternion(body.quaternion);
-    const seat=(x,y,z)=>local(x,y,z).add(body.position);
+    const seat=(x,y,z)=>local(x,y,z).add(s.frame?s:body.position);
     // Move the skeleton instead of the navigation point. Both thighs stay
     // centred on the seat in all three axes even across a tilted hillside.
     const mid=j.thighl.getWorldPosition(v()).lerp(j.thighr.getWorldPosition(v()),.5);
@@ -411,7 +456,7 @@ function poseTractorDriver(person,s,motion,dt,gripRim){
         bone.quaternion.premultiply(q.clone().multiply(delta).multiply(q.invert()));
     }
     const glance=motion.look||0,twist=glance*(child?.045:.14);
-    lean(j.spine,motion.pitch*response-.135,motion.roll*response,twist);
+    lean(j.spine,motion.pitch*response+(s.frame?.085:-.135),motion.roll*response,twist);
     lean(j.neck,.10+.27*s.pitch-.28*motion.pitch*response,.28*s.roll-.3*motion.roll*response,glance*.53);
     lean(j.head,-.08*(motion.arm||0),0,glance*.47-twist);
     // Эмилия не дотянется до пола взрослого водителя с согнутыми коленями.
@@ -432,8 +477,9 @@ function poseTractorDriver(person,s,motion,dt,gripRim){
         // На самосвале плита пола заканчивается на 1,1285 м. Высота
         // опоры фиксирована, длина ноги влияет на вынос ботинка.
         const pressure=side==='r'?motion.gas||0:motion.brake||0;
-        const floor=s.tipper?1.1285:.911;
+        const floor=s.carFloor??(s.tipper?1.1285:.911);
         const pedal=child?seat(sign*.13*scale,-.226*scale,-.36*scale-slide-.018*pressure):
+            s.frame?seat(sign*.145,floor+sole-s.seatY,-.53*scale):
             s.loader||s.tipper?seat(sign*.205,floor+sole-s.seatY,-.425*scale-.028*pressure):
             seat(sign*farmRest.x+s.seatX,farmRest.y+sole-s.seatY,s.seatZ-farmRest.z+.06-.028*pressure);
         foot.quaternion.copy(foot.parent.getWorldQuaternion(new THREE.Quaternion()).invert()
@@ -452,13 +498,13 @@ function farmDriverGrip(THREE){
         const wheel=chassis.userData.rim;
         if(!wheel||!person.grip)return;
         wheel.updateWorldMatrix(true,false);
-        const {r,up}=farmRims[chassis.userData.vehicle],forward=Math.sqrt(1-up*up);
+        const {r,up}=chassis.userData.carWheel||farmRims[chassis.userData.vehicle],forward=Math.sqrt(1-up*up);
         const thickness=chassis.userData.vehicle==='tipper'?.018:.020;
         // Более низкий хват и разведённые локти уменьшают перегиб
         // запястий Элины на дальнем краю обода при полном повороте.
         const child=(person.model==='elina'||person.model==='girl'),arm=motion.arm||0;
         const cab=farmCab[chassis.userData.vehicle];
-        const rear=cab.rear?THREE.MathUtils.smoothstep(arm,.66,.95):0;
+        const rear=cab?.rear?THREE.MathUtils.smoothstep(arm,.66,.95):0;
         const drive=1-THREE.MathUtils.smoothstep(arm,0,.23);
         for(const side of ['l','r']){
             const sign=side==='l'?1:-1;
@@ -505,10 +551,10 @@ function bindDrivePad(pad,pedals,blocked){
     const contacts=new Map();
     function sync(){
         let steer=0;
-        pedals.gas=pedals.reverse=pedals.brake=false;
+        pedals.gas=pedals.reverse=false;pedals.press=0;
         for(const touch of contacts.values()){
             if(touch.turn)steer+=touch.axis;
-            else if(touch.key)pedals[touch.key]=true;
+            else if(touch.key){pedals[touch.key]=true;pedals.press=Math.max(pedals.press,touch.press||0);}
         }
         pedals.steer=Math.max(-1,Math.min(1,steer));
         for(const b of buttons){
@@ -527,7 +573,10 @@ function bindDrivePad(pad,pedals,blocked){
             // Палец можно перевести между педалями без потери захвата руля.
             if(carPad)t.key=null;
             for(const {key,r} of t.pedals){
-                if(r&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)t.key=key;
+                if(!r||e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)continue;
+                t.key=key;
+                // Сила нажатия у машины: верх и середина педали — до пола, сползающий вниз палец отпускает её.
+                t.press=Math.max(.25,Math.min(1,(r.bottom-e.clientY)/((r.bottom-r.top)*.45)));
             }
         }
         sync();
@@ -544,9 +593,7 @@ function bindDrivePad(pad,pedals,blocked){
             if(turn){
                 const r=wheel.getBoundingClientRect();
                 touch.radius=r.width/2;touch.center=r.left+touch.radius;
-            }else touch.pedals=buttons.filter(b=>carPad
-                ?(key==='reverse'?b.dataset.k==='reverse':['gas','brake'].includes(b.dataset.k))
-                :['gas','reverse'].includes(b.dataset.k))
+            }else touch.pedals=buttons.filter(b=>['gas','reverse'].includes(b.dataset.k))
                 .map(b=>({key:b.dataset.k,r:b.getBoundingClientRect?.()}));
             contacts.set(e.pointerId,touch);
             try{b.setPointerCapture(e.pointerId);}catch{} // Отпускание также слушаем на окне.
@@ -653,7 +700,7 @@ function trailerBackup(steer,fold,{base,hitch,tongue,limit,grip=1}){
     return Math.max(-limit,Math.min(limit,Math.atan(tan)));
 }
 
-function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},blocked=()=>false,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,hitWall,animals=[],hens,roadSplash}){
+function createTractor(THREE,scene,{night=()=>false,ground,collision,boarding,resetInput=()=>{},blocked=()=>false,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,hitWall,animals=[],hens,roadSplash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>!globalThis.WorldWeather?.winter&&ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
     // Размеры. Настоящий David Brown 25D совсем маленький (2,9 м), рядом с жителем он смотрелся
@@ -676,20 +723,16 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
     const D=R.dealer;
     const fwd=(yaw,d)=>({x:Math.sin(yaw)*d,z:Math.cos(yaw)*d});
     const side=(yaw,d)=>({x:-Math.cos(yaw)*d,z:Math.sin(yaw)*d});   // вправо от направления yaw
-    function dealerSpot(which){
-        const s=side(D.yaw,which==='trailer'?4.4:which==='jcb'?-7.5:-1.2);
-        return {x:D.x+s.x,z:D.z+s.z,yaw:D.yaw};
-    }
     const okPos=o=>o&&[o.x,o.z,o.yaw].every(Number.isFinite);
-    st.tractor=okPos(st.tractor)?st.tractor:{...dealerSpot('tractor'),owned:false};
-    st.jcb=okPos(st.jcb)?st.jcb:{...dealerSpot('jcb'),owned:false};
+    st.tractor=displayParking('tractor',st.tractor);
+    st.jcb=displayParking('jcb',st.jcb);
     // Самосвал создаётся только по вызову из JCB. Старые сохранения
     // не получают новую машину посреди уже застроенного двора.
     if(!okPos(st.tipper)||!st.tipper.owned)st.tipper={owned:false,soil:0};
     if(st.tipper.owned)enableTruck();
     st.drive=st.drive==='tipper'&&st.tipper.owned?'tipper':st.drive==='jcb'&&st.jcb.owned?'jcb':'tractor';
     let cur=st[st.drive];T=machines[st.drive];
-    st.trailer=okPos(st.trailer)?st.trailer:{...dealerSpot('trailer'),owned:false};
+    st.trailer=displayParking('trailer',st.trailer);
     st.load=Array.isArray(st.load)?st.load.slice(0,R.capacity):[];
     // A shift may lend the two machines. Never persist a loan as ownership.
     let loan;
@@ -711,7 +754,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
             const box=new THREE.Box3().setFromObject(s,true),c=box.getCenter(new THREE.Vector3());
             s.position.set(-c.x,-box.min.y,-c.z);
             s.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;}});
-            inner.add(s);
+            inner.add(s);globalThis.VehicleFinish?.apply(s,kind);
             g.userData.findPipe?.();
             // Колёса: передние поворачиваются рулём, все крутятся по пройденному пути (как у ChatGPT в 13.12, без лишнего).
             try{g.userData.wheels=rigFarmWheels(THREE,g,s,kind);}catch(err){console.warn('wheels',err);}
@@ -1666,10 +1709,8 @@ body:has(#dig-pad:not([hidden])) #vehicle-center{right:calc(var(--hud-right,10px
 :is(#tractor-drive,#car-drive) .gas{height:calc(2*var(--k) + 8px);background:#145339ec;border-color:#b6ecc5}
 :is(#tractor-drive,#car-drive) .gas svg{height:calc(var(--k)*.93);width:calc(var(--k)*.58);color:#b2e9be}
 /* T5: у трактора и машины одни и те же педали на одних местах: справа газ, слева от него
-   сверху «назад» (стрелка вниз), снизу тормоз. Без слов, на компьютере — подписи клавиш. */
-:is(#tractor-drive,#car-drive) .reverse{right:calc(var(--right) + var(--pedal) + 9px);bottom:calc(var(--b) + var(--k) + 10px);height:calc(var(--k) - 2px);background:#483b25ee;border-color:#ffda84}
-:is(#tractor-drive,#car-drive) .brake{right:calc(var(--right) + var(--pedal) + 9px);background:#782e24f2;border-color:#ffc9b0;height:calc(var(--k) + 2px)}
-:is(#tractor-drive,#car-drive) .brake.on{background:#ffc1a8;color:#43180d}
+   «назад» (стрелка вниз): на ходу он тормозит, потом едет назад, отдельного тормоза нет (23.12.2026). */
+:is(#tractor-drive,#car-drive) .reverse{right:calc(var(--right) + var(--pedal) + 9px);height:calc(1.35*var(--k));background:#483b25ee;border-color:#ffda84}
 :is(#tractor-drive,#car-drive) kbd{font:600 12px system-ui;opacity:.82}
 @media(pointer:coarse),(max-width:600px){:is(#tractor-drive,#car-drive) kbd{display:none}}
 :is(#tractor-drive,#car-drive) .reverse svg{color:#ffda84}
@@ -1831,10 +1872,6 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         <button type="button" class="pedal reverse" data-k="reverse" aria-label="Назад (S или ↓)" title="Назад (S или ↓)">
           <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2v17m-8-8 8 8 8-8"/></svg>
           <kbd>S ↓</kbd>
-        </button>
-        <button type="button" class="pedal brake" data-k="brake" aria-label="Тормоз (пробел)" title="Тормоз (пробел)">
-          <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="13" cy="11" r="8"/><path d="M13 6v6m0 2v2M4 3Q-2 11 4 19M22 3Q28 11 22 19"/></svg>
-          <kbd>␣</kbd>
         </button>
         <button type="button" class="pedal gas" data-k="gas" aria-label="Газ (W или ↑)" title="Газ (W или ↑)">
           <svg viewBox="0 0 38 62" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -2317,32 +2354,43 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         setActions(list);
     }
 
-    // ---------- звук мотора и гудок (синтез, без файлов) ----------
+    // ---------- звук мотора и гудок ----------
+    // Мотор — петли из sounds/engines (engine-sound.js), до загрузки файла — прежний синтез.
     // Stable diesel idle, hydraulic load, bucket stops and horn share the game mix.
     const engine=(()=>{
         const bus=globalThis.GameAudio;
         const buffers=new Map();
-        let voice=null,level,pouring,controlTime=0;
+        let voice=null,level,pouring,controlTime=0,real=null,running=0,rolled=false,rpm=700;
         function stop(){
+            if(real){real.stop();real=null;bus.burst(96,38,.42,.1,{type:'triangle'});}
             if(!voice)return;
             const {source,gain}=voice,now=bus.context.currentTime;
             gain.gain.setTargetAtTime(0,now,.064);source.stop(now+.4);voice=null;
         }
         function start(){
-            if(!bus?.enabled()||!bus.context||voice)return;
+            if(!bus?.enabled()||!bus.context||voice||real)return;
+            level=blade?.level;pouring=blade?.pouring;
+            const file=typeof engineBank==='object'?engineBank.get(bus.context,T.kind):null;
+            if(file){
+                real=engineVoice(bus.context,bus.output,file.sheet,file.buffer);
+                running=0;
+                if(Math.abs(car.v)<.5){real.shot('start',.42);running=bus.context.currentTime+file.sheet.start[1]-.45;}
+                return;
+            }
+            if(typeof engineBank==='object'&&!engineBank.failed(T.kind))return;   // файл ещё едет
             const ctx=bus.context,source=ctx.createBufferSource(),gain=ctx.createGain(),filter=ctx.createBiquadFilter();
             if(!buffers.has(T.kind))buffers.set(T.kind,exhaustBuffer(ctx,T.kind));
             source.buffer=buffers.get(T.kind);source.loop=true;
             source.playbackRate.value=.345;filter.frequency.value=490;filter.Q.value=.58;
             gain.gain.value=0;source.connect(filter).connect(gain).connect(bus.output);
             source.start();gain.gain.setTargetAtTime(.167,ctx.currentTime,.16);
-            voice={source,gain,filter};level=blade?.level;pouring=blade?.pouring;
+            voice={source,gain,filter};
             bus.burst(86,48,.26,.12,{type:'triangle'});
         }
         function set(speed,push){
             if(!bus?.enabled()){stop();return;}
-            if(!voice)start();
-            if(!voice)return;
+            if(!voice&&!real)start();
+            if(!voice&&!real)return;
             const t=bus.context.currentTime;
             if(level!==blade?.level){
                 level=blade?.level;
@@ -2354,6 +2402,18 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if(t<controlTime)return;
             controlTime=t+.046;
             const load=Math.min(1,speed*.6+push*.48+Math.min(.12,(blade?.load||0)*.045));
+            if(real){
+                const {idle,limit}=engineSpecs[T.kind],pull=Math.min(1,push*.85+Math.min(.3,(blade?.load||0)*.1));
+                if(running&&t<running&&!push){real.set(idle,0,0);return;}
+                running=0;
+                const target=idle+(limit-idle)*Math.min(1,speed*.72+push*.24);
+                rpm+=(target-rpm)*(1-Math.exp(-.046/.32));   // тяжёлый маховик набирает обороты не сразу
+                real.set(rpm,pull,.24+.1*pull,{cut:7000});
+                // Самосвал останавливается с шипением пневматических тормозов.
+                if(speed>.25)rolled=true;
+                else if(rolled&&speed<.02){rolled=false;if(T.tipper)bus.burst(5200,2300,.55,.11,{type:'noise',attack:.02});}
+                return;
+            }
             voice.source.playbackRate.setTargetAtTime(.345+.635*load,t,.145);
             voice.filter.frequency.setTargetAtTime(510+load*940,t,.14);
             voice.gain.gain.setTargetAtTime(.118+.083*load,t,.12);
@@ -2446,6 +2506,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
     window.addEventListener('pagehide',()=>{if(driving){rear.flush();finishTracks();save();}});
     function spinWheels(dist,dt){
+        const skin=tractor.userData.skin;
+        if(skin){
+            skin.userData.spin=(skin.userData.spin||0)+dist/skin.userData.radius;
+            skin.userData.wheels(skin.userData.spin,-car.steer);
+        }
         // Внутренние и внешние колёса в повороте катятся по разным дугам.
         const axles=farmAxles[T.kind],steer=-Math.tan(car.steer),curve=steer/(axles.front[2]-axles.rear[2]);
         for(const w of tractor.userData.wheels||[]){
@@ -2526,7 +2591,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if(locked)afterStop=null;
             if(locked)car.v=car.steer=car.accel=car.yawRate=car.shiftWait=0;
             const reverse=pedals.reverse||input.forward<0;
-            const brake=pedals.hand||pedals.brake||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
+            const brake=pedals.hand||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
                 ||(lowGear||hitchArmed)&&reverse&&car.v<=0&&assistReverse()||!!afterStop;
             car.braking=brake||car.shiftWait>0;
             if(locked)car.throttle=0;
@@ -2594,6 +2659,18 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         tracks?.refresh(driving?cur:res?.position||cur);
         spray?.update(dt);
         place(dt,advanced);
+        if(globalThis.VehicleFinish){
+            const dark=night();
+            for(const kind of ['tractor','jcb','tipper','trailer']){
+                const obj=kind==='trailer'?trailer:bodies[kind];
+                if(!obj?.visible)continue;
+                const active=driving&&(kind==='trailer'?towing():obj===tractor);
+                const skin=obj.userData.skin;
+                VehicleFinish.lights(obj,kind,!skin&&active&&dark,!skin&&active&&car.braking);
+                if(skin)VehicleFinish.lights(skin,'dumper',active&&dark,active&&car.braking);
+                if(obj.userData.ready||kind==='tipper')VehicleFinish.distance(obj,res?.position);
+            }
+        }
         if(driving)ruts(dt,Math.hypot(moved.dx,moved.dz));   // после place: пятна колёс уже на новом месте
         if(T.tipper)blade?.update(dt,st.tractor,bodies.tractor,0,false);
         else blade?.update(dt,cur,tractor,car.v,driving&&!rear.active);

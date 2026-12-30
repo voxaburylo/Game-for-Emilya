@@ -14,7 +14,11 @@ The stag (`elk.glb`) and the bear (`bear.glb`) are Sketchfab models by WildMesh 
 
 The horse (`horse-real.glb`) is "Horse" by henrysteve973 (Henry S) on Sketchfab, converted the same way; its saddle and bridle are shown only on a tamed horse. [Source](https://sketchfab.com/3d-models/horse-a6f860e43e364619bccb174a1ac7d0c9) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 
-Quaternius created the deer, fox, wolf and husky (and the older stag and horse, `stag.glb`, `horse.glb`) in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
+The wolf (`wolf-real.glb`) is "Gray Wolf (Northwestern Wolf) Rigged, Animated" by [Animal Animator](https://animalanimator.com), lightened for phones by `tools/real-wolf.mjs`: fewer triangles, fur strands and bones, merged textures, four clips. [Source](https://sketchfab.com/3d-models/gray-wolf-northwestern-wolf-rigged-animated-747ff8f2e4ca4a4c8df2ae315db97c7b) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+
+Quaternius created the deer and husky (and the older stag and horse, `stag.glb`, `horse.glb`) in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
+
+The fox (`fox.glb`) is "Fox Realistic" by locvin, Sketchfab Free Standard licence (games and commercial use allowed, no attribution required). [Source](https://sketchfab.com/3d-models/fox-realistic-53c896520e5343a382297d419de32f4e). It is simplified from 230,614 to 6,000 triangles, given fur detail and fitted to the skeleton and clips of the Quaternius fox (CC0, pack linked above) with `tools/fox-coat/`.
 
 The fishing rod, reel, guides, line and lightweight catch mesh are original game geometry.
 
@@ -28,7 +32,7 @@ The lawn, garden soil, path earth and gravel textures (`ground-grass.webp`, `gro
 
 # River water
 
-`water-normals.jpg` is the `waternormals.jpg` ripple normal map from the three.js examples, resized to 512 px. The river shader scrolls three copies of it at different scales and directions. [three.js examples](https://github.com/mrdoob/three.js/blob/r160/examples/textures/waternormals.jpg) · [MIT licence](../THREE-LICENSE.txt)
+`water-normals.jpg` is the `waternormals.jpg` ripple normal map from the three.js examples, resized to 512 px. The river shaders reuse it at different scales and directions with the existing [sky cubemap](../sky/CREDITS.md) (Greg Zaal and Jarod Guest, Poly Haven, CC0), without a reflection render pass. [three.js examples](https://github.com/mrdoob/three.js/blob/r160/examples/textures/waternormals.jpg) · [MIT licence](../THREE-LICENSE.txt)
 
 # Farm hens
 
@@ -80,11 +84,11 @@ The litter and dump props are Poly Haven models converted to compact GLBs with 2
 - Waterside sedge and arrowhead (`models/reeds/`): "Underwater plant pack" by assetfactory, https://sketchfab.com/3d-models/underwater-plant-pack-a6edeb75ef784189b20c5fc058ede913 (Sketchfab Standard licence).
 - Flowerbed tulips, narcissus, anemone, ranunculus (`models/flowers/`): "Gardening flowers and tools pack" by assetfactory, Sketchfab (Sketchfab Standard licence).
 - Wild rocks (`wild_rock.mesh`, simplified, re-triangulated and UV remapped; `models/rock.webp`, `models/rock-normal.webp`): "Low poly Rock pack" by assetfactory, https://sketchfab.com/3d-models/low-poly-rock-pack-550e34b3fb1e45fa9e55322a069b5e90 (Sketchfab Standard licence).
-- Bicycle and kick scooter (`models/ride/`): "City commute transport pack" by assetfactory, https://sketchfab.com/3d-models/city-commute-transport-pack-9fae31484d5446bc9b4411a86fbafe76 (Sketchfab Standard licence). Simplified.
+- Bicycle and kick scooter (`models/ride/`): "City commute transport pack" by assetfactory, https://sketchfab.com/3d-models/city-commute-transport-pack-9fae31484d5446bc9b4411a86fbafe76 (Sketchfab Standard licence). Simplified. The bicycle is repainted and extended with original game geometry (tyres, rims, mudguards, lamps, bell, cables, chain, kickstand) by `tools/build-bike.mjs`.
 
 # Tractor and trailer
 
-The tractor (`tractor.glb`) is "David Brown 25D tractor" by Lassi Kaukonen (a photo scan) and the trailer (`trailer.glb`) is "tractor trailer_farm trailer_21_MB" by Mehdi Shahsavan, both on Sketchfab. They were simplified and converted to compact GLBs with 1024 px WebP textures. [Tractor source](https://sketchfab.com/3d-models/david-brown-25d-tractor-85720bad20b341ec8508ddbc84f11795) · [Trailer source](https://sketchfab.com/3d-models/tractor-trailer-farm-trailer-21-mb-e4cdf59e867a4e3ca1cd49cf19ca19c2) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+The tractor (`tractor.glb`) is "David Brown 25D tractor" by Lassi Kaukonen (a photo scan) and the trailer (`trailer.glb`) is "tractor trailer_farm trailer_21_MB" by Mehdi Shahsavan, both on Sketchfab. They were simplified and converted to compact GLBs. In `tractor.glb` the tyres, rims, seat and steering wheel are new geometry made for the game, the scan's colours were corrected and its self-illumination removed (`tools/tractor-model.mjs`). [Tractor source](https://sketchfab.com/3d-models/david-brown-25d-tractor-85720bad20b341ec8508ddbc84f11795) · [Trailer source](https://sketchfab.com/3d-models/tractor-trailer-farm-trailer-21-mb-e4cdf59e867a4e3ca1cd49cf19ca19c2) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 
 # Fishing mini-game (`walk/fishing/`, `fishing-*.js`)
 
@@ -198,6 +202,7 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 ## Парк аттракционов (22.12.2026)
 - city/fun/models.glb — Poly Haven, CC0 (https://polyhaven.com/license), упрощены (`tools/fun-park-models.mjs`): horse_statue_01 (кони карусели, без подставки), CoffeeCart_01, wooden_picnic_table; city/fun/flowers.glb — celandine_01 из nature-props.glb.
 - city/fun/paint.webp — blue_metal_plate (обесцвечена), rubber.webp — rubberized_track, sand.webp — playground_sand, wood.webp — wood_floor_worn: текстуры Poly Haven, CC0.
+- city/fun/carousel.webp, carousel-nor.webp и роспись коней в models.glb — собраны из моделей Poly Haven ornate_mirror_01, fancy_picture_frame_01, fancy_picture_frame_02, lion_head, horse_statue_01 и панорам venice_sunset, neurathen_rock_castle, table_mountain_1, lilienstein, всё CC0 (`tools/carousel/bake.js`, затем `art.py`, затем `tools/fun-park-models.mjs`).
 - city/fun/icons/{popcorn,cocoa}.webp — [Fluent Emoji](https://github.com/microsoft/fluentui-emoji), MIT, Microsoft; остальные значки — снимки самих аттракционов.
 - Карусель, колесо обозрения, качели, горка, качалка и батуты собраны для игры из труб и досок (`fun-park.js`). Зимой карусель играет «Щедрик» М. Леонтовича (1916, общественное достояние).
 
@@ -221,6 +226,12 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license), упрощен
 # City ship build
 
 `city/town-ship.glb` holds `dutch_ship_medium`, one barrel of `wooden_barrels_01`, `treasure_chest` and `wooden_lantern_01` from Poly Haven (CC0), simplified, sorted in building order and packed by `tools/town-ship.mjs`, then `tools/ktx2-compress.sh` and `tools/meshopt-compress.mjs`. [Poly Haven licence](https://polyhaven.com/license). The gangplank, stairs, wheel, benches, life rings and flag are original game geometry.
+
+# City castle, tree house, cable car and observatory builds
+
+`city/town-castle.glb`, `city/town-tree.glb`, `city/town-sky.glb` (`tools/town-models.mjs`, then `tools/ktx2-compress.sh` and `tools/meshopt-compress.mjs`) — Poly Haven, CC0 (https://polyhaven.com/license), simplified: `modular_fort_01`, `large_castle_door`, `cannon_01`, `kite_shield` (red paint recoloured to blue), `gothic_statue`, `ArmChair_01`, `treasure_chest`, `wooden_lantern_01`, `wooden_barrels_01`, `old_tyre`, `wooden_crate_02`, `wicker_basket_01`, `throw_pillows_01`, `binoculars`, `moon_rock_01`, `moon_rock_03`, `vintage_spacecraft_instrument`, `vintage_telephone_wall_clock`. The tree is the game's own `forest_oak`; the cable car, cabin, slide, dome and telescope are original game geometry.
+
+`city/sky/planets.webp` — maps of Jupiter, Saturn, Mars, Venus, Neptune and Earth and a photo of the Moon from [NASA 3D Resources](https://github.com/nasa/NASA-3D-Resources) (free and without copyright, see its readme).
 
 ## Мастерская у пенька (22.12.2026, `walk/wood-shop.js`)
 Poly Haven, лицензия CC0 (https://polyhaven.com/license): models/wood-shop.glb — tree_stump_01, handsaw_wood, wooden_hammer_01, wooden_axe_03, упрощены и сжаты (`tools/woodshop.mjs`, `tools/ktx2-compress.sh`). Кора и доски — bark_brown_02 и brown_planks_09 из furniture/tex. Верстак и поленница — собственная геометрия игры.

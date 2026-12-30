@@ -884,6 +884,7 @@ async function play() {
     // Площадки под дома на участках игроков (homestead.js): плавно, но не идеально ровно.
     if(typeof shapeHomePlots==='function')shapeHomePlots(world);
     // Дороги у края долины лежат на ровном, а не на склоне (city.js).
+    // Там же заезды к участкам (plot-drives.js): земля под ними одна и та же у старых и новых игроков.
     if(typeof cityPlan!=='undefined')cityPlan.levelHomeRoads(world);
     // Кто живёт в районе, тому к долине добавляется его усадьба: там тоже можно строить (homestead.js).
     if(typeof expandHomeWorld==='function'){expandHomeWorld(world,savedHomeEstate());shapeEstatePads(world);}
@@ -925,7 +926,11 @@ async function play() {
     }
     const graphics=attachRenderQuality(renderer,host,mobile);
     // Real sun shadows: a soft shadow map that travels with the resident.
-    renderer.shadowMap.enabled=!mobile;
+    // Phones and tablets: a map drawn once and reused until the hero walks on
+    // (phone-shadows.js). Decided here, before any program is built; never changed later.
+    const phonePlan=mobile&&typeof phoneShadowPlan==='function'?phoneShadowPlan({mobile,mode:graphics.mode,
+        webgl2:renderer.capabilities.isWebGL2,appleWebKit:typeof isAppleWebKit==='function'&&isAppleWebKit(),...graphicsLimits(renderer)}):{enabled:false};
+    renderer.shadowMap.enabled=!mobile||phonePlan.enabled;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     host.append(renderer.domElement);
     // Final grade for the whole picture: a touch more colour and depth, plus a soft vignette.
@@ -974,7 +979,10 @@ async function play() {
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias=-.0006; sun.shadow.normalBias=.04; sun.shadow.radius=5;sun.shadow.blurSamples=12;
-    let shadowsReady=false;const sunDir=new THREE.Vector3();
+    const phoneShadow=phonePlan.enabled?createPhoneSunShadow(THREE,{renderer,scene,sun,plan:phonePlan,
+        revision:()=>earth.revision+(earth.felled?.size||0)*1e6}):null;
+    globalThis.phoneSunShadow=phoneShadow;   // для проверки: phoneSunShadow.stats
+    let shadowsReady=false;const sunDir=new THREE.Vector3(),sunAhead=new THREE.Vector3();
     function castShadows(){
         scene.traverse(o=>{
             if(!o.isMesh||o===land||o.userData.skipSunCast)return;
@@ -987,6 +995,7 @@ async function play() {
     function followSun(p){
         if(!sun.castShadow)return;
         if(!shadowsReady)castShadows();
+        if(phoneShadow){phoneShadow.setMode(graphics.mode);phoneShadow.update(p,camera.getWorldDirection(sunAhead));return;}
         const step=2*shadowReach/sun.shadow.mapSize.x*4;
         const x=Math.round(p.x/step)*step,z=Math.round(p.z/step)*step,y=p.y;
         sunDir.copy(sun.userData.dir||(sun.userData.dir=sun.position.clone().normalize()));
@@ -1095,7 +1104,9 @@ async function play() {
             float relief=region*2.05+pocket*1.21+weathering*.32;
             float upland=smoothstep(19.,44.,terrainPoint.y+region*19.);
             float cliff=smoothstep(.105,.27,incline);
-            float exposure=cliff*.27+upland*.57+relief;
+            // Break talus into fans on steep faces, fading to grass at the toe.
+            float talus=smoothstep(.13,.41,incline+pocket*.19)*smoothstep(10.,26.,terrainPoint.y);
+            float exposure=cliff*.27+upland*.57+relief+talus*(.33-.24*upland);
             float stone=smoothstep(.34,.82,exposure);
             ${quarry?'stone=max(stone,smoothstep(1.,1.12,digMask));':''}
             float heath=smoothstep(.14,.58,exposure);
@@ -1131,7 +1142,9 @@ ${groveShader}
     const wildShoreShader=`
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
-            diffuseColor.rgb=riverSand(groundColor,soilXZ,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.));`;
+            diffuseColor.rgb=riverSand(groundColor,soilXZ,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.));
+            float dampBank=(1.-smoothstep(.02,.62,height+pocket*.27))*smoothstep(-.6,-.08,height);
+            diffuseColor.rgb*=mix(vec3(1.),vec3(.71,.68,.63),dampBank);`;
     // At a grazing angle the near ledge can hide several metres of riverbed.
     // Diffuse light under water softens that silhouette without changing the
     // terrain mesh used by the resident, earthworks or fishing.
@@ -1168,9 +1181,17 @@ ${groundDetailShader('landY','lawnBump')}
             vec4 bedData=texture2D(bedMap,maskUV);
             vec2 local=fract(cell)-.5;
             if(bedData.g>.5 && dot(local,local)<.19*.19)discard;
-            float micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
             vec2 plot=floor(soilXZ+.5);
             bool working=soilStroke.z>=-1. && all(equal(plot,soilStroke.xy));
+            // The fine soil grain is used only by a spade stroke and on garden soil
+            // (wet stains, furrows: gardenCover>0). Lawn pixels skip this read.
+            float micro=0.;
+#if __VERSION__ >= 300
+            vec2 microUV=soilXZ*3.3,microDx=dFdx(microUV),microDy=dFdy(microUV);
+            if(working||gardenCover>0.)micro=textureGrad(soilDetail,microUV,microDx,microDy).r-.5;
+#else
+            if(working||gardenCover>0.)micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
+#endif
             if(working){
                 vec2 texel=1./vec2(${width}.0,${depth}.0);
                 vec2 neighbor=vec2(texture2D(bedMap,maskUV+vec2(sign(local.x)*texel.x,0.)).r,
@@ -1201,13 +1222,15 @@ ${paint.bedShader}
     scene.add(land);
     const waterNormals={value:null};
     textureLoader.loadAsync('models/water-normals.jpg').then(t=>{
-        t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+        t.wrapS=t.wrapT=THREE.RepeatWrapping;// Fine ripples use mip filtering on mobile, with no extra anisotropic taps.
+        t.anisotropy=mobile?1:Math.min(4,renderer.capabilities.getMaxAnisotropy());
         waterNormals.value=t;
     });
     const water = new THREE.Mesh(new THREE.PlaneGeometry(valley.width-1,valley.depth-1,valley.width-1,valley.depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
     water.rotation.x=-Math.PI/2; water.position.set(vx0+(valley.width-1)/2,riverLevel,vz0+(valley.depth-1)/2); scene.add(water);
     if(typeof createFishingPiers==='function')globalThis.fishingPiers=createFishingPiers(THREE,scene,world);
     const waterVerts=water.geometry.getAttribute('position');
+    if(!frozen)riverFlowMap(THREE,water.geometry,water.position.x,water.position.z);
     const updateWaterCells=riverCoverage(water.geometry,valley);
     let shoreRevision=null;
     function updateShore(){
@@ -1311,26 +1334,38 @@ ${paint.bedShader}
     globalThis.walkCrocodile=crocodile;
     const disturbances=waves.ripples.map(()=>new THREE.Vector4(0,0,-100,0));
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
+    const riverRain={value:0};
+    water.material.defines={...water.material.defines,RIVER_TIER:riverQuality(graphics,mobile)};
     water.material.onBeforeCompile=shader=>{
+        shader.uniforms.riverRain=riverRain;
+        shader.uniforms.riverSky={value:scene.fog.color};
+        shader.uniforms.riverSun={value:sun.color};
         shader.uniforms.forestTime=breeze;
         shader.uniforms.wxDay=globalThis.WorldWeather?.uniforms.wxDay||{value:1};   // ночью нет солнечных бликов
         shader.uniforms.disturbances={value:disturbances};
         // Evaluate ripples per vertex. Their slopes bend the surface normals even
         // when the only moving object in frame is a single bobber.
-        const riverShader=riverSwellShader+`
+        const riverShader=riverGradientShader+`
             attribute float riverBed;
+            attribute vec3 riverFlow;
+            varying vec3 current;
             varying float waterColumn;
             uniform float forestTime;
             uniform vec4 disturbances[6];
             varying vec2 riverXZ;
-            float riverWave(vec2 p){
+            vec3 riverWave(vec2 p){
                 float t=forestTime;
-                float h=riverSwell(p,t);
+                vec3 h=riverGradient(p,t);
                 for(int i=0;i<6;i++){
                     vec4 r=disturbances[i];float age=t-r.z;
                     if(age>=0. && age<3.){
-                        float front=length(p-r.xy)-2.35*age;
-                        h+=r.w*exp(-2.6*front*front-.9*age)*cos(5.8*front);
+                        vec2 delta=p-r.xy;
+                        float radius=length(delta),front=radius-2.35*age;
+                        if(abs(front)>2.)continue;
+                        float amp=r.w*exp(-2.6*front*front-.9*age);
+                        float c=cos(5.8*front);
+                        h.x+=amp*c;
+                        h.yz-=amp*(5.2*front*c+5.8*sin(5.8*front))*delta/max(radius,.001);
                     }
                 }
                 return h;
@@ -1339,24 +1374,27 @@ ${paint.bedShader}
         shader.vertexShader=riverShader+shader.vertexShader.replace('#include <beginnormal_vertex>',`
             #include <beginnormal_vertex>
             riverXZ=(modelMatrix*vec4(position,1.)).xz;
+            current=riverFlow;
             surfaceWind=length(airAt(riverXZ));
             // На сухій кромці сітки frontier хвиля має згаснути за 12 см.
-            float rawElevation=riverWave(riverXZ);
+            vec3 wave=riverWave(riverXZ);
+            float rawElevation=wave.x;
             float elevation=rawElevation*(1.-smoothstep(0.,.12,-riverBed));
             waterColumn=riverBed+elevation;
-            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-rawElevation)/.13;
-            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-rawElevation)/.13;
-            objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
+            objectNormal=normalize(vec3(-wave.y,wave.z,1.));
         `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
         shader.uniforms.sunView=sunView;
         fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
         shader.uniforms.waterNormals=waterNormals;
-        shader.fragmentShader='uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        shader.fragmentShader='uniform vec3 riverSky,riverSun;uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader
+        .replace('#include <envmap_fragment>','') // reflectivity is zero, use the single custom sky lookup
+        .replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\n'+riverMobileShader)
+        .replace('#include <normal_fragment_maps>',`
             #include <normal_fragment_maps>
             // Мелкая рябь: три слоя карты нормалей плывут в разные стороны, поэтому нет полос.
             float gust=clamp(surfaceWind,0.,1.);
             vec3 ripple=riverRipples(riverXZ,forestTime);
-            float rippleScale=(.19+.26*gust)*mix(1.,.32,smoothstep(8.,40.,length(vViewPosition)));
+            float rippleScale=(.29+.19*gust+.22*current.z)*mix(1.,.23,smoothstep(8.,40.,length(vViewPosition)));
             normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*rippleScale);
         `).replace('#include <opaque_fragment>',`
             // Вода как в жизни: под прямым взглядом видно дно и толщу,
@@ -1375,7 +1413,8 @@ ${paint.bedShader}
             vec2 treeUV=(treeXZ-gardenBounds.xy)*gardenBounds.zw;
             vec2 edge=abs(treeUV-.5);
             float shelter=texture2D(gardenShade,treeUV).r*(1.-smoothstep(.38,.49,max(edge.x,edge.y)));
-            vec3 reflection=mix(skyColor*.66,vec3(.025,.089,.047),shelter);
+            vec3 skyTint=mix(skyColor*riverSun*(.11+.74*wxDay),riverSky,.16+.51*riverRain);
+            vec3 reflection=mix(skyTint,vec3(.025,.089,.047)*wxDay,shelter);
             outgoingLight=mix(outgoingLight,reflection,clamp(.055+fresnel*.85,0.,.9));
             #endif
             vec3 halfDir=(sunView+toEye)/max(length(sunView+toEye),.001);
@@ -1386,7 +1425,7 @@ ${paint.bedShader}
             exponent=2600./(1.+2600.*fwidth(sunCos));
             #endif
             float sunGlint=pow(sunCos,exponent)*(exponent/2600.);
-            outgoingLight+=vec3(1.,.93,.8)*(sunGlint*.9+pow(sunCos,130.)*.04)*wxDay;
+            outgoingLight+=riverSun*(sunGlint*.69+pow(sunCos,130.)*.072)*(.29+.71*wxDay)*(1.-.88*riverRain);
             // Signed water depth interpolates across the dry part of a shore triangle.
             // A narrow, broken line follows the swell instead of tinting a full grid cell.
             float waterDepth=max(0.,waterColumn);
@@ -1400,11 +1439,13 @@ ${paint.bedShader}
             float waveDepth=waterColumn+(.068*ripple.x+.032*ripple.z)*smoothstep(0.,.14,waterColumn);
             float lace=1.-smoothstep(.006,.036,abs(waveDepth-.073));
             float foam=lace*smoothstep(.08,.32,abs(ripple.y)+.12*gust)*closeWater;
-            outgoingLight+=vec3(.012,.106,.092)*shallow*sunlit;
+            float rapids=current.z*smoothstep(.19,.85,abs(ripple.z)+.24*ripple.x)*closeWater;
+            foam=max(foam,rapids);
+            outgoingLight+=vec3(.018,.075,.064)*shallow*sunlit;
             outgoingLight+=vec3(.34,.35,.204)*caustic*shallow*sunlit*closeWater;
             outgoingLight=mix(outgoingLight,vec3(.72,.87,.80)*(.38+.62*sunlit),foam*.49);
             float coverage=smoothstep(0.,.16,waveDepth)*smoothstep(0.,.06,waterColumn);
-            diffuseColor.a+=.09*shallow;
+            diffuseColor.a+=.035*shallow;
             diffuseColor.a=clamp((max(diffuseColor.a,fresnel*.85)+sunGlint)*coverage+
                 foam*.46*smoothstep(0.,.064,waterColumn),0.,1.);
             #include <opaque_fragment>
@@ -1659,23 +1700,74 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
                 vec3 verge=mix(litter,compact,.26+.74*path);
                 groundColor=mix(groundColor,verge,path*(1.-stone));
             }`;
+    // Existing Poly Haven gravel map. Sand is resident only near the quarry.
+    const pitStone=await texture('models/ground-gravel.webp'),pitSand={value:pitStone};
     outsideMaterial.onBeforeCompile=shader=>{
+        Object.assign(shader.uniforms,{pitStone:{value:pitStone},pitSand});
+        shader.fragmentShader='uniform sampler2D pitStone,pitSand;\n'+shader.fragmentShader;
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
             sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor}});
         paint.applyLawn(shader);
         shader.vertexShader='attribute float dug;varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\ndigMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
         shader.fragmentShader=riverSandShader+wildSurfaceGLSL+'const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-            vec2 soilXZ=terrainPoint.xz;
+            vec2 soilXZ=terrainPoint.xz,meadowSlope=vec2(0.);
+            float bedGrit;
+            // The pit has its own exposed cross-section. Skip the distant
+            // mountain, riverbank and forest samples under the working floor.
+            if(digMask>2.5){
+                float wear=texture2D(soilDetail,soilXZ*.073).r-.5;
+                float bank=smoothstep(.07,.38,incline);
+                float depth=15.-terrainPoint.y+.11*sin(soilXZ.x*.4)+.33*wear;
+                float road=smoothstep(3.,4.,digMask)*(1.-smoothstep(.035,.16,incline));
+                // Unroll the bank outwards. A fixed projection direction
+                // compresses the rock grain to lines on the opposite wall.
+                vec2 radial=soilXZ-vec2(${quarryPlan.pit.x.toFixed(1)},${quarryPlan.pit.z.toFixed(1)});
+                vec2 uv=soilXZ+radial*(terrainPoint.y-5.)*.74/max(30.,length(radial));
+                vec3 earth=texture2D(paint_dirt,uv*.32).rgb;
+                vec3 gravel=texture2D(pitStone,uv*.21).rgb;
+                vec3 section=earth*vec3(1.16,.93,.77);
+                if(depth<.58){
+                    vec3 grass=texture2D(paint_grass,soilXZ*.38).rgb;
+                    section=mix(grass*vec3(1.35,1.65,1.33),section,max(bank,smoothstep(.12,.58,depth)));
+                }
+                section=mix(section,earth*vec3(1.6,.87,.62),smoothstep(1.5,2.,depth));
+                if(depth>3.45&&depth<6.94){
+                    vec3 sand=texture2D(pitSand,uv*.28).rgb;
+                    section=mix(section,sand*vec3(1.04,.99,.87),smoothstep(3.45,4.2,depth));
+                }
+                // The same broken rock face as on the hills around: the stone layer itself,
+                // and only its cracks in the softer layers above.
+                vec3 crag=groundTile(1.,sandMirror(uv*.13));
+                float ribs=clamp(dot(crag,vec3(.30,.55,.15))/.118,.5,1.55);
+                section*=mix(1.,ribs,bank*.55);
+                section=mix(section,mix(gravel*vec3(.62,.63,.63),crag*vec3(1.5,1.47,1.4),bank),smoothstep(6.19,6.94,depth));
+                float lamina=.5+.5*sin(depth*13.+wear*2.);
+                section*=1.+wear*.55-bank*(.05+.08*pow(lamina,6.));
+                section=mix(section,mix(earth,gravel,.38),road);
+                bedGrit=texture2D(soilDetail,soilXZ*.47).r-.5;
+                diffuseColor.rgb=section*(1.+bedGrit*.32);
+            }else{
             vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
 ${wildGroundShader(true)}
-            groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
+            // The valley map and sand mask only matter near the valley (blend<1). Farther
+            // away (most of the world: driving, the town) they add nothing: skip both reads.
+            // Derivatives are taken before the branch, the same a plain texture2D would use.
+            vec2 homeMapUV=sandMirror(vec2(homeUV.x,1.-homeUV.y));
+            vec3 homeColor=groundColor;vec2 homeShore=vec2(0.);
+#if __VERSION__ >= 300
+            vec2 homeDx=dFdx(homeMapUV),homeDy=dFdy(homeMapUV),edgeDx=dFdx(edge),edgeDy=dFdy(edge);
+            if(blend<1.){homeColor=textureGrad(map,homeMapUV,homeDx,homeDy).rgb;homeShore=textureGrad(sandMask,edge,edgeDx,edgeDy).rg;}
+#else
+            if(blend<1.){homeColor=texture2D(map,homeMapUV).rgb;homeShore=texture2D(sandMask,edge).rg;}
+#endif
+            groundColor=mix(homeColor,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
-            vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
+            vec2 shore=mix(homeShore,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
             // Карьер (quarry-ground.js): внизу не речной песок, а щебень и каменная пыль.
             float pit=step(300.,soilXZ.x)*step(12.,soilXZ.y)*step(soilXZ.x,480.)*step(soilXZ.y,160.);
             diffuseColor.rgb=mix(riverSand(groundColor,soilXZ,shore),groundColor,pit*smoothstep(.4,.9,digMask));
@@ -1689,8 +1781,11 @@ ${paint.lawnShader}
             diffuseColor.rgb=mix(diffuseColor.rgb,bareColor,bare);
             float turf=green*(1.-bare)*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
 ${groundDetailShader('terrainPoint.y','turf')}
+                meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
+                bedGrit=grit;
+            }
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-            vec2 meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
+            float grit=bedGrit;
             normal=normalize(normal+(viewMatrix*vec4(meadowSlope.x,0.,meadowSlope.y,0.)).xyz);
 ${bedLight('terrainPoint.y')}
         `);
@@ -1773,11 +1868,11 @@ ${bedLight('terrainPoint.y')}
     const shadePlane=new THREE.PlaneGeometry(1,1);
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
-    const heights={resident:1.76,horse:1.85,wolf:.86,husky:.66,stag:2.2,deer:1.43,fox:.57,bear:1.25};
+    const heights={resident:1.76,horse:1.85,wolf:1,husky:.66,stag:2.2,deer:1.43,fox:.57,bear:1.25};
     // Какие звери попадают в кадр (см. цикл зверей в кадре игры).
     const animalView=new THREE.Frustum(),animalViewMatrix=new THREE.Matrix4(),animalSphere=new THREE.Sphere();let animalFrame=0;
     // Реалистичные модели со Sketchfab (авторы в models/CREDITS.md); остальные звери пока Quaternius.
-    const animalModels={stag:'elk',bear:'bear',horse:'horse-real'};
+    const animalModels={stag:'elk',bear:'bear',horse:'horse-real',wolf:'wolf-real'};
     async function spawn(type){
         const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:animalModels[type]||type,type==='resident'&&typeof PersonLook!=='undefined'?PersonLook.mine():null,
             {shapes:['muscle']});   // мышцы героя растут от спорта (ride.js)
@@ -2251,6 +2346,7 @@ ${bedLight('terrainPoint.y')}
     ripple.rotation.x=-Math.PI/2; scene.add(float,rod,thread,ripple);ripple.renderOrder=2;thread.renderOrder=3;
     const up=new THREE.Vector3(0,1,0),hand=new THREE.Vector3(),tip=new THREE.Vector3(),along=new THREE.Vector3();
 
+    let lastWake=-1,duckIndex=0,aboveSurface=false;
     let buoySpeed=0,floatSpeed=0,lastCast=null,lastStroke=-1,lastBite=false;
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
     const homestead=createHomestead({world});globalThis.Homestead=homestead;earth.bindPlots(homestead);
@@ -2271,7 +2367,7 @@ ${bedLight('terrainPoint.y')}
     const rutHeal={clock:17,count:0};
     // Трясина у реки: видимая мокрая грязь (bog.js).
     const mud=globalThis.walkMud={sink:0,slow:1};   // насколько ноги ушли в трясину и во сколько медленнее шаг
-    const bog=!frozen&&typeof createBog==='function'?createBog(THREE,scene,{ground,texture,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
+    const bog=!frozen&&typeof createBog==='function'?createBog(THREE,scene,{ground,texture,earth,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
     // Переодевание в шкафу: игра открывает редактор, а после «Готово» житель возвращается на то же место.
     globalThis.openWardrobe=()=>{
         try{sessionStorage.setItem('riverside.return',JSON.stringify({x:resident.position.x,y:resident.position.y,z:resident.position.z,r:resident.rotation.y}));}catch{}
@@ -2341,7 +2437,7 @@ ${bedLight('terrainPoint.y')}
     let wayTurn=false;
     const wayView=new THREE.Vector3();
     const wayGuide=createWayGuide({trail:goalTrail,view:()=>camera.getWorldDirection(wayView),
-        roads:createRoadWay({wet:(x,z)=>floor(x,z)<riverLevel+.04,lines:()=>[...(cityPlan.roads||[]),...(cityPlan.live?.roads||[])].map(r=>r.samples)
+        roads:createRoadWay({wet:(x,z)=>floor(x,z)<riverLevel+.04,lines:()=>[...(cityPlan.roads||[]).filter(r=>!r.access),...(cityPlan.live?.roads||[])].map(r=>r.samples)
             .concat([typeof raceSpur==='object'?raceSpur.line:null]).filter(Array.isArray)}),
         wheels:()=>tractor.driving||autos.active,
         hidden:()=>!!city.room||city.busy||garden.building||freeCam||!!globalThis.FishingGame?.open_||!!globalThis.RaceTrack?.active,
@@ -2455,7 +2551,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkOddJobs=oddJobs;   // почта (city-venues.js) выдаёт те же письма
     const lockers=createLockers({plan:cityPlan,jobs:oddJobs,height:ground,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
-    const services=createServices(THREE,scene,{city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
+    const services=createServices(THREE,scene,{night:()=>!!weather?.night,city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
@@ -2525,7 +2621,7 @@ ${bedLight('terrainPoint.y')}
     },cancel=>{if(cancel&&!ride.riding)motionState.stop();});
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const drivingBlocked=()=>!camPanel.hidden||!!document.querySelector('dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#life-menu[open]');
-    const tractor=createTractor(THREE,scene,{boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground:terrainSurface,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
+    const tractor=createTractor(THREE,scene,{night:()=>!!weather?.night,boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground:terrainSurface,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         hitWall:(contacts,height,mass,dx,dz,speed)=>{
@@ -3129,7 +3225,12 @@ ${bedLight('terrainPoint.y')}
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     // Парки, рынок и новые улицы (city-parts.js) строятся, когда житель подходит: им нужны люди, часы и погода.
+    let pitMoving=false;
     city.parts?.provide({scene,camera,sight:{target:sightTarget,room:sightRoom},guide:guideNow,tractor,player:resident,playerHeight:person.height,collision,shadow:peopleShadow,
+        pitSand,pitIntent:()=>pitMoving,pitReturn:q=>{
+            stopInput();reset();body.reset();motionState.stop();
+            resident.position.set(q.x,ground(q.x,q.z),q.z);wilderness.update(q.x,q.z);
+        },
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
         time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
@@ -3141,9 +3242,11 @@ ${bedLight('terrainPoint.y')}
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
     globalThis.walkCrowd=crowd;   // для проверки
     // Машины горожан на асфальтовых улицах «Центра» (town-traffic.js): тормозят перед людьми.
-    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{scene,player:resident,collision,mobile,
+    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{night:()=>!!weather?.night,scene,camera,player:resident,collision,mobile,
         surface:(x,z)=>city.surface(x,z),
-        obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?[autos.car]:[])}):null;
+        obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?townTrafficHull(autos.car):[],
+            services.trip?townTrafficHull(services.trip.v.group):[]),
+        vehicles:()=>city.cars.filter(c=>c.mesh&&c!==autos.car&&Number.isFinite(c.x)).flatMap(townTrafficHull)}):null;
     globalThis.walkTraffic=traffic;
     // Хутор у дороги на «Сосновый бор»: фермеры, трактор в поле, куры, рыбаки на мостках (country-life.js).
     const country=typeof createCountryLife==='function'?createCountryLife(THREE,{scene,camera,collision,player:resident,mobile,
@@ -3336,6 +3439,9 @@ ${bedLight('terrainPoint.y')}
         armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
         if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI*(tractor.machine==='jcb'?1-armView:1);}
         perf?.part(1);
+        pitMoving=!!earth.pit&&quarryNear(p.x,p.z)&&!editing&&!ride.riding&&!autos.active&&!acts.acting&&
+            !garden.action&&!walkPanelOpen()&&(driving?!tractor.rear.active&&!tractor.haul?.busy&&
+                (!!f||!!document.querySelector('#tractor-drive .on:is([data-k=gas],[data-k=reverse])')):!!(f||h));
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p,!!guided||wayGuide.active);
@@ -3439,6 +3545,7 @@ ${bedLight('terrainPoint.y')}
             }
         }
         else if(tractor.driving)tractor.poseDriver(person,dt,armView);
+        else if(autos.active&&autos.poseDriver(person,dt)){}
         else if(acts.pose(dt)){}
         else if(litter.picking)poseFieldPickup(person,litter.picking,dt,ground);
         else if(mushrooms.picking)poseFieldPickup(person,mushrooms.picking,dt,ground);
@@ -3547,6 +3654,25 @@ ${bedLight('terrainPoint.y')}
             points.needsUpdate=true;thread.frustumCulled=false;
         }
         lastCast=cast;lastBite=fishing.biting;
+        if(!frozen){
+            if(aboveSurface&&(onFoot||swimming>0)&&depthHere>.18&&p.y<=riverLevel+.02){
+                waves.disturb(p.x,p.z,elapsed,.24);
+                lastStroke=elapsed;
+            }
+            aboveSurface=(onFoot||swimming>0)&&body.falling&&p.y>riverLevel+.02;
+            if(water.material.defines.RIVER_TIER>0&&elapsed-lastWake>.58){
+                lastWake=elapsed;
+                if(crocodile?.visible)waves.disturb(crocodile.state.x,crocodile.state.z,elapsed,.055);
+                const flock=birds.birds;
+                for(let i=0;i<flock.length;i++){
+                    duckIndex=(duckIndex+1)%flock.length;
+                    const b=flock[duckIndex];
+                    if(b.state!=='swim'||b.dab>0||Math.abs(b.x-p.x)+Math.abs(b.z-p.z)>27)continue;
+                    waves.disturb(b.x-.25*Math.sin(b.yaw),b.z-.25*Math.cos(b.yaw),elapsed,.032);
+                    break;
+                }
+            }
+        }
         if(depthHere>.12 && pace>.16 && elapsed-lastStroke>.46){
             waves.disturb(p.x,p.z,elapsed,.11);lastStroke=elapsed;
         }
@@ -3584,6 +3710,9 @@ ${bedLight('terrainPoint.y')}
             // Дальние звери (дальше 40 м) меняют позу через кадр, дальше 80 м — раз в 3 кадра:
             // издалека разницы не видно, а телефону легче. Время копится, движение не замедляется.
             a.skipDt=(a.skipDt||0)+dt;
+            // Пряди шерсти волка (отдельный кусочек) дальше 30 м не различить: рисуем одно тело.
+            if(a.actor.fur===undefined){a.actor.fur=null;a.actor.body.traverse(n=>{if(n.isMesh&&n.material.name==='WolfFur')a.actor.fur=n;});}
+            if(a.actor.fur)a.actor.fur.visible=camSq<30**2;
             const every=camSq>80**2?3:camSq>40**2?2:1;
             if(every>1&&(animalFrame+a.index)%every)continue;
             a.actor.play(a.anim||a.mood,a.rate,Math.min(a.skipDt,.25));a.skipDt=0;
@@ -3610,6 +3739,12 @@ ${bedLight('terrainPoint.y')}
             else if(body===resident&&shadow.visible&&poseShade&&!acts.acting&&!editing)poseShade(shadow,now);
         }
         waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
+        const tier=riverQuality(graphics,mobile);
+        if(!frozen&&water.material.defines.RIVER_TIER!==tier){
+            water.material.defines.RIVER_TIER=tier;
+            water.material.needsUpdate=true;
+        }
+        riverRain.value=weather?.state.w.rain||0;
         breeze.value=elapsed;
         if(editing!==freeCam){
             freeCam=editing;
@@ -3714,6 +3849,7 @@ ${bedLight('terrainPoint.y')}
         autos.view();
         globalThis.carGarage?.farmView(camera);
         camp?.cameraView(camera,dt);
+        globalThis.townLook?.(camera);   // бинокль на горе (town-rope.js)
         camera.updateMatrixWorld();
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView(dt);
@@ -3825,7 +3961,17 @@ ${bedLight('terrainPoint.y')}
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
     if(lost)return;
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
+    // Первый кадр сам достраивал землю под грядками, свалку и двор домика: на iPhone 310 мс
+    // в «Персонаж и действия» (чёрный ящик 23.12), и их программы и картинки ещё не были
+    // готовы. Делаем это здесь, до прогрева видеокарты: кадр игры потом только рисует.
+    try{
+        const p=resident.position;
+        soilVisual.update(garden,spade,joints);cottage.update(p.x,p.z);litter.update(p,0,true);
+    }catch(e){console.warn('prime',e);}
     loadingStep(52,'Готовим картинку…');window.walkDiagnostics?.mark?.(2);
+    // Phone shadows: casters marked and the first map drawn behind the loading screen
+    // (gpuWarm.draw below), so their depth programs are built here, not in play.
+    if(phoneShadow){castShadows();phoneShadow.bake(resident.position);}
     camera.updateMatrixWorld();await hd.warm(graphics.mode);window.walkDiagnostics?.mark?.(3);await gpuWarm.now();window.walkDiagnostics?.mark?.(4);
     // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
     // картинки здесь, а не в первом кадре игры (было замирание 6–9 с).

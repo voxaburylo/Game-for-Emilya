@@ -127,7 +127,11 @@ function compileShadows(renderer,scene,camera,object,pending){
         // Проход тени держит один общий материал глубины и меняет программу только
         // когда у вещи другие кости, морфы или «пачка» (InstancedMesh) — их и готовим.
         // Обычные вещи берут уже собранную программу, лишние сборки не нужны.
-        const special=o.isSkinnedMesh||o.isInstancedMesh||!!o.geometry?.morphAttributes?.position;
+        // Прозрачные края (alphaTest/alphaMap) и двусторонние вещи тоже дают свою программу глубины:
+        // на телефоне карта тени рисуется редко (phone-shadows.js), и новая вещь в ней иначе
+        // собирала бы программу прямо в кадре перерисовки.
+        const special=o.isSkinnedMesh||o.isInstancedMesh||!!o.geometry?.morphAttributes?.position||
+            [].concat(o.material).some(m=>m&&(m.alphaTest>0||!!m.alphaMap||m.side===THREE.DoubleSide));
         if(!o.castShadow||!special||!(o.isMesh||o.isLine||o.isPoints)){o.material=null;return;}
         casters++;
         o.material=Array.isArray(o.material)?o.material.map(m=>m&&depthFor(renderer,o,m)):depthFor(renderer,o,o.material);
