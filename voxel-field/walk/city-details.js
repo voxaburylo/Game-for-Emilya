@@ -86,10 +86,12 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             index.push(base,base+1,base+2);
             if(vertices.length===4)index.push(base,base+2,base+3);
         }
+        let farCount;
         function geometry(){
             const g=new THREE.BufferGeometry();
             g.setAttribute('position',new THREE.Float32BufferAttribute(position,3));
             g.setAttribute('color',new THREE.Float32BufferAttribute(color,3));
+            if(farCount)g.userData.farCount=farCount;
             g.setIndex(index);g.computeVertexNormals();g.computeBoundingSphere();
             return g;
         }
@@ -99,7 +101,7 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             m.receiveShadow=true;m.matrixAutoUpdate=false;parent.add(m);
             return m;
         }
-        return {add,face,geometry,finish,box:(...a)=>add(cube,...a),bud:(...a)=>add(bud,...a),can:(...a)=>add(can,...a)};
+        return {add,face,geometry,finish,beginClose(){farCount=index.length;},box:(...a)=>add(cube,...a),bud:(...a)=>add(bud,...a),can:(...a)=>add(can,...a)};
     }
 
     // The pivot of the folding table in cafe-table.glb is off centre.
@@ -343,7 +345,132 @@ function createCityDetails(THREE,{shared,mobile,sky}){
         pools.mesh(water,group);
         flow.mesh(stream,group).renderOrder=3;
     }
+    // The six garden houses and four apartment entrances in the eastern district.
+    // Reuse their existing photographic brick, plaster and roof maps. Other uses
+    // of the house template (including buildings resized in the editor) stay independent.
+    const houseFinishes=[
+        // wall tint, painted timber / steel, raised moulding, window surrounds
+        [0xfff4dc,0x285e65,0x407d7c,0xe1dcc9],
+        [0xfff5ed,0x754331,0x9b6246,0xf4ebd4],
+        [0xe5eef6,0x374c65,0x526d89,0xd7e5e9],
+        [0xf1eddd,0x466044,0x657d54,0xe2e1d2],
+        [0xeff3da,0x744038,0x985d51,0xf4ead5],
+        [0xf8eeea,0x384e51,0x536c70,0xd1d8d7],
+        [0xf8f6eb,0x325b53,0x49786e,0xd5d4c4],
+        [0xe1ebf4,0x364960,0x516883,0xd2d9df],
+        [0xffede1,0x794a37,0x995f48,0xe8dcd2],
+        [0xf4f1dd,0x504d42,0x706c5c,0xdbd9cc]
+    ];
+    function houseFront(o){
+        if(o.s!=='house')return;
+        const block=/^sin-flat[0-3]$/.test(o.id);
+        if(block ? o.w!==8||o.d!==4.6||o.h!==12 :
+            !/^sin-home[0-5]$/.test(o.id)||o.w!==5.6||o.d!==4.5||o.h!==3.5)return;
+        const n=Number(o.id.slice(-1))+(block?6:0);
+        const [tint,paint,edge,stone]=houseFinishes[n],fz=o.d/2;
+        const metal=block?0xb3babe:0xd5ae70,dark=0x343839,windows=[];
+        function leaf(hinge,w,h){
+            const b=batch(),mid=w/2;
+            b.box(paint,mid,0,0,w,h,.044);
+            // Raised panels have a shadow line, a raised bead and a recessed centre.
+            const cols=n%3===1?1:2,pitch=(w-.31)/cols;
+            for(let i=0;i<cols;i++){
+                const x=mid+(i+.5-cols/2)*pitch;
+                for(const [y,height] of [[-.56,.77],[.52,1.06]]){
+                    b.box(dark,x,y,.026,pitch-.045,height,.016);
+                    b.box(edge,x,y,.047,pitch-.066,height-.022,.03);
+                    b.box(paint,x,y,.064,pitch-.135,height-.095,.012);
+                }
+            }
+            b.box(block?0x62696c:edge,mid,-h/2+.08,.03,w-.045,.13,.025);
+            b.beginClose();
+            // Everything, including the latch and the key escutcheon, turns with the leaf.
+            const latch=w-.103;
+            b.box(metal,latch,-.09,.033,.083,.32,.026);
+            b.can(dark,latch,-.186,.052,.017,.018,.017,0,Math.PI/2);
+            if(block){
+                for(const y of [-.23,.21])b.box(metal,latch,y,.085,.043,.04,.14);
+                b.can(metal,latch,-.01,.15,.025,.48,.025);
+            }else{
+                b.can(metal,latch,-.02,.084,.027,.104,.027,0,Math.PI/2);
+                b.box(metal,latch-.092,-.02,.132,.226,.036,.043);
+                b.can(metal,mid,.47,.08,.023,.033,.023,0,Math.PI/2);
+            }
+            for(const y of [-.9,0,.9])b.can(0x75746b,.025,y,.032,.021,.135,.021);
+            return b.finish(hinge);
+        }
+        // Local normal points OUT on all four walls, including the mirrored pair.
+        function reveal(b,[width,height,x,y,z,ry]){
+            const a=ry?Math.sign(x)*Math.PI/2:z<0?Math.PI:0;
+            const s=Math.sin(a),c=Math.cos(a),bottom=y-height/2,top=y+height/2;
+            const box=(col,u,v,q,w,h,d)=>b.box(col,x+u*c+q*s,v,z-u*s+q*c,w,h,d,a);
+            for(const side of [-1,1]){
+                box(stone,side*(width/2+.112),y,.032,.078,height+.15,.168);
+                box(0x898478,side*(width/2+.076),y,.037,.016,height,.121);
+            }
+            box(stone,0,top+.113,.04,width+.34,.076,.172);
+            if(!block&&a===0){
+                // Projecting flashing and two brackets under the existing window box.
+                box(paint,0,top+.17,.062,width+.39,.042,.216);
+                for(const side of [-1,1])box(dark,side*.36,.656,.103,.055,.115,.224);
+            }else{
+                box(stone,0,bottom-.119,.081,width+.38,.072,.266);
+                box(0x727b80,0,bottom-.143,.212,width+.4,.055,.032);
+            }
+        }
+        function porch(b,floor){
+            // Both riser and foundation extend down through the paving. No posts in the path.
+            const reach=block?1.375:.64,width=block?2.5:1.96;
+            const low=Math.min(-.12,floor(-width/2,reach)-.05,floor(width/2,reach)-.05,floor(0,reach)-.05);
+            b.box(0x837c70,0,(low+.046)/2,fz+reach/2,width-.066,.046-low,reach-.025);
+            b.box(0xb7b0a2,0,.071,fz+reach/2,width,.052,reach);
+            b.box(0x686963,0,.101,fz+.104,1.5,.012,.19);
+            const span=block?1.15:1.09,top=block?2.61:2.655;
+            for(const sign of [-1,1]){
+                const x=sign*(span-.14);
+                b.box(paint,x,top-.22,fz+.061,.072,.5,.126);
+                b.box(edge,x,top-(block?.195:.144),fz+.387,.058,.059,.82,0,block?-.52:-.49);
+            }
+            if(block){
+                b.box(paint,0,2.695,fz+1.326,2.32,.182,.04);
+                for(const sign of [-1,1])b.box(edge,sign*1.16,2.696,fz+.65,.044,.173,1.33);
+            }else{
+                b.box(paint,0,2.8,fz+.46,2.24,.117,1.05,0,.17);
+                b.box(edge,0,2.708,fz+.978,2.26,.139,.048);
+                b.box(dark,0,2.88,fz+.038,2.27,.104,.09);
+            }
+            // Keep the downpipe clear of the reveal; a sloping offset meets the eaves.
+            for(const side of [-1,1]){
+                const x=side*(o.w/2-.17),end=block?o.h:o.h-.27;
+                b.can(0x808888,x,(end+.23)/2,fz+.16,.057,end-.23,.057);
+                if(!block)b.can(0x808888,x,o.h-.135,fz+.31,.058,.47,.058,0,.81);
+                b.can(0x687277,x,.18,fz+.22,.06,.22,.06,0,-.82);
+                b.can(dark,x,.104,fz+.301,.048,.009,.048,0,-.82);
+                for(let y=.55;y<end;y+=2.65)b.box(0x505655,x,y,fz+.113,.14,.053,.234);
+            }
+            b.beginClose();
+            for(const opening of windows)reveal(b,opening);
+            for(const side of [-1,1]){
+                const x=side*(o.w/2-.17);
+                b.can(0x545d5b,x,.274,fz+.16,.068,.067,.068);
+                if(!block)b.can(0x535b58,x,o.h-.04,fz+.46,.089,.15,.089);
+                b.box(edge,side*.805,1.347,fz+.086,.072,2.49,.176);
+            }
+            b.box(edge,0,2.555,fz+.11,1.68,.091,.132);
+            b.box(dark,0,.036,fz+reach-.014,width-.12,.014,.02);
+        }
+        function lod(...meshes){
+            let close=true;
+            return camera=>{
+                const d2=(camera.x-o.x)**2+(camera.z-o.z)**2;
+                if(close?d2<27*27:d2>22*22)return;
+                close=!close;
+                for(const {geometry:g} of meshes)g.setDrawRange(0,close?Infinity:g.userData.farCount);
+            };
+        }
+        return {tint,windows,leaf,porch,lod};
+    }
     // roof: city.js puts its roof covers and roof kit here.
-    const details={batch,skyline,storefront,side,terrace,paint,fountain,clock,roof:null};
+    const details={batch,houseFront,skyline,storefront,side,terrace,paint,fountain,clock,roof:null};
     return details;
 }

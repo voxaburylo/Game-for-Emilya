@@ -61,7 +61,7 @@ function createStaticMerge(THREE,source,{scene,cell=120,min=2,name,accept,manage
         // Группы геометрии при одном материале three.js не смотрит: рисуется вся сетка (BoxGeometry).
         if(Object.keys(g.morphAttributes).length)return false;
         if(Object.values(g.attributes).some(a=>a.isInterleavedBufferAttribute||a.isInstancedBufferAttribute))return false;
-        if(g.drawRange.start!==0||g.drawRange.count!==Infinity)return false;
+        if(g.drawRange.start!==0||(g.drawRange.count!==Infinity&&g.drawRange.count!==g.userData.farCount))return false;
         return !accept||accept(o);
     }
     // Предки видны сейчас (сам кусок может быть спрятан отсечением, которое ведёт игра).
@@ -123,7 +123,24 @@ function createStaticMerge(THREE,source,{scene,cell=120,min=2,name,accept,manage
         mesh.layers.mask=first.layers.mask;
         mesh.matrixAutoUpdate=false;mesh.raycast=()=>{};   // касание идёт по исходникам
         mesh.userData.noMerge=true;mesh.userData.staticMerge=true;
-        return {mesh,pieces,runs:[[0,io]]};
+        // Only batches with distance-dependent trim need a copy of their complete index.
+        const lod=pieces.filter(p=>p.geometry.userData.farCount);
+        if(lod.length)for(const p of pieces){p.fullStart=p.start;p.fullCount=p.count;}
+        return {mesh,pieces,runs:[[0,io]],lod:lod.length?lod:null,full:lod.length?index.slice():null};
+    }
+    // Removing an index suffix in the middle must not split a visible run into two draws.
+    // Repack indices only when crossing a LOD threshold. Vertex buffers stay untouched.
+    function updateRanges(ch){
+        if(!ch.lod.some(p=>p.count!==Math.min(p.fullCount,p.geometry.drawRange.count)))return;
+        const index=ch.mesh.geometry.index;
+        let offset=0;
+        for(const p of ch.pieces){
+            p.count=p.geometry.userData.farCount?Math.min(p.fullCount,p.geometry.drawRange.count):p.fullCount;
+            p.start=offset;
+            index.array.set(ch.full.subarray(p.fullStart,p.fullStart+p.count),offset);
+            offset+=p.count;
+        }
+        index.needsUpdate=true;
     }
     // Собрать корзины и перестроить только изменившиеся: новый дом не пересобирает весь город.
     let spent=0,built=0;
@@ -210,6 +227,7 @@ function createStaticMerge(THREE,source,{scene,cell=120,min=2,name,accept,manage
         shownCache.clear();
         let dirty=false;
         for(const ch of chunks.values()){
+            if(ch.lod)updateRanges(ch);
             const runs=[];let open=null;
             for(const p of ch.pieces){
                 const o=p.o;

@@ -21,6 +21,7 @@ globalThis.VehicleFinish=(()=>{
                 };
                 m.customProgramCacheKey=()=>'traffic-'+name;
             }
+            globalThis.WorldWeather?.patchSurface?.(m,false);
         }else if(/^(Windows|Glass|stecloTon|steklo)$/.test(name)){
             m.roughness=.13;m.metalness=.04;m.transparent=true;m.depthWrite=false;
             if(kind==='niva'){m.color.setHex(0x415662);m.opacity=.57;m.forceSinglePass=true;}

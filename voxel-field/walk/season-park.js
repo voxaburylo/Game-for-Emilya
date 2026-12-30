@@ -331,7 +331,8 @@ function seasonStars(day,count=8){
                 s.fragmentShader=s.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 vPuddle;').replace('#include <opaque_fragment>',`#include <opaque_fragment>
                 float glance=pow(1.-abs(dot(normalize(vViewPosition),normalize((viewMatrix*vec4(0.,1.,0.,0.)).xyz))),1.6);
                 gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.62,.78,.92)*clamp(dot(outgoingLight,vec3(3.2)),.15,1.),.18+.7*glance);
-                gl_FragColor.a*=smoothstep(1.18,.72,length(vPuddle));`);};
+                gl_FragColor.a*=smoothstep(1.18,.72,length(vPuddle));`);
+                globalThis.WorldWeather?.patchPuddle?.(s,false);};
             for(const h of heaps){const s=new THREE.Shape();for(let i=0;i<20;i++){const a=i/20*6.2832,r=1+.16*Math.sin(a*3+h.u)+.1*Math.cos(a*5+h.v);s[i?'lineTo':'moveTo'](Math.cos(a)*r,Math.sin(a)*r);}
                 h.mesh=mesh(new THREE.ShapeGeometry(s).rotateX(-Math.PI/2),mat,h.u,.05,h.v);h.mesh.scale.setScalar(h.s);h.mesh.castShadow=false;}
         }else{

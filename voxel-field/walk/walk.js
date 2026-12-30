@@ -1564,7 +1564,7 @@ ${paint.bedShader}
                         ${lighting}`);
                 // Свечение листвы на просвет есть только днём (weather.js: wxDay ночью мал).
                 shader.uniforms.wxDay=globalThis.WorldWeather?.uniforms.wxDay||{value:1};
-                shader.uniforms.wxSnow=globalThis.WorldWeather?.uniforms.wxSnow||{value:0};   // иней/снег на верху кроны
+                shader.uniforms.wxSnow=globalThis.WorldWeather?.surface?.wxCap||{value:0};   // иней/снег на верху кроны
                 shader.fragmentShader=varyings+'uniform float wxDay,wxSnow;\n'+shader.fragmentShader
                     .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint;'+
                         (deciduous&&globalThis.WorldWeather?.season==='spring'?
@@ -1575,7 +1575,7 @@ ${paint.bedShader}
                             diffuseColor.rgb=lum*mix(vec3(1.85,.38,.085),vec3(2.18,1.12,.14),
                                 smoothstep(.2,.98,leafLight+leafTint.r*.32-.24));
                         }`:''))
-                    .replace('#include <emissivemap_fragment>','diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.85,.9),wxSnow*1.08*smoothstep(.04,.56,dot(normal,viewMatrix[1].xyz)));\n#include <emissivemap_fragment>')
+                    .replace('#include <emissivemap_fragment>','diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.85,.9),min(1.,wxSnow*1.12)*smoothstep(.09,.63,dot(normal,viewMatrix[1].xyz)+.18*(wxSnow-.5)));\n#include <emissivemap_fragment>')
                     .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafLight*wxDay;\n#include <opaque_fragment>');
                 // Light both sides of each leaf alike without duplicating every triangle.
                 if(leafCards)shader.fragmentShader=shader.fragmentShader.replace(
@@ -2064,6 +2064,7 @@ ${bedLight('terrainPoint.y')}
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Домашние питомцы: кошка и собака живут в доме (pets.js).
     const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,ground,furniture,acts,person,
+        raining:()=>weather?.raining,covered:roofs.coveredAt,
         get collision(){return collision;},message:t=>{hint.textContent=t;hint.hidden=!t;},hero:()=>resident.position}):null;
     // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
     const designButton=document.querySelector('#design'),panelOpen=()=>furnitureOpen()||decor.active;
@@ -3149,7 +3150,7 @@ ${bedLight('terrainPoint.y')}
             rain:weather?weather.state.w.rain:town.rainVisible,snow:weather?.state.snow,snowing:weather?.snowing,
             hens:farm.hens,yard:country?.hens,pets:pets?.pets,
             activity:acts.soundKind,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
-            room:city.venue?.s||(currentLevel?.home?.size&&!garden.building?'home':null),
+            room:city.homes.active?'apartment':city.venue?.s||(currentLevel?.home?.size?'home':null),
             car:autos.sound};
     },()=>autos.sound);
     globalThis.walkAmbience=ambience;   // для проверки звуков
@@ -3854,7 +3855,7 @@ ${bedLight('terrainPoint.y')}
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView(dt);
         doorContact.begin(onFoot&&!editing&&!body.falling&&!ride.riding,dt);
-        furniture.update(dt,resident.position,currentLevel,levels.transition,doorContact);
+        furniture.update(dt,resident.position,currentLevel,levels.transition,doorContact,pets?.pets);
         homeWindows?.update(dt);
         doorContact.finish();
         roofs.update(currentLevel?.home);
@@ -3867,8 +3868,9 @@ ${bedLight('terrainPoint.y')}
             // «Режим гонки» на телефоне/планшете: пока идёт заезд, дымка чуть ближе,
             // а всё, что за ней, не рисуется вовсе (камера видит до края дымки).
             raceFog+=((mobile&&globalThis.RaceTrack?.active?1:0)-raceFog)*Math.min(1,dt*1.5);
-            scene.fog.near=fogNear+lift-12*raceFog;
-            scene.fog.far=fogFar+lift-8*raceFog;
+            const mist=weather?.state.mist||0;
+            scene.fog.near=fogNear*(1-.68*mist)+lift-12*raceFog;
+            scene.fog.far=fogFar*(1-.24*mist)+lift-8*raceFog;
             if(raceFog>.01||raceFar){
                 raceFar=raceFog>.01;
                 const viewFar=raceFar?175+(scene.fog.far+6-175)*raceFog:175;
@@ -3907,7 +3909,7 @@ ${bedLight('terrainPoint.y')}
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish||skating?0:Math.min(9,measured),
             !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
-        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.homes.light||city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.homes.light||city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||city.homes.active||currentLevel?.home?.size),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         camp?.update(dt,elapsed);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
