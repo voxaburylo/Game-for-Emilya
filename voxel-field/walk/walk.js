@@ -1099,8 +1099,9 @@ async function play() {
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
             // Sample the grain at metre and ridge scales. All masks stay in world
             // space when a chunk changes detail or the resident crosses a seam.
-            float region=texture2D(soilDetail,soilXZ*.00029+.37).r-.5;
-            float pocket=texture2D(soilDetail,soilXZ*.00127+.16).r-.5;
+            // The two broad masks change over kilometres and metres, so the vertex
+            // shader samples them once per corner (1 m apart) instead of per pixel.
+            float region=soilBroad.x,pocket=soilBroad.y;
             float relief=region*2.05+pocket*1.21+weathering*.32;
             float upland=smoothstep(19.,44.,terrainPoint.y+region*19.);
             float cliff=smoothstep(.105,.27,incline);
@@ -1159,8 +1160,8 @@ ${groveShader}
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         paint.apply(shader);
         shader.uniforms.forestFloor=wildFloor;
-        const terrainVaryings='varying vec2 soilState,soilXZ;varying float landY,landIncline,landCliff;\n';
-        shader.vertexShader=terrainVaryings+'attribute vec2 soilChurn;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;soilState=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        const terrainVaryings='varying vec2 soilState,soilXZ,soilBroad;varying float landY,landIncline,landCliff;\n';
+        shader.vertexShader=terrainVaryings+'attribute vec2 soilChurn;uniform sampler2D soilDetail;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilBroad=vec2(texture2D(soilDetail,position.xz*.00029+.37).r,texture2D(soilDetail,position.xz*.00127+.16).r)-.5;soilXZ=position.xz;soilState=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
         shader.fragmentShader=terrainVaryings+riverSandShader+wildSurfaceGLSL+'uniform sampler2D soilArt;uniform vec4 soilStroke;uniform sampler2D bedMap;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
@@ -1708,9 +1709,9 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
             sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor}});
         paint.applyLawn(shader);
-        shader.vertexShader='attribute float dug;varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-            '#include <begin_vertex>\ndigMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+wildSurfaceGLSL+'const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.vertexShader='attribute float dug;uniform sampler2D soilDetail;varying vec3 terrainPoint;varying vec2 soilBroad;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nsoilBroad=vec2(texture2D(soilDetail,position.xz*.00029+.37).r,texture2D(soilDetail,position.xz*.00127+.16).r)-.5;digMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        shader.fragmentShader=riverSandShader+wildSurfaceGLSL+'const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying vec2 soilBroad;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz,meadowSlope=vec2(0.);
             float bedGrit;
             // The pit has its own exposed cross-section. Skip the distant
