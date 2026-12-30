@@ -233,6 +233,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
         if(!inCard(t)||now()-last>500){const r=records.get(g);if(r){r.out=false;r.far=0;}release.grow(g).catch(()=>{});}
     };
     // Герой сменил территорию: осмотреть всё заново и вернуть здешнее первым.
-    function arrive(){moved=true;}
+    // До первого обхода (вход с аккаунтом) ещё нечего пересматривать.
+    function arrive(){if(limit)moved=true;}
     return {update,restore,arrive,get settled(){return !moved&&!arriving;},record:key=>records.get(key),stats:()=>({...stats,queue:queue.length,cycle}),stop(){stopped=true;}};
 }

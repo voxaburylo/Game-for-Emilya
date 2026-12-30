@@ -53,6 +53,18 @@ test('дальний перенос внутри той же территори�
     zones.update({x:-201,z:0});assert.equal(zones.busy,false);
     zones.update({x:-400,z:0});await done();assert.deepEqual(shown,['world','hide']);
 });
+test('старт гонки внутри автодрома — без экрана загрузки',()=>{
+    const {zones,shown}=world(make().rules);zones.start({x:185,z:-165});zones.update({x:185,z:-165});
+    assert.equal(zones.current,'race');zones.update({x:255,z:-235});
+    assert.equal(zones.busy,false);assert.deepEqual(shown,[]);
+});
+test('вход с аккаунтом: дом рядом включается без второго экрана, далёкий — с ним',async()=>{
+    const near=world(make().rules).zones,far=world(make([{x0:-320,x1:-300,z0:20,z1:44}]).rules);
+    near.start({x:20,z:36});near.update({x:20,z:36});near.settle({x:0,z:30});
+    assert.equal(near.current,'home');assert.equal(near.busy,false);
+    far.zones.start({x:0,z:36});far.zones.update({x:0,z:36});far.zones.settle({x:-310,z:30});
+    far.zones.update({x:-310,z:30});await far.done();assert.deepEqual(far.shown,['home','hide']);
+});
 test('сервер назвал участок под героем своим — экран загрузки не нужен',()=>{
     const {own,rules}=make([]),{zones,log,shown}=world(rules);
     zones.start({x:0,z:30});zones.update({x:0,z:30});own.lots=[{x0:-20,x1:8,z0:20,z1:44}];

@@ -2633,6 +2633,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
             for(const d of pitDoors)d.room.view(frustum);
         }
+        // Машины — и когда город спрятан: купленная может стоять у дома.
+        for(const entry of built.values()){
+            if(gltf&&entry.slots?.length&&!entry.requested){
+                const near=entry.slots.some(s=>Math.hypot(camera.position.x-s.x,camera.position.z-s.z)<(scene.fog?.far??100)+35);
+                if(showAll||near){
+                    entry.requested=true;
+                    showCars(entry);
+                }
+            }
+        }
         if(!root.visible)return;
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         // На телефоне дымка к 63 м уже сплошная: лавочки, люки и вещи в витринах за ней не рисуем.
@@ -2673,13 +2683,6 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             shadow=sun.shadow.getFrustum();
         }
         for(const entry of built.values()){
-            if(gltf&&entry.slots?.length&&!entry.requested){
-                const near=entry.slots.some(s=>Math.hypot(camera.position.x-s.x,camera.position.z-s.z)<(scene.fog?.far??100)+35);
-                if(showAll||near){
-                    entry.requested=true;
-                    showCars(entry);
-                }
-            }
             entry.select?.(showAll?null:frustum,wallMask,shadow);
         }
     }

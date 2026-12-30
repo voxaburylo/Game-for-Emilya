@@ -4085,7 +4085,7 @@ ${bedLight('terrainPoint.y')}
     const settleHome=()=>{
         const home=homestead.spawn(),p=resident.position;
         if(!home){setTimeout(()=>homePicker.show(),900);return;}
-        if(Math.hypot(p.x+4,p.z-36)<3){resident.position.set(home.x,ground(home.x,home.z),home.z);wilderness.update(home.x,home.z);}
+        if(Math.hypot(p.x+4,p.z-36)<3){resident.position.set(home.x,ground(home.x,home.z),home.z);wilderness.update(home.x,home.z);zones.settle(resident.position);}
     };
     // Дом в районе, а мир построен без его усадьбы: перезапускаем игру (один раз),
     // и тогда на своём участке можно копать, сажать и строить.

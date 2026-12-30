@@ -92,7 +92,13 @@ function createWorldZones({rules,cover=createZoneCover(),apply,calm=()=>true,pre
     return {
         get current(){return current;},get busy(){return busy;},get frozen(){return frozen;},
         // Первый вход: место уже за общим экраном загрузки игры.
-        start(p){current=rules.at(p.x,p.z,'home');apply(current);last=null;return current;},
+        start(p){current=rules.at(p.x,p.z,'home');apply(current);last={x:p.x,z:p.z};return current;},
+        // Вошли с аккаунтом, и сервер назвал дом рядом: игра только что загрузилась, второй экран не нужен.
+        settle(p){
+            if(busy||last&&Math.hypot(p.x-last.x,p.z-last.z)>Z.JUMP)return;
+            const next=rules.at(p.x,p.z,'home');last={x:p.x,z:p.z};
+            if(next!==current){current=next;apply(next);}
+        },
         // Каждый кадр. Перенос (карта, «Додому», такси) и шаг через границу — одинаково.
         update(p,{hold=false}={}){
             if(busy)return;
@@ -102,7 +108,8 @@ function createWorldZones({rules,cover=createZoneCover(),apply,calm=()=>true,pre
             const owned=last&&!far&&next==='home'&&next!==current&&rules.homeGap(last.x,last.z)<=0;
             last={x:p.x,z:p.z};
             if(owned){current=next;apply(next);return;}
-            if(next!==current||far)go(next);
+            // Дом, автодром и карьер загружены целиком: внутри них перенос (на старт гонки) идёт сразу.
+            if(next!==current||far&&(next==='world'||next==='city'))go(next);
         },
         // Пешком двор не кончается сам: шаг за край не проходит, скользим вдоль границы.
         fence(x0,z0,x,z){
