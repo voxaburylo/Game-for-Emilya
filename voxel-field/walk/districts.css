@@ -71,3 +71,9 @@ html body #district-map a.dm-credit{position:absolute;right:var(--right);bottom:
 #district-map .dm-kinds button{min-height:39px;border:0;background:#e5ecdb;color:#254432;font:700 clamp(11px,3.2vw,14px) system-ui;border-radius:12px;padding:4px 1px}
 #district-map .dm-kinds button[aria-pressed="true"]{color:white;background:#31654d}
 @media(max-height:540px){#district-map .dm-search{max-height:calc(100dvh - 82px);overflow:auto}#district-map .dm-kinds button{min-height:31px}}
+/* Вийти зі свого двору у відкритий світ: дерево і стрілка, без слів. */
+html body #district-map .dm-exit{position:absolute;left:50%;bottom:calc(max(14px,env(safe-area-inset-bottom)) + 6px);transform:translateX(-50%);
+    width:92px;height:92px;border-radius:50%;border:4px solid #fff;background:#2f7a52;font-size:46px;line-height:1;display:grid;place-items:center;box-shadow:0 5px 18px #0006}
+html body #district-map .dm-exit[hidden],#district-map:has(.dm-pick:not([hidden])) .dm-exit{display:none}
+#district-map .dm-exit i{position:absolute;right:-8px;top:50%;width:34px;height:34px;margin-top:-17px;border-radius:50%;background:#ffc83a;border:3px solid #fff;box-sizing:border-box}
+#district-map .dm-exit i::after{content:'';position:absolute;left:9px;top:6px;border:8px solid transparent;border-left:12px solid #5a3c00;border-right:0}

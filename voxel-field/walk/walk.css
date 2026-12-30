@@ -236,3 +236,12 @@ img{-webkit-user-drag:none}
 /* Лёгкая дымка после мгновенного переноса, пока ближние картинки распаковываются (far-memory.js). */
 #travel-veil{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 45%,#f3f7f8ee,#cfdde4);opacity:0;transition:opacity .45s ease}
 #travel-veil.on{opacity:1;transition:none}
+
+/* Экран загрузки между территориями (zones.js): картинка места и бегущий щенок (loading.css). */
+#zone-cover{position:fixed;inset:0;z-index:9999;overflow:hidden;touch-action:none;background:#263e34 url(loading-valley.webp?v=2) center/cover no-repeat;transition:opacity .35s ease}
+#zone-cover[hidden]{display:none}
+#zone-cover.gone{opacity:0;pointer-events:none}
+@media(max-aspect-ratio:9/10){#zone-cover{background-image:url(loading-river.webp?v=2)}}
+#zone-cover .zone-place{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);width:min(44vw,34vh);aspect-ratio:1;border-radius:50%;
+    display:grid;place-items:center;font-size:min(24vw,19vh);line-height:1;background:#fffbe8f2;border:6px solid #ffc43d;box-shadow:0 8px 30px #0007}
+#zone-cover .valley-home{display:none}

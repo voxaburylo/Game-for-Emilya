@@ -181,7 +181,7 @@ test('Переход к рыбалке сохраняет кадр мира и �
     const fresh={material:{}};
     const renderer={getContext:()=>({isContextLost:()=>false}),compileAsync:async()=>{compiles++;},
         properties:{get:()=>({})}};
-    const warm=ctx.createGpuWarm({},renderer,{traverse(f){visits++;f(fresh);}},{},ctx.worldOverlay);
+    const warm=ctx.createGpuWarm({},renderer,{traverse(f){visits++;f(fresh);},get children(){visits++;return [fresh];}},{},ctx.worldOverlay);
     async function tick(){
         warm.background();
         await new Promise(resolve=>setImmediate(resolve));

@@ -18,7 +18,7 @@ function districtLanding(place,available){
 // minute on foot). A chip at the top shows where the resident is; tapping it opens a
 // 3D model of the whole neighbourhood: real relief, rivers, forests, district colours,
 // the players online. Drag to look around, pinch or wheel to zoom, tap to go somewhere.
-function createDistrictMap({field,position,travel,people,quarries,atlas,plants,free=()=>true,vehicles=()=>[],friendIds=()=>null,guide=null,routeLine=()=>null}){
+function createDistrictMap({field,position,travel,people,quarries,atlas,plants,free=()=>true,vehicles=()=>[],friendIds=()=>null,guide=null,routeLine=()=>null,exit=()=>null}){
     // The offline road builder reads the initial targets here before roads exist.
     // In the game use the actual endpoints, including new destinations.
     const D=[
@@ -76,6 +76,7 @@ ${control('all','Огляд карти',icon('M3 8V4h5M16 4h5v4M3 16v4h5M16 20h5
 ${control('me','Де я',icon('M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 1v4M12 19v4M1 12h4M19 12h4M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0'))}
 </div>
 ${control('dismiss','Закрити карту',cross)}
+${control('exit','Вийти з двору','🌳<i></i>')}
 <div class="dm-zoom">${control('plus','Наблизити','+')}${control('minus','Віддалити','−')}</div>
 <a class="dm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap · ODbL</a>
 <div class="dm-pick" hidden><div class="dm-caption" aria-live="polite"><b></b><small></small></div>${guide?control('guide','Показати дорогу','<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" stroke="none" d="M21 3 14 21l-3-8-8-3z"/></svg>'):''}<button type="button" class="dm-travel"></button>${control('clear','Зняти вибір',cross)}</div>
@@ -124,6 +125,8 @@ ${control('dismiss','Закрити карту',cross)}
     query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();results.firstElementChild?.click();}};
     el('find').setAttribute('aria-controls',search.id);
     el('find').onclick=()=>setSearch(search.hidden);
+    // Со своего двора — в открытый мир (zones.js).
+    el('exit').onclick=()=>{const go=exit();dlg.close();go?.();};
     el('dismiss').onclick=()=>dlg.close();
     el('clear').onclick=clearSelection;
     dlg.addEventListener('cancel',e=>{
@@ -679,6 +682,7 @@ ${control('dismiss','Закрити карту',cross)}
             r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.05;
             view.prepend(r.domElement);model.renderer=r;
         }
+        el('exit').hidden=!exit();
         lastView='';setSearch(false);dlg.showModal();
         frame=requestAnimationFrame(render);
         clearInterval(timer);timer=setInterval(()=>{if(dlg.open){refresh();if(findCitizen)citizen=findCitizen();}},1000);

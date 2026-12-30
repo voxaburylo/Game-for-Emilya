@@ -979,8 +979,9 @@ async function play() {
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias=-.0006; sun.shadow.normalBias=.04; sun.shadow.radius=5;sun.shadow.blurSamples=12;
+    let phoneShadowStamp=()=>0;   // смена территории (zones.js) тоже перерисовывает тень
     const phoneShadow=phonePlan.enabled?createPhoneSunShadow(THREE,{renderer,scene,sun,plan:phonePlan,
-        revision:()=>earth.revision+(earth.felled?.size||0)*1e6}):null;
+        revision:()=>earth.revision+(earth.felled?.size||0)*1e6+phoneShadowStamp()*1e9}):null;
     globalThis.phoneSunShadow=phoneShadow;   // для проверки: phoneSunShadow.stats
     let shadowsReady=false;const sunDir=new THREE.Vector3(),sunAhead=new THREE.Vector3();
     function castShadows(){
@@ -2401,12 +2402,17 @@ ${bedLight('terrainPoint.y')}
     const properties=createPropertySites(THREE,scene,{earth,ground,collision,city,plan:cityPlan,position:()=>resident.position});
     const atlas=createWorldAtlas({...mapSources(earth,properties.sites),estate,shops:landRules.shops,
         farm,orchard,furniture,piers:globalThis.fishingPiers?.piers});
-    const districtMap=createDistrictMap({atlas,quarries:gate,field:world.frontier,free:(x,z)=>collision.free(x,z),
+    let leaveHome=()=>false;
+    const districtMap=createDistrictMap({atlas,
+        exit:()=>globalThis.walkZones?.current==='home'&&!tractor.driving&&!autos.active&&!ride.riding?()=>leaveHome():null,
+        quarries:gate,field:world.frontier,free:(x,z)=>collision.free(x,z),
         plants:world.plants.filter(([, ,type])=>type.startsWith('forest_')||type==='wild_rock'),position:()=>resident.position,people:()=>net.people||[],friendIds:()=>net.friendIds,
         // Где стоят своя машина и трактор (кто бросил машину и забыл где — видно на карте).
         guide:o=>{
             // «Липовая аллея» и 🏠 — к своему участку, как и при переходе.
             if(o.home&&homestead.visiting){goHome();return;}
+            // Стрелка ведёт со двора наружу: сначала выйти в открытый мир.
+            if(globalThis.walkZones?.current==='home'&&!o.home&&!tractor.driving&&!autos.active&&!ride.riding)leaveHome();
             const h=o.home&&homestead.spawn();
             wayGuide.go(h?{...o,x:h.x,z:h.z}:o);
             if(!tractor.driving&&!autos.active)wayTurn=true;
@@ -3234,6 +3240,7 @@ ${bedLight('terrainPoint.y')}
         },
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null,
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
+        rush:()=>zones.busy,allow:l=>zones.current==='city'||zones.current!=='home'&&!cityPlan.town(l.x,l.z,0),
         time:()=>({minute:town.minute,night:weather?1-weather.state.light:0,winter:typeof WorldWeather!=='undefined'&&WorldWeather.winter===true})});
     // Уличные работники общего мозга TownBrain (town-brain.js, town-streets.js): дворник, садовница, почтальон…
     const crowd=typeof createTownCrowd==='function'?createTownCrowd(THREE,{scene,player:resident,collision,mobile,shadow:peopleShadow,city,
@@ -3299,13 +3306,85 @@ ${bedLight('terrainPoint.y')}
     const doorContact=createDoorContact(THREE,person,collision);
     globalThis.walkBody=body;
     const perf=globalThis.walkDiagnostics;
+    // Территории (zones.js): дом, открытый мир, город, автодром, карьер. Работает одна, переход — экран загрузки.
+    let gpuWarm=null,zoneStamp=0,skyline=null,skylineRevision;
+    phoneShadowStamp=()=>zoneStamp;
+    const zonePlots=()=>{
+        if(homestead.visiting)return [];
+        let ids=[...homestead.mine];
+        // Сервер ещё не ответил: дом помним с прошлого раза, чтобы не загружать мир дважды.
+        if(!ids.length&&!homestead.loaded)try{ids=[JSON.parse(localStorage.getItem('riverside.walk.homeplot.v1')||'{}').home];}catch{}
+        return ids.map(id=>homestead.byId.get(id)).filter(Boolean);
+    };
+    const boxZone=boxes=>(x,z,m)=>boxes.some(b=>WorldZones.rectGap(b,x,z)<m);
+    const pitLot=typeof cityLots==='undefined'?null:cityLots.quarry;
+    const zoneRules=WorldZones.rules({lots:zonePlots,
+        city:(x,z,m)=>cityPlan.town(x,z,m),
+        race:boxZone(typeof raceTracks==='undefined'?[]:[raceArea,...Object.values(raceTracks).map(t=>t.line).filter(Boolean).map(line=>({
+            x0:Math.min(...line.map(p=>p.x)),x1:Math.max(...line.map(p=>p.x)),z0:Math.min(...line.map(p=>p.z)),z1:Math.max(...line.map(p=>p.z))}))]),
+        quarry:boxZone(pitLot?[{x0:pitLot.x-pitLot.w/2,x1:pitLot.x+pitLot.w/2,z0:pitLot.z-pitLot.d/2,z1:pitLot.z+pitLot.d/2}]:[])});
+    // Город издали: простые дома с теми же стенами (skyline.js) — несколько вызовов вместо сотен.
+    function drawSkyline(show){
+        if(show&&(!skyline||skylineRevision!==cityPlan.revision)){
+            if(skyline){scene.remove(skyline);skyline.userData.dispose();}
+            skylineRevision=cityPlan.revision;
+            skyline=CitySkyline.create(THREE,cityPlan.buildings.map(b=>{
+                const o=b.item;return {...cityPlan.dims(o),x:o.x,z:o.z,r:o.r||0,h:b.h,y:ground(o.x,o.z),item:o};
+            }),b=>city.wallLook(b.item),city.skylineRoofs());
+            scene.add(skyline);
+        }
+        if(skyline)skyline.visible=show;
+    }
+    const warmed=new Set();
+    const zones=globalThis.walkZones=createWorldZones({rules:zoneRules,
+        begin(){stopInput();motionState.stop();acts.closeMenu?.();},
+        done(){stopInput();},
+        apply(id){
+            const inCity=id==='city';
+            city.setAway(!inCity);raceTrack?.setAway(id!=='race');traffic?.setAway(!inCity);
+            const tree=scene.getObjectByName('city-tree');if(tree){tree.visible=inCity;tree.userData.zoneAway=!inCity;}
+            drawSkyline(!inCity);
+            zoneStamp++;
+            globalThis.farMemory?.arrive();
+        },
+        // Вокруг героя построены земля, части города и вернулись картинки.
+        calm:()=>wilderness.ready&&(city.parts?.ready??true)&&(globalThis.farMemory?.settled??true),
+        async prepare(id,step){
+            await gpuWarm?.now();
+            // Программы нового места видеокарта собирает здесь, а не в первых кадрах игры.
+            if(!warmed.has(id)){warmed.add(id);await gpuWarm?.drawInSteps(step,8000);}
+        }});
+    const mapPin=document.createElement('button');mapPin.type='button';mapPin.id='zone-map';mapPin.hidden=true;
+    mapPin.onclick=()=>districtMap.open();document.body.append(mapPin);
+    function updateMapPin(p){
+        const show=zones.current==='home'&&zones.atEdge&&!tractor.driving&&!autos.active&&!ride.riding;
+        if(show)globalThis.WorldPins?.set(mapPin,{img:'../ui/toys/map_pin.webp',label:'Карта',at:{x:p.x,y:p.y+person.height+.75,z:p.z}});
+        if(mapPin.hidden===show)mapPin.hidden=!show;
+    }
+    // Со двора пешком — через карту: герой оказывается сразу за своим участком.
+    leaveHome=()=>{
+        const p=resident.position;
+        const spot=WorldZones.exit({lots:zonePlots(),at:zoneRules.at,from:p,trail:(x,z)=>field.trailDistance(x,z),
+            free:(x,z)=>field.within(x,z)&&ground(x,z)>riverLevel+.2&&collision.free(x,z)});
+        if(!spot)return false;
+        const home=homestead.spawn()||p;
+        stopInput();garden.resumeWalk();reset();body.reset();
+        resident.position.set(spot.x,ground(spot.x,spot.z),spot.z);
+        yaw=Math.atan2(spot.x-home.x,spot.z-home.z);resident.rotation.y=yaw+Math.PI;pitch=.4;followCamera.pause();
+        return true;
+    };
     function frame(now) {
         // The browser flags loss before it dispatches webglcontextlost.
         if(lost||gl.isContextLost())return;
+        // Экран загрузки: видеокарта занята новым местом, кадры игры ждут.
+        if(zones.frozen){last=now;requestAnimationFrame(frame);return;}
         perf?.begin(now);
         // Physics caps its integration step. Measure rendering with the real interval.
         const frameTime=last?(now-last)/1000:0;
-        const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
+        zones.update(resident.position,{hold:!!raceTrack?.active||city.busy||cityDev.active||!!homePicker.focus()||!!globalThis.FishingGame?.open_});
+        if(cityDev.active&&zones.current!=='city')zones.go('city');
+        // За экраном загрузки время героя стоит, мир вокруг достраивается.
+        const dt=zones.busy?0:clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
         autos.update(dt);
         raceTrack?.update(dt,resident.position);
         raceLife?.update(dt,resident.position);
@@ -3394,6 +3473,8 @@ ${bedLight('terrainPoint.y')}
                 if(!city.busy){const rail=city.collide(p.x,p.z,x,z);if(rail){p.x=rail.x;p.z=rail.z;}}
                 // лавки и рестораны на участках (land.js)
                 {const shop=estate.blockMove(x,z,p.x,p.z);p.x=shop.x;p.z=shop.z;}
+                // Край своего двора (zones.js): пешком дальше — через карту. Дело, которое ведёт героя само, проходит.
+                if(remaining===null&&!ride.riding){const edge=zones.fence(x,z,p.x,p.z);if(edge){p.x=edge.x;p.z=edge.z;}}
                 // На колёсах в глубину не заезжаем: останавливаемся у кромки.
                 if(ride.riding&&ride.shore(x,z,p.x,p.z)){p.x=x;p.z=z;motionState.stop();break;}
                 // Впереди высокий край (пол дома без ступенек): не «телепорт» наверх, а забраться.
@@ -3686,7 +3767,7 @@ ${bedLight('terrainPoint.y')}
         }
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
         const freeHands=!garden.building&&!garden.enabled&&!tractor.driving&&!autos.active&&!ride.riding&&!acts.acting;
-        winterFest?.update(dt,freeHands);woodShop?.update(dt,freeHands&&!garden.action&&!furniture.active);cityTree?.update(dt,freeHands);
+        winterFest?.update(dt,freeHands);woodShop?.update(dt,freeHands&&!garden.action&&!furniture.active);if(zones.current==='city')cityTree?.update(dt,freeHands);
         animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         animalFrame++;
         // На технике и над водой герой недоступен, даже если дно под ним глубокое.
@@ -3901,7 +3982,7 @@ ${bedLight('terrainPoint.y')}
             if(pinPoint.z < -1||pinPoint.z>1||Math.abs(pinPoint.x)>1||Math.abs(pinPoint.y)>1)return null;
             return {x:(1+pinPoint.x)*hostSize.w/2,y:(1-pinPoint.y)*hostSize.h/2};
         },fishing);
-        globalThis.WorldPins?.update(camera,p,hostSize);
+        updateMapPin(p);globalThis.WorldPins?.update(camera,p,hostSize);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
@@ -3962,7 +4043,8 @@ ${bedLight('terrainPoint.y')}
     // Build the video card's programs and copy the pictures now, behind the loading
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
     if(lost)return;
-    const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
+    zones.start(resident.position);
+    gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
     // Первый кадр сам достраивал землю под грядками, свалку и двор домика: на iPhone 310 мс
     // в «Персонаж и действия» (чёрный ящик 23.12), и их программы и картинки ещё не были
     // готовы. Делаем это здесь, до прогрева видеокарты: кадр игры потом только рисует.

@@ -264,7 +264,7 @@ function sceneResolution(renderer,host,mobile,mode,memory=null){
 // ignore both the resource loading and the frames of the other scene.
 function worldOverlay(){
     if(globalThis.FishingGame?.active||document.querySelector('#district-map[open], #school[open]'))return 'covered';
-    return globalThis.FishingGame?.open_?'loading':null;
+    return globalThis.FishingGame?.open_||globalThis.walkZones?.busy?'loading':null;
 }
 
 // The same mobile limits and preference as the main renderer. Select a variant
