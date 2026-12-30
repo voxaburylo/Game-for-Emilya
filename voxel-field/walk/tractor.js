@@ -66,11 +66,59 @@ const farmCab={
     jcb:{step:[.872,.382,.157],rail:[.712,1.39,.214],lever:[-.326,1.552,-.237],rear:[.28,1.617,-.699]},
     tipper:{step:[.843,.4665,2.258],rail:[1.008,1.47,2.035],lever:[.12,1.645,1.576]}
 };
+// У старого трактора нет кабины: поручень из гнутой трубы идёт от рамы к капоту
+// (капот у скана сдвинут влево на 6,5 см),
+// под ним литая ступенька на двух тягах. Всё одной сеткой с цветом в вершинах.
+function fitFarmLadder(THREE,body){
+    const {step,rail}=farmCab.tractor,{x:rx,y:ry,z:rz}=farmRest;
+    const p=[],n=[],c=[],index=[],v=new THREE.Vector3(),m=new THREE.Matrix4(),tint=new THREE.Color();
+    function put(geo,color,matrix){
+        const base=p.length/3,a=geo.attributes.position,b=geo.attributes.normal;
+        tint.setHex(color);
+        for(let i=0;i<a.count;i++){
+            v.fromBufferAttribute(a,i);if(matrix)v.applyMatrix4(matrix);p.push(v.x,v.y,v.z);
+            v.fromBufferAttribute(b,i);n.push(v.x,v.y,v.z);c.push(tint.r,tint.g,tint.b);
+        }
+        for(const i of geo.index.array)index.push(base+i);
+        geo.dispose();
+    }
+    const bar=(points,r,color,steps=points.length*3)=>put(new THREE.TubeGeometry(
+        new THREE.CatmullRomCurve3(points.map(q=>new THREE.Vector3(...q)),false,'catmullrom',.35),steps,r,6),color);
+    const block=(x,y,z,w,h,d,color)=>put(new THREE.BoxGeometry(w,h,d),color,m.makeTranslation(x,y,z));
+    const iron=0x33302e,tread=0x5b554e,red=0x7d1f22;
+    for(const side of [-1,1]){
+        const [x,y,z]=step,[u,h,w]=rail;
+        // Поручень: прямой участок под ладонью стоит там же, где раньше.
+        bar([[side*.40,.93,w+.02],[side*(u-.10),h-.49,w],[side*(u-.02),h-.46,w],[side*u,h-.37,w],[side*u,h+.355,w],
+            [side*(u-.03),h+.42,w+.02],[side*(u-.12),h+.44,w+.07],[side*(u-.36),h+.31,w+.24],[side*.27-.05,h+.17,w+.31],[side*.18-.065,h+.11,w+.33]],.0165,iron,24);
+        // Ступенька: рамка и насечка поперёк, чтобы нога не скользила.
+        const cx=side*(x-.10),half=.185;
+        for(const o of [-.105,.105])block(cx,y-.022,z+o,2*half,.044,.016,red);
+        for(const o of [-half,half])block(cx+o,y-.022,z,.016,.044,.226,red);
+        for(let i=0;i<7;i++)block(cx+(i-3)*.05,y-.008,z,.022,.016,.20,tread);
+        for(const o of [-.09,.09])bar([[side*.36,.80,z+o*.8],[side*.50,.77,z+o],[side*(x-.29),.66,z+o],[side*(x-.275),y+.02,z+o],[side*(x-.24),y-.02,z+o]],.0145,iron,9);
+        // Подставка для ноги у коробки передач.
+        block(side*rx,ry-.018,rz,.183,.022,.31,red);
+        for(let i=-2;i<=2;i++)block(side*rx,ry-.004,rz+i*.057,.165,.010,.02,tread);
+        for(const o of [-.09,.09])bar([[side*(rx-.02),ry-.02,rz+o],[side*(rx-.03),ry-.14,rz+o],[side*(rx-.09),ry-.27,rz+o]],.013,iron,6);
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(p,3));
+    geo.setAttribute('normal',new THREE.Float32BufferAttribute(n,3));
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(c,3));
+    geo.setIndex(index);
+    const mesh=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.62,metalness:.25}));
+    mesh.name='farmLadder';mesh.castShadow=mesh.receiveShadow=true;
+    body.add(mesh);
+}
 function fitCabHardware(THREE,body,kind){
     const {step,rail,lever,rear}=farmCab[kind],parts=[];
     const part=(x,y,z,w,h,d,color=0x424645)=>parts.push([x,y,z,w,h,d,color]);
+    const farm=kind==='tractor';
+    if(farm)fitFarmLadder(THREE,body);
     for(const side of [-1,1]){
         const [x,y,z]=step,[u,v,w]=rail;
+        if(farm){part(side*u,v,w,.041,.71,.041,0x1b1b1d);continue;}   // резиновая накладка на поручне
         if(kind!=='tipper'){
             part(side*(x-.196),y-.025,z,.607,.05,.265);
             for(const off of [-.088,.088])part(side*.498,y+.145,z+off,.046,.32,.035);
@@ -78,7 +126,6 @@ function fitCabHardware(THREE,body,kind){
         part(side*u,v,w,.037,.78,.037,0x343437);
         const span=kind==='tipper'?.176:.27;
         for(const offset of [-.39,.39])part(side*(u-span/2),v+offset,w,span+.035,.035,.035);
-        if(kind==='tractor')part(side*(u-span),.91,w,.042,.36,.042);
     }
     function handle([x,y,z],dir=1){
         part(dir*x,y-.242,z,.031,.45,.031);
@@ -87,7 +134,7 @@ function fitCabHardware(THREE,body,kind){
     }
     handle(lever);
     if(rear){handle(rear);handle(rear,-1);}
-    const kit=new THREE.InstancedMesh(new THREE.BoxGeometry(),
+    const kit=new THREE.InstancedMesh(farm?new THREE.CylinderGeometry(.5,.5,1,10):new THREE.BoxGeometry(),
         new THREE.MeshStandardMaterial({roughness:.66,metalness:.36}),parts.length);
     kit.name='cabControls';
     const m=new THREE.Matrix4(),tint=new THREE.Color();
@@ -231,7 +278,6 @@ function rigFarmWheels(THREE,body,model,kind){
         mark.name='centreMark';
         steering.add(mark);
         rigAxleJoints(THREE,body,wheels,loader);
-        if(!loader)fitFarmFootrests(THREE,body);
         fitCabHardware(THREE,body,kind);
         finishFarmTyres(THREE,wheels,loader);
     }
@@ -239,25 +285,8 @@ function rigFarmWheels(THREE,body,model,kind){
 }
 
 // The original scan has bare running boards well below the seated feet.
-// Build two ribbed footrests in the clear space beside the transmission.
+// fitFarmLadder builds two ribbed footrests beside the transmission.
 const farmRest={x:.345,y:1,z:-.235};
-function fitFarmFootrests(THREE,body){
-    const pads=new THREE.InstancedMesh(new THREE.BoxGeometry(),
-        new THREE.MeshStandardMaterial({color:0x493d37,roughness:.8,metalness:.36}),16);
-    pads.name='footrests';pads.receiveShadow=pads.castShadow=true;
-    const {x,y,z}=farmRest,pose=new THREE.Object3D();
-    let index=0;
-    for(const side of [-1,1]){
-        const part=(dy,dz,w,h,d)=>{
-            pose.position.set(side*x,y+dy,z+dz);pose.scale.set(w,h,d);
-            pose.updateMatrix();pads.setMatrixAt(index++,pose.matrix);
-        };
-        part(-.023,0,.183,.032,.31);
-        for(const offset of [-.09,.09])part(-.154,offset,.047,.244,.044);
-        for(let i=-2;i<=2;i++)part(-.006,i*.057,.169,.012,.018);
-    }
-    body.add(pads);
-}
 
 // A telescoping shaft ends in a flanged hub. Both parts share one turned
 // profile and draw call. The shaft follows suspension travel, the sleeve
@@ -265,8 +294,8 @@ function fitFarmFootrests(THREE,body){
 function rigAxleJoints(THREE,body,wheels,loader){
     const profile=[[0,0],[.62,0],[.68,.04],[.68,.58],[.74,.61],[.74,.66],
         [.69,.68],[.69,.77],[.94,.79],[1,.83],[1,.95],[.95,1],[0,1]];
-    const shape=new THREE.LatheGeometry(profile.map(([r,h])=>new THREE.Vector2(r,h)),20);
-    const metal=new THREE.MeshStandardMaterial({color:loader?0x443f36:0x503932,roughness:.63,metalness:.42});
+    const shape=new THREE.LatheGeometry(profile.map(([r,h])=>new THREE.Vector2(r,h)),12);
+    const metal=new THREE.MeshStandardMaterial({color:loader?0x443f36:0x2f2926,roughness:.63,metalness:.42});
     const links=new THREE.InstancedMesh(shape,metal,9);
     links.name='axleLinks';
     links.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -287,13 +316,16 @@ function rigAxleJoints(THREE,body,wheels,loader){
     body.userData.updateLinks=()=>{
         for(let i=0;i<wheels.length;i++){
             const w=wheels[i],sign=Math.sign(w.x);
-            pose.position.set(w.x*.37,w.y,w.z);
+            // The scanned front beam already reaches the king pins. Only the
+            // short stub between beam and hub follows the suspension.
+            const stub=w.front&&!loader;
+            pose.position.set(w.x*(stub?.76:.37),w.y,w.z);
             axis.subVectors(w.o.position,pose.position);
-            section(i,w.front?.092:.125,axis.length());
-            const depth=loader?(w.front?.17:.205):(w.front?.185:.235);
+            section(i,stub?.048:w.front?.092:.125,axis.length());
+            const depth=loader?(w.front?.17:.205):(w.front?.115:.235);
             axis.set(sign,0,0).applyQuaternion(w.o.quaternion);
             pose.position.copy(w.o.position).addScaledVector(axis,-depth);
-            section(i+4,w.r*(w.front?.32:.54),depth*.84);
+            section(i+4,w.r*(stub?.2:w.front?.32:.54),depth*.84);
         }
         links.instanceMatrix.needsUpdate=true;
     };
@@ -313,7 +345,7 @@ function finishFarmTyres(THREE,wheels,loader){
             if(!mesh.isMesh)return;
             const local=new THREE.Matrix4().multiplyMatrices(inv,mesh.matrixWorld).premultiply(scale);
             const mat=mesh.material=mesh.material.clone();
-            mat.customProgramCacheKey=()=>loader?'loader-tyre-v3':'tractor-tyre-v3';
+            mat.customProgramCacheKey=()=>loader?'loader-tyre-v3':'tractor-tyre-v4';
             mat.onBeforeCompile=shader=>{
                 shader.uniforms.hubFromMesh={value:local};
                 shader.uniforms.mudLoad=w.coating;
@@ -329,10 +361,10 @@ function finishFarmTyres(THREE,wheels,loader){
                         float edge=max(abs(radius-.81)-.068,min(abs(hubPoint.z)-.058,abs(stripe)-.026));
                         float paint=(1.-smoothstep(-.012,.012,edge))*step(.6,hubPoint.y)*step(.105,hubPoint.x);
                         float soil=max(0.,dot(hubPoint.yz,vec2(.70,-.71))-.48);
-                        vec3 rubber=diffuseColor.rgb*${loader?'0.89':'0.66'}+vec3(.015,.016,.017)+.021*tread;
-                        rubber+=vec3(.24,.135,.06)*soil*(.28+.72*tread);
+                        vec3 rubber=diffuseColor.rgb*${loader?'0.89+vec3(.015,.016,.017)':'1.'}+${loader?'.021':'0.'}*tread;
+                        ${loader?'rubber+=vec3(.24,.135,.06)*soil*(.28+.72*tread);':''}
                         diffuseColor.rgb=mix(diffuseColor.rgb,rubber,tyre);
-                        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.43,.16),paint*.89);
+                        ${loader?'diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.43,.16),paint*.89);':''}
                         // Fixed to the tyre, never to screen or world coordinates.
                         float flecks=sin(dot(hubPoint,vec3(45.,-17.,62.)))*sin(46.*hubPoint.y+13.*hubPoint.z);
                         float crust=.5+.21*flecks+.19*sin(32.*stripe+5.*flecks);

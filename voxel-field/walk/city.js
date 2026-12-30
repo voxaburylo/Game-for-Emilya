@@ -2784,10 +2784,34 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             wall.lineTo(c+r,bottom);wall.lineTo(c+r,spring);wall.absarc(c,spring,r,0,Math.PI,false);wall.lineTo(c-r,bottom);
         }
         wall.closePath();
-        const brickGeo=new THREE.ExtrudeGeometry(wall,{depth:V.half*2,bevelEnabled:false,curveSegments:12});
-        brickGeo.translate(0,0,-V.half);brickGeo.rotateY(-Math.PI/2);brickGeo.translate(0,0,dt);
-        {const uv=brickGeo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/2.6,uv.getY(i)/2.6);}
-        const brick=new THREE.Mesh(brickGeo,lambert({map:tex('decor/large_red_bricks.jpg'),color:0xd9cfc4,side:THREE.DoubleSide}));
+        // One repeat of the brick photo (12 courses) is BRICK metres.
+        const BRICK=1.5,parts=[];
+        const wallGeo=new THREE.ExtrudeGeometry(wall,{depth:V.half*2,bevelEnabled:false,curveSegments:12});
+        wallGeo.translate(0,0,-V.half);
+        {const uv=wallGeo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)/BRICK,uv.getY(i)/BRICK);}
+        parts.push(wallGeo);
+        // A ring of upright bricks round every arch, 4 cm proud of the wall; it lines the vault too.
+        for(const [c,r,spring] of arches){
+            const ring=new THREE.Shape(),out=r+.42,inn=r-.03,deep=V.half+.04;
+            ring.absarc(0,0,out,0,Math.PI,false);ring.lineTo(-inn,0);ring.absarc(0,0,inn,Math.PI,0,true);ring.closePath();
+            const geo=new THREE.ExtrudeGeometry(ring,{depth:deep*2,bevelEnabled:false,curveSegments:16});
+            geo.translate(0,0,-deep);
+            const at=geo.attributes.position,n=geo.attributes.normal,uv=geo.attributes.uv;
+            for(let i=0;i<at.count;i++){
+                const x=at.getX(i),y=at.getY(i),face=Math.abs(n.getZ(i))>.5;
+                uv.setXY(i,(face?Math.hypot(x,y)-inn:at.getZ(i))/BRICK,Math.atan2(Math.max(0,y),x)*r/BRICK);
+            }
+            geo.translate(c,spring,0);parts.push(geo);
+        }
+        const brickGeo=new THREE.BufferGeometry();
+        for(const [name,size] of [['position',3],['normal',3],['uv',2]]){
+            const all=new Float32Array(parts.reduce((k,q)=>k+q.attributes[name].array.length,0));let k=0;
+            for(const q of parts){all.set(q.attributes[name].array,k);k+=q.attributes[name].array.length;}
+            brickGeo.setAttribute(name,new THREE.BufferAttribute(all,size));
+        }
+        for(const q of parts)q.dispose();
+        brickGeo.rotateY(-Math.PI/2);brickGeo.translate(0,0,dt);
+        const brick=new THREE.Mesh(brickGeo,lambert({map:tex('decor/large_red_bricks.jpg'),color:0xb4b0b2,side:THREE.DoubleSide}));
         brick.name='town-bridge';brick.castShadow=brick.receiveShadow=true;brick.matrixAutoUpdate=true;g.add(brick);
         // A pale stone band under the road and a low stone kerb along both edges.
         const stone=merger(),rail=merger(),L=V.end*2-.6,off=V.half-.22;
