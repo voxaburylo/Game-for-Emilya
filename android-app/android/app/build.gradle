@@ -21,8 +21,8 @@ android {
     }
     androidResources {
         ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
-        // Модели и картинки уже сжаты: второй раз сжимать — только медленнее открывать.
-        noCompress += ['glb', 'ktx2', 'webp', 'mp4', 'mp3', 'jpg', 'png', 'woff2']
+        // Картинки уже сжаты: второй раз сжимать — только медленнее открывать. Модели (glb) сжимаются ещё на треть.
+        noCompress += ['ktx2', 'webp', 'mp4', 'mp3', 'jpg', 'png', 'woff2']
     }
     signingConfigs {
         if (keys.storeFile) {

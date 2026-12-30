@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
-import {PAGES,prepare,wanted} from '../prepare.mjs';
+import {PAGES,neverOpened,prepare,wanted} from '../prepare.mjs';
 
 const here=join(dirname(fileURLToPath(import.meta.url)),'..'),game=join(here,'../voxel-field');
 const read=(...p)=>readFileSync(join(...p),'utf8');
@@ -15,12 +15,12 @@ test('В приложение попадают все файлы игры без
     try{
         const www=join(dir,'www'),pack=join(dir,'pack');
         prepare({www,pack});
-        const got=new Set(readdirSync(pack,{recursive:true}).map(p=>p.replaceAll('\\','/')));
+        const spare=neverOpened(game),got=new Set(readdirSync(pack,{recursive:true}).map(p=>p.replaceAll('\\','/')));
         for(const p of readdirSync(join(game,'walk'),{recursive:true})){
             const name='walk/'+p.replaceAll('\\','/');
-            assert.equal(got.has(name),wanted(name),name);
+            assert.equal(got.has(name),wanted(name)&&!spare(name),name);
         }
-        for(const p of ['tests','tools','api','index.html','walk/sw.js','.well-known'])assert.ok(!got.has(p),p);
+        for(const p of ['district','tests','tools','api','index.html','walk/sw.js','.well-known'])assert.ok(!got.has(p),p);
         for(const page of PAGES){
             const html=read(pack,page);
             assert.equal(html.replace(/<script src="\/(capacitor|app-shell)\.js"><\/script>/g,''),read(game,page));
@@ -30,6 +30,24 @@ test('В приложение попадают все файлы игры без
         for(const p of readdirSync(www))assert.ok(!got.has(p),p);
         assert.ok(existsSync(join(www,'capacitor.js')));
     }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('Из картинок убраны только те, вместо которых Android берёт другой файл',()=>{
+    const spare=neverOpened(game);
+    for(const p of ['walk/decor/oak_wood_planks.jpg','walk/roof/corrugated_iron_diff.jpg','walk/decor/relief/brick_wall_003.webp',
+        'walk/decor/thumb-oak_wood_planks.ktx2','walk/models/forest-oak.webp','walk/city/ua/manhole.glb'])assert.ok(spare(p),p);
+    // Без двойника, исключения из сжатия, картинки меню и сами двойники остаются.
+    for(const p of ['walk/decor/thumb-oak_wood_planks.jpg','walk/roof/reed_roof_04_nor_gl.jpg','walk/decor/relief/medieval_blocks_03-s.webp',
+        'walk/decor/oak_wood_planks.ktx2','walk/models/laminate-3.jpg','walk/models/ground-grass.webp','walk/city/ua/manhole-lite.glb','walk/city/ua/seat.glb','walk/walk.js'])assert.ok(!spare(p),p);
+    assert.match(read(game,'walk/render-quality.js'),/function mobileGraphics\(\)\{[^}]*Android/);
+    // Карьер — отдельная страница без двойников: ей нужны обычные картинки.
+    for(const [,js] of read(game,'walk/quarry.html').matchAll(/src="([\w-]+\.js)/g))
+        for(const [,name] of read(game,'walk',js).matchAll(/texture\('([\w-]+)'/g))
+            for(const e of ['.webp','.jpg'])assert.ok(!spare('walk/models/'+name+e),name);
+    // Картинки из стилей и меню браузер показывает сам, двойники там не работают.
+    for(const css of readdirSync(join(game,'walk')).filter(f=>f.endsWith('.css')))
+        for(const [,url] of read(game,'walk',css).matchAll(/url\(["']?([\w/.-]+)/g))assert.ok(!spare('walk/'+url),url);
+    assert.ok(read(game,'walk/decor-data.js').includes("(mobile?'-s':'')+'.webp'"));
 });
 
 test('Адрес внутри приложения совпадает с адресом сайта: на нём держатся вход и приглашения',()=>{

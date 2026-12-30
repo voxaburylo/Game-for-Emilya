@@ -1,16 +1,40 @@
 // Собирает игру из voxel-field/ в приложение: все файлы игры уходят внутрь установочного пакета.
 //   www/                               — стартовая страница и мостик к телефону (основной модуль)
 //   android/game/src/main/assets/public — вся игра (пакет ресурсов Google Play, ставится вместе с приложением)
-// Сама игра не меняется: в две её страницы только добавляются строки <script>.
+// Сама игра не меняется: в её страницы только добавляются строки <script>.
 import {cpSync,existsSync,mkdirSync,readFileSync,readdirSync,rmSync,statSync,writeFileSync} from 'node:fs';
 import {dirname,join,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import vm from 'node:vm';
 
 const here=dirname(fileURLToPath(import.meta.url));
 // Нужны только сайту или разработке. index.html лежит в www/: один путь в двух модулях запрещён.
-const SKIP=new Set(['tests','tools','api','supabase','.well-known','vercel.json','index.html','walk/sw.js']);
+const SKIP=new Set(['district','tests','tools','api','supabase','.well-known','vercel.json','index.html','walk/sw.js']);
 export const wanted=path=>!SKIP.has(path)&&!/(^|\/)\.[^/]*$|\.md$|\.sql$/.test(path);
-export const PAGES=['walk/index.html','walk/people.html'];
+// Что телефон никогда не откроет: на качество картинки не влияет, а приложение легче на десятки мегабайт.
+//  - обычная картинка, у которой есть сжатый двойник .ktx2: игра берёт двойника, а обычную — только если он не скачался
+//    (в приложении все файлы на месте). Правило, у кого есть двойник, берём у самой игры (walk/ktx2-textures.js);
+//  - рельеф стен для компьютера: на Android игра всегда берёт свой, с окончанием -s (walk/decor-data.js).
+export function neverOpened(source){
+    const THREE={TextureLoader:class{load(){}}};
+    vm.runInNewContext(readFileSync(join(source,'walk/ktx2-textures.js'),'utf8'),{THREE});
+    const has=path=>existsSync(join(source,path));
+    return path=>{
+        if(!path.startsWith('walk/'))return false;
+        const file=path.slice(5);
+        if(/^decor\/relief\/.*\.webp$/.test(file)&&!/-(?:ao|s)\.webp$/.test(file))return has(path.replace(/\.webp$/,'-s.webp'));
+        // Миниатюры в меню показываются обычными картинками, здесь лишний как раз двойник.
+        if(/^decor\/thumb-/.test(file))return file.endsWith('.ktx2')&&has(path.replace('.ktx2','.jpg'));
+        // У этих моделей есть облегчённая пара для телефона, на Android берётся только она.
+        const pair=/^(city\/(?:ua|inside)\/[\w-]+)\.glb$/.exec(file);
+        if(pair&&!pair[1].endsWith('-lite'))return has('walk/'+pair[1]+'-lite.glb');
+        // Прочие картинки из models/ нужны меню и странице карьера (она двойников не знает): их не трогаем.
+        const twin=/^mh\/[^/]+\.webp$/.test(file)?file.replace(/\.webp$/,'.ktx2'):
+            file.startsWith('models/')&&!/^models\/(?:forest-(?:oak|pine|spruce|birch)|river-sand|wild-plants)\./.test(file)?null:THREE.KTX2Twin(file);
+        return !!twin&&has('walk/'+twin);
+    };
+}
+export const PAGES=['walk/index.html','walk/people.html','walk/quarry.html'];
 const TAGS='<script src="/capacitor.js"></script><script src="/app-shell.js"></script>';
 export function withShell(html){
     const out=html.replace(/<head[^>]*>/i,m=>m+TAGS);
@@ -22,9 +46,10 @@ const LIMIT=1.5e9;
 
 export function prepare({source=join(here,'../voxel-field'),www=join(here,'www'),pack=join(here,'android/game/src/main/assets/public')}={}){
     for(const dir of [www,pack]){rmSync(dir,{recursive:true,force:true});mkdirSync(dir,{recursive:true});}
+    const spare=neverOpened(source);
     cpSync(source,pack,{recursive:true,filter:from=>{
         const path=relative(source,from).split(sep).join('/');
-        return !path||wanted(path);
+        return !path||wanted(path)&&!spare(path);
     }});
     for(const page of PAGES){const file=join(pack,page);writeFileSync(file,withShell(readFileSync(file,'utf8')));}
     cpSync(join(source,'index.html'),join(www,'index.html'));
