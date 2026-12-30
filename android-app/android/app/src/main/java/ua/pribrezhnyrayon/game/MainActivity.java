@@ -4,17 +4,29 @@ import android.content.Intent;
 import android.os.Bundle;
 import android.os.SystemClock;
 import android.webkit.RenderProcessGoneDetail;
+import android.view.WindowManager;
 import android.webkit.WebView;
 import com.getcapacitor.BridgeActivity;
 import com.getcapacitor.WebViewListener;
+import java.io.File;
+import java.io.IOException;
 
 public class MainActivity extends BridgeActivity {
     private long startedAt;
+    private GameFiles files;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Пока ребёнок смотрит на игру, экран не гаснет, и докачка не прерывается.
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         startedAt = SystemClock.elapsedRealtime();
+        try {
+            // Есть только в маленьком установщике; в магазинной версии вся игра уже внутри.
+            files = new GameFiles(getAssets().open("files.txt"), new File(getFilesDir(), "game"));
+            bridge.setWebViewClient(new GameWebViewClient(bridge, files));
+            files.start();
+        } catch (IOException ignored) {}
         // Крупный шрифт в настройках телефона не должен ломать кнопки игры.
         bridge.getWebView().getSettings().setTextZoom(100);
         bridge.addWebViewListener(new WebViewListener() {
@@ -28,5 +40,11 @@ public class MainActivity extends BridgeActivity {
                 return true;
             }
         });
+    }
+
+    @Override
+    public void onDestroy() {
+        if (files != null) files.stop();
+        super.onDestroy();
     }
 }

@@ -6,6 +6,8 @@ import {cpSync,existsSync,mkdirSync,readFileSync,readdirSync,rmSync,statSync,wri
 import {dirname,join,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
+import {crc32} from 'node:zlib';
+import {execFileSync} from 'node:child_process';
 
 const here=dirname(fileURLToPath(import.meta.url));
 // Нужны только сайту или разработке. index.html лежит в www/: один путь в двух модулях запрещён.
@@ -63,8 +65,36 @@ export function prepare({source=join(here,'../voxel-field'),www=join(here,'www')
     if(bytes>LIMIT)throw new Error('Игра больше 1,5 ГБ, Google Play не примет один пакет');
     return {bytes,files};
 }
+// Маленький установщик: код и меню внутри, тяжёлое (модели, картинки, звуки, ролики) — списком files.txt.
+// Берёт уже собранную игру. commit — откуда докачать то, что на сайте успели заменить.
+const HEAVY=/^walk\/.*\.(?:glb|ktx2|webp|jpg|png|mp4|mp3|bin|mesh|rig)$/;
+const KEEP=/^walk\/loading-(?:valley|river|logo|dog)\.webp$/;
+export function prepareSmall({commit,site,repo,pack=join(here,'android/game/src/main/assets/public'),out=join(here,'android/small/assets')}){
+    rmSync(out,{recursive:true,force:true});mkdirSync(out,{recursive:true});
+    const list=[`https://${site}/ https://raw.githubusercontent.com/${repo}/${commit}/voxel-field/`];
+    let bytes=0;
+    cpSync(pack,join(out,'public'),{recursive:true,filter:from=>{
+        const path=relative(pack,from).split(sep).join('/');
+        if(!HEAVY.test(path)||KEEP.test(path))return true;
+        const data=readFileSync(from);
+        bytes+=data.length;list.push(`${data.length} ${crc32(data).toString(16)} ${path}`);
+        return false;
+    }});
+    cpSync(join(here,'first-run.html'),join(out,'public/index.html'));
+    writeFileSync(join(out,'files.txt'),list.join('\n')+'\n');
+    return {files:list.length-1,bytes};
+}
 if(process.argv[1]===fileURLToPath(import.meta.url)){
     if(!existsSync(join(here,'node_modules')))throw new Error('Сначала npm ci');
     const {bytes,files}=prepare();
     console.log(`Игра внутри приложения: файлов ${files}, ${Math.round(bytes/1e6)} МБ`);
+    if(process.argv.includes('--small')){
+        const git=(...args)=>execFileSync('git',args,{cwd:here,encoding:'utf8'}).trim();
+        // Коммит main, с которого взята игра: он уже есть на GitHub.
+        const commit=git('merge-base','HEAD','origin/main');
+        if(git('diff','--name-only',commit,'--','../voxel-field'))throw new Error('Игра отличается от origin/main: докачивать будет нечего');
+        const {hostname}=JSON.parse(readFileSync(join(here,'capacitor.config.json'),'utf8')).server;
+        const s=prepareSmall({commit,site:hostname,repo:'voxaburylo/game-for-emilya'});
+        console.log(`Маленький установщик: докачает файлов ${s.files}, ${Math.round(s.bytes/1e6)} МБ`);
+    }
 }

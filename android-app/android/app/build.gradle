@@ -49,7 +49,8 @@ android {
     // для проверки на своём телефоне (один .apk) — прямо внутри.
     assetPacks = [':game']
     sourceSets {
-        debug { assets.srcDirs += '../game/src/main/assets' }
+        // -Psmall: маленький установщик, картинки и модели он скачает сам (npm run prepare-small).
+        debug { assets.srcDirs += project.hasProperty('small') ? '../small/assets' : '../game/src/main/assets' }
     }
 }
 

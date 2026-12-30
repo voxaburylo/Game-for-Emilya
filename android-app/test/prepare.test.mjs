@@ -1,11 +1,11 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {existsSync,mkdtempSync,readFileSync,readdirSync,rmSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,readdirSync,rmSync,statSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
-import {PAGES,neverOpened,prepare,wanted} from '../prepare.mjs';
+import {PAGES,neverOpened,prepare,prepareSmall,wanted} from '../prepare.mjs';
 
 const here=join(dirname(fileURLToPath(import.meta.url)),'..'),game=join(here,'../voxel-field');
 const read=(...p)=>readFileSync(join(...p),'utf8');
@@ -103,4 +103,27 @@ test('Обновление предлагается, когда оно есть;
         const s=shell({update});await s.wait();assert.deepEqual(s.calls,want);
     }
     assert.deepEqual(Object.keys(shell({native:false}).on),[]);
+});
+
+test('Маленький установщик: каждый файл игры или внутри, или в списке докачки',()=>{
+    const dir=mkdtempSync(join(tmpdir(),'riverside-'));
+    try{
+        const pack=join(dir,'pack'),out=join(dir,'small');
+        prepare({www:join(dir,'www'),pack});
+        const {files,bytes}=prepareSmall({commit:'abc',site:'game.test',repo:'a/b',pack,out});
+        const [from,...list]=read(out,'files.txt').trim().split('\n');
+        assert.equal(from,'https://game.test/ https://raw.githubusercontent.com/a/b/abc/voxel-field/');
+        assert.equal(list.length,files);
+        const later=new Map(list.map(l=>{const [size,,...p]=l.split(' ');return [p.join(' '),+size];}));
+        let sum=0;
+        for(const p of readdirSync(pack,{recursive:true}).map(p=>p.replaceAll('\\','/'))){
+            const s=statSync(join(pack,p));
+            if(!s.isFile())continue;
+            assert.notEqual(existsSync(join(out,'public',p)),later.has(p),p);
+            if(later.has(p)){assert.equal(later.get(p),s.size,p);sum+=s.size;}
+        }
+        assert.equal(sum,bytes);
+        // Экран первого запуска показывается, пока ничего не скачано: всё своё у него внутри.
+        for(const [,p] of read(out,'public/index.html').matchAll(/url\(([^)]+)\)/g))assert.ok(existsSync(join(out,'public',p)),p);
+    }finally{rmSync(dir,{recursive:true,force:true});}
 });

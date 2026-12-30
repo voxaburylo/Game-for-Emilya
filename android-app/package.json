@@ -4,6 +4,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "prepare-game": "node prepare.mjs && cap sync android",
+    "prepare-small": "node prepare.mjs --small && cap sync android",
     "test": "node --test"
   },
   "dependencies": {
