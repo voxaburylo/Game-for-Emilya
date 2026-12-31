@@ -6,10 +6,14 @@
 1. `python3 -m http.server 8097` в папке `voxel-field`.
 2. `node start.js 960 540 9333` — ждать `ready` (процесс не закрывать).
 3. Проба: `node film.js 9333 square 960 540 73 36` — три кадра сцены в `/tmp/film/try-square`.
-4. Начисто: `node film.js 9333 square 2560 1440 73` — кадры в `/tmp/film/out-square`.
-   Без видеокарты один кадр идёт около 10–20 секунд.
-5. `bash join.sh` — склеивает сцены в `walk/loading-valley.mp4` (ПК) и `loading-river.mp4`
-   (телефон, вырез посередине) и делает первые кадры `.webp`.
+4. Начисто: `node film.js 9333 square 3840 2160 73` — кадры в `/tmp/film/out-square`.
+   Без видеокарты один кадр идёт около 20–30 секунд.
+5. `bash join.sh` — склеивает сцены в `walk/loading-valley.mp4` (ПК), `loading-valley-4k.mp4`
+   (ПК с большим экраном) и `loading-river.mp4` (телефон, вырез посередине) и делает первые кадры `.webp`.
+   В `walk/zones/` кладёт ролики и снимки для переходов между территориями: `место.mp4`, `место-4k.mp4`
+   для ПК, `место-touch.webp` для планшета, `место-tall.webp` для телефона.
+   В приложение для Android не нужны `*-4k.*`, `zones/*.mp4` и `zones/место.webp` без хвостика.
 
+Сцены: `home river square race quarry`. Для `home` домик с цветами строит `house.js` в памяти стенда.
 Сцены (где бежит герой и как летит камера) — в `shots.js`.
-После замены ролика поднять `?v=` в `walk/loading.js` и `walk/loading.css`.
+После замены ролика поднять `?v=` в `walk/loading.js`, `walk/loading.css` и `version` в `createZoneCover` (`walk/zones.js`).

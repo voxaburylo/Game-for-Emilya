@@ -46,22 +46,55 @@ const WorldZones=(()=>{
     return {EDGE,JUMP,reach,rectGap,rules,exit};
 })();
 
-// Экран загрузки между территориями: картинка места и бегущий щенок, без слов.
-function createZoneCover(){
+// Экран загрузки между территориями: живой вид самого места и щенок, который к нему бежит. Без слов.
+// Компьютер показывает трёхсекундный ролик из игры и замирает на последнем кадре, телефон и планшет — снимок:
+// им видеокарта нужна для нового места. Снимок медленно приближается сам (transform), даже когда игра занята.
+function createZoneCover({art=globalThis.loadingArt||{live:false,mobile:true,size:''},idle=20000}={}){
     const box=document.createElement('div');box.id='zone-cover';box.hidden=true;
     box.setAttribute('role','status');box.setAttribute('aria-label','Завантаження');
-    box.innerHTML=`<div class="zone-place" aria-hidden="true"></div>
+    box.innerHTML=`<div class="zone-view" aria-hidden="true"><img class="zone-still" alt="" decoding="async"></div>
+<div class="zone-air" aria-hidden="true">${'<i></i>'.repeat(9)}</div>
 <div class="valley-load"><div class="valley-track" aria-hidden="true">
 <div class="valley-path"><div class="valley-fill"></div></div>
-<div class="valley-run"><span class="valley-dog"><i></i></span></div></div></div>`;
+<div class="valley-run"><span class="valley-dog"><i></i></span></div><div class="zone-place"></div></div></div>`;
     document.body.append(box);
-    const place=box.querySelector('.zone-place');
-    const pictures={home:'🏡',world:'🌳',city:'🏙️',race:'🏁',quarry:'⛏️'};
-    let fade=0;
+    const place=box.querySelector('.zone-place'),view=box.querySelector('.zone-view'),still=box.querySelector('.zone-still');
+    const pictures={home:'🏡',world:'🌳',city:'🏙️',race:'🏁',quarry:'⛏️'},version='?v=1';
+    const tall=matchMedia('(max-aspect-ratio: 9/10)');
+    const photo=id=>'zones/'+id+(tall.matches?'-tall':art.mobile?'-touch':art.size)+'.webp'+version;
+    const clip=id=>art.live&&!art.mobile&&!tall.matches?'zones/'+id+art.size+'.mp4'+version:null;
+    let fade=0,film=null;
+    function stopFilm(){
+        if(!film)return;
+        film.pause();film.removeAttribute('src');film.load();film.remove();film=null;
+    }
+    // Пока игра спокойна, картинки скачиваются заранее: на самом переходе ждать их некогда.
+    function fetchAhead(){
+        const add=(href,as)=>{const l=document.createElement('link');l.rel='prefetch';l.as=as;l.href=href;document.head.append(l);};
+        for(const id of Object.keys(pictures)){add(photo(id),'image');if(clip(id))add(clip(id),'video');}
+    }
+    setTimeout(fetchAhead,idle);
     return {
-        show(id){clearTimeout(fade);place.textContent=pictures[id]||'🌳';box.classList.remove('gone');box.hidden=false;this.step(6);},
+        show(id){
+            if(!pictures[id])id='world';
+            clearTimeout(fade);stopFilm();
+            box.dataset.place=id;place.textContent=pictures[id];
+            still.src=photo(id);
+            const src=clip(id);
+            if(src){
+                const v=film=document.createElement('video');
+                v.className='zone-film';v.muted=true;v.playsInline=true;v.disablePictureInPicture=true;v.tabIndex=-1;
+                v.addEventListener('playing',()=>v.classList.add('on'));
+                v.src=src;view.append(v);v.play()?.catch?.(()=>{});
+            }
+            box.classList.remove('gone');box.hidden=false;this.step(6);
+        },
         step(percent){box.style.setProperty('--loaded',percent+'%');},
-        hide(){this.step(100);box.classList.add('gone');fade=setTimeout(()=>{box.hidden=true;},380);}
+        hide(){
+            this.step(100);box.classList.add('gone');
+            // Скрытый экран не держит в памяти ни ролик, ни распакованный снимок.
+            fade=setTimeout(()=>{box.hidden=true;stopFilm();still.removeAttribute('src');},380);
+        }
     };
 }
 
@@ -123,4 +156,4 @@ function createWorldZones({rules,cover=createZoneCover(),apply,calm=()=>true,pre
         go
     };
 }
-if(typeof module!=='undefined')module.exports={WorldZones,createWorldZones};
+if(typeof module!=='undefined')module.exports={WorldZones,createWorldZones,createZoneCover};

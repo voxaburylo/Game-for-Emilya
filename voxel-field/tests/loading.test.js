@@ -72,16 +72,17 @@ test('the splash uses the theme colour underneath the image and covers fractiona
     assert.match(art,/cover/);
 });
 
-function splash({reduced=false,net={},tall=false}={}){
+function splash({reduced=false,net={},tall=false,nav={},screen={width:1920,height:1080}}={}){
     const calls=[],handlers={};let watcher=null;
     const video={src:'',classList:{add:c=>calls.push('+'+c),remove(){}},addEventListener(n,f){handlers[n]=f;},
         play(){calls.push('play');return Promise.reject(new Error('blocked'));},pause(){calls.push('pause');},
         removeAttribute(){this.src='';},load(){},remove(){calls.push('remove');}};
     const box={hidden:false,querySelector:()=>video};
-    vm.runInNewContext(read('loading.js'),{document:{getElementById:()=>box},navigator:{connection:net},
+    const context={document:{getElementById:()=>box},navigator:{connection:net,...nav},screen,
         matchMedia:q=>({matches:/reduced/.test(q)?reduced:tall}),
-        MutationObserver:class{constructor(f){watcher=f;}observe(){}disconnect(){}}});
-    return {box,video,calls,handlers,change:()=>watcher()};
+        MutationObserver:class{constructor(f){watcher=f;}observe(){}disconnect(){}}};
+    vm.runInNewContext(read('loading.js'),context);
+    return {context,box,video,calls,handlers,change:()=>watcher()};
 }
 
 test('the living picture appears only when it plays and frees its memory when the game starts',async()=>{
@@ -102,8 +103,19 @@ test('no film for reduced motion, data saving or a slow connection',()=>{
     }
 });
 
+test('the 4K film goes only to a computer with a big screen, memory and a fast line',()=>{
+    const big={width:3840,height:2160},four=o=>/loading-valley-4k\.mp4/.test(splash(o).video.src);
+    assert.ok(four({screen:big}));
+    assert.ok(!four({}));
+    // zones.js — отдельный файл и видит только глобальное имя.
+    assert.equal(splash({screen:big}).context.loadingArt.size,'-4k');
+    assert.ok(!four({screen:big,net:{downlink:3}}));
+    assert.ok(!four({screen:big,nav:{deviceMemory:4}}));
+    assert.ok(!four({screen:big,nav:{userAgent:'Mozilla/5.0 (Linux; Android 14)'}}));
+});
+
 test('every picture and film of the loading scene is in place',()=>{
     const fs=require('node:fs');
-    for(const f of ['loading-valley.mp4','loading-river.mp4','loading-logo.webp','loading-dog.webp','../ui/logo-house.webp','../ui/logo-180.png'])
+    for(const f of ['loading-valley.mp4','loading-valley-4k.mp4','loading-river.mp4','loading-logo.webp','loading-dog.webp','../ui/logo-house.webp','../ui/logo-180.png'])
         assert.ok(fs.statSync(path.join(__dirname,'../walk',f)).size>1000,f);
 });
