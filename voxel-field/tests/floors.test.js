@@ -213,3 +213,15 @@ test('У площадки в пролёте есть опора на уровн�
     levels.update(player);
     assert.equal(levels.landingAt(1,-1),undefined);
 });
+
+test('Погреб во дворе не прячет дом: показываем то, что стоит на земле, погреб — по кнопке',()=>{
+    const {levels,earth,down,up,add}=setup();
+    earth.underground=c=>c.deck<5;
+    const pit=add(0,2,4.2),yard={x:0,z:4,y:6};
+    const shown=levels.update(yard,true);
+    assert.ok(shown.cells.has(down)&&shown.hidden.has(up)&&!shown.hidden.has(pit));
+    assert.equal(levels.nearby[0].cellar,true);assert.ok(levels.nearby[0].cells.has(pit));
+    assert.ok(levels.choose(0).hidden.has(down));
+    assert.ok(levels.play(yard,.1).cells.has(down),'и пешком по двору');
+    assert.ok((levels.play({x:0,z:2,y:4.2},1),levels.play({x:0,z:2,y:4.2},1)).cells.has(pit),'в погребе виден погреб');
+});

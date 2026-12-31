@@ -1638,10 +1638,13 @@ function forestEarth(world,{district=false,job=null}={}){
         if(!rutDirty)return !!streamed;
         rutDirty=false;flushRuts();terrainRevision++;revision++;return true;
     }
-    function workable(x,z,ignoreTree=null){
+    // Дом и дорожки земли почти не двигают: им хватает полуметра до края долины. Огород и лопата
+    // держатся от края за 3 м (31.12.2026: на своей полосе у края ребёнок не мог построить ничего).
+    const buildable=(x,z)=>workable(x,z,null,.5);
+    function workable(x,z,ignoreTree=null,rim=3){
         if(foundationAt(x,z))return false;
         if(piles.has(Math.round(x)+','+Math.round(z)))return false;
-        if(x<left+3||z<top+3||x>left+(cols-1)*.5-3||z>top+(rows-1)*.5-3||!inHome(x,z,3))return false;
+        if(x<left+rim||z<top+rim||x>left+(cols-1)*.5-rim||z>top+(rows-1)*.5-rim||!inHome(x,z,rim))return false;
         if(surveyHeight(world,x,z)<water||offset(x,z)<-.88)return false;
         return !world.plants.some(([px,pz,type])=>((type.startsWith('forest_')&&!felled.has(px+','+pz)&&ignoreTree!==px+','+pz)||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
     }
@@ -1883,7 +1886,7 @@ function forestEarth(world,{district=false,job=null}={}){
             if(beds.has(key))return bedConflict;
             if(existing?.type!=='foundation'){
                 if(!moving&&buildingChecks.blocksTile?.(x,z))return blockedEdge;
-                if(existing||!workable(x,z))return 'Для фундамента нужен свободный сухой участок.';
+                if(existing||!buildable(x,z))return 'Для фундамента нужен свободный сухой участок.';
                 for(const dx of [-.5,0,.5])for(const dz of [-.5,0,.5]){
                     const y=heightAt(x+dx,z+dz);
                     if(y<water)return 'Край фундамента попадает в воду.';
@@ -1912,7 +1915,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(kind!=='balcony'&&deck-lowest>1.2)return 'Здесь слишком крутой склон. Выбери место ровнее или выровняй землю кистью («Участок» → «Выровнять землю»).';
         for(const block of edits.values()){
             block.deck=deck;
-            if(kind==='balcony')block.balcony=true;
+            if(kind==='balcony')block.balcony=block.railed=true;
         }
         return null;
     }
@@ -1976,7 +1979,7 @@ function forestEarth(world,{district=false,job=null}={}){
             }
             // Не продаём дорожку или клумбу с пропуском посередине.
             if(beds.has(key))return {count:0,cost:0,reason:bedConflict};
-            if(old?.type==='foundation'||!workable(x,z))continue;
+            if(old?.type==='foundation'||!buildable(x,z))continue;
             const type=pathMaterials.includes(tool)?'path':flowerTypes.includes(tool)?'flowers':tool;
             if(type==='willow'&&[...willows].some(v=>Math.hypot(x-v.x,z-v.z)<4))continue;
             if(old?.type===type){
@@ -2133,7 +2136,7 @@ function forestEarth(world,{district=false,job=null}={}){
             if(globalThis.landOwns&&!globalThis.landOwns(x,z)||beds.has(x+','+z))return false;
             const old=landscape.get(x+','+z);
             if(old?.type==='foundation')return true;
-            if(old||!workable(x,z)||buildingChecks.blocksTile?.(x,z))return false;
+            if(old||!buildable(x,z)||buildingChecks.blocksTile?.(x,z))return false;
             for(const dx of [-.5,0,.5])for(const dz of [-.5,0,.5])if(surveyHeight(world,x+dx,z+dz)<water)return false;
             return true;
         };
@@ -2330,13 +2333,14 @@ function forestEarth(world,{district=false,job=null}={}){
         const fill=fillPit(cells);if(fill.length)parts.push({target:grades,edits:fill});
         return {count:landEdits.length+wallEdits.length,cost,cells:cells.length,parts,sold:hung?.ids};
     }
+    // Пол погреба: он вырыт ниже прежней земли.
+    const underground=c=>c.deck<surveyHeight(world,c.x,c.z)-gradeOffset(c.x,c.z)-.7;
     // Снесли погреб — яма под ним засыпается до прежней земли (31.12.2026: оставалась дыра 1,8 м).
     // Землю под соседними постройками, грядками и на чужом участке не трогаем.
     function fillPit(cells){
         const gone=new Set(cells.map(c=>c.x+','+c.z)),edits=[],band=4;
         const xs=cells.map(c=>c.x),zs=cells.map(c=>c.z),x0=Math.min(...xs),x1=Math.max(...xs),z0=Math.min(...zs),z1=Math.max(...zs);
-        const deep=cells.every(c=>c.deck<surveyHeight(world,c.x,c.z)-gradeOffset(c.x,c.z)-.7);
-        if(!deep)return edits;
+        if(!cells.every(underground))return edits;
         const busy=(x,z)=>{
             for(let j=Math.ceil(z-1);j<=z+1;j++)for(let i=Math.ceil(x-1);i<=x+1;i++)if(!gone.has(i+','+j)&&foundationAt(i,j))return true;
             return !!gradeConflict(x,z,true);
@@ -2975,7 +2979,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {pit,spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildPurse,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;return save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,fitLand,planRoom,balconyFits,buildRoom,planRemoveRoom,planUpstairs,buildUpstairs,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,saleTotal,sellMany,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {pit,spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildPurse,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;return save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,fitLand,planRoom,balconyFits,buildRoom,planRemoveRoom,planUpstairs,buildUpstairs,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,saleTotal,sellMany,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,underground,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

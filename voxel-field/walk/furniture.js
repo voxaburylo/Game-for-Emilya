@@ -241,7 +241,12 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const key=name+rep;if(texCache.has(key))return texCache.get(key);
         const m=new THREE.MeshStandardMaterial({roughness:1});
         const set=(k,f,srgb)=>{const t=texLoader.load('furniture/tex/'+name+'_'+f+'.jpg',...arrival());t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...rep);if(srgb)t.colorSpace=THREE.SRGBColorSpace;m[k]=t;};
-        set('map','Diffuse',1);set('normalMap','nor_gl');set('roughnessMap','Rough');texCache.set(key,m);return m;
+        set('map','Diffuse',1);set('normalMap','nor_gl');set('roughnessMap','Rough');texCache.set(key,m);
+        // После перезахода двери и рамы стоят в доме раньше своих фото: до их прихода это светлое
+        // дерево, а не чёрные дыры.
+        const waits=[...arriving].slice(-3);
+        if(waits.length){m.emissive.setRGB(.2,.13,.08);Promise.all(waits).then(()=>m.emissive.setRGB(0,0,0));}
+        return m;
     }
     const paint=(c,r=.45)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
     const metal=(c=0xc9a86a)=>new THREE.MeshStandardMaterial({color:c,metalness:1,roughness:.3});
@@ -2050,10 +2055,7 @@ body.furn-drag canvas{cursor:grabbing}
             try{const obj=await instance(d.id);const item={...d,userRot:d.rot,obj,size:obj.userData.size};
                 if(item.wall&&!item.wall.every(k=>earth.walls.has(k)))item.wall=null;
                 if(furnitureOpenings[item.id]&&!item.wall){here();continue;}
-                if(kindOf(item.id)==='wallHang'){
-                    const axis=Math.abs(Math.sin(item.rot))>.5?'z':'x';
-                    item.mount=nearestWall(item.x,item.z,wallWidth/2+item.size.z/2+.02,axis)?.key;
-                }
+                if(kindOf(item.id)==='wallHang')hangAgain(item);
                 if(item.wall||item.mount)alignToWall(item);
                 item.obj.visible=!hiddenByLevel(item);
                 if(!stepMaterials[item.id])pose(item);
@@ -2065,9 +2067,37 @@ body.furn-drag canvas{cursor:grabbing}
         settleAll();clearGrass();
         cottage.refreshWalls?.();
     }
+    // На каких метрах стены висит вещь: широкая картина занимает и соседний (31.12.2026).
+    function wallsBehind(item){
+        const w=earth.walls.get(item.mount);if(!w)return item.mount?[item.mount]:[];
+        const along=w.axis==='x',at=along?item.x:item.z,half=Math.max(0,item.size.x/2-.06),keys=[item.mount];
+        for(let n=Math.round(at-half);n<=Math.round(at+half);n++){
+            const k=along?wallKey(n,w.z,'x'):wallKey(w.x,n,'z');if(k!==item.mount&&earth.walls.has(k))keys.push(k);
+        }
+        return keys;
+    }
+    const onWallKey=key=>placed.some(o=>o.wall?.includes(key)||o.mount&&wallsBehind(o).includes(key));
+    // Картина, под которой уже нет стены (снесли до 22.12.2026): в воздухе её не видно, а когда
+    // ребёнок открывает стройку, за неё возвращаются монеты. Стена могла просто прийти с сервера
+    // позже мебели, поэтому сразу ничего не удаляем.
+    function hangAgain(item){
+        const axis=Math.abs(Math.sin(item.rot))>.5?'z':'x';
+        item.mount=nearestWall(item.x,item.z,wallWidth/2+item.size.z/2+.02,axis)?.key;
+        return !!item.mount;
+    }
+    const looseItem=o=>o.obj&&o!==dragging?.item&&kindOf(o.id)==='wallHang'&&!earth.walls.has(o.mount)&&!hangAgain(o);
+    function sellLoose(){
+        const plots=globalThis.Homestead;
+        if(plots&&!plots.loaded)return;
+        const items=placed.filter(o=>mineAt(o)&&looseItem(o));if(!items.length)return;
+        const back=items.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0);
+        placed=placed.filter(o=>!items.includes(o));
+        for(const o of items){root.remove(o.obj);if(o.gift)globalThis.WalkGifts?.add(o.id);}
+        if(save()&&back)earth.pay(-back);
+    }
     // Вещи на этих стенах продаются вместе со стеной: сколько монет вернуть и как снять (и вернуть при отмене).
     function hungOn(keys){
-        const on=new Set(keys),items=placed.filter(o=>o.mount&&on.has(o.mount)||o.wall?.some(k=>on.has(k)));
+        const on=new Set(keys),items=placed.filter(o=>o.mount&&wallsBehind(o).some(k=>on.has(k))||o.wall?.some(k=>on.has(k)));
         if(!items.length)return null;
         const was=items.map(record);
         return {ids:was.map(o=>o.id),back:was.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0),
@@ -2095,6 +2125,25 @@ body.furn-drag canvas{cursor:grabbing}
             pairs.push([null,rail]);
         });
         return pairs.length?forward=>replay(pairs.map(([a,b])=>forward?[a,b]:[b,a])):null;
+    }
+    // Балкон, построенный до 31.12.2026, стоял без перил: один раз ставим их сами, бесплатно.
+    // Отметка railed лежит в клетке пола: убрал ребёнок перила — второй раз не вернём.
+    // Старую террасу не трогаем: в сохранении она не отличается от пола недостроенной комнаты.
+    function railOldBalconies(){
+        const old=[...earth.landscape.values()].filter(c=>c.type==='foundation'&&c.balcony&&!c.railed&&mineAt(c));
+        if(!old.length)return;
+        const at=new Map(old.map(c=>[c.x+','+c.z,c])),pairs=[];
+        for(const seed of old){
+            if(seed.railed)continue;
+            const cells=[seed];seed.railed=true;
+            for(const c of cells)for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+                const n=at.get((c.x+dx)+','+(c.z+dz));
+                if(n&&!n.railed&&Math.abs(n.deck-c.deck)<.01){n.railed=true;cells.push(n);}
+            }
+            if(!placed.some(o=>railingIds.includes(o.id)&&onCells(cells,[o])))pairs.push(rimRails(cells,seed.deck,'balcony'));
+        }
+        for(const hook of pairs)hook?.(true);
+        earth.touch();
     }
     // Перила, которые держатся только на этом полу, уходят вместе с ним, как картина со стеной.
     function railsOn(cells){
@@ -2260,6 +2309,7 @@ body.furn-drag canvas{cursor:grabbing}
     const ready=buildMenu().then(restoreAll).catch(e=>console.warn('furniture',e));
     function exit(){drop();shopping=false;shelf.hidden=true;cancelGhost();selected=null;editing=false;bar.hidden=true;}
     // Only one bottom panel at a time: another panel opening closes this one.
+    document.addEventListener('ui-mode',e=>{if(e.detail==='catalog')sellLoose();});
     document.addEventListener('ui-mode',e=>{if(e.detail!=='furniture'&&(editing||ghost||!shelf.hidden))exit();});
     // Replace every placed item with the saved list (used when another player changes the house).
     // 21.12.2026 «мебель одна на другой»: два обновления мира подряд (вход + сохранение,
@@ -2355,7 +2405,7 @@ body.furn-drag canvas{cursor:grabbing}
         }
         return stairs;
     }
-    let transition=null,fade=null;
+    let transition=null,fade=null,looseAt,looseList,quiet=0,balconySeen,loaded=false;ready.then(()=>{loaded=true;});
     const motions=new WeakMap();
     // Двери открываются сами, когда житель подходит (из правки ChatGPT 3c5febe).
     function door(item){
@@ -2363,11 +2413,15 @@ body.furn-drag canvas{cursor:grabbing}
         if(!motions.has(item.obj))motions.set(item.obj,createDoorMotion(item));
         return motions.get(item.obj);
     }
-    return {takeYardChange(){const b=yardChange;yardChange=null;return b;},yardLamps:height=>yard?yard.lights(placed,earth,height):[],
+    return {onWallKey,takeYardChange(){const b=yardChange;yardChange=null;return b;},yardLamps:height=>yard?yard.lights(placed,earth,height):[],
         door,ready,reload,storage,tap,grab,dragTo,drop,get dragging(){return !!dragging;},get ghost(){return ghost;},exit,solids,steps,pick,hitTest,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(dt=0,walker,level=null,next=null,operator=null,pets=null){
             steps();
+            // Дом с сервера уже пришёл, ребёнок ничего не держит в руках: самое время для старых балконов.
+            if((quiet=editing||ghost||dragging||!loaded||globalThis.Homestead?.loaded===false?0:quiet+dt)>4&&balconySeen!==earth.landscape.size){
+                balconySeen=earth.landscape.size;railOldBalconies();
+            }
             if(next!==transition){
                 fade?.clear();transition=next;
                 fade=next?floorFade():null;
@@ -2381,7 +2435,12 @@ body.furn-drag canvas{cursor:grabbing}
             // Cancel a move before updating visibility so its original is restored on the right floor.
             if(changed&&ghost&&((ghost.from&&hiddenByLevel(ghost.from))||(ghost.obj&&hiddenByLevel(ghost))))exit();
             const low=globalThis.loweredWalls;
-            for(const item of placed)if(item.obj&&(item.wall||item.mount||slice||changed)){
+            if(looseAt!==earth.revision||looseList!==placed){
+                looseAt=earth.revision;looseList=placed;
+                for(const o of placed)if(kindOf(o.id)==='wallHang'&&looseItem(o)){o.loose=true;o.obj.visible=false;}
+                    else if(o.loose){o.loose=false;o.obj.visible=true;}
+            }
+            for(const item of placed)if(item.obj&&!item.loose&&(item.wall||item.mount||slice||changed)){
                 if(item.wall||item.mount)alignToWall(item);
                 item.obj.visible=!hiddenByLevel(item)&&!(item.mount&&low?.has(item.mount));
                 if(!item.obj.visible||!item.wall)continue;
