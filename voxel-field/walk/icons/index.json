@@ -25,72 +25,72 @@
   "red": {
    "name": "Красная",
    "file": "icons/roofs/red.webp",
-   "lum": 0.508
+   "lum": 0.443
   },
   "brown": {
    "name": "Коричневая",
    "file": "icons/roofs/brown.webp",
-   "lum": 0.347
+   "lum": 0.317
   },
   "sand": {
    "name": "Песочная",
    "file": "icons/roofs/sand.webp",
-   "lum": 0.487
+   "lum": 0.458
   },
   "graphite": {
    "name": "Графит",
    "file": "icons/roofs/graphite.webp",
-   "lum": 0.67
+   "lum": 0.623
   },
   "green": {
    "name": "Зелёная",
    "file": "icons/roofs/green.webp",
-   "lum": 0.536
+   "lum": 0.51
   },
   "blue": {
    "name": "Синяя",
    "file": "icons/roofs/blue.webp",
-   "lum": 0.529
+   "lum": 0.506
   },
   "flatClay": {
    "name": "Плоская черепица",
    "file": "icons/roofs/flatClay.webp",
-   "lum": 0.541
+   "lum": 0.512
   },
   "wave": {
    "name": "Черепица волной",
    "file": "icons/roofs/wave.webp",
-   "lum": 0.617
+   "lum": 0.577
   },
   "slates": {
    "name": "Сланец",
    "file": "icons/roofs/slates.webp",
-   "lum": 0.63
+   "lum": 0.567
   },
   "shingle": {
    "name": "Гибкая черепица",
    "file": "icons/roofs/shingle.webp",
-   "lum": 0.513
+   "lum": 0.46
   },
   "sheet": {
    "name": "Профнастил",
    "file": "icons/roofs/sheet.webp",
-   "lum": 0.501
+   "lum": 0.474
   },
   "tin": {
    "name": "Жесть",
    "file": "icons/roofs/tin.webp",
-   "lum": 0.851
+   "lum": 0.786
   },
   "shakes": {
    "name": "Деревянная дранка",
    "file": "icons/roofs/shakes.webp",
-   "lum": 0.689
+   "lum": 0.644
   },
   "reed": {
    "name": "Камыш",
    "file": "icons/roofs/reed.webp",
-   "lum": 0.711
+   "lum": 0.67
   }
  },
  "foundations": {
@@ -1624,19 +1624,23 @@
  "roof-shapes": {
   "none": {
    "name": "Без крыши",
-   "file": "icons/roof-shapes/none.webp"
+   "file": "icons/roof-shapes/none.webp",
+   "lum": 0.812
   },
   "hip": {
    "name": "Общая",
-   "file": "icons/roof-shapes/hip.webp"
+   "file": "icons/roof-shapes/hip.webp",
+   "lum": 0.41
   },
   "gable": {
    "name": "Двускатная",
-   "file": "icons/roof-shapes/gable.webp"
+   "file": "icons/roof-shapes/gable.webp",
+   "lum": 0.428
   },
   "flat": {
    "name": "Плоская",
-   "file": "icons/roof-shapes/flat.webp"
+   "file": "icons/roof-shapes/flat.webp",
+   "lum": 0.772
   }
  },
  "acts": {
