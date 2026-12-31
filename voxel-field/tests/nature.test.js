@@ -22,6 +22,8 @@ function heights(mesh){
     for(let i=0;i<mesh.count*16;i+=16)roots.set(m[i+12]+','+m[i+14],m[i+5]);
     return roots;
 }
+// Ближняя и дальняя сетки травы вместе.
+const meadowHeights=grass=>new Map([...heights(grass.mesh),...heights(grass.far)]);
 
 for(const mobile of [true,false]){
     test('Высокие листья гнутся посередине, редкая трава ниже при том же бюджете геометрии '+(mobile?'на телефоне':'на ПК'),()=>{
@@ -35,9 +37,9 @@ for(const mobile of [true,false]){
     });
     test('Полевые цветы остаются у своих корней и исчезают в колее '+(mobile?'на телефоне':'на ПК'),()=>{
         let pressed=false;
-        const {flowers,mesh,update,forget}=meadow(mobile,()=>1,()=>pressed);
+        const grass=meadow(mobile,()=>1,()=>pressed),{flowers,update,forget}=grass;
         assert.ok(flowers.count>0&&flowers.count<=(mobile?160:430));
-        const roots=heights(mesh),buds=heights(flowers);
+        const roots=meadowHeights(grass),buds=heights(flowers);
         for(const [root,h] of buds)assert.equal(h,roots.get(root));
         for(const attr of [flowers.instanceColor,flowers.instanceMatrix,flowers.geometry.attributes.grassReach]){
             assert.deepEqual(attr.updateRanges,[{start:0,count:flowers.count*attr.itemSize}]);
@@ -328,10 +330,10 @@ for(const mobile of [true,false]){
 for(const mobile of [true,false]){
     const device=mobile?'телефон':'ПК';
     test('У края дорожки трава редеет только с разрешённой стороны, '+device,()=>{
-        const dense=heights(meadow(mobile,()=>1).mesh);
+        const dense=meadowHeights(meadow(mobile,()=>1));
         let path=true;
         const grass=meadow(mobile,x=>path&&x<0?0:1);
-        const fringe=heights(grass.mesh);
+        const fringe=meadowHeights(grass);
         const strip=roots=>[...roots.keys()].filter(k=>Number(k.split(',')[0])<.24);
         assert.ok(strip(fringe).length>0);
         for(const key of fringe.keys())assert.ok(Number(key.split(',')[0])>=0);
@@ -341,7 +343,7 @@ for(const mobile of [true,false]){
         path=false;
         grass.forget({x0:-12,x1:0,z0:-12,z1:12});
         grass.update(0,0);
-        assert.deepEqual(heights(grass.mesh),dense);
+        assert.deepEqual(meadowHeights(grass),dense);
     });
     test('Под кувшинками видна галька только на мелководье, '+device,()=>{
         const scene=new THREE.Scene(),earth={bedAt:()=>false,landscapeAt:()=>false,scraped:new Set()};
@@ -364,7 +366,7 @@ test('Узкую тропу внутри метровой клетки пров�
         allow:()=>1,rootCover:(x,z)=>Math.abs(x-.2*z)<.14?0:1,
         walker:{value:new THREE.Vector3()},budgetMs:Infinity});
     grass.update(0,0);
-    for(const mesh of [grass.mesh,grass.flowers]){
+    for(const mesh of [grass.mesh,grass.far,grass.flowers]){
         assert.ok(mesh.count>0);
         for(const key of heights(mesh).keys()){
             const [x,z]=key.split(',').map(Number);

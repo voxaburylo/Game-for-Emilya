@@ -83,12 +83,12 @@ test('Тень переходит через край участка, остаё
 });
 
 test('При смене сетки травы не пропадают видимые пучки',()=>{
-    const {mesh,update,keepAt}=ctx.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile:true,
+    const {mesh:near,far,update,keepAt}=ctx.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile:true,
         ground:()=>0,allow:()=>1,walker:{value:new THREE.Vector3()},budgetMs:Infinity});
     function visible(x){
         update(x,.9);
         const points=[];
-        for(let i=0;i<mesh.count;i++){
+        for(const mesh of [near,far])for(let i=0;i<mesh.count;i++){
             const m=new THREE.Matrix4();
             mesh.getMatrixAt(i,m);
             const [px,,pz]=m.elements.slice(12);
