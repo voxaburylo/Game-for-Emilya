@@ -24,7 +24,7 @@ const quarryPlan=Object.freeze({
     hopper:Object.freeze({x:322,z:71}),
     ready:Object.freeze([[312,86,3.3],[310,95,2.6]]),    // готовый щебень
     board:Object.freeze({x:326,z:99}),
-    parking:Object.freeze({x:343,z:95,yaw:Math.PI*.62}), // самосвал для игрока
+    parking:Object.freeze({x:343,z:95,yaw:Math.PI}),     // самосвал для игрока: носом к выезду вниз
     jcb:Object.freeze({x:403,z:84,yaw:0}),       // погрузчик для игрока
     bucket:Object.freeze({x:405.47,z:82.08,yaw:0}),      // самосвал под его задним ковшом
     excavator:Object.freeze({x:404,z:57.6,yaw:1.9}),               // Hitachi роет стену и сыплет в ту же кучу

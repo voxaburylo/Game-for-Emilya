@@ -4053,6 +4053,8 @@ ${bedLight('terrainPoint.y')}
         const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12-ride.view.lower(pitch)+(closeView?closeView.pitch*closeView.k:0);
         // At the threshold leave room for both tables on a portrait screen.
         let walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1+.16*ride.view.fast);
+        // Большой карьерный самосвал закрывал собой дорогу: за ним камера отходит дальше.
+        if(tractor.driving&&!freeCam)walkDistance*=1+clamp((tractor.box.len-5.6)*.22,0,.36);
         if(city.homes.active&&!freeCam)walkDistance=clamp(5.5/camera.aspect,5.9,8.8)*zoomScale;
         if(cafe)walkDistance*=clamp(.59/camera.aspect,1,1.35);
         if(closeView){

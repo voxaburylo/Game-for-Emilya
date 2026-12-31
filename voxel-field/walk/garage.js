@@ -907,7 +907,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             farmNow=c;
             const hit=tr.takeImpact?.()||0;if(hit)c.impact=Math.max(c.impact||0,hit);
             drive(c,dt,true);
-            const hp=record(c).hp??100;tr.power=hp<=0?.25:hp<35?.6:1;
+            const hp=record(c).hp??100;tr.power=hp<=0?.8:hp<35?.9:1;   // как у легковых (boostOf): побитый трактор едет, а не ползёт
         }
         else if(farmNow){drive(farmNow,dt,false);farmNow=null;}
     }
@@ -971,6 +971,8 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
  border:3px solid #fff;background:#d8892b;box-shadow:0 6px 18px #0005;display:grid;place-items:center;padding:0;animation:garage-pulse 1.6s infinite}
 #garage-key svg{width:44px;height:44px}
 @keyframes garage-pulse{50%{transform:scale(1.08)}}
+/* Телефон лёжа: ключ не закрывает саму машину, встаёт в ряд между рулём и педалями. */
+@media (max-height:500px){#garage-key{left:236px;margin-left:0;bottom:calc(14px + env(safe-area-inset-bottom));width:66px;height:66px}}
 #garage-hp{position:fixed;z-index:90;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 64px);display:flex;gap:6px;align-items:center;
  background:#14271ddb;border-radius:14px;padding:6px 9px;pointer-events:none}
 #garage-hp svg{width:24px;height:24px}#garage-hp i{display:block;width:84px;height:12px;border-radius:7px;background:#ffffff33;overflow:hidden}
@@ -1030,7 +1032,7 @@ body:has(#race-hud:not([hidden])) #garage-hp{display:none}
 #garage-ui .gu-off:after{content:'';position:absolute;left:8px;right:8px;top:50%;height:4px;background:#c4432f;transform:rotate(-45deg);border-radius:2px}
 #garage-ui .gu-spin svg{animation:garage-spin .7s linear infinite}@keyframes garage-spin{to{transform:rotate(360deg)}}
 #garage-ui .gu-tabs button[hidden]{display:none!important}
-body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor-drive,body.garage-open #tractor-keys,body.garage-open #blade-lever{display:none!important}
+body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor-drive,body.garage-open #tractor-keys,body.garage-open #blade-lever,body.garage-open #tractor-speed{display:none!important}
 @media (max-width:620px){#garage-ui .gu-tabs{order:3;flex-basis:100%;display:grid;grid-template-columns:repeat(8,1fr);gap:5px}#garage-ui .gu-coins{margin-left:auto}
  #garage-ui .gu-tabs button{width:auto;height:auto;aspect-ratio:1;border-radius:11px}#garage-ui .gu-tabs button svg{width:30px;height:30px}}
 /* Телефон лёжа: все разделы видны, но мельче, и окно не выше 3/4 экрана — машину видно. */
