@@ -978,7 +978,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
 #garage-ui{position:fixed;z-index:95;left:50%;transform:translateX(-50%);bottom:0;width:min(100vw,760px);box-sizing:border-box;background:#fbfaf5f7;
  border-radius:22px 22px 0 0;box-shadow:0 -8px 28px #0004;padding:10px 12px max(12px,env(safe-area-inset-bottom));font:700 15px system-ui;color:#24302a}
 #garage-ui[hidden],#garage-key[hidden],#garage-hp[hidden]{display:none}
-body:has(#race-hud:not([hidden])) #garage-hp{top:calc(max(10px,env(safe-area-inset-top)) + 134px)}
+body:has(#race-hud:not([hidden])) #garage-hp{display:none}
 #garage-ui .gu-springs{display:flex;gap:6px;flex-basis:100%;max-width:368px}
 #garage-ui .gu-springs button{flex:1;min-height:52px;padding:3px;border-radius:12px;background:white;border:2px solid #dfe3d6;font-size:14px;display:grid;place-items:center}
 #garage-ui .gu-springs button svg{width:42px;height:42px}

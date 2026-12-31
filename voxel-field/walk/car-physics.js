@@ -115,7 +115,7 @@ function steerAssist(c,turn,{v,front,rear,yaw,lock=.55,help=1},dt){
     c.steerMax=max;
     return Math.max(-lock,Math.min(lock,turn*max+self));
 }
-function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null,home=null,rivals=null,rally=null,verge=null}){
+function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null,home=null,rivals=null,rally=null,verge=null,rail=null}){
     const mudCode=typeof mudWheel==='function'?{mudWheel,mudHelp}:require('./mud-wheels.js');
     const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});
     world.broadphase=new C.SAPBroadphase(world);
@@ -575,6 +575,15 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
                 w.y+=(Math.max(-2.2,Math.min(2.2,turnBack*3.5))-w.y)*ease;
                 if(out>0){const k=out*(1-Math.exp(-5*side.edge*dt));chassis.velocity.x+=side.ix*k;chassis.velocity.z+=side.iz*k;}
             }
+        }
+        // В заезде уткнулась носом в отбойник и давит газ: разворачиваем вдоль дороги и отжимаем от ленты.
+        // Раньше машина стояла три секунды, пока её не переставит rescue().
+        const wall=gas>.3&&pushing>.3&&touching>1&&Math.abs(v)<3.5?rail?.(chassis.position.x,chassis.position.z):null;
+        if(wall){
+            const ax=wall.tx+wall.ix*.45,az=wall.tz+wall.iz*.45,turn=Math.atan2(f.z*ax-f.x*az,f.x*ax+f.z*az),ease=1-Math.exp(-9*dt);
+            chassis.angularVelocity.y+=(Math.max(-1.9,Math.min(1.9,turn*4))-chassis.angularVelocity.y)*ease;
+            const out=1.3-(vel.x*wall.ix+vel.z*wall.iz);
+            if(out>0){chassis.velocity.x+=wall.ix*out*ease;chassis.velocity.z+=wall.iz*out*ease;}
         }
         // Помощь на подъёме: чуть скатилась назад под газом — не отпускаем тягу, а держим тормозом,
         // пока мотор не потянет. Раньше на −1 км/ч газ сбрасывался, и в горку было не тронуться.

@@ -93,7 +93,8 @@ function raceOpponent(t,i){
         return lane*(1-f)+f*([-1.85,1.85,0][i]+.52*Math.sin(s*.08+i));
     }
     // Крайнее положение центра машины поперёк дороги: колёса остаются на покрытии.
-    const lim=pad?Math.min(radius-3.4,t.r-1.6-radius):(t.half||4)-1.15;
+    // На арене наружу места больше, чем внутрь: иначе за стоящей машиной игрока соперник застревал до конца заезда.
+    const lim=pad?t.r-1.6-radius:(t.half||4)-1.15,inner=pad?radius-3.4:lim;
     const base=()=>pad?0:track(bot.s);
     // Где машина (x,z) относительно этого соперника: ds вперёд по кругу, u поперёк.
     bot.locate=(x,z,near)=>{
@@ -109,7 +110,7 @@ function raceOpponent(t,i){
     function avoid(){
         // В заносе машина стоит боком и занимает больше места.
         const wide=2.35+1.6*Math.abs(Math.sin(bot.angle));
-        let to=base(),top=Infinity,lo=-lim,hi=lim;
+        let to=base(),top=Infinity,lo=-inner,hi=lim;
         for(const o of bot.around||[]){
             const ds=o.ds-(bot.s-o.at),lat=o.u-bot.u||(i-1)*.01,same=Math.abs(lat)<wide-.25;
             if(Math.abs(ds)<3.9||Math.abs(ds)<4.6&&!same){
@@ -119,7 +120,7 @@ function raceOpponent(t,i){
             }else if(ds>0&&ds<6+bot.v*1.1&&o.v<bot.v+.8){
                 if(Math.abs(o.u-to)<wide){
                     // Медленный впереди: обходим там, где больше места.
-                    const left=o.u-wide,right=o.u+wide,okL=left>=-lim,okR=right<=lim;
+                    const left=o.u-wide,right=o.u+wide,okL=left>=-inner,okR=right<=lim;
                     if(okL||okR)to=okL&&(!okR||bot.u<=o.u)?left:right;
                 }
                 if(same&&ds<5+Math.max(0,bot.v-o.v)*1.3)top=Math.min(top,Math.max(0,o.v+(ds-5)*1.3));
@@ -161,7 +162,8 @@ function raceOpponent(t,i){
             bot.offV+=Math.max(-.4,Math.min(.4,((way.to-bot.u)*6-bot.offV*4.9)*dt));
             if(bot.offV>0&&bot.u+bot.offV*.35>way.hi||bot.offV<0&&bot.u+bot.offV*.35<way.lo)bot.offV*=.55;
             bot.u+=bot.offV*dt;
-            if(Math.abs(bot.u)>lim){bot.u=Math.sign(bot.u)*lim;if(bot.offV*bot.u>0)bot.offV*=-.2;}
+            const rim=bot.u<0?inner:lim;
+            if(Math.abs(bot.u)>rim){bot.u=Math.sign(bot.u)*rim;if(bot.offV*bot.u>0)bot.offV*=-.2;}
             bot.twistV+=(-bot.twist*22-bot.twistV*7)*dt;bot.twist+=bot.twistV*dt;
             // Грязь держит соперника по той же формуле, что игрока (raceMud в car-physics.js): влетает быстро,
             // теряет ход, колёса буксуют.
