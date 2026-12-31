@@ -24,10 +24,10 @@ html body #status.valley-start{
 .valley-start::before{
     /* Bleed only the artwork, keeping the text inside the safe area. */
     inset:-2px;
-    background:url(loading-valley.webp?v=2) center/cover no-repeat;
+    background:url(loading-valley.webp?v=3) center/cover no-repeat;
 }
 @media(max-aspect-ratio: 9/10){
-    .valley-start::before{background-image:url(loading-river.webp?v=2)}
+    .valley-start::before{background-image:url(loading-river.webp?v=3)}
 }
 .valley-start::after{
     background:linear-gradient(transparent 70%,#06281d3d 80%,#052619c9 100%);

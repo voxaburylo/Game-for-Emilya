@@ -91,3 +91,60 @@ test('у дома издали столько рядов окон, скольк�
     assert.equal(rows(3.5),1);assert.equal(rows(7),2);assert.equal(rows(12),4);
     for(const [x] of Skyline.windows(9,7))assert.ok(Math.abs(x)<4);
 });
+
+// ---- Экран загрузки между территориями ----
+function coverStand({art,tall=false}={}){
+    const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+    const made=[],timers=[];
+    const node=tag=>{const kids={};const o={tag,dataset:{},style:{setProperty(k,v){this[k]=v;}},on:{},calls:[],hidden:false,src:'',
+        classList:{list:new Set(),add(c){this.list.add(c);},remove(c){this.list.delete(c);}},
+        setAttribute(){},removeAttribute(n){o[n]='';},append(...x){(o.kids||=[]).push(...x);},remove(){o.calls.push('remove');},
+        addEventListener(n,f){o.on[n]=f;},play(){o.calls.push('play');return Promise.resolve();},pause(){o.calls.push('pause');},load(){},
+        querySelector(q){return kids[q]||=node(q);}};made.push(o);return o;};
+    const status={hidden:false},document={getElementById:()=>status,createElement:node,body:node('body'),head:node('head')};
+    const context={document,matchMedia:()=>({matches:tall}),setTimeout:(f,ms)=>{timers.push([f,ms]);return timers.length;},clearTimeout:n=>{if(n)timers[n-1]=null;},module:{}};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../walk/zones.js'),'utf8'),context);
+    const cover=context.module.exports.createZoneCover({art});
+    return {cover,status,box:document.body.kids[0],still:made.find(o=>o.tag==='.zone-still'),head:document.head,
+        films:()=>made.filter(o=>o.tag==='video'),run(ms){timers.forEach((t,i)=>{if(t?.[1]===ms){timers[i]=null;t[0]();}});}};
+}
+const pc={live:true,mobile:false,size:''},tablet={live:true,mobile:true,size:''};
+
+test('each place shows its own picture; only a computer plays the film, 4K only on a big screen',()=>{
+    for(const [art,tall,still,film] of [[pc,false,'zones/race.webp','zones/race.mp4'],[{...pc,size:'-4k'},false,'zones/race-4k.webp','zones/race-4k.mp4'],
+        [tablet,false,'zones/race-touch.webp',null],[tablet,true,'zones/race-tall.webp',null],[{...pc,live:false},false,'zones/race.webp',null]]){
+        const s=coverStand({art,tall});s.cover.show('race');
+        assert.equal(s.box.hidden,false);
+        assert.equal(s.still.src.split('?')[0],still);
+        assert.equal(s.films()[0]?.src.split('?')[0]??null,film);
+    }
+});
+
+test('a hidden loading screen keeps neither film nor picture; a quick second trip is not hidden by the first',()=>{
+    const s=coverStand({art:pc});
+    s.cover.show('city');s.cover.hide();
+    s.cover.show('home');s.run(380);
+    assert.equal(s.box.hidden,false,'the first hide must not close the second trip');
+    assert.ok(s.films()[0].calls.includes('remove'));
+    s.cover.hide();s.run(380);
+    assert.equal(s.box.hidden,true);assert.equal(s.still.src,'');assert.equal(s.films()[1].src,'');
+});
+
+test('pictures are fetched ahead, and a tablet never fetches films or 4K',()=>{
+    const s=coverStand({art:tablet});assert.equal(s.head.kids,undefined);
+    s.run(5000);
+    assert.equal(s.head.kids,undefined,'the game itself is still loading: leave it the line');
+    s.status.hidden=true;s.run(5000);
+    assert.equal(s.head.kids.length,5);
+    assert.ok(s.head.kids.every(l=>l.rel==='prefetch'&&/-touch\.webp/.test(l.href)));
+});
+
+test('every picture and film of the trips is in place and light enough for its device',()=>{
+    const fs=require('node:fs'),path=require('node:path'),size=f=>fs.statSync(path.join(__dirname,'../walk/zones',f)).size;
+    let app=0;
+    for(const id of ['home','world','city','race','quarry']){
+        for(const f of ['.webp','-4k.webp','.mp4','-4k.mp4'])assert.ok(size(id+f)>10000,id+f);
+        app+=size(id+'-touch.webp')+size(id+'-tall.webp');
+    }
+    assert.ok(app<3e6,'the Android package has almost no room left: '+app);
+});

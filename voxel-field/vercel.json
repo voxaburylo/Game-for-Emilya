@@ -4,7 +4,7 @@
   "installCommand": "",
   "outputDirectory": ".",
   "headers": [
-    { "source": "/(.*)\\.(glb|ktx2|jpg|png|webp|wasm|mp3)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] },
+    { "source": "/(.*)\\.(glb|ktx2|jpg|png|webp|wasm|mp3|mp4)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] },
     { "source": "/.well-known/assetlinks.json", "headers": [{ "key": "Content-Type", "value": "application/json" }] }
   ]
 }

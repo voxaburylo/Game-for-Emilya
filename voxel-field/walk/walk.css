@@ -240,11 +240,34 @@ img{-webkit-user-drag:none}
 #travel-veil{position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 45%,#f3f7f8ee,#cfdde4);opacity:0;transition:opacity .45s ease}
 #travel-veil.on{opacity:1;transition:none}
 
-/* Экран загрузки между территориями (zones.js): картинка места и бегущий щенок (loading.css). */
-#zone-cover{position:fixed;inset:0;z-index:9999;overflow:hidden;touch-action:none;background:#263e34 url(loading-valley.webp?v=2) center/cover no-repeat;transition:opacity .35s ease}
+/* Экран загрузки между территориями (zones.js): вид самого места и щенок, который к нему бежит (loading.css).
+   Всё движение — transform и opacity: оно плавное, даже когда игра строит новое место. */
+#zone-cover{position:fixed;inset:0;z-index:9999;overflow:hidden;touch-action:none;transition:opacity .35s ease;
+    background:linear-gradient(#5d8fbd,#a9c6d3 45%,#6f9358 62%,#263e34)}
 #zone-cover[hidden]{display:none}
 #zone-cover.gone{opacity:0;pointer-events:none}
-@media(max-aspect-ratio:9/10){#zone-cover{background-image:url(loading-river.webp?v=2)}}
-#zone-cover .zone-place{position:absolute;left:50%;top:38%;transform:translate(-50%,-50%);width:min(44vw,34vh);aspect-ratio:1;border-radius:50%;
-    display:grid;place-items:center;font-size:min(24vw,19vh);line-height:1;background:#fffbe8f2;border:6px solid #ffc43d;box-shadow:0 8px 30px #0007}
-#zone-cover .valley-home{display:none}
+#zone-cover::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none;background:linear-gradient(transparent 68%,#06281d4d 82%,#052619cc)}
+.zone-view{position:absolute;inset:-2px;transform-origin:var(--at,50% 55%);animation:zone-near 14s cubic-bezier(.2,.5,.5,1) both}
+.zone-view>*{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.zone-still:not([src]){visibility:hidden}
+.zone-film{opacity:0;transition:opacity .25s}
+.zone-film.on{opacity:1}
+#zone-cover[data-place=home]{--at:46% 58%;--mote:#ffd9ec}
+#zone-cover[data-place=world]{--at:40% 60%;--mote:#fff3b8}
+#zone-cover[data-place=city]{--at:52% 56%;--mote:#d8f4ff}
+#zone-cover[data-place=race]{--at:55% 62%;--mote:#ffe2b0}
+#zone-cover[data-place=quarry]{--at:44% 62%;--mote:#ecd9b8}
+/* Пылинки в солнечном свете */
+.zone-air{position:absolute;inset:0;z-index:1;pointer-events:none}
+.zone-air i{position:absolute;left:calc(var(--n)*11% - 4%);bottom:calc(14% + var(--k)*13%);width:calc(5px + var(--k)*3px);aspect-ratio:1;border-radius:50%;
+    background:radial-gradient(circle,var(--mote,#fff),transparent 70%);opacity:0;animation:zone-mote calc(4s + var(--k)*1.1s) calc(var(--n)*-.83s) linear infinite}
+.zone-air i:nth-child(1){--n:1;--k:2}.zone-air i:nth-child(2){--n:2;--k:0}.zone-air i:nth-child(3){--n:3;--k:3}
+.zone-air i:nth-child(4){--n:4;--k:1}.zone-air i:nth-child(5){--n:5;--k:4}.zone-air i:nth-child(6){--n:6;--k:0}
+.zone-air i:nth-child(7){--n:7;--k:3}.zone-air i:nth-child(8){--n:8;--k:1}.zone-air i:nth-child(9){--n:9;--k:2}
+@keyframes zone-near{from{transform:scale(1.01)}to{transform:scale(1.12)}}
+@keyframes zone-mote{0%{opacity:0;transform:translate(0,0)}25%{opacity:.9}75%{opacity:.7}100%{opacity:0;transform:translate(9vw,-16vh)}}
+#zone-cover .valley-load{z-index:2}
+#zone-cover .zone-place{position:absolute;right:0;bottom:0;width:var(--home);height:var(--home);box-sizing:border-box;border-radius:50%;
+    display:grid;place-items:center;font-size:calc(var(--home)*.56);line-height:1;background:#fffbe8;border:4px solid #ffc43d;box-shadow:0 4px 14px #0007;
+    animation:valley-home 2.8s ease-in-out infinite}
+@media(prefers-reduced-motion:reduce){.zone-view,.zone-air i,#zone-cover .zone-place{animation:none}}
