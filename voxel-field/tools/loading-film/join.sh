@@ -4,10 +4,12 @@ set -e
 IN=${FILM_OUT:-/tmp/film}; OUT=$(cd "$(dirname "$0")/../../walk" && pwd); X=0.5
 shots=(${SHOTS:-home river square race quarry})
 # Сдвиг выреза для телефона по сценам: 0.5 — середина кадра.
-declare -A mid=([home]=.40 [river]=.48 [square]=.53 [race]=.50 [quarry]=.40)
+declare -A mid=([home]=.45 [river]=.72 [square]=.57 [race]=.50 [quarry]=.27)
 # Как сцена называется среди территорий (walk/zones.js) и какой её кадр идёт снимком.
 declare -A zone=([home]=home [river]=world [square]=city [race]=race [quarry]=quarry)
-declare -A pick=([home]=40 [river]=30 [square]=36 [race]=24 [quarry]=60)
+# Мелкий камень асфальта раздувает ролик: гонки сжимаются чуть сильнее.
+declare -A squeeze=([race]=33)
+declare -A pick=([home]=40 [river]=44 [square]=36 [race]=24 [quarry]=60)
 join(){ # имя, ширина, высота, crf, вид
     local args=() f="" n=${#shots[@]} i
     for i in "${!shots[@]}"; do
@@ -36,7 +38,7 @@ places(){
         for size in 1920:1080: 3840:2160:-4k; do
             IFS=: read w h tag <<<"$size"
             ffmpeg -y -loglevel error -framerate 24 -i "$IN/out-$s/%04d.jpg" -vf "scale=$w:$h:flags=lanczos,format=yuv420p" \
-                -c:v libx264 -preset slow -crf ${CRF:-28} -profile:v high -movflags +faststart -an "$OUT/zones/$z$tag.mp4"
+                -c:v libx264 -preset slow -crf ${CRF:-${squeeze[$s]:-28}} -profile:v high -movflags +faststart -an "$OUT/zones/$z$tag.mp4"
             # Снимок ПК — первый кадр ролика: ролик проявляется без скачка.
             ffmpeg -y -loglevel error -i "$OUT/zones/$z$tag.mp4" -frames:v 1 -c:v libwebp -quality 80 "$OUT/zones/$z$tag.webp"
         done
@@ -45,9 +47,10 @@ places(){
         ffmpeg -y -loglevel error -i "$still" -vf "crop=ih*9/16:ih:(iw-ow)*${mid[$s]}:0,scale=900:1600:flags=lanczos" -c:v libwebp -quality 74 "$OUT/zones/$z-tall.webp"
     done
 }
-join loading-valley 1920 1080 ${CRF:-31} wide
+# Ролики для планшета и телефона лежат в приложении: вместе со снимками -touch и -tall не больше 9,5 МБ.
+join loading-valley 1920 1080 ${CRF:-33} wide
 join loading-valley-4k 3840 2160 ${CRF:-31} wide
 rm "$OUT/loading-valley-4k.webp"
-join loading-river 810 1440 ${CRF:-31} tall
+join loading-river 810 1440 ${CRF:-34} tall
 places
 ls -la "$OUT"/loading-{valley,river}* "$OUT"/zones
