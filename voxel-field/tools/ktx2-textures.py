@@ -23,7 +23,7 @@ def folders():
         g('city/relief/*.webp')+[W+'city/fun/'+f+'.webp' for f in ['paint','wood','rubber','sand','carousel','carousel-nor']]+[W+'city/inside/'+f+'.webp' for f in ['floor-tile','linoleum','prints','wall-tile']]+
         [f for f in g('roof/*.jpg') if re.search(r'_(diff|nor_gl|rough)\.jpg$',f)]+[W+'roof/box_profile_metal_sheet_grey.webp']+
         [W+'race/'+n+k+'.webp' for n in ['asphalt','mud','pad'] for k in ['','-nor']]+
-        g('furniture/tex/*.jpg')+g('models/flowers/*.webp')+g('models/reeds/*.webp')+[W+'models/'+f for f in MODELS])-{W+f for f in EXACT})
+        g('furniture/tex/*.jpg')+g('models/flowers/*.webp')+g('models/reeds/*.webp')+[f for f in g('garden/leaf-*.webp') if 'aspen' not in f]+g('garden/bark-*.webp')+[W+'models/'+f for f in MODELS])-{W+f for f in EXACT})
 if sys.argv[1:]==['folders']:files=folders()
 else:files=[W+f for f in sys.argv[1:]] if len(sys.argv)>1 else sorted(glob.glob(W+'decor/*.jpg')+glob.glob(W+'decor/relief/*-ao.webp'))
 # Данные, а не цвет: нормали, шероховатость, затенение.

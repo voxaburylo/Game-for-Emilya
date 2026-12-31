@@ -30,7 +30,9 @@
         /^roof\/[a-z0-9_]+_(?:diff|nor_gl|rough)\.jpg$|^roof\/box_profile_metal_sheet_grey\.webp$/,
         /^race\/(?:asphalt|mud|pad)(?:-nor)?\.webp$/,
         /^furniture\/tex\/[\w-]+\.jpg$/,
-        /^models\/(?:flowers|reeds)\/[\w-]+\.webp$/];
+        /^models\/(?:flowers|reeds)\/[\w-]+\.webp$/,
+        // 31.12: fruit trees and raspberry canes by the house (tools/orchard/leaves.py).
+        /^garden\/(?:leaf-(?:apple|pear|raspberry)(?:-bloom)?|bark-(?:apple|pear)(?:-nor)?)\.webp$/];
     // Fine detail that UASTC still changes visibly (PSNR under 36 dB, or petals with thin veins): kept as they are.
     const exact=new Set(['models/flowers/anemone-petal.webp','models/flowers/ranunculus-petal.webp',
         'decor/relief/medieval_blocks_03-s.webp','roof/reed_roof_04_nor_gl.jpg','furniture/tex/bark_brown_02_nor_gl.jpg']);

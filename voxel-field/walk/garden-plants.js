@@ -171,7 +171,10 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
     // One mesh per fruit stage. All four share the same canes and leaf
     // positions, so harvesting removes the fruit without moving the branches.
     function raspberryGeometry(stage) {
-        const g=buffer(),noise=hash;
+        // Листья и цветы — фото из garden/leaf-raspberry.webp (слева тройной лист, справа цветок);
+        // побеги и ягоды берут цвет вершин: их UV смотрит в белый квадрат той же картинки.
+        const sheet=buffer(true),noise=hash;
+        const g={...sheet,vertex:(x,y,z,tint,u=.89,v=.2)=>sheet.vertex(x,y,z,tint,u,v)};
         const tau=Math.PI*2;
         // A tapered, arching cane. Cross-sections stay horizontal.
         function stem(x,y,z,a,h,reach,r,tint){
@@ -188,39 +191,33 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
                 prev=row;
             }
         }
-        // A crimped edge, pale central vein and a drooping tip on each leaflet.
-        function blade(x,y,z,a,l,w,dy,c,vein){
+        // Тройной лист на черешке: сложен вдоль жилки, кончик свисает.
+        function spray(x,y,z,a,l,rise,tint){
             const dx=Math.cos(a),dz=Math.sin(a);
-            function v(t,side,k,color){
-                return g.vertex(x+dx*l*t-dz*w*side,y+dy*t+l*.25*Math.sin(t*Math.PI)+w*k,z+dz*l*t+dx*w*side,color);
-            }
-            const foot=v(0,0,0,0x375827);
             let prev;
-            for(const [t,b] of [[.29,.88],[.51,1],[.72,.65]]){
-                const row=[v(t,-b,-.16,c),v(t,0,.12,vein),v(t,b,-.12,c)];
-                if(!prev){g.tri(foot,row[0],row[1]);g.tri(foot,row[1],row[2]);}
-                else for(let k=0;k<2;k++)g.quad(prev[k],row[k],row[k+1],prev[k+1]);
+            for(const t of [0,.52,1]){
+                const row=[];
+                for(const side of [-1,0,1]){
+                    const w=side*l*.5,h=rise*Math.sin(t*2.3)*l-(side?.13*l*t:0)-.16*l*t*t*t;
+                    row.push(g.vertex(x+dx*l*t-dz*w,y+h,z+dz*l*t+dx*w,tint,.25+.247*side,.004+.99*t));
+                }
+                if(prev)for(let k=0;k<2;k++)g.quad(prev[k],row[k],row[k+1],prev[k+1]);
                 prev=row;
             }
-            const tip=v(1,0,0,vein);
-            g.tri(prev[0],tip,prev[1]);g.tri(prev[1],tip,prev[2]);
         }
         function fruit(x,y,z,r,turn){
             const ripe=stage===3;
             if(stage===1){
-                // Small five-petalled flowers before the fruit sets.
-                const centre=g.vertex(x,y+.01,z,0xffba39);
-                for(let k=0;k<5;k++){
-                    const a=k*tau/5+turn;
-                    const v=(d,t)=>g.vertex(x+Math.cos(a+t)*r*d,y+d*.016,z+Math.sin(a+t)*r*d,0xfff5d9);
-                    g.quad(centre,v(.74,-.6),v(1.06,0),v(.74,.6));
-                }
+                // Небольшой белый цветок, повёрнут вверх и наружу.
+                const c=Math.cos(turn),q=Math.sin(turn),w=r*.72;
+                const v=(a,b)=>g.vertex(x+(-q*a-c*b*.7)*w,y+(.2+b*.7)*w,z+(c*a-q*b*.7)*w,0xffffff,.625+.114*a,.75+.23*b);
+                g.quad(v(-1,-1),v(1,-1),v(1,1),v(-1,1));
                 return;
             }
             // Raised centres on a shared lattice suggest individual drupelets.
             // Their darker seams stay readable without a separate ball per seed.
             const seam=ripe?0x970d32:0x829737,blush=ripe?0xff3750:0xecda72;
-            const sides=7;
+            const sides=6;
             function v(a,w,h,c){
                 return g.vertex(x+r*w*Math.cos(a),y+r*h,z+r*w*Math.sin(a),c);
             }
@@ -260,11 +257,8 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
                 const x=dx*d,y=h*t,z=dz*d;
                 const angle=a+j*2.4+noise(i,j,12)*.68;
                 const length=.128+.063*noise(i,j,17);
-                const c=[0x234727,0x2d5a29,0x346824,0x437b2c,0x578e33][j];
-                for(let k=-1;k<=1;k++){
-                    const l=length*(k===0?1:.74),tilt=.026*j-.087+.04*noise(i,j+k,18);
-                    blade(x,y,z,angle+k*.98,l,l*.376,tilt,c,j<2?0x679a43:0x8fbd51);
-                }
+                const c=[0x9aa58c,0xb2bd9e,0xcbd5b4,0xe4ecca,0xffffff][j];
+                spray(x,y,z,angle,length*1.5,.10+.09*j+.3*noise(i,j,18),c);
             }
             if(!stage)continue;
             for(let j=0;j<2;j++){
@@ -273,7 +267,11 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
                 const r=(stage===2?.036:.049)+noise(i,j,33)*.009;
                 const bx=x+dist*Math.cos(angle),bz=z+dist*Math.sin(angle);
                 stem(x,y,z,angle,-.054,dist,.006,0x79923b);
-                fruit(bx,y-.054-r*.75,bz,r,angle);
+                // Кисть: ягода покрупнее на конце и поменьше рядом, а не одна огромная.
+                for(let k=0;k<2;k++){
+                    const q=angle+(k?1.9-3.7*(i%2):0),o=k?r*1.15:0,m=r*(k?.66:.78);
+                    fruit(bx+o*Math.cos(q),y-.054-m*(k?.35:.75),bz+o*Math.sin(q),stage===1?r*.8:m,q);
+                }
             }
         }
         return g.finish();
@@ -425,6 +423,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
     // Only the nearest fruiting canes need full geometry. Reuse the atlas for
     // distant or very dense rows. Allocate a stage only on its first use.
     const caneBudget=low?12:20,canes=[],detailedCanes=new Set();
+    let caneSheet=null;
     // Most distant vegetables share the atlas. Its sunflower has a baked-in
     // white fringe, so dense and distant sunflower rows share a light mesh.
     const vegBudget=low?20:32,vegetables=new Map();
@@ -571,6 +570,8 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
                 if(!canes[shoot.stage]){
                     const cane=instanced(raspberryGeometry(shoot.stage),caneBudget,false,true);
                     cane.material.emissive.setHex(0x0b1003);
+                    if(!caneSheet){caneSheet=new THREE.TextureLoader().load('garden/leaf-raspberry.webp');caneSheet.colorSpace=THREE.SRGBColorSpace;caneSheet.anisotropy=2;}
+                    cane.material.map=caneSheet;cane.material.alphaTest=.45;
                     canes[shoot.stage]=cane;growingMeshes.push(cane);
                 }
             }
