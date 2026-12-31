@@ -902,7 +902,7 @@ async function play() {
     const android=/Android/.test(navigator.userAgent)||navigator.userAgentData?.platform==='Android';
     let renderer;
     try{
-        renderer=new THREE.WebGLRenderer({antialias:!mobile,alpha:false,
+        renderer=new THREE.WebGLRenderer({...globalThis.ProgramBank?.context(),antialias:!mobile,alpha:false,
             powerPreference:mobile&&(!android||savedGraphicsMode()==='eco')?'low-power':'default'});
     }catch{
         // A transient GPU allocation failure must not silently switch to the 2D map.
@@ -912,6 +912,8 @@ async function play() {
     }
     const gl=renderer.getContext();
     let lost=false;
+    // Планшет: видеокарта с открытия страницы собирает программы прошлого запуска (program-bank.js).
+    const banked=mobile&&renderer.capabilities.isWebGL2&&!!globalThis.ProgramBank?.attach(gl);
     renderer.domElement.addEventListener('webglcontextlost',event=>{
         event.preventDefault();
         lost=true;
@@ -1066,6 +1068,12 @@ async function play() {
     const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun,{exclude:(x,z,type)=>type.startsWith('forest_')&&earth.felled.has(x+','+z)});
     const skyLight=createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile});
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
+    // Число ламп входит в каждую программу видеокарты. Телевизор и огонь добавят ещё две лампы позже, поэтому
+    // до них держим две пустые: иначе всё, что готовится сейчас (героиня), собиралось бы второй раз.
+    const lampReserve=[0,1].map(()=>new THREE.PointLight(0,0));scene.add(...lampReserve);
+    // Первый запуск после обновления: отдаём видеокарте уже построенное, пока процессор строит остальное.
+    // Со второго запуска всё это уже отдал program-bank.js.
+    const warmAhead=()=>{if(banked&&!ProgramBank.stats().offered)try{camera.updateMatrixWorld();compileFor(renderer,scene,camera,scene);gl.flush();}catch(e){console.warn('ahead',e);}};
     // Уличные фонари: из плана города (заново только после его правки) и из парков рядом (city-parts.js).
     let lampPlan=[],lampRevision=null;
     function streetLamps(){
@@ -2066,6 +2074,7 @@ ${bedLight('terrainPoint.y')}
     const chips=woodChips(scene);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
+    warmAhead();
     const garageDoors=createGarageDoors(THREE,scene,earth);
     const roofs=createRoofs(THREE,scene,earth,{ground,wallFace:cottage.wallFace});globalThis.walkRoofs=roofs;
     const furniture=createFurniture(THREE,scene,{camera,earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
@@ -2640,6 +2649,7 @@ ${bedLight('terrainPoint.y')}
     city.setClinic(clinic);
     const police=createPolice(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const appliances=createAppliances(services,{scene,furniture,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    scene.remove(...lampReserve);warmAhead();
     globalThis.cityServices={services,clinic,police,appliances};   // для проверки и для других частей игры
     // Мусор у дорог и в лесу, урны города и свалка за городом (litter.js).
     const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,guide,
@@ -3377,7 +3387,8 @@ ${bedLight('terrainPoint.y')}
     const stepStyle={tired:0,softness:0};
     const doorContact=createDoorContact(THREE,person,collision);
     globalThis.walkBody=body;
-    const perf=globalThis.walkDiagnostics;
+    let perf=null;             // чёрный ящик включается с первым настоящим кадром
+    let rehearsal=false,drawn=0;
     // Территории (zones.js): дом, открытый мир, город, автодром, карьер. Работает одна, переход — экран загрузки.
     let gpuWarm=null,zoneStamp=0,skyline=null,skylineRevision;
     phoneShadowStamp=()=>zoneStamp;
@@ -3425,6 +3436,10 @@ ${bedLight('terrainPoint.y')}
             await gpuWarm?.now();
             // Программы нового места видеокарта собирает здесь, а не в первых кадрах игры.
             if(!warmed.has(id)){warmed.add(id);await gpuWarm?.drawInSteps(step,8000);}
+        },
+        async reveal(){
+            const from=drawn,end=performance.now()+4000;
+            while(drawn<from+2&&performance.now()<end&&!document.hidden)await new Promise(r=>setTimeout(r,16));
         }});
     const mapPin=document.createElement('button');mapPin.type='button';mapPin.id='zone-map';mapPin.hidden=true;
     mapPin.onclick=()=>districtMap.open();document.body.append(mapPin);
@@ -4097,7 +4112,14 @@ ${bedLight('terrainPoint.y')}
             }
         }
         perf?.part(7);
-        if(!worldPaused){
+        if(rehearsal||zones.covered){
+            // Под экраном загрузки кадр не рисуем: его никто не увидит, а место строится в разы быстрее.
+            // Положения вещей считает обычно само рисование, поэтому здесь — отдельно.
+            // Отбор деревьев (landscape.begin) здесь не звать: он готовит список к рисованию в этом же кадре,
+            // а прогрев отправил бы видеокарте прежний порядок, и близкие деревья пропали бы.
+            hd.set(graphics.mode);
+            scene.updateMatrixWorld();camera.updateMatrixWorld();
+        }else if(!worldPaused){
             try{
                 // Земля под снегом поднята в шейдере, поэтому на время кадра поднимаем и жителя,
                 // иначе ступни тонут в снегу. Ноги чуть проваливаются (×.75), как в рыхлом снегу.
@@ -4110,8 +4132,10 @@ ${bedLight('terrainPoint.y')}
                 riverMirror?.update(hd.active,landscape);
                 landscape.begin(camera);
                 if(hd.active)hd.render();else renderer.render(scene,camera);
+                drawn++;
             }finally{landscape.end();resident.position.y-=snowUp;snowUp=0;}
         }
+        if(rehearsal)return;
         perf?.part(8);
         globalThis.walkBlackbox?.where(camera.position.x,camera.position.z,(weather?.raining?1:0)|(weather?.snowing?2:0)|(weather?.night?4:0)|(hd.active?8:0)|(city.venue?16:0));
         globalThis.farMemory?.update(resident.position);
@@ -4130,15 +4154,24 @@ ${bedLight('terrainPoint.y')}
         const p=resident.position;
         soilVisual.update(garden,spade,joints);cottage.update(p.x,p.z);litter.update(p,0,true);
     }catch(e){console.warn('prime',e);}
+    // Репетиция: один кадр без рисования. Берег, цветы и куски земли, которые раньше достраивал
+    // первый кадр игры, появляются до прогрева, и их программы не собираются уже во время игры.
+    rehearsal=true;
+    try{frame(performance.now());}catch(e){console.warn('rehearsal',e);}finally{rehearsal=false;last=0;}
+    // Модели, которые скачались во время прогрева, ждут входа и готовятся уже после него, вне кадра:
+    // иначе каждая опоздавшая машина удлиняла бы экран загрузки.
+    let entered;const inGame=new Promise(r=>{entered=r;});
+    globalThis.prepareForScreen=async o=>{await inGame;await globalThis.farMemory?.restore(o);return prepareObject(renderer,scene,camera,o);};
     loadingStep(52,'Готовим картинку…');window.walkDiagnostics?.mark?.(2);
     // Phone shadows: casters marked and the first map drawn behind the loading screen
     // (gpuWarm.draw below), so their depth programs are built here, not in play.
     if(phoneShadow){castShadows();phoneShadow.bake(resident.position);}
-    camera.updateMatrixWorld();await hd.warm(graphics.mode);window.walkDiagnostics?.mark?.(3);await gpuWarm.now();window.walkDiagnostics?.mark?.(4);
+    camera.updateMatrixWorld();await hd.warm(graphics.mode);window.walkDiagnostics?.mark?.(3);await gpuWarm.now(p=>loadingStep(52+Math.round(p*10),'Готовим картинку…'));window.walkDiagnostics?.mark?.(4);
     // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
     // картинки здесь, а не в первом кадре игры (было замирание 6–9 с).
     await gpuWarm.drawInSteps(p=>loadingStep(62+Math.round(p*36),'Готовим картинку…'));
     if(lost)return;
+    warmed.add(zones.current);
     const lastDraw=performance.now();gpuWarm.draw();gpuWarm.report(performance.now()-lastDraw);
     window.walkDiagnostics?.mark?.(5);
     let farOff=false;try{farOff=localStorage.getItem('far-memory')==='off';}catch{}
@@ -4152,9 +4185,11 @@ ${bedLight('terrainPoint.y')}
         }
         travelVeil.classList.toggle('on',on);
     }});
-    globalThis.prepareForScreen=async o=>{await farMemory?.restore(o);return prepareObject(renderer,scene,camera,o);};
+    entered();
     if(lost)return;
+    if(banked){const b=ProgramBank.finish();globalThis.walkBlackbox?.event?.('bank',b.hits,b.total,b.offered+' offered');}
     gpuWarm.start();
+    perf=globalThis.walkDiagnostics;
     frame(performance.now());
     if(!lost)finishLoading();
     // Новичок сначала выбирает участок. У кого участок уже есть, тот сразу у своего дома.

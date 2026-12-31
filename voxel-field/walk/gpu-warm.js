@@ -268,13 +268,42 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
             if(performance.now()-t0>budgetMs||++count>=maxCount)break;
         }
     }
-    async function compile(timeoutMs){
+    // Видеокарта доделала всё, что ей уже отдали? Ждём, не останавливая страницу: полоска движется.
+    async function drained(timeoutMs=15000){
+        const gl=renderer.getContext();
+        if(typeof gl.fenceSync!=='function')return;
+        const t0=performance.now(),fence=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);
+        if(!fence)return;
+        gl.flush();
+        do await new Promise(r=>setTimeout(r,4));
+        while(!gl.isContextLost()&&gl.getSyncParameter(fence,gl.SYNC_STATUS)!==gl.SIGNALED&&performance.now()-t0<timeoutMs);
+        gl.deleteSync(fence);
+        warmTotals.wait+=performance.now()-t0;
+    }
+    // Без параллельной сборки (игра внутри приложения Android) видеокарта собирает программы по очереди.
+    // Одним куском это 5 с неподвижного экрана, поэтому отдаём и ждём частями.
+    async function compileInTurn(timeoutMs,progress){
+        const list=[];here(o=>{if(o.material)list.push(o);});
+        const end=performance.now()+timeoutMs,known=()=>renderer.info.programs.length;
+        let part=[],before=known();
+        for(let i=0;i<list.length;i++){
+            part.push(list[i]);
+            if(part.length<24&&i<list.length-1)continue;
+            if(renderer.getContext().isContextLost())return;
+            compileFor(renderer,scene,camera,sliceOf(part));part=[];
+            if(known()-before>=16){before=known();progress?.(i/list.length);await drained(Math.max(0,end-performance.now()));}
+        }
+        await drained(Math.max(0,end-performance.now()));
+    }
+    const parallel=()=>!!renderer.extensions?.has?.('KHR_parallel_shader_compile');
+    async function compile(timeoutMs,progress){
         if(typeof renderer.compileAsync!=='function')return;
         try{
             // r160's compileAsync timer dereferences currentProgram even after
             // dispose(). A loading prop can vanish between polls. Poll only
             // live programs and stop scheduling work once the budget expires.
-            if(THREE.REVISION==='160'&&renderer.compile&&renderer.properties){
+            if(THREE.REVISION==='160'&&renderer.compile&&renderer.properties&&renderer.extensions&&!parallel())await compileInTurn(timeoutMs,progress);
+            else if(THREE.REVISION==='160'&&renderer.compile&&renderer.properties){
                 const end=performance.now()+timeoutMs;
                 const near=[];here(o=>near.push(o));
                 const pending=compileFor(renderer,scene,camera,sliceOf(near));
@@ -328,11 +357,12 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         }catch{}
     }
     // During loading: everything, but never hold the loading screen for long.
-    async function now(){
+    async function now(progress){
         // Планшет (18.12): за 1,5 с и 5 с не успевал, и остаток доделывался в первом
         // кадре игры: замирание на 5–7 с. Пусть лучше подольше покажется экран загрузки.
-        await uploadInSteps(freshTextures(),6000);
-        await compile(15000);
+        await drained();
+        await uploadInSteps(freshTextures(),6000,p=>progress?.(p*.3));
+        await compile(15000,p=>progress?.(.3+p*.7));
     }
     // Чёрный ящик 20.12 (планшет Adreno, 5 входов из 5): страница стояла 4–9 с одним
     // куском в draw(). Видеокарта планшета делает свою работу (копирует картинки,
@@ -348,7 +378,7 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         try{gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);}catch{}
     }
     const yieldNow=()=>new Promise(r=>setTimeout(r,0));
-    const slowest=[];let warmTotals={tex:0,texN:0,prog:0,progN:0};
+    const slowest=[];let warmTotals={tex:0,texN:0,prog:0,progN:0,wait:0};
     function note(kind,ms,label){
         slowest.push([ms,kind,label]);slowest.sort((a,b)=>b[0]-a[0]);if(slowest.length>8)slowest.length=8;
     }
@@ -392,7 +422,8 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
                 const program=renderer.properties.get(mat)?.currentProgram;
                 const key=program||mat;
                 let g=groups.get(key);if(!g)groups.set(key,g={objects:new Set(),mat});
-                g.objects.add(o);
+                // Программу и её картинки готовит первая же вещь; остальные рисует draw() одним кадром.
+                if(g.objects.size<2)g.objects.add(o);
             }
         });
         const layer=31,cameraMask=camera.layers.mask;
@@ -440,6 +471,7 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         const box=globalThis.walkBlackbox;
         const r=n=>Math.round(n);
         box?.event?.('warm',r(warmTotals.tex),r(warmTotals.prog),warmTotals.texN+'t '+warmTotals.progN+'p '+r(extraMs||0)+'ms');
+        box?.event?.('warm-wait',r(warmTotals.wait));
         for(const [ms,kind,label] of slowest)box?.event?.('warm-'+kind,r(ms),0,label);
         return {...warmTotals,slowest:slowest.slice()};
     }
