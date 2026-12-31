@@ -1141,11 +1141,11 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             texture=new THREE.TextureLoader().load('models/'+file);
             texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
         }
-        // Floors take a paint tint through vertex colours; decor floors load their picture on first use.
-        const material=new THREE.MeshLambertMaterial({map:texture,vertexColors:Object.hasOwn(floorMaterials,layer)});
+        // Floors take a paint tint through vertex colours, outer walls their damp foot; decor floors load their picture on first use.
+        const material=new THREE.MeshLambertMaterial({map:texture,vertexColors:true});
         if(decorId)material.userData.decorFloor=decorId;
         // relief (17.12.2026): bricks, stone and laminate get a normal map; marble stays smooth
-        else if(texture&&!layer.startsWith('marble')){material.normalMap=decorReliefFile(THREE,Object.hasOwn(floorMaterials,layer)?layer:'foundation-'+layer);material.normalScale.set(1.5,1.5);}
+        else if(texture&&!layer.startsWith('marble')){material.normalMap=decorReliefFile(THREE,foundationMaterials[layer]?.relief||(Object.hasOwn(floorMaterials,layer)?layer:'foundation-'+layer));material.normalScale.set(1.5,1.5);}
         light?.applyTerrain(material);
         const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);
         mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
@@ -1226,6 +1226,63 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             stairGaps.push({x,z,dx,dz,low,high});
         }
     }
+    // ---- Outside of the house (31.12.2026) ----
+    // The outline of every house, walked cell edge by cell edge, so bricks turn the corner
+    // instead of being cut there. Sides of a cell: 0 west, 1 south, 2 east, 3 north, each
+    // walked in the direction of layFoundation's corners. `turns` counts outer corners less
+    // inner ones: a face standing `out` metres off the slab is 2*out longer after each.
+    const sideNormal=[[-1,0],[0,1],[1,0],[0,-1]];
+    let outlineRevision=-1;
+    const outline=new Map();
+    // The slab at a cell. An opening for stairs has none in the save, but the lower floor is
+    // drawn on under the flight, so for the outside it is part of the lower storey.
+    function slabAt(x,z){
+        const cell=earth.foundationAt(x,z);if(cell)return cell;
+        scanStoreys();
+        for(const g of stairGaps)if(g.x===x&&g.z===z)return g.low;
+        return null;
+    }
+    // A balcony stands on posts: the wall and plinth behind it are still outside.
+    function solidAt(x,z){const cell=slabAt(x,z);return cell?.balcony?null:cell;}
+    function scanOutline(){
+        if(outlineRevision===earth.revision)return;
+        outlineRevision=earth.revision;outline.clear();
+        const slab=(x,z)=>!!solidAt(x,z),edges=[];
+        for(const c of earth.landscape.values())if(c.type==='foundation'&&!c.balcony)
+            for(let i=0;i<4;i++){
+                if(slab(c.x+sideNormal[i][0],c.z+sideNormal[i][1]))continue;
+                const [tx,tz]=sideNormal[(i+1)%4];
+                // start at an outer corner where there is one
+                edges[slab(c.x-tx,c.z-tz)?'push':'unshift']([c.x,c.z,i]);
+            }
+        for(let [x,z,i] of edges){
+            const loop={length:0,turns:0};
+            while(!outline.has(x+','+z+','+i)){
+                outline.set(x+','+z+','+i,{s:loop.length,turns:loop.turns,loop});loop.length++;
+                const [tx,tz]=sideNormal[(i+1)%4],[nx,nz]=sideNormal[i];
+                if(!slab(x+tx,z+tz)){i=(i+1)%4;loop.turns++;}
+                else if(slab(x+tx+nx,z+tz+nz)){x+=tx+nx;z+=tz+nz;i=(i+3)%4;loop.turns--;}
+                else{x+=tx;z+=tz;}
+            }
+        }
+    }
+    // Texture coordinate of a point on an outer face: metres round the house times the
+    // material's scale, stretched by a hair so the last corner meets the first one.
+    function outlineU(x,z,i,px,pz,out,scale){
+        scanOutline();
+        const e=outline.get(x+','+z+','+i);if(!e)return null;
+        const [tx,tz]=sideNormal[(i+1)%4],along=(px-x)*tx+(pz-z)*tz+.5;
+        const whole=(e.loop.length+2*out*e.loop.turns)*scale;
+        return (e.s+2*out*e.turns+along)*scale*Math.max(1,Math.round(whole))/whole;
+    }
+    // Rain and earth on the outside, kept in vertex colours: nothing extra for the video card.
+    // Grid points of a wall and of its corner neighbour share one value, so no seam shows.
+    const shadeSteps=48;
+    function weathered(color,damp,x,z,k=1){
+        k*=.93+.07*hash(Math.floor(x+.7),Math.floor(z+.7),31);
+        const part=(shift,loss)=>{const v=Math.round(k*(1-loss*damp)*shadeSteps)/shadeSteps;return Math.round((color>>shift&255)*Math.min(1,v))<<shift;};
+        return part(16,.24)|part(8,.27)|part(0,.33);
+    }
     // The finish of the room on this edge of a slab, else the default whitewashed brick.
     function storeyFinish(cell,key){
         const w=earth.walls.get(key);
@@ -1269,14 +1326,13 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const builder=key=>{if(!wallGeometry.has(key))wallGeometry.set(key,geometryBuilder());return wallGeometry.get(key);};
         for(const w of earth.walls.values()){
             if(slice?.walls.has(wallKey(w.x,w.z,w.axis)))continue;
-            const keys=[w.material,...Object.values(w.cover||{}).filter(c=>decorWalls[c?.id]).map(c=>coverMesh(c.id))];
-            const before=new Map(keys.map(k=>[k,builder(k).quads||0]));
+            const before=new Map([...wallGeometry].map(([k,g])=>[k,g.quads||0]));
             const fading=transition?.lower.walls.has(wallKey(w.x,w.z,w.axis));
-            for(const key of keys)builder(key).fading=fading;
-            layWall(builder(w.material),w,id=>builder(coverMesh(id)));
+            const part=key=>{const g=builder(key);g.fading=fading;return g;};
+            layWall(part(w.material),w,id=>part(coverMesh(id)),part);
             wallMeshes.get(w.material).userData.sections.push(w);
             // Every quad is two triangles; remember which wall section owns each one.
-            for(const [k,q0] of before)for(let q=q0;q<(builder(k).quads||0);q++)wallMeshes.get(k).userData.faces.push(w,w);
+            for(const k of wallGeometry.keys())for(let q=before.get(k)||0;q<(builder(k).quads||0);q++)wallMeshes.get(k).userData.faces.push(w,w);
         }
         // Stair shafts: own meshes, so picking a wall never returns a drawn-only section.
         const shaftGeometry=new Map();
@@ -1305,18 +1361,20 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const wall=hit.object.userData.faces[hit.faceIndex]||hit.object.userData.sections[Math.floor(hit.faceIndex/10)];
         return wallBounds(wall);
     }
-    function layWall(g,w,coverBuilder){
+    function layWall(g,w,coverBuilder,wallBuilder){
         const b=wallBounds(w),base=w.deck,height=w.ceiling??wallHeight,top=base+height,scale=foundationMaterials[w.material].scale;
         let x0=b.x-b.width/2,x1=b.x+b.width/2,z0=b.z-b.depth/2,z1=b.z+b.depth/2;
         const has=(x,z,axis)=>{
             const key=wallKey(x,z,axis),other=earth.walls.get(key);
             return other&&!slice?.walls.has(key)&&Math.abs(other.deck-base)<.01;
         };
-        // At a corner the horizontal run owns the square where the two caps meet.
+        // At a corner the horizontal run owns the square where the two caps meet. The end of
+        // that square is part of the crossing wall's face, so it wears that wall's finish.
+        const ends=[null,null],crossing=i=>earth.walls.get(wallKey(i,has(i,w.z,'z')?w.z:w.z-1,'z'));
         if(w.axis==='x'){
             const joins=i=>has(i,w.z,'z')||has(i,w.z-1,'z');
-            if(joins(w.x)&&!has(w.x-1,w.z,'x'))x0-=wallWidth/2;
-            if(joins(w.x+1)&&!has(w.x+1,w.z,'x'))x1+=wallWidth/2;
+            if(joins(w.x)&&!has(w.x-1,w.z,'x')){x0-=wallWidth/2;ends[0]=crossing(w.x);}
+            if(joins(w.x+1)&&!has(w.x+1,w.z,'x')){x1+=wallWidth/2;ends[1]=crossing(w.x+1);}
         }else{
             const joins=j=>has(w.x,j,'x')||has(w.x-1,j,'x');
             if(joins(w.z))z0+=wallWidth/2;
@@ -1337,14 +1395,22 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             for(let i=0;i<4;i++){
                 const [ax,az]=rim[i],[bx,bz]=rim[(i+1)%4];
                 // The two long faces may carry paint or wallpaper: '+' looks toward larger x or z.
-                const side=w.axis==='x'?(i===1?'+':i===3?'-':null):(i===2?'+':i===0?'-':null);
-                const cover=side&&w.cover?.[side],info=cover&&decorWalls[cover.id];
-                const gg=info&&coverBuilder?coverBuilder(cover.id):g,k=info?1/info.size:scale,tint=info?(cover.tint||0xffffff):0xffffff;
-                const u=(ax===bx?az:ax)*k,v=(ax===bx?bz:bx)*k;
-                gg.quad(gg.point(V(ax,hi,az),tint,u,s1*k),
-                       gg.point(V(ax,lo,az),tint,u,s0*k),
-                       gg.point(V(bx,lo,bz),tint,v,s0*k),
-                       gg.point(V(bx,hi,bz),tint,v,s1*k));
+                const end=w.axis==='x'?(i===0?ends[0]:i===2?ends[1]:null):null,of=end||w;
+                const side=end?(i===0?'-':'+'):w.axis==='x'?(i===1?'+':i===3?'-':null):(i===2?'+':i===0?'-':null);
+                const cover=side&&of.cover?.[side],info=cover&&decorWalls[cover.id],covered=info&&coverBuilder;
+                const gg=covered?coverBuilder(cover.id):end&&wallBuilder?wallBuilder(of.material):g;
+                const k=info?1/info.size:foundationMaterials[of.material].scale,tint=info?(cover.tint||0xffffff):0xffffff;
+                // The slab this face belongs to; open air in front of it makes it an outer face.
+                const alongX=of.axis==='x',cx=of.x-Number(!alongX&&side==='+'),cz=of.z-Number(alongX&&side==='+');
+                const facing=alongX?(side==='+'?1:3):(side==='+'?2:0),[nx,nz]=sideNormal[facing];
+                const outer=side&&!w.shaft&&earth.foundationAt(cx,cz)&&!slabAt(cx+nx,cz+nz);
+                const wide=(x,z)=>outer?outlineU(cx,cz,facing,x,z,wallWidth/2,k):(ax===bx?z:x)*k;
+                // Walls reach just below the floor, so the sloping plinth ledge leaves no slit.
+                const foot=s0>0?s0:-.035,rows=[foot,...(outer?[.6,height-.3].filter(h=>h>foot+.05&&h<s1-.05):[]),s1];
+                const ink=(x,z,h)=>outer?weathered(tint,Math.max(0,1-Math.max(0,h)/.6)*.3,x,z,1-.1*Math.max(0,(h-height+.3)/.3)):tint;
+                const at=(x,z,h)=>gg.point(V(x,base+h,z),ink(x,z,h),wide(x,z),h*k);
+                for(let row=1;row<rows.length;row++)
+                    gg.quad(at(ax,az,rows[row]),at(ax,az,rows[row-1]),at(bx,bz,rows[row-1]),at(bx,bz,rows[row]));
             }
         }
     }
@@ -1358,9 +1424,55 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             layFoundation(layers,{type:'foundation',x:g.x,z:g.z,deck:g.low.deck,ceiling:g.low.ceiling,floor,finish,balcony,stairwell:true});
         }
     }
+    // Half a metre of plinth on an open side of the house. It stands a little proud of the
+    // wall above and ends in a sloping concrete ledge that throws the rain off, so the wall
+    // no longer hangs over its own foundation. Corners are mitred: no two faces share a plane.
+    const plinthOut=.105,ledgeOut=.135;
+    function layPlinth(stone,ledge,cell,side,part,topA,topB,finish){
+        const {x,z}=cell,[nx,nz]=sideNormal[side],[tx,tz]=sideNormal[(side+1)%4],k=foundationMaterials[finish].scale;
+        const slab=(a,b)=>{const f=solidAt(a,b);return f&&!slice?.hidden.has(f)?f:null;};
+        const ahead=part?1:-1,next=slab(x+tx*ahead,z+tz*ahead);
+        const beside=next&&slab(x+tx*ahead+nx,z+tz*ahead+nz),lower=f=>f&&f.deck<cell.deck-.01;
+        const corner=!next?1:beside&&!lower(beside)?-1:0;
+        // a: the point where this half starts, b: where it ends, `out` metres off the slab
+        const spot=(end,out)=>{
+            const t=(end+part)/2-.5+(end===part?ahead*corner*out:0);
+            return [x+nx*(.5+out)+tx*t,z+nz*(.5+out)+tz*t];
+        };
+        const put=(end,out,h,color)=>{
+            const [px,pz]=spot(end,out);
+            return stone.point(V(px,h,pz),color,outlineU(x,z,side,px,pz,out,k)??(tx?px:pz)*k,h*k);
+        };
+        const face=[0,1].map(end=>{
+            const [px,pz]=spot(end,plinthOut),top=(end?topB:topA)-.05,soil=Math.min(ground(px,pz),top);
+            const damp=h=>weathered(0xffffff,1-Math.max(0,h-soil)/.3,px,pz);
+            const mid=Math.min(top,soil+.3);
+            return [put(end,plinthOut,top,damp(top)),put(end,plinthOut,mid,damp(mid)),put(end,plinthOut,soil-.08,damp(soil)),top-mid,px,pz,top,soil];
+        });
+        const [a,b]=face;
+        if(a[3]>.02||b[3]>.02)stone.quad(a[0],a[1],b[1],b[0]);
+        stone.quad(a[1],a[2],b[2],b[1]);
+        // Beside a lower floor of the same house the end of the plinth stays in view: close it.
+        if(lower(next)||lower(beside)){
+            const [ex,ez]=spot(part,0),f=face[part],u=(tx?ez:ex)*k,v=(tx?f[5]:f[4])*k,tone=weathered(0xffffff,.4,ex,ez);
+            const p=(px,pz,h,q)=>stone.point(V(px,h,pz),tone,q,h*k);
+            const near=[p(f[4],f[5],f[6],v),p(f[4],f[5],f[7]-.08,v)],far=[p(ex,ez,f[6],u),p(ex,ez,f[7]-.08,u)];
+            if(part)stone.quad(near[0],near[1],far[1],far[0]);else stone.quad(far[0],far[1],near[1],near[0]);
+        }
+        // The ledge: slope, front edge, and a bevel back to the stone. Its narrow strip of the
+        // slab picture lies between two tile joints.
+        const rim=(end,out,drop,row,color)=>{
+            const [px,pz]=spot(end,out),h=(end?topB:topA)-drop;
+            return ledge.point(V(px,h,pz),weathered(color,0,px,pz),(tx?px:pz)*.5,.12+row*.1);
+        };
+        const strip=(o0,d0,c0,o1,d1,c1,row)=>ledge.quad(rim(0,o0,d0,row+1,c0),rim(0,o1,d1,row,c1),rim(1,o1,d1,row,c1),rim(1,o0,d0,row+1,c0));
+        strip(0,0,0xd9d6cf,ledgeOut,.03,0xe6e3dc,0);
+        strip(ledgeOut,.03,0xe6e3dc,ledgeOut,.062,0xc9c5bc,1);
+        strip(ledgeOut,.062,0x8f8a80,plinthOut-.004,.075,0x7d786e,2);
+    }
     function layFoundation(layers,cell){
         scanStoreys();
-        const {sand}=layers,hasFloor=Object.hasOwn(floorMaterials,cell.floor);
+        const hasFloor=Object.hasOwn(floorMaterials,cell.floor);
         const slab=hasFloor?layers[cell.floor]:layers.slab,finish=foundationFinish(cell),wall=layers[finish];
         const appearing=transition?.lower.hidden.has(cell);
         slab.fading=appearing;
@@ -1387,7 +1499,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         for(let side=0;side<4;side++){
             const [ax,az]=corners[side],[bx,bz]=corners[(side+1)%4];
             const dx=bz-az,dz=ax-bx;
-            const neighbour=earth.foundationAt(x-dx,z-dz);
+            const neighbour=slabAt(x-dx,z-dz);
             // Cutting away an upper slab removes its top and the room above it.
             // Keep the face supporting that room, up to the lower ceiling. Its
             // normal faces the lower floor, so it never obscures a reverse view.
@@ -1402,22 +1514,27 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     g.quad(point(bx,bz,top),point(bx,bz,deck),point(ax,az,deck),point(ax,az,top));
                 }
             }
-            if(neighbour&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01)continue;
+            // Under a balcony the house keeps its plinth: only posts stand there.
+            const under=neighbour?.balcony&&!cell.balcony&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01;
+            if(neighbour&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01&&!under)continue;
             // The face shared with the lower room was already visible
             // before the upper floor appeared. Keep it opaque throughout.
             const shared=appearing&&transition.lower.cells.has(neighbour)&&
                 transition.lower.walls.has(dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x'));
-            wall.fading=sand.fading=appearing&&!shared;
+            wall.fading=layers.slab.fading=appearing&&!shared;
             const base=storeyBases.get(cell),edge=dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x');
             const storeyMaterial=base==null?null:storeyFinish(cell,edge),storey=storeyMaterial&&layers[storeyMaterial];
             if(storey)storey.fading=wall.fading;
+            const open=!cell.balcony&&(!neighbour||under);   // открытый воздух: здесь цоколь с полочкой
             for(let part=0;part<2;part++){
                 const u=ax+(bx-ax)*part/2,v=az+(bz-az)*part/2;
                 const w=u+(bx-ax)/2,t=v+(bz-az)/2;
-                const bottom=neighbour&&!slice?.hidden.has(neighbour)?neighbour.deck:-Infinity;
+                const bottom=neighbour&&!under&&!slice?.hidden.has(neighbour)?neighbour.deck:-Infinity;
+                // The plinth finds the ground under its own outer face.
+                if(open&&!storey){layPlinth(wall,layers.slab,cell,side,part,deck,deck,finish);continue;}
                 const y=Math.max(bottom,ground(u,v)),h=Math.max(bottom,ground(w,t));
                 const band=(mesh,topA,topB,baseA,baseB,own)=>{
-                    const scale=own??(mesh===wall?foundationMaterials[finish].scale:.5);
+                    const scale=own??foundationMaterials[finish].scale;
                     // A storey wall is flush with the walls above it (half a wall out from the
                     // edge) and reaches the corners, so it never shares a plane with a wall end.
                     const out=own?wallWidth/2:0,ex=(bx-ax)*out,ez=(bz-az)*out;
@@ -1426,20 +1543,22 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     mesh.quad(point(u+sx,topA,v+sz),point(u+sx,baseA,v+sz),point(w+fx,baseB,t+fz),point(w+fx,topB,t+fz));
                 };
                 if(cell.balcony){band(wall,deck,deck,deck-.16,deck-.16);continue;}
-                let seamA=Math.min(deck-.025,y+.105),seamB=Math.min(deck-.025,h+.105);
                 if(storey){
                     // Next to a lower slab of the house this side is a room wall from its floor.
                     // Outside, the plinth stays stone up to the lower floor, the rest is wall.
                     const indoor=bottom>-Infinity;
-                    const stoneA=indoor?y:Math.min(deck,Math.max(seamA,base)),stoneB=indoor?h:Math.min(deck,Math.max(seamB,base));
+                    const stoneA=indoor?y:Math.min(deck,Math.max(y+.105,base)),stoneB=indoor?h:Math.min(deck,Math.max(h+.105,base));
                     if(deck-Math.max(stoneA,stoneB)>.5){
-                        band(storey,deck,deck,stoneA,stoneB,foundationMaterials[storeyMaterial].scale);
+                        const lap=indoor?0:.035;
+                        band(storey,deck,deck,stoneA-lap,stoneB-lap,foundationMaterials[storeyMaterial].scale);
                         if(indoor)continue;
-                        band(wall,stoneA,stoneB,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
+                        if(open)layPlinth(wall,layers.slab,cell,side,part,stoneA,stoneB,finish);
+                        else band(wall,stoneA,stoneB,y-.04,h-.04);
                         continue;
                     }
                 }
-                band(wall,deck,deck,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
+                if(open)layPlinth(wall,layers.slab,cell,side,part,deck,deck,finish);
+                else band(wall,deck,deck,y-.04,h-.04);
             }
         }
     }
@@ -1449,6 +1568,12 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         if(!hit||hit.distance>maxDistance)return null;
         // Nudge side hits inside their cell so demolition selects the block we see.
         const p=hit.point.clone().addScaledVector(hit.face.normal,-.0001);
+        // The plinth and its ledge stand outside the cell they belong to.
+        if(!earth.foundationAt(p.x,p.z)){
+            const d=ledgeOut+.01;
+            const inside=[[d,0],[-d,0],[0,d],[0,-d],[d,d],[d,-d],[-d,d],[-d,-d]].find(([a,b])=>earth.foundationAt(p.x+a,p.z+b));
+            if(inside){p.x+=inside[0];p.z+=inside[1];}
+        }
         return slice?.hidden.has(earth.foundationAt(p.x,p.z))?null:p;
     }
     function yardPoint(g,x,z,h,col,row,u,v){
@@ -1563,7 +1688,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const grit=geometryBuilder(),yard=geometryBuilder(),paverGeo={};
         const foundation=Object.fromEntries(foundationLayers.map(layer=>[layer,geometryBuilder()]));
         for(const [c,detail] of selected){
-            if(c.type==='foundation'){if(!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
+            if(c.type==='foundation'){if(revision!==earth.revision&&!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
                 instance(tw,c.x,c.z,turn,.91+.28*s);if(!globalThis.WorldWeather?.winter)instance(canopy,c.x,c.z,turn,.91+.28*s);
@@ -1602,8 +1727,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             }
         }
         if(revision!==earth.revision)rebuildWalls();
-        layStairFloors(foundation);
-        applyFoundation(foundation);
+        // A step past garden plants changes none of the house: keep its slabs as they are.
+        if(revision!==earth.revision){layStairFloors(foundation);applyFoundation(foundation);}
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
         for(const [id,{mesh}] of Object.entries(pavers)){
             mesh.geometry.dispose();mesh.geometry=(paverGeo[id]||geometryBuilder()).finish();mesh.visible=mesh.geometry.index.count>0;
@@ -1650,7 +1775,12 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         // Finish of one side of a wall ('+' looks toward larger x or z): gables and parapets (roof.js) continue it.
         const cover=w.cover?.[side],info=cover&&decorWalls[cover.id],m=wallMeshes.get(info?coverMesh(cover.id):w.material)?.material;
         if(!m)return null;
-        return {material:Array.isArray(m)?m[0]:m,scale:info?1/info.size:foundationMaterials[w.material].scale,tint:info&&cover.tint||0xffffff};
+        const k=info?1/info.size:foundationMaterials[w.material].scale,alongX=w.axis==='x';
+        const cx=w.x-Number(!alongX&&side==='+'),cz=w.z-Number(alongX&&side==='+'),facing=alongX?(side==='+'?1:3):(side==='+'?2:0),[nx,nz]=sideNormal[facing];
+        const outer=!w.shaft&&earth.foundationAt(cx,cz)&&!slabAt(cx+nx,cz+nz);
+        return {material:Array.isArray(m)?m[0]:m,scale:k,tint:info&&cover.tint||0xffffff,
+            wide:outer?(x,z)=>outlineU(cx,cz,facing,x,z,wallWidth/2,k):null,   // same bricks as in the wall below
+            top:outer?.965*.9:1};   // and the same shade as at the top of it (see layWall)
     },pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;

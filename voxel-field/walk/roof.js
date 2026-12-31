@@ -513,7 +513,7 @@ function createRoofs(THREE,scene,earth,env={}){
     function builder(coloured){
         const pos=[],nor=[],uv=[],col=[],tint=new THREE.Color();
         const e1=V(),e2=V(),n=V();
-        function face(points,out,uvs,hex=0xffffff){
+        function face(points,out,uvs,hex=0xffffff,shades=null){
             e1.set(...points[1]).sub(n.set(...points[0]));e2.set(...points[2]).sub(n);
             n.crossVectors(e1,e2);
             if(n.lengthSq()<1e-12&&points[3]){e1.set(...points[2]).sub(e2.set(...points[0]));n.set(...points[3]).sub(e2);n.crossVectors(e1,n);}
@@ -522,7 +522,7 @@ function createRoofs(THREE,scene,earth,env={}){
             const order=points.map((_,i)=>i);if(n.dot(out)<0){n.negate();order.reverse();}
             tint.setHex(hex);
             for(let i=1;i<order.length-1;i++)for(const k of [order[0],order[i],order[i+1]]){
-                pos.push(...points[k]);nor.push(n.x,n.y,n.z);uv.push(...(uvs?uvs[k]:[0,0]));col.push(tint.r,tint.g,tint.b);
+                pos.push(...points[k]);nor.push(n.x,n.y,n.z);uv.push(...(uvs?uvs[k]:[0,0]));const s=shades?shades[k]:1;col.push(tint.r*s,tint.g*s,tint.b*s);
             }
         }
         // smooth: a normal for every corner of the quad a,b,c,d
@@ -593,11 +593,13 @@ function createRoofs(THREE,scene,earth,env={}){
             if(i)poly=cut(poly,r.a,1);if(poly&&i<runs.length-1)poly=cut(poly,r.b,-1);
             if(!poly)return;
             if(!faces.has(material))faces.set(material,wallBuilder());
-            faces.get(material).face(poly,out,poly.map(p=>[p[k]*scale,(p[1]-deck)*scale]),f?.tint??0xffffff);
+            // the wall is a little darker right under the roof: start from that tone and let it fade upwards
+            const top=f?.top??1,shades=poly.map(p=>top+((f?.wide?.965:1)-top)*Math.min(1,Math.max(0,p[1]-deck-wallHeight)/.3));
+            faces.get(material).face(poly,out,poly.map(p=>[f?.wide?.(p[0],p[2])??p[k]*scale,(p[1]-deck)*scale]),f?.tint??0xffffff,shades);
         });
     }
     function wallBuilder(){const b=builder(false),c=builder(true);   // walls need both a picture and a tint
-        return {face(p,o,u,h){b.face(p,o,u,h);c.face(p,o,null,h);},mesh(m){const a=b.mesh(m),t=c.mesh(m);if(a&&t){a.geometry.setAttribute('color',t.geometry.attributes.color);}return a;}};}
+        return {face(p,o,u,h,s){b.face(p,o,u,h);c.face(p,o,null,h,s);},mesh(m){const a=b.mesh(m),t=c.mesh(m);if(a&&t){a.geometry.setAttribute('color',t.geometry.attributes.color);}return a;}};}
     const slant=Math.hypot(1,pitch);   // metres along the slope per metre across
     // Colours of the details follow the roof: warm roofs get brown gutters, cold ones graphite.
     const warm=new Set(['clay','clay_roof_tiles_03','roof_09','roof_slates_02','reed_roof_04']);

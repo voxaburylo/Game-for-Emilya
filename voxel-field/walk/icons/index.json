@@ -3,22 +3,22 @@
   "stone": {
    "name": "stoneWall",
    "file": "icons/walls/stone.webp",
-   "lum": 0.465
+   "lum": 0.464
   },
   "brick": {
    "name": "brickWall",
    "file": "icons/walls/brick.webp",
-   "lum": 0.234
+   "lum": 0.372
   },
   "white-brick": {
    "name": "whiteWall",
    "file": "icons/walls/white-brick.webp",
-   "lum": 0.624
+   "lum": 0.623
   },
   "aged-brick": {
    "name": "agedWall",
    "file": "icons/walls/aged-brick.webp",
-   "lum": 0.367
+   "lum": 0.366
   }
  },
  "roofs": {
@@ -97,22 +97,22 @@
   "stone": {
    "name": "Каменный фундамент",
    "file": "icons/foundations/stone.webp",
-   "lum": 0.604
+   "lum": 0.603
   },
   "brick": {
    "name": "Кирпичный фундамент",
    "file": "icons/foundations/brick.webp",
-   "lum": 0.219
+   "lum": 0.444
   },
   "white-brick": {
    "name": "Фундамент из белёного кирпича",
    "file": "icons/foundations/white-brick.webp",
-   "lum": 0.812
+   "lum": 0.81
   },
   "aged-brick": {
    "name": "Фундамент из состаренного кирпича",
    "file": "icons/foundations/aged-brick.webp",
-   "lum": 0.439
+   "lum": 0.438
   }
  },
  "furniture": {
@@ -1479,12 +1479,12 @@
   "roomFoundation": {
    "name": "roomFoundation",
    "file": "icons/rooms/roomFoundation.webp",
-   "lum": 0.66
+   "lum": 0.659
   },
   "room": {
    "name": "room",
    "file": "icons/rooms/room.webp",
-   "lum": 0.589
+   "lum": 0.587
   },
   "blueprint": {
    "name": "blueprint",
@@ -1499,12 +1499,12 @@
   "garage": {
    "name": "garage",
    "file": "icons/rooms/garage.webp",
-   "lum": 0.41
+   "lum": 0.503
   },
   "cellar": {
    "name": "cellar",
    "file": "icons/rooms/cellar.webp",
-   "lum": 0.397
+   "lum": 0.396
   },
   "balcony": {
    "name": "balcony",
@@ -1514,12 +1514,12 @@
   "projects": {
    "name": "projects",
    "file": "icons/rooms/projects.webp",
-   "lum": 0.232
+   "lum": 0.397
   },
   "removeRoom": {
    "name": "removeRoom",
    "file": "icons/rooms/removeRoom.webp",
-   "lum": 0.6
+   "lum": 0.598
   }
  },
  "sitework": {
