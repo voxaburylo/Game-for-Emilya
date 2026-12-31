@@ -338,13 +338,13 @@ const cityPlan=(()=>{
     // Items: {id,t,x,z,r,...}: lamp, bench, bin, planter, table, crossing, fountain, board,
     // building {s,name,w,d,h,wall}, area {k,w,d}, road {k,pts:[[x,z],…]}.
     const styles={
-        shop:{label:'Магазин',name:'Магазин',wall:'painted_brick',wallSize:1.8,trim:0xf3efe6,sign:0x2f6f4f,awning:['#2f6f4f','#f3efe6'],w:10,d:9,h:6.4},
+        shop:{label:'Магазин',name:'Магазин',wall:'painted_brick',wallSize:1.5,trim:0xf3efe6,sign:0x2f6f4f,awning:['#2f6f4f','#f3efe6'],w:10,d:9,h:6.4},
         cafe:{label:'Кафе',name:'Кафе',wall:'yellow_plaster',wallSize:2,trim:0xffffff,sign:0x8a3b2e,awning:['#b5413a','#fbf3e6'],w:10,d:8,h:4.6},
-        bakery:{label:'Пекарня',name:'Пекарня',wall:'brick_wall_001',wallSize:2,trim:0xf6ead2,sign:0x7a4a26,awning:['#7a4a26','#f6ead2'],w:9,d:8,h:4.8},
+        bakery:{label:'Пекарня',name:'Пекарня',wall:'brick_wall_001',wallSize:1.25,trim:0xf6ead2,sign:0x7a4a26,awning:['#7a4a26','#f6ead2'],w:9,d:8,h:4.8},
         office:{label:'Офис',name:'Офис',wall:'castle_brick_02_white',wallSize:2.5,trim:0x50565e,sign:0x2b4f7a,big:true,w:10,d:9,h:10.6},
         hospital:{label:'Больница',name:'Больница',wall:'white_stucco',wallSize:2,trim:0xc8d4dc,sign:0xc0392b,cross:true,big:true,w:16,d:10,h:7.8},
         police:{label:'Полиция',name:'Полиция',wall:'white_plaster_02',wallSize:2,trim:0x2c3e66,sign:0x1f4e8c,big:true,beacon:0x2f7bff,w:12,d:9,h:7.2},
-        fire:{label:'Пожарная часть',name:'Пожарная часть',wall:'brick_wall_001',wallSize:2,trim:0xf2efe8,sign:0xb3261e,big:true,garage:true,tower:true,w:17,d:11,h:7.6},
+        fire:{label:'Пожарная часть',name:'Пожарная часть',wall:'brick_wall_001',wallSize:1.25,trim:0xf2efe8,sign:0xb3261e,big:true,garage:true,tower:true,w:17,d:11,h:7.6},
         school:{label:'Школа',name:'Школа',wall:'beige_wall_001',wallSize:2,trim:0xffffff,sign:0x3a6b35,big:true,w:18,d:11,h:7.6},
         // A post office pavilion: white walls, a teal band and a glass front (an invented look, no real company).
         post:{label:'Пошта',name:'Пошта',wall:'white_plaster_02',wallSize:2,trim:0x1f7a8c,sign:0x1f7a8c,vitrine:true,w:8,d:6,h:4.3},
@@ -1702,7 +1702,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         if(windowTex)return windowTex;
         const W=128,H=128,c=document.createElement('canvas');c.width=W*4;c.height=H*2;const g=c.getContext('2d');
         const rnd=seeded('windows');
-        const drapes=['#7b2f2f','#4c5d3c','#6b5a45','#2f4a63','#8a6d3b','#5b3f55','#7a7f84','#a0826d'];
+        const drapes=['#94685c','#79816a','#8a7a66','#667a88','#a08c66','#847182','#8b8f92','#ab957f'];
         for(let k=0;k<8;k++){
             const x0=(k%4)*W,y0=Math.floor(k/4)*H,lit=k===4||k===7;
             // The room: darker at the top, a lighter back wall, the floor's line.
@@ -1835,8 +1835,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         im.computeBoundingSphere();im.userData.sharedGeo=true;im.receiveShadow=true;shared.add(t.material);parent.add(im);
     }
     // Plaster photos that come out as dark brown in the sun get their real light colour back.
-    const brighten={beige_wall_001:[1.55,1.5,1.4],yellow_plaster:[1.6,1.5,1.25],white_plaster_02:[1.5,1.5,1.45],castle_brick_02_white:[1.35,1.33,1.3],
+    // The ochre plaster is a dark olive photo: more blue than red brings back the pale yellow of old Ukrainian houses.
+    // Real courses are about 8 cm high: how many metres one brick picture covers.
+    const wallTile=(wall,size)=>({brick_wall_001:1.25,painted_brick:1.5})[wall]||size;
+    const brighten={beige_wall_001:[1.55,1.5,1.4],yellow_plaster:[2.5,2.45,3.3],white_plaster_02:[1.95,1.9,1.75],castle_brick_02_white:[1.35,1.33,1.3],
         painted_brick:[1.3,1.12,1.05]};
+    brighten.brick_wall_001=[1.4,1.3,1.25];
     for(const k in brighten)brighten[k]=new THREE.Color(...brighten[k]);
     function makeBuilding(o){
         const room=cityVenuePlan(o,P);
@@ -1853,7 +1857,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const tm=merger();
         // The five-storey blocks: white silicate brick, or painted panels with dark seams.
         const block=/^(sin-flat|apt-)/.test(o.id||''),panels=block&&Number(o.id.slice(-1))%2===1;
-        if(block)b.wallSize=panels?3:2.2;
+        b.wallSize=block?panels?3:2.2:wallTile(b.wall,b.wallSize);
         const front=details.houseFront(o);
         const wallMat=weathered(lambert(block?{map:tex(panels?'city/plaster.webp':'city/silicate.webp'),...relief(panels?'plaster':'silicate',1),
             color:panels?new THREE.Color(1.12,1.04,.86):new THREE.Color(1.02,1,.94)}:
@@ -2041,6 +2045,13 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 rails.box(w2,h2,.06,x2,y2,0);
             }
             rails.mesh(residential?steelDoor:trim,hinge);
+            if(residential){
+                // Two stamped panels, a peephole and a lock: a plain brown slab did not look like a door.
+                const b=details.batch();
+                for(const y of [-.55,.55]){b.box(0x2f1f19,doorW/2,y,.018,doorW-.42,.96,.012);b.box(0x6d4b3d,doorW/2,y,.03,doorW-.5,.88,.012);}
+                b.can(0xb9b4a6,doorW/2,.36,.045,.03,.02,.03,0,Math.PI/2);b.box(0xb9b4a6,doorW-.2,-.36,.04,.09,.16,.03);
+                b.finish(hinge);
+            }
             const handle=new THREE.Mesh(new THREE.BoxGeometry(.05,.5,.1),handleMat);handle.position.set(doorW-.2,0,.05);hinge.add(handle);
         }
         // Дверь двигается редко: склейка (static-merge.js) рисует её вместе с другими, а пока створка
@@ -2050,11 +2061,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const door={b,hinge,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
         // Name sign above the ground floor.
         if(b.sign!=null&&b.name){
-            const signW=Math.min(w-1,b.cross?6.2:4.6);
+            // At the fire station the sign fits between the two gates and covers neither.
+            const signW=b.garage?3.05:Math.min(w-1,b.cross?6.2:4.6);
             const picture=globalThis.WalkSigns?.pictureFor?.(b.s,b.name)||(b.cross?'hospital':'');
             const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signW*96/512),lambert({map:shopfrontSign(b.name.toUpperCase(),b.sign,picture)}));
             sign.position.set(0,big?doorH+.95:3.45,fz+.12);g.add(sign);sign.userData.picture=picture;
-            if(picture)bladeSign(picture,b.sign,Math.min(w/2-.3,signW/2+1.4),sign.position.y,fz+.62,g);
+            if(picture)bladeSign(picture,b.sign,b.garage?w/2-1.2:Math.min(w/2-.3,signW/2+1.4),sign.position.y,fz+.62,g);
         }
         if(b.awning&&!big){
             const aw=new THREE.Mesh(boxGeo(w-.8,.06,1.6),lambert({map:awningTexture(...b.awning)}));
@@ -2164,35 +2176,41 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // (Poly Haven brick or plaster, in metres), the front and all the small parts stay as they were.
     // Big bare side faces; on twin/tiled only those whose picture is stretched thinner than `px` pixels a metre (checked by eye, 19.12).
     // gablesOnly: these models' front faces are wound backwards, so only the side walls are taken.
-    const cladding={red:['brick_wall_001',1e9,true],brick:['brick_wall_001',1e9],twin:['brick_wall_001',16],tiled:['brick_wall_001',16],flowers:['white_plaster_02',1e9,true]};
+    // The last number tints the picture, so neighbours are not built of one and the same brick.
+    const cladding={red:['brick_wall_001',1e9,true],brick:['brick_wall_001',1e9,true,0xffe2cc],twin:['brick_wall_001',16,false,0xf6e6d8],tiled:['brick_wall_001',16],
+        flowers:['white_plaster_02',1e9,true],'corner-shop':['white_plaster_02',1e9,true,0xffecc8],hotel:['white_plaster_02',1e9,true,0xffe0b4]};
     const claddingMats=new Map();
     function cladSides(scene,id){
-        const [name,px,gablesOnly]=cladding[id]||[];if(!name)return 0;
-        if(!claddingMats.has(name)){const m=weathered(lambert({map:tex('decor/'+name+'.jpg'),...relief(name,1.2),color:brighten[name]||0xffffff,side:THREE.DoubleSide}),L);shared.add(m);claddingMats.set(name,m);}
-        const material=claddingMats.get(name),meshes=[],a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),n=new THREE.Vector3(),e=new THREE.Vector3();
+        const [name,px,gablesOnly,tint=0xffffff]=cladding[id]||[];if(!name)return 0;
+        const key=name+tint,tile=wallTile(name,2.2),behind=-P.models.get(id).d*.2;
+        if(!claddingMats.has(key)){const m=weathered(lambert({map:tex('decor/'+name+'.jpg'),...relief(name,1.2),color:new THREE.Color(tint).multiply(brighten[name]||new THREE.Color(1,1,1)),side:THREE.DoubleSide}),L);shared.add(m);claddingMats.set(key,m);}
+        const material=claddingMats.get(key),meshes=[],a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),n=new THREE.Vector3(),e=new THREE.Vector3();
         scene.updateMatrixWorld(true);scene.traverse(o=>{if(o.isMesh&&!o.isSkinnedMesh&&!o.geometry.groups.length&&o.material.map)meshes.push(o);});
         let total=0;
         for(const mesh of meshes){
             const g=mesh.geometry,pos=g.attributes.position,tc=g.attributes.uv,count=g.index?g.index.count:pos.count,at=i=>g.index?g.index.getX(i):i;
             const img=mesh.material.map?.image,texels=img&&tc?(img.width||1024)*(img.height||1024):0;
-            const keep=[],out=[],uv=[];
+            let keep=[],out=[],uv=[];
+            // Once a picture turns out to be a bare wall, its narrow strips (the parapet, the corners) go too.
+            for(const least of [2.2,.4]){if(least<1&&!out.length)break;keep=[];out=[];uv=[];let taken=0;
             for(let i=0;i<count;i+=3){
                 a.fromBufferAttribute(pos,at(i)).applyMatrix4(mesh.matrixWorld);b.fromBufferAttribute(pos,at(i+1)).applyMatrix4(mesh.matrixWorld);c.fromBufferAttribute(pos,at(i+2)).applyMatrix4(mesh.matrixWorld);
                 n.subVectors(b,a).cross(e.subVectors(c,a));const area=n.length()/2;n.normalize();
                 let density=0;
                 if(texels){const i0=at(i),i1=at(i+1),i2=at(i+2);
                     density=Math.sqrt(Math.abs((tc.getX(i1)-tc.getX(i0))*(tc.getY(i2)-tc.getY(i0))-(tc.getX(i2)-tc.getX(i0))*(tc.getY(i1)-tc.getY(i0)))/2*texels/area);}
-                if(area>2.2&&Math.abs(n.y)<.15&&n.z<.5&&(!gablesOnly||Math.abs(n.x)>.7)&&density<px){
-                    for(const v of [a,b,c]){out.push(v.x,v.y,v.z);uv.push((Math.abs(n.x)>Math.abs(n.z)?v.z:v.x)/2.2,v.y/2.2);}
-                    total+=area;
+                if(area>least&&Math.abs(n.y)<.15&&(gablesOnly?Math.abs(n.x)>.7||(a.z+b.z+c.z)/3<behind:n.z<.5)&&density<px){
+                    for(const v of [a,b,c]){out.push(v.x,v.y,v.z);uv.push((Math.abs(n.x)>Math.abs(n.z)?v.z:v.x)/tile,v.y/tile);}
+                    taken+=area;
                 }else keep.push(at(i),at(i+1),at(i+2));
             }
+            if(least<1)total+=taken;}
             if(!out.length)continue;
             g.setIndex(keep);
             const geo=new THREE.BufferGeometry();
             geo.setAttribute('position',new THREE.Float32BufferAttribute(out,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
             geo.computeVertexNormals();
-            const wall=new THREE.Mesh(geo,material);wall.userData.sharedGeo=true;wall.castShadow=wall.receiveShadow=true;
+            const wall=new THREE.Mesh(geo,material);wall.userData.sharedGeo=wall.userData.mergeStatic=true;wall.castShadow=wall.receiveShadow=true;
             scene.add(wall);
         }
         return total;
@@ -2216,7 +2234,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         glass.add(windowPane(1.4,.45,rnd),0,2.71,Z+.01);
         door.box(1.4,2.4,.08,0,1.2,Z);
         for(const [m,material] of [[wall,groundWall],[frames,mat.pvc],[glass,mat.window],[door,steelDoor],[base,mat.plinth]]){
-            const mesh=m.mesh(material,scene);mesh.userData.sharedGeo=true;mesh.receiveShadow=true;
+            const mesh=m.mesh(material,scene);mesh.userData.sharedGeo=mesh.userData.mergeStatic=true;mesh.receiveShadow=true;
         }
     }
     const groundWall=weathered(lambert({map:tex('city/plaster.webp'),...relief('plaster'),color:0xe9dfc9}),L);shared.add(groundWall);
@@ -2234,6 +2252,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 for(const m of aged)weathered(m,L);
                 cladSides(g.scene,id);
                 if(id==='stone')groundFloor(g.scene,P.models.get(id));
+                globalThis.cityModelFacades?.(THREE,g.scene,P.models.get(id)?.file||id,{details,merger,pane:windowPane,mat,rnd:seeded(id)});
                 // Дом встаёт в город, когда видеокарта уже собрала его программы
                 // (gpu-warm.js): иначе планшет замирает на секунды при входе в город.
                 // Вместе с домом готовим и вечерний свет его окон (windowLife.facade, ставится
@@ -3117,7 +3136,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     // Стены дома для вида издали (skyline.js): то же фото и цвет, что у makeBuilding.
     function wallLook(o){
         const st=P.styles[o.s]||P.styles.house,wall=o.wall||st.wall;
-        if(!/^(sin-flat|apt-)/.test(o.id||''))return {key:wall,map:tex('decor/'+wall+'.jpg'),color:brighten[wall]||0xffffff,size:st.wallSize||2};
+        if(!/^(sin-flat|apt-)/.test(o.id||''))return {key:wall,map:tex('decor/'+wall+'.jpg'),color:brighten[wall]||0xffffff,size:wallTile(wall,st.wallSize||2)};
         const panels=Number(o.id.slice(-1))%2===1;
         return panels?{key:'panels',map:tex('city/plaster.webp'),color:new THREE.Color(1.12,1.04,.86),size:3}:
             {key:'silicate',map:tex('city/silicate.webp'),color:new THREE.Color(1.02,1,.94),size:2.2};
