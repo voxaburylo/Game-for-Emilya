@@ -269,7 +269,7 @@
   "mid_century_lounge_chair": {
    "name": "Кресло кожаное вращающееся",
    "file": "icons/furniture/mid_century_lounge_chair.webp",
-   "lum": 0.323
+   "lum": 0.327
   },
   "modern_arm_chair_01": {
    "name": "Кресло кожаное на дереве",
@@ -309,7 +309,7 @@
   "Television_01": {
    "name": "Телевизор ретро",
    "file": "icons/furniture/Television_01.webp",
-   "lum": 0.181
+   "lum": 0.211
   },
   "ClassicConsole_01": {
    "name": "Консоль резная",
@@ -359,7 +359,7 @@
   "ornate_mirror_01": {
    "name": "Зеркало в золотой раме",
    "file": "icons/furniture/ornate_mirror_01.webp",
-   "lum": 0.028
+   "lum": 0.311
   },
   "round_wooden_table_01": {
    "name": "Стол круглый на одной ножке",
@@ -394,12 +394,12 @@
   "electric_stove": {
    "name": "Плита электрическая",
    "file": "icons/furniture/electric_stove.webp",
-   "lum": 0.519
+   "lum": 0.518
   },
   "vintage_microwave": {
    "name": "Микроволновка ретро",
    "file": "icons/furniture/vintage_microwave.webp",
-   "lum": 0.11
+   "lum": 0.161
   },
   "gallinera_table": {
    "name": "Сундук-стол резной",
@@ -439,27 +439,27 @@
   "GothicCabinet_01": {
    "name": "Шкаф резной",
    "file": "icons/furniture/GothicCabinet_01.webp",
-   "lum": 0.061
+   "lum": 0.063
   },
   "Chandelier_01": {
    "name": "Люстра с абажурами",
    "file": "icons/furniture/Chandelier_01.webp",
-   "lum": 0.71
+   "lum": 0.731
   },
   "modern_ceiling_lamp_01": {
    "name": "Подвесной светильник-шар",
    "file": "icons/furniture/modern_ceiling_lamp_01.webp",
-   "lum": 0.801
+   "lum": 0.859
   },
   "desk_lamp_arm_01": {
    "name": "Настольная лампа",
    "file": "icons/furniture/desk_lamp_arm_01.webp",
-   "lum": 0.871
+   "lum": 0.875
   },
   "vintage_oil_lamp": {
    "name": "Лампа масляная",
    "file": "icons/furniture/vintage_oil_lamp.webp",
-   "lum": 0.767
+   "lum": 0.776
   },
   "fancy_picture_frame_01": {
    "name": "Картина в золотой раме",
@@ -474,7 +474,7 @@
   "wall_clock": {
    "name": "Часы настенные",
    "file": "icons/furniture/wall_clock.webp",
-   "lum": 0.473
+   "lum": 0.599
   },
   "vintage_grandfather_clock_01": {
    "name": "Часы напольные",
@@ -484,7 +484,7 @@
   "scandinavian_masonry_heater": {
    "name": "Печь-голландка",
    "file": "icons/furniture/scandinavian_masonry_heater.webp",
-   "lum": 0.472
+   "lum": 0.491
   },
   "curtain_linen": {
    "name": "Льняные шторы",
@@ -559,27 +559,27 @@
   "fridge_retro": {
    "name": "Холодильник ретро",
    "file": "icons/furniture/fridge_retro.webp",
-   "lum": 0.744
+   "lum": 0.759
   },
   "kitchen_sink": {
    "name": "Раковина с тумбой",
    "file": "icons/furniture/kitchen_sink.webp",
-   "lum": 0.714
+   "lum": 0.759
   },
   "shower_cabin": {
    "name": "Душевая кабина",
    "file": "icons/furniture/shower_cabin.webp",
-   "lum": 0.637
+   "lum": 0.65
   },
   "computer_desk": {
    "name": "Стол с компьютером",
    "file": "icons/furniture/computer_desk.webp",
-   "lum": 0.579
+   "lum": 0.622
   },
   "toy_box": {
    "name": "Ящик с игрушками",
    "file": "icons/furniture/toy_box.webp",
-   "lum": 0.213
+   "lum": 0.486
   },
   "pet_bed": {
    "name": "Лежанка для питомца",
@@ -604,27 +604,27 @@
   "bath_toilet": {
    "name": "Унитаз",
    "file": "icons/furniture/bath_toilet.webp",
-   "lum": 0.81
+   "lum": 0.811
   },
   "bath_tub": {
    "name": "Ванна",
    "file": "icons/furniture/bath_tub.webp",
-   "lum": 0.844
+   "lum": 0.792
   },
   "bath_basin": {
    "name": "Раковина на ножке",
    "file": "icons/furniture/bath_basin.webp",
-   "lum": 0.829
+   "lum": 0.826
   },
   "bath_towel_rail": {
    "name": "Полотенцесушитель",
    "file": "icons/furniture/bath_towel_rail.webp",
-   "lum": 0.45
+   "lum": 0.515
   },
   "bath_washer": {
    "name": "Стиральная машина",
    "file": "icons/furniture/bath_washer.webp",
-   "lum": 0.568
+   "lum": 0.63
   },
   "hall_coat_stand": {
    "name": "Вешалка-стойка",
@@ -634,12 +634,12 @@
   "hall_wall_hooks": {
    "name": "Вешалка настенная с полкой",
    "file": "icons/furniture/hall_wall_hooks.webp",
-   "lum": 0.682
+   "lum": 0.594
   },
   "hall_shoe_cabinet": {
    "name": "Обувница",
    "file": "icons/furniture/hall_shoe_cabinet.webp",
-   "lum": 0.864
+   "lum": 0.62
   },
   "painted_wooden_bench": {
    "name": "Скамья крашеная",
@@ -694,12 +694,12 @@
   "metal_office_desk": {
    "name": "Стол-верстак",
    "file": "icons/furniture/metal_office_desk.webp",
-   "lum": 0.541
+   "lum": 0.543
   },
   "bench_vice_01": {
    "name": "Тиски",
    "file": "icons/furniture/bench_vice_01.webp",
-   "lum": 0.475
+   "lum": 0.508
   },
   "old_military_compressor": {
    "name": "Компрессор",
@@ -709,7 +709,7 @@
   "portable_welding_cart": {
    "name": "Сварочный аппарат",
    "file": "icons/furniture/portable_welding_cart.webp",
-   "lum": 0.46
+   "lum": 0.468
   },
   "tire_pump": {
    "name": "Насос для шин",
@@ -719,12 +719,12 @@
   "industrial_storage_cart": {
    "name": "Стол на колёсах",
    "file": "icons/furniture/industrial_storage_cart.webp",
-   "lum": 0.106
+   "lum": 0.23
   },
   "steel_frame_shelves_02": {
    "name": "Стеллаж узкий",
    "file": "icons/furniture/steel_frame_shelves_02.webp",
-   "lum": 0.672
+   "lum": 0.678
   },
   "worn_metal_rack": {
    "name": "Стеллаж металлический",
@@ -759,12 +759,12 @@
   "portable_generator": {
    "name": "Генератор",
    "file": "icons/furniture/portable_generator.webp",
-   "lum": 0.297
+   "lum": 0.311
   },
   "hanging_industrial_lamp": {
    "name": "Лампа гаражная подвесная",
    "file": "icons/furniture/hanging_industrial_lamp.webp",
-   "lum": 0.808
+   "lum": 0.811
   },
   "garden_gnome": {
    "name": "Садовый гном",
@@ -804,7 +804,7 @@
   "bronze_whale_statue": {
    "name": "Бронзовый кит",
    "file": "icons/furniture/bronze_whale_statue.webp",
-   "lum": 0.563
+   "lum": 0.593
   },
   "chess_set": {
    "name": "Шахматы",
@@ -819,12 +819,12 @@
   "treasure_chest": {
    "name": "Сундук с сокровищем",
    "file": "icons/furniture/treasure_chest.webp",
-   "lum": 0.26
+   "lum": 0.295
   },
   "bronze_shark_statue": {
    "name": "Бронзовая акула",
    "file": "icons/furniture/bronze_shark_statue.webp",
-   "lum": 0.493
+   "lum": 0.605
   },
   "ceramic_vase_02": {
    "name": "Глиняная ваза",
@@ -844,12 +844,12 @@
   "brass_vase_02": {
    "name": "Латунная ваза",
    "file": "icons/furniture/brass_vase_02.webp",
-   "lum": 0.743
+   "lum": 0.811
   },
   "wooden_lantern_01": {
    "name": "Деревянный фонарь",
    "file": "icons/furniture/wooden_lantern_01.webp",
-   "lum": 0.256
+   "lum": 0.27
   },
   "tea_set_01": {
    "name": "Чайный сервиз",
@@ -919,7 +919,7 @@
   "WoodenTable_03": {
    "name": "Письмовий стіл",
    "file": "icons/furniture/WoodenTable_03.webp",
-   "lum": 0.271
+   "lum": 0.297
   },
   "vintage_cabinet_01": {
    "name": "Вінтажна шафа",
@@ -959,12 +959,12 @@
   "SchoolChair_01": {
    "name": "Шкільний стілець",
    "file": "icons/furniture/SchoolChair_01.webp",
-   "lum": 0.46
+   "lum": 0.467
   },
   "SchoolDesk_01": {
-   "name": "Парта",
+   "name": "Шкільний стіл",
    "file": "icons/furniture/SchoolDesk_01.webp",
-   "lum": 0.677
+   "lum": 0.676
   },
   "bouquet_tulips": {
    "name": "Букет тюльпанов",
@@ -1809,7 +1809,7 @@
   "kids": {
    "name": "Дитяча",
    "file": "icons/sets/kids.webp",
-   "lum": 0.459
+   "lum": 0.456
   },
   "kitchen": {
    "name": "Кухня",
@@ -1819,7 +1819,7 @@
   "bath": {
    "name": "Ванна",
    "file": "icons/sets/bath.webp",
-   "lum": 0.687
+   "lum": 0.683
   },
   "living": {
    "name": "Вітальня",

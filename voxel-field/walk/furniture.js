@@ -737,7 +737,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
                 obj.position.sub(c.setY(b.min.y));
             }
             // Стекло пропускает солнце: на полу светлое пятно от окна.
-            wrap.traverse(o=>{if(o.isMesh){o.castShadow=o.material!==glass;o.receiveShadow=true;}});
+            wrap.traverse(o=>{if(o.isMesh){o.castShadow=o.material!==glass;o.receiveShadow=true;
+                for(const m of [o.material].flat())globalThis.homeShine?.(m);}});   // хром и зеркала не чёрные
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
             if(railingIds.includes(id))size.set(1,.95,.08);   // общие столбики выступают за метр, место занимает ровно метр
             sizes.set(id,size);wrap.userData.size=size;

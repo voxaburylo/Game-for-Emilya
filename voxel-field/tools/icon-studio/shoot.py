@@ -282,7 +282,7 @@ with sync_playwright() as pw:
             index.setdefault(group, {})
             n = ev('()=>{const have='+json.dumps(list(index.get(group,{})))+'; __L=__L.filter(x=>!have.includes(x.id));return __L.length}')
         elif '--id' in args:   # переснять одну вещь группы, остальные снимки не трогать
-            n = ev('(id)=>{__L=__L.filter(x=>id.split(",").includes(x.id));return __L.length}', args[args.index('--id') + 1])
+            n = ev('(ids)=>{__L=__L.filter(x=>ids.includes(x.id));return __L.length}', args[args.index('--id') + 1].split(','))
         else:
             index[group] = {}
         for i in range(n):
