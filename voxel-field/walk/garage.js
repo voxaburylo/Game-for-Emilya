@@ -1030,7 +1030,7 @@ body:has(#race-hud:not([hidden])) #garage-hp{top:calc(max(10px,env(safe-area-ins
 #garage-ui .gu-off:after{content:'';position:absolute;left:8px;right:8px;top:50%;height:4px;background:#c4432f;transform:rotate(-45deg);border-radius:2px}
 #garage-ui .gu-spin svg{animation:garage-spin .7s linear infinite}@keyframes garage-spin{to{transform:rotate(360deg)}}
 #garage-ui .gu-tabs button[hidden]{display:none!important}
-body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor-drive,body.garage-open #tractor-keys,body.garage-open #blade-lever{display:none!important}
+body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor-drive,body.garage-open #tractor-keys,body.garage-open #blade-lever,body.garage-open #tractor-speed{display:none!important}
 @media (max-width:620px){#garage-ui .gu-tabs{order:3;flex-basis:100%;display:grid;grid-template-columns:repeat(8,1fr);gap:5px}#garage-ui .gu-coins{margin-left:auto}
  #garage-ui .gu-tabs button{width:auto;height:auto;aspect-ratio:1;border-radius:11px}#garage-ui .gu-tabs button svg{width:30px;height:30px}}
 /* Телефон лёжа: все разделы видны, но мельче, и окно не выше 3/4 экрана — машину видно. */
@@ -1038,7 +1038,10 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
  #garage-ui .gu-top{flex-wrap:nowrap}#garage-ui .gu-tabs{gap:4px;min-width:0}
  #garage-ui .gu-tabs button{width:42px;height:42px;border-radius:11px}#garage-ui .gu-tabs button svg{width:28px;height:28px}
  #garage-ui .gu-close{flex:none;width:46px;height:46px}
- #garage-ui .gu-body{max-height:calc(74dvh - 104px);min-height:0;padding:6px 2px;gap:6px 8px}}
+ #garage-ui .gu-body{max-height:calc(74dvh - 104px);min-height:0;padding:6px 2px 24px}
+ #garage-ui .gu-stats{margin:0 0 -14px}
+ /* Ключ не закрывает саму машину: встаёт в ряд между рулём и педалями. */
+ #garage-key{left:236px;margin-left:0;bottom:calc(14px + env(safe-area-inset-bottom));width:66px;height:66px}}
 body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){visibility:hidden!important}
 `;
     document.head.append(css);
