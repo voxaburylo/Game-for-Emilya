@@ -254,6 +254,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             (clip.userData??={}).fingers=clip.name.replace(/^Sit/,'');
         }
         animations=[...animations,...extra.filter(c=>!animations.some(a=>a.name===c.name))];
+        if(!elina&&!girl&&typeof relaxShoulders==='function')animations.forEach(relaxShoulders);
     }
     // В исходных клипах медведя и оленя весь скелет за цикл проходит
     // ещё 3–4,6 м мимо коллизии. Перемещает зверя только симуляция.

@@ -199,6 +199,7 @@ def run(browser, origin, args):
             ('kitchen_sink','Попить воды','sip',30),
             ('fridge_retro','Перекусить','bite',34)
         ]:
+            label=page.evaluate('t=>globalThis.ukTr?ukTr(t):t',label)
             point=page.evaluate('homeSetup',item)
             print(item,point,flush=True)
             page.touchscreen.tap(*point) if mobile else page.mouse.click(*point)

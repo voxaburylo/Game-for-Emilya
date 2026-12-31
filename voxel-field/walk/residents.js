@@ -49,8 +49,8 @@ const ResidentChoice=(()=>{
     function cardPortrait(c){
         if(c.id===card){const own=lookPortrait(c.base);if(own)return own;}
         if(c.id==='girl')return new URL('girl-portrait.jpg?v=adelina1',base);
-        if(c.look)return new URL(c.id+'.jpg?v=people6',base);
-        return (typeof ResidentFace!=='undefined'&&ResidentFace.portrait(c.id))||new URL(c.id+'-portrait.jpg?v=people6',base);
+        if(c.look)return new URL(c.id+'.jpg?v=people7',base);
+        return (typeof ResidentFace!=='undefined'&&ResidentFace.portrait(c.id))||new URL(c.id+'-portrait.jpg?v=people7',base);
     }
     // Жителя выбирают один раз: потом игра сразу пускает в мир. Сменить можно в меню.
     function remembered(){try{return localStorage.getItem('riverside.hero.chosen')==='1'&&cast.some(([id])=>id===selected)&&!!nick;}catch{return false;}}

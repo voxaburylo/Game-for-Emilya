@@ -394,7 +394,7 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         box.scrollTop=0;
     }
     function portrait(model){
-        return 'models/'+(Object.hasOwn(residents,model)?model:'resident')+'-portrait.jpg?v=people6';
+        return 'models/'+(Object.hasOwn(residents,model)?model:'resident')+'-portrait.jpg?v=people7';
     }
     function exchange(line,reply){
         clearTimeout(timer);

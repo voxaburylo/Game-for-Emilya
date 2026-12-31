@@ -407,7 +407,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
     function readyLook(r){
         if(typeof PersonLook==='undefined')return null;
         return PersonLook.clean({base:r.base,height:PersonLook.BASES[r.base],shape:KID_FACE,skin:r.skin,hairColor:r.hairColor,
-            hairStyle:-1,makeup:{},glasses:-1,hat:-1,earrings:-1,outfit:r.outfit});
+            hairStyle:r.hairStyle??-1,makeup:{},glasses:-1,hat:-1,earrings:-1,outfit:r.outfit});
     }
     // Внешность малыша: тело и лицо — среднее между родителями, цвет кожи смешан, волосы от одного из них.
     function childLook(base,sex){
@@ -419,14 +419,15 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
         for(const key of keys)if(key!=='bust'&&key!=='weight'&&key!=='muscle')shape[key]=clamp(looks.reduce((s,l)=>s+(l.shape?.[key]||0),0)/looks.length*.85+(Math.random()-.5)*.12,-1,1);
         for(const [key,v] of Object.entries(KID_FACE))shape[key]=clamp((shape[key]||0)*.5+v,-1,1);
         const skins=looks.map(l=>l.skin).filter(Boolean);
-        const same=looks.filter(l=>(l.base==='resident'||l.base==='lina')===(sex==='f'));
         const hairFrom=pick(looks);
         return PersonLook.clean({base,height:PersonLook.BASES[base],shape,skin:skins.length?mixHex(skins):null,
-            hairColor:hairFrom.hairColor,hairStyle:same.length?pick(same).hairStyle:-1,cloth:pick(looks).cloth,makeup:{},glasses:-1,hat:-1,earrings:-1,outfit:kidOutfit(sex)});
+            hairColor:hairFrom.hairColor,hairStyle:pick(KID_HAIR[sex]),cloth:pick(looks).cloth,makeup:{},glasses:-1,hat:-1,earrings:-1,outfit:kidOutfit(sex)});
     }
-    // Детская одежда из гардероба MakeHuman (CC0/CC-BY, уже есть в walk/mh): свитер или поло, джинсы, кроссовки.
+    // Детские причёски (номера редактора): каре, пучки, чёлка, хвостик; у мальчиков короткие.
+    const KID_HAIR={f:[6,13,16,19],m:[0,1,3,18]};
+    // Детская одежда из гардероба MakeHuman (CC0/CC-BY, уже есть в walk/mh): светлые свитер или поло (на тёмной ткани цвет не виден), джинсы, кроссовки.
     function kidOutfit(sex){
-        const tops=sex==='f'?['mindfront_knitted_sweater_01','mindfront_knitted_sweater_02','toigo_fisherman_sweater']:['elvs_hooded_sweat_jacket1','mindfront_knitted_sweater_02','toigo_fisherman_sweater'];
+        const tops=sex==='f'?['mindfront_knitted_sweater_01','toigo_fisherman_sweater']:['namuhekam_male_polo_shirt','toigo_fisherman_sweater'];
         const bottoms=sex==='f'?['punkduck_female_tight_jeans','elvs_jeans_straight_leg']:['punkduck_male_classic_jeans','cortu_cargo_pants'];
         const top=pick(tops),bottom=pick(bottoms),shoes=sex==='f'?'punkduck_tennis_shoes':'punkduck_comfortable_sneakers';
         return {top,bottom,shoes,tint:{[top]:pick(['#e7a9b6','#9fc3e6','#f2d27a','#a8d5a2','#c9b4e3','#f0a774','#ffffff'])}};
@@ -436,7 +437,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
         const shape={};for(const k of ['face_fat','face_long','cheeks','nose_size','nose_tip','lips_upper','eyes_size'])shape[k]=(Math.random()-.5)*.3;
         for(const [key,v] of Object.entries(KID_FACE))shape[key]=(shape[key]||0)+v;
         return PersonLook.clean({base,height:PersonLook.BASES[base],shape,skin:pick(['#f1d3bf','#e7c1a4','#d7a785','#b98563','#8d5a3b']),
-            hairColor:pick(['#2b1d14','#4a3020','#7a5432','#b08850','#d8bd84','#8c3b1e']),hairStyle:-1,makeup:{},glasses:-1,hat:-1,earrings:-1,outfit:kidOutfit(sex||(base==='resident'||base==='lina'?'f':'m'))});
+            hairColor:pick(['#2b1d14','#4a3020','#7a5432','#b08850','#d8bd84','#8c3b1e']),hairStyle:pick(KID_HAIR[sex||(base==='resident'||base==='lina'?'f':'m')]),makeup:{},glasses:-1,hat:-1,earrings:-1,outfit:kidOutfit(sex||(base==='resident'||base==='lina'?'f':'m'))});
     }
     function mixHex(list){
         const c=[0,0,0];for(const h of list)for(let i=0;i<3;i++)c[i]+=parseInt(h.slice(1+i*2,3+i*2),16);
@@ -615,11 +616,11 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
             // зовёт ближайшего родителя (того, кто чаще соглашается)
             const who=pickParent(k,best.act,near);
             if(!who)return;
-            goTo(k,L,who.x+.8,who.z+.5);
+            const spot=spotNear(k,who,.94);goTo(k,L,spot.x,spot.z);
             L.waiting={act:best.act,uid:who.uid,until:t+30e3};
             const A=KID_ACTS[best.act];
             say(k,best.act==='feed'?pick(['Я проголодал'+g(k,'ся','ась')+' 🍎','Можно покушать?']):best.act==='hug'?pick(['Обними меня! 🤗','Пойдём обнимемся?'])
-                :pick([`Поиграем? ${A.e}`,`Давай ${A.n.toLowerCase()}? ${A.e}`,`Хочу ${A.n.toLowerCase()}! ${A.e}`]));
+                :pick([`Поиграем? ${A.e}`,`Давай вместе? ${A.e}`,`Хочу! ${A.e}`]));
             touch(k);
         }else if(best.do==='solo'){
             const A=KID_ACTS[best.act];
@@ -648,6 +649,24 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
     function randomSpot(c,r){
         for(let i=0;i<8;i++){const a=Math.random()*Math.PI*2,d=1+Math.random()*r,x=c.x+Math.cos(a)*d,z=c.z+Math.sin(a)*d;if((!collision||collision.free(x,z,.2))&&!wet(x,z)&&(!roads||roads.dry(c,{x,z})))return {x,z};}
         return {x:c.x,z:c.z};
+    }
+    // Место рядом, где ещё не стоит брат или сестра: по кругу от привычного места справа.
+    const others=k=>Object.values(data.kids).filter(o=>o!==k&&o.stage!=='baby').map(o=>live.get(o.id)).filter(o=>o&&!o.inside&&!o.lying);
+    function spotNear(k,c,r){
+        const busy=others(k).flatMap(o=>[o,...(o.path?.length?[o.path.at(-1)]:[])]);
+        for(const turn of [0,.8,-.8,1.6,-1.6,2.4,-2.4,3.14]){
+            const a=.559+turn,x=c.x+Math.cos(a)*r,z=c.z+Math.sin(a)*r;
+            if(busy.every(o=>Math.hypot(o.x-x,o.z-z)>.55)&&(!collision||collision.free(x,z,.18))&&!wet(x,z))return {x,z};
+        }
+        return {x:c.x+Math.cos(.559)*r,z:c.z+Math.sin(.559)*r};
+    }
+    // Двое остановились в одной точке: один отходит на шаг, а не стоит внутри другого.
+    function makeRoom(k,L){
+        if(L.follow||L.sleep||L.busy?.face||(L.roomAt||0)>now())return;
+        if(!others(k).some(o=>!o.path?.length&&Math.hypot(o.x-L.x,o.z-L.z)<.42))return;
+        L.roomAt=now()+1200;
+        const q=L.waiting&&(L.waiting.uid===me?player():partnerPos(L.waiting.uid));
+        const spot=spotNear(k,q||L,q?.94:.8);goTo(k,L,spot.x,spot.z);
     }
     function goTo(k,L,x,z,run=false){
         L.run=run;
@@ -870,7 +889,9 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
         const q=uid===me?player():partnerPos(uid);
         if(!q)return;
         const yaw=q.yaw??0,c=Math.cos(yaw),s=Math.sin(yaw);
-        const offset=hug?0:.52+.05*KID_STAGES[k.stage].h;
+        // За руку идёт тот, кого позвали последним; второй ребёнок идёт с другой стороны.
+        const second=!hug&&companion?.id!==k.id&&Object.values(data.kids).some(o=>o!==k&&live.get(o.id)?.follow?.uid===uid);
+        const offset=hug?0:(second?-1:1)*(.52+.05*KID_STAGES[k.stage].h);
         const ahead=hug?.38:.05;
         let x=q.x+offset*c-ahead*s,z=q.z-offset*s-ahead*c;
         // A turn through 180° must follow an arc, not the chord through the parent.
@@ -881,7 +902,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
                 const turn=Math.atan2(Math.sin(b-a),Math.cos(b-a));
                 if(Math.abs(turn)>.65){
                     const next=a+Math.sign(turn)*.62;
-                    x=q.x+offset*Math.cos(next);z=q.z+offset*Math.sin(next);
+                    x=q.x+Math.abs(offset)*Math.cos(next);z=q.z+Math.abs(offset)*Math.sin(next);
                 }
             }
         }
@@ -914,13 +935,15 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
             const face=L.busy.face===me?player():L.busy.face?partnerPos(L.busy.face):null;
             if(face)L.yaw=Math.atan2(face.x-L.x,face.z-L.z);
             if(KID_ACTS[L.busy.act]?.run&&!L.trip){L.yaw+=dt*1.8;const v=S.speed*1.5*dt;move(L,L.x+Math.sin(L.yaw)*v,L.z+Math.cos(L.yaw)*v);L.anim='run';}
+            else if(!L.trip)makeRoom(k,L);
             return;
         }
         if(!L.path?.length){
             if(L.waiting){const q=L.waiting.uid===me?player():partnerPos(L.waiting.uid);if(q)L.yaw=Math.atan2(q.x-L.x,q.z-L.z);}
-            return;
+            makeRoom(k,L);return;
         }
         follow(k,L,dt);
+        if(!L.path?.length)makeRoom(k,L);
     }
     function follow(k,L,dt,brisk=1){
         const S=KID_STAGES[k.stage],next=L.path[0];
@@ -1090,7 +1113,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
             const taken=new Set(Object.values(data.kids).map(k=>k.name));
             const list=FAMILY_KIDS.filter(r=>!taken.has(r.name)),r=list.find(r=>r.id===view.id);
             for(const r of list)keepName(r.name);
-            const photo=(r,cls='')=>el('img',{className:'face '+cls,src:`icons/kids/${r.id}.webp`,alt:''});
+            const photo=(r,cls='')=>el('img',{className:'face '+cls,src:`icons/kids/${r.id}.webp?v=2`,alt:''});
             if(r){
                 const T=KID_TRAITS[r.trait];
                 const take=btn('',()=>{adopt(r);open();},'ui-btn--primary go');take.append(pic('house'),'Взять домой');

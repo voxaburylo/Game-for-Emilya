@@ -410,7 +410,7 @@ const AnimLayers=(()=>{
                 const detail=!observer||position.distanceToSquared(observer)<radius*radius;
                 detailed=detail;
                 if(detail)scene.getWorldQuaternion(frame);
-                mood=damp(mood,moodGoal,2.8,dt);
+                mood=damp(mood,moodGoal,2.8,dt);expression?.cheer?.(mood);
                 const sleep=recline??(action==='lie'?1:null);
                 recline=null;
                 sleeping=sleep!==null&&sleep>.15;

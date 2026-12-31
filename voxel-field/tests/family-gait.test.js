@@ -305,3 +305,23 @@ test('Actual collision grid: school and home around a wall at 10 Hz',async()=>{
     assert.ok(Math.abs(g.holder.position.z-10)<.36);
     assert.equal(g.holder.visible,true);
 });
+
+test('Братья и сёстры не встают внутрь друг друга рядом с родителем',async()=>{
+    const g=await fixture('child','mark',{parent:{x:6,z:10}});
+    const {c,family,run}=g;
+    c.loadForestActor=()=>new Promise(()=>{});
+    const base=JSON.parse(JSON.stringify(family.raw.kids[id]));
+    for(const n of ['k2222','k3333'])family.raw.kids[n]={...JSON.parse(JSON.stringify(base)),id:n,name:n};
+    // Math.random одинаков у всех: дети появляются в одной точке и думают одно и то же.
+    let time=Date.now();
+    c.__now=()=>time;vm.runInContext('Date.now=()=>__now()',c);
+    let worst=0,still=0;
+    for(let i=0;i<900;i++){
+        time+=50;run(1,.05);
+        if(i<200)continue;
+        const ks=family.kids();
+        for(let a=0;a<3;a++)for(let b=a+1;b<3;b++)if(Math.hypot(ks[a].x-ks[b].x,ks[a].z-ks[b].z)<.3)still++;
+        worst=Math.max(worst,still);
+    }
+    assert.ok(worst<60,'пар внутри друг друга, кадров: '+worst);
+});
