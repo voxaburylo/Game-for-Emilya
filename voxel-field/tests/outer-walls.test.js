@@ -11,10 +11,10 @@ const document={createElement:()=>({width:0,height:0,getContext:()=>pen})};
 function house(cells,{cover}={}){
     class Loader{load(){return new THREE.Texture();}}
     const fake={...THREE,TextureLoader:Loader};
-    const ctx=vm.createContext({THREE:fake,console,document,navigator:{userAgent:'node'},localStorage:{getItem:()=>null,setItem(){}},
+    const ctx=vm.createContext({THREE:fake,console,document,setTimeout,clearTimeout,navigator:{userAgent:'node'},localStorage:{getItem:()=>null,setItem(){}},
         fetch:()=>new Promise(()=>{}),performance:{now:()=>0},fieldWind:{material:m=>m}});
     ctx.globalThis=ctx;
-    for(const f of ['decor-data.js','roof.js','cottage-garden.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk',f),'utf8'),ctx,{filename:f});
+    for(const f of ['decor-data.js','interior-trim.js','roof.js','cottage-garden.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk',f),'utf8'),ctx,{filename:f});
     // the head of earth.js: sizes, materials and wall addresses, without the game around them
     const src=fs.readFileSync(path.join(__dirname,'../walk/earth.js'),'utf8'),grab=re=>src.match(re)[0];
     vm.runInContext([grab(/const wallHeight=[^;]*;/),grab(/function wallKey[^\n]*/),grab(/function wallBounds[\s\S]*?\n}/),

@@ -13,7 +13,7 @@ const read=file=>{
 globalThis.document={createElementNS:()=>({addEventListener(){},removeEventListener(){}})};
 async function garden({winter=false,cells}){
     const ctx=vm.createContext({console,navigator:{},Math,Object,Map,Set,Uint32Array,Float32Array,Uint16Array,
-        fieldWind:{material:m=>{m.onBeforeCompile=()=>{};m.customProgramCacheKey=()=>'wind';return m;}},tiltGardenBase(){},foundationMaterials:{},decorReliefFile:()=>null,floorMaterials:{},
+        fieldWind:{material:m=>{m.onBeforeCompile=()=>{};m.customProgramCacheKey=()=>'wind';return m;}},tiltGardenBase(){},foundationMaterials:{},decorReliefFile:()=>null,decorDetail:()=>({mobile:true,anisotropy:4}),floorMaterials:{},interiorTrimMaterial:T=>new T.MeshLambertMaterial(),layInteriorTrim(){},
         borderMaterials:['logEdge','boardEdge','wovenEdge','edge','cutEdge'],pathMaterials:[],floorFade:()=>({add(){},clear(){},update(){}}),
         WorldWeather:{winter,autumn:false,patchSnow:m=>m},
         document:{createElement:()=>({getContext:()=>new Proxy({},{get:(t,k)=>k==='createLinearGradient'?()=>({addColorStop(){}}):k==='createImageData'?(w,h)=>({data:new Uint8ClampedArray(w*h*4)}):()=>{},set:()=>true})}),
