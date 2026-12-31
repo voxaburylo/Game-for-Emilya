@@ -49,6 +49,7 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
     function drawTransparent(r){
         if((lightScan++%120)===0){lights.length=0;scene.traverse(o=>{if(o.isLight)lights.push(o);});}
         const thin=new Set(),solid=new Set();
+        api.onTransparent?.(r.renderLists.get(scene,0).transparent);
         for(const {object:o} of r.renderLists.get(scene,0).transparent){
             const m=o.material;
             if(m?.transparent&&!o.userData.treatAsOpaque)(m.depthWrite?solid:thin).add(o);
@@ -121,7 +122,7 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         if(slowWindows>=3){tooSlow=true;want=false;globalThis.walkBlackbox?.event('ao-off',windowFrames);return true;}
         return false;
     }
-    return {
+    const api={
         // Включаем только на компьютере в режиме «Ультра».
         set(mode){
             if(mode===last)return;last=mode;
@@ -153,4 +154,5 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
             composer.render();
         },
     };
+    return api;
 }
