@@ -1791,6 +1791,11 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     return {wallMaterial(id){
         const m=wallMeshes.get(id).material;
         return Array.isArray(m)?m[0]:m;
+    },wallFace(w,side){
+        // Finish of one side of a wall ('+' looks toward larger x or z): gables and parapets (roof.js) continue it.
+        const cover=w.cover?.[side],info=cover&&decorWalls[cover.id],m=wallMeshes.get(info?coverMesh(cover.id):w.material)?.material;
+        if(!m)return null;
+        return {material:Array.isArray(m)?m[0]:m,scale:info?1/info.size:foundationMaterials[w.material].scale,tint:info&&cover.tint||0xffffff};
     },pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
