@@ -272,10 +272,11 @@ function bankGeometry(THREE,reed){
     const hash=cottageShapes.hash;
     for(let i=0;i<(reed?17:16);i++){
         const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),age=hash(i,23,5);
-        const reach=(reed?.24:.32)+.25*age,height=(reed?.80:.36)+(reed?.38:.27)*hash(i,7,2);
-        const w=(reed?.021:.033)+.014*age,root=.04+.10*age;
+        // Рогоз: узкие почти прямые листья в рост стебля, наружные ниже и отогнуты.
+        const reach=(reed?.10+.34*age*age:.32+.25*age),height=reed?1.42-.52*age+.24*hash(i,7,2):.36+.27*hash(i,7,2);
+        const w=reed?.0135+.006*age:.033+.014*age,root=.04+.10*age;
         const curl=(hash(i,33,9)-.5)*1.15,droop=.04+.22*age;
-        const tint=[0x597e3a,0x839842,0x4e763e,0x738b3b][i%4];
+        const tint=(reed?[0x5b7440,0x7d8a4a,0x4f6c40,0x6f7f43]:[0x597e3a,0x839842,0x4e763e,0x738b3b])[i%4];
         let prev;
         // Twist the leaf about its bent midrib. Older outer blades droop
         // and dry at the end. All three base vertices stay at ground level.
@@ -302,11 +303,11 @@ function bankGeometry(THREE,reed){
     }
     if(reed)for(let i=0;i<5;i++){
         const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),r=.07+.15*hash(i,4,7);
-        const h=1.24+.34*hash(i,27,2),lean=.055+.09*hash(i,33,9);
-        const base=h-.22-.065*hash(i,32,3),width=.027+.006*hash(i,55,9);
+        const h=1.27+.50*hash(i,27,2),lean=.035+.085*hash(i,33,9);
+        const base=h-.22-.065*hash(i,32,3),width=.0175+.005*hash(i,55,9);
         const rings=[[0,.014,0x4f5d2d],[.48,.012,0x829044],[base-.008,.010,0x9ca15a],
-            [base+.012,width*.91,0x5d3925],[(base+h)*.5,width,0x814929],
-            [h-.028,width*.96,0x724024],[h-.011,width*.78,0x885835],
+            [base+.012,width*.91,0x4a2f20],[(base+h)*.5,width,0x633a24],
+            [h-.028,width*.96,0x593421],[h-.011,width*.78,0x6f4a30],
             [h,.007,0x9b723f],[h+.037,.003,0xb08f4c]];
         // Cross sections perpendicular to the curved stalk keep the seed
         // head round on its underside as well as at the shoulder.
@@ -477,7 +478,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth,contact=null){
     mesh.userData.skipSunCast=true;
     scene.add(mesh);
     const {hash}=cottageShapes,pose=new THREE.Object3D(),color=new THREE.Color();
-    const palette=[0xa99279,0x92897c,0x676e70,0xb0a99a,0x847669,0x777775];
+    const palette=[0x9c8b76,0x8a8174,0x6d6a64,0xa39b8b,0x7b6d60,0x75716a];
     return (plants,x,z)=>{
         let n=0;
         if(typeof riverRocks!=='undefined'&&Math.abs(z-365)<reach+4)for(const [px,pz,r] of riverRocks){
@@ -499,7 +500,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth,contact=null){
             if(distance>=reach)continue;
             const fade=Math.min(1,(reach-distance)*.36);
             const angle=p.seed*6.28,dx=Math.cos(angle),dz=Math.sin(angle);
-            const bar=p.variant==='shingle',count=(bar?18:8)+Math.floor(hash(p.x,p.z,83)*9);
+            const bar=p.variant==='shingle',count=(bar?20:9)+Math.floor(hash(p.x,p.z,83)*11);
             // Group small stones in the lee of a larger, partly buried rock.
             const fan=submerged?.78:1.14;
             for(let i=0;i<count&&n<capacity;i++){
@@ -513,7 +514,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth,contact=null){
                 if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(pz-q.z)<2.35&&(px-3)*q.side>0))continue;
                 if(Math.hypot(px+4,pz-36)<1.65||bridgeKeep(px,pz)>.28)continue;
                 const anchor=i===0||(bar&&i<3),grain=hash(p.x,p.z,136+i);
-                const size=(anchor?.15+.11*grain:.036+.118*grain)*(1.05-.35*t)*fade;
+                const size=(anchor?.15+.13*grain:.030+.124*grain*grain)*(1.05-.35*t)*fade;
                 const tone=hash(p.x,p.z,163+i);
                 pose.position.set(px,y-size*.061,pz);
                 pose.rotation.set(.32*(t-.5),angle+tone*5,.34*(tone-.5));
@@ -522,7 +523,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth,contact=null){
                 color.setHex(palette[Math.floor(tone*palette.length)]);
                 const dry=Math.max(0,Math.min(1,(h+.045)*3.4));
                 color.multiplyScalar(submerged?.88:.66+.54*dry);
-                color.b*=1+.17*(1-dry);
+                color.b*=1-.06*(1-dry);// мокрый камень темнее, но не синий
                 mesh.setColorAt(n++,color);
                 if(contact&&size>.066&&h>-.045)contact(px,y,pz,size);
             }
