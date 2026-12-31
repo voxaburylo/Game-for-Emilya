@@ -1135,19 +1135,17 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     const foundationLayers=['slab','sand',...Object.keys(foundationMaterials),...Object.keys(floorMaterials)];
     const foundationMeshes=foundationLayers.map(layer=>{
         const decorId=layer.startsWith('floor-')?layer.slice(6):null;
-        const photo=foundationMaterials[layer]?.photo;
         let texture=null;
-        if(photo)texture=decorTexture(THREE,photo,'wall');   // настоящий кирпич Poly Haven, та же картинка, что у обоев
-        else if(!decorId){
+        if(!decorId){
             const file=Object.hasOwn(floorMaterials,layer)?layer+'.jpg':'foundation-'+layer+'.'+(foundationMaterials[layer]?.extension??'webp');
             texture=new THREE.TextureLoader().load('models/'+file);
             texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
         }
         // Floors take a paint tint through vertex colours, outer walls their damp foot; decor floors load their picture on first use.
-        const material=new THREE.MeshLambertMaterial({map:texture,color:foundationMaterials[layer]?.tint??0xffffff,vertexColors:true});
+        const material=new THREE.MeshLambertMaterial({map:texture,vertexColors:true});
         if(decorId)material.userData.decorFloor=decorId;
         // relief (17.12.2026): bricks, stone and laminate get a normal map; marble stays smooth
-        else if(texture&&!layer.startsWith('marble')){material.normalMap=decorReliefFile(THREE,photo||(Object.hasOwn(floorMaterials,layer)?layer:'foundation-'+layer));material.normalScale.set(1.5,1.5);}
+        else if(texture&&!layer.startsWith('marble')){material.normalMap=decorReliefFile(THREE,foundationMaterials[layer]?.relief||(Object.hasOwn(floorMaterials,layer)?layer:'foundation-'+layer));material.normalScale.set(1.5,1.5);}
         light?.applyTerrain(material);
         const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);
         mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
@@ -1241,7 +1239,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     function slabAt(x,z){
         const cell=earth.foundationAt(x,z);if(cell)return cell;
         scanStoreys();
-        return stairGaps.find(g=>g.x===x&&g.z===z)?.low||null;
+        for(const g of stairGaps)if(g.x===x&&g.z===z)return g.low;
+        return null;
     }
     // A balcony stands on posts: the wall and plinth behind it are still outside.
     function solidAt(x,z){const cell=slabAt(x,z);return cell?.balcony?null:cell;}
@@ -1531,6 +1530,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 const u=ax+(bx-ax)*part/2,v=az+(bz-az)*part/2;
                 const w=u+(bx-ax)/2,t=v+(bz-az)/2;
                 const bottom=neighbour&&!under&&!slice?.hidden.has(neighbour)?neighbour.deck:-Infinity;
+                // The plinth finds the ground under its own outer face.
+                if(open&&!storey){layPlinth(wall,layers.slab,cell,side,part,deck,deck,finish);continue;}
                 const y=Math.max(bottom,ground(u,v)),h=Math.max(bottom,ground(w,t));
                 const band=(mesh,topA,topB,baseA,baseB,own)=>{
                     const scale=own??foundationMaterials[finish].scale;
@@ -1687,7 +1688,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const grit=geometryBuilder(),yard=geometryBuilder(),paverGeo={};
         const foundation=Object.fromEntries(foundationLayers.map(layer=>[layer,geometryBuilder()]));
         for(const [c,detail] of selected){
-            if(c.type==='foundation'){if(!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
+            if(c.type==='foundation'){if(revision!==earth.revision&&!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
                 instance(tw,c.x,c.z,turn,.91+.28*s);if(!globalThis.WorldWeather?.winter)instance(canopy,c.x,c.z,turn,.91+.28*s);
@@ -1726,8 +1727,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             }
         }
         if(revision!==earth.revision)rebuildWalls();
-        layStairFloors(foundation);
-        applyFoundation(foundation);
+        // A step past garden plants changes none of the house: keep its slabs as they are.
+        if(revision!==earth.revision){layStairFloors(foundation);applyFoundation(foundation);}
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
         for(const [id,{mesh}] of Object.entries(pavers)){
             mesh.geometry.dispose();mesh.geometry=(paverGeo[id]||geometryBuilder()).finish();mesh.visible=mesh.geometry.index.count>0;

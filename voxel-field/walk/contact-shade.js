@@ -48,6 +48,9 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
             // the outer face of a wall stands on the cell outside the house
             setDeck(wl.x,wl.z,wl.deck);
             if(wl.axis==='x')setDeck(wl.x,wl.z-1,wl.deck);else setDeck(wl.x-1,wl.z,wl.deck);
+            // and at an outer corner its last 8 cm stand on the cell past the end
+            for(const e of [-1,1])for(const s of [-1,0])
+                if(wl.axis==='x')setDeck(wl.x+e,wl.z+s,wl.deck);else setDeck(wl.x+s,wl.z+e,wl.deck);
         }
         grid.set(x0,z0,1/w,1/d);map.needsUpdate=true;
     }
