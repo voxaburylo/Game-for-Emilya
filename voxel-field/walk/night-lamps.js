@@ -14,8 +14,9 @@ const NightLamps=(()=>{
     const SLOTS=8,COLOR=[1,.57,.24];
     // Столб у дороги: лампа на семи метрах светит вниз широким кругом.
     // Чугунный фонарь: лампа на трёх метрах, светит во все стороны, круг меньше.
-    const kinds={pole:{power:125,reach:17,down:1},post:{power:30,reach:11,down:0}};
-    const kindOf=l=>l.pole?kinds.pole:kinds.post;
+    const kinds={pole:{power:125,reach:17,down:1},post:{power:30,reach:11,down:0},
+        small:{power:13,reach:7,down:0}};   // фонарик во дворе игрока (yard-ground.js)
+    const kindOf=l=>l.pole?kinds.pole:l.small?kinds.small:kinds.post;
     // Доля «ближнего» света: 1 рядом, 0 у первого фонаря, которому не хватило места.
     const share=(d,cut)=>{const t=Math.max(0,Math.min(1,(d/cut-.72)/.28));return 1-t*t*(3-2*t);};
     // Ближайшие к точке фонари по порядку и расстояние cut, дальше которого вставка не светит.
@@ -91,7 +92,7 @@ const NightLamps=(()=>{
             if(!list.length)return;
             const rings=[.35,.7,1],seg=12,pos=[],spot=[],index=[];
             for(const l of list){
-                const r=kindOf(l).reach*.62,k=l.pole?1:.8,base=pos.length/3;
+                const r=kindOf(l).reach*.62,k=l.pole?1:l.small?.6:.8,base=pos.length/3;
                 const point=(x,z,t)=>{pos.push(x,height(x,z)+.17,z);spot.push(l.x,l.z,k,t);};
                 point(l.x,l.z,0);
                 for(const t of rings)for(let i=0;i<seg;i++){const a=i/seg*Math.PI*2;point(l.x+Math.cos(a)*r*t,l.z+Math.sin(a)*r*t,t);}

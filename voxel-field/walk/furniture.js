@@ -222,6 +222,7 @@ function createDoorMotion(item){
 }
 
 function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild,camera,reveal,stepAside}){
+    const yard=globalThis.YardGround;
     const kindOf=id=>furnitureOpenings[id]?'opening':stepMaterials[id]?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
     const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
     const loader=new THREE.GLTFLoader(),models=new Map(),sizes=new Map();
@@ -739,7 +740,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             wrap.traverse(o=>{if(o.isMesh){o.castShadow=o.material!==glass;o.receiveShadow=true;}});
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
             if(railingIds.includes(id))size.set(1,.95,.08);   // общие столбики выступают за метр, место занимает ровно метр
-            sizes.set(id,size);wrap.userData.size=size;return wrap;
+            sizes.set(id,size);wrap.userData.size=size;
+            yard?.lightUp(THREE,wrap,id);
+            await yard?.fillPlanter(THREE,wrap,id,{load,mobile:typeof mobileGraphics==='function'&&mobileGraphics(),winter:!!globalThis.WorldWeather?.winter});
+            return wrap;
         })();
         models.set(id,promise);
         promise.catch(()=>{if(models.get(id)===promise)models.delete(id);});
@@ -1130,7 +1134,58 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(parkingIds.includes(item.id))drape(item);
         if(stairIds.includes(item.id))fitIndoor(item);
         if(stepMaterials[item.id])shapeSteps(item.obj.children[0],item);
-        item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=1;
+        item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.set(0,item.rot||0,0);item.obj.scale.y=1;
+        item.obj.userData.yard=null;
+        if(yard)settle(item);
+    }
+    // Двор (yard-ground.js): на склоне вещь ложится по земле, мелочь на столе наклоняется вместе с ним.
+    // Меняется только показанная модель: в записи о вещи высота прежняя.
+    const upright=new THREE.Vector3(0,1,0),lean=new THREE.Quaternion(),spin=new THREE.Quaternion();
+    const inYard=o=>!o.wall&&!o.mount&&!!o.size&&['free','wallBack','tabletop'].includes(kindOf(o.id))&&
+        !parkingIds.includes(o.id)&&!stairIds.includes(o.id)&&!railingIds.includes(o.id)&&o.id!=='car_lift'&&!earth.foundationAt(o.x,o.z);
+    const feet=new Map();
+    function footOf(item){
+        if(!feet.has(item.id)){
+            feet.set(item.id,yard.footOf(THREE,item.obj,item.size));
+        }
+        return feet.get(item.id);
+    }
+    function settle(item){
+        if(!inYard(item))return;
+        const {obj}=item;
+        spin.setFromAxisAngle(upright,item.rot||0);
+        if(kindOf(item.id)==='tabletop'&&!onFloor(item)){
+            const table=[...placed,ghost,dragging?.item].find(o=>{
+                if(!o||o===item||!o.obj?.userData.yard||!surface(o)||Math.abs(o.y+o.size.y-item.y)>.06)return false;
+                const f=footprint(o),a=item.x-o.x,b=item.z-o.z;
+                return Math.abs(a*f.c-b*f.s)<f.w&&Math.abs(a*f.s+b*f.c)<f.d;
+            });
+            if(!table)return;
+            lean.copy(table.obj.userData.yard.lean);
+            obj.position.set(item.x-table.x,item.y-table.y,item.z-table.z).applyQuaternion(lean).add(table.obj.position);
+            obj.quaternion.multiplyQuaternions(lean,spin);
+            return;
+        }
+        const at=yard.settle({...item,foot:footOf(item)},floorAt,globalThis.WorldWeather?.winter?.055:0);   // зимой вещь стоит на снегу
+        if(!Number.isFinite(at.y)||Math.abs(at.mean-item.y)>1.2)return;   // стоит не на этой земле
+        lean.setFromUnitVectors(upright,new THREE.Vector3().copy(at.normal));
+        obj.position.y=at.y;obj.quaternion.multiplyQuaternions(lean,spin);
+        obj.userData.yard={lean:lean.clone(),ground:new THREE.Vector3().copy(at.ground),mean:at.mean};
+    }
+    // Сначала то, что стоит на земле, потом мелочи на столах.
+    function settleAll(area=null){
+        if(!yard)return;
+        const near=o=>!area||o.x>area.x0-2&&o.x<area.x1+2&&o.z>area.z0-2&&o.z<area.z1+2;
+        const list=placed.filter(o=>o.obj&&o!==dragging?.item&&near(o)&&inYard(o));
+        for(const small of [false,true])for(const o of list)if((kindOf(o.id)==='tabletop')===small)pose(o);
+    }
+    // Где под вещами двора не растёт трава. Следит walk.js: изменилось — трава перестраивается.
+    let yardChange=null;
+    function clearGrass(){
+        const box=yard?.setGrass(placed.filter(o=>o.obj&&inYard(o)&&(kindOf(o.id)!=='tabletop'||onFloor(o))).map(o=>({x:o.x,z:o.z,rot:o.rot,size:o.size,foot:footOf(o)})));
+        if(!box)return;
+        const b=yardChange;
+        yardChange=b?{x0:Math.min(b.x0,box.x0),x1:Math.max(b.x1,box.x1),z0:Math.min(b.z0,box.z0),z1:Math.max(b.z1,box.z1)}:box;
     }
 
     // ---------- мелочи на столе ----------
@@ -1979,6 +2034,7 @@ body.furn-drag canvas{cursor:grabbing}
 
     // ---------- saving ----------
     function save(){
+        clearGrass();
         try{localStorage.setItem(storage,JSON.stringify([...placed,...waiting].map(({id,x,y,z,rot,wall,manual,flip,paid,gift,sy,run,steep})=>({id,x,y,z,rot,wall,manual,flip,paid,gift,sy,run:stepMaterials[id]||steep?run:undefined}))));return true;}catch{return false;}
     }
     // Вещи, чья модель ещё грузится или не загрузилась (пропала связь): в комнате их пока не видно,
@@ -2005,6 +2061,7 @@ body.furn-drag canvas{cursor:grabbing}
         for(const item of placed)if(stepMaterials[item.id]){
             refitPorch(item);pose(item);
         }
+        settleAll();clearGrass();
         cottage.refreshWalls?.();
     }
     // Вещи на этих стенах продаются вместе со стеной: сколько монет вернуть и как снять (и вернуть при отмене).
@@ -2260,7 +2317,8 @@ body.furn-drag canvas{cursor:grabbing}
         const revision=earth.terrainRevision,tiles=earth.landscape?.size;
         if(revision!==lastTerrain||tiles!==lastTiles||earth.revision!==lastBuild){
             const terrainChanged=revision!==lastTerrain||tiles!==lastTiles;
-            const area=terrainChanged&&tiles===lastTiles&&stairs.length&&earth.machineBoundsSince?.(lastTerrain);
+            const area=terrainChanged&&tiles===lastTiles&&placed.length&&earth.machineBoundsSince?.(lastTerrain);
+            if(terrainChanged)settleAll(area||null);   // копнули рядом — вещь опускается вместе с землёй
             lastTerrain=revision;lastTiles=tiles;lastBuild=earth.revision;
             for(const o of stairs){
                 if(o===dragging?.item)continue;
@@ -2284,7 +2342,8 @@ body.furn-drag canvas{cursor:grabbing}
         if(!motions.has(item.obj))motions.set(item.obj,createDoorMotion(item));
         return motions.get(item.obj);
     }
-    return {door,ready,reload,storage,tap,grab,dragTo,drop,get dragging(){return !!dragging;},get ghost(){return ghost;},exit,solids,steps,pick,hitTest,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    return {takeYardChange(){const b=yardChange;yardChange=null;return b;},yardLamps:height=>yard?yard.lights(placed,earth,height):[],
+        door,ready,reload,storage,tap,grab,dragTo,drop,get dragging(){return !!dragging;},get ghost(){return ghost;},exit,solids,steps,pick,hitTest,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(dt=0,walker,level=null,next=null,operator=null,pets=null){
             steps();
