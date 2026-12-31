@@ -15,14 +15,22 @@ function soilSurfaceAttribute(THREE,count){
 //
 // Channels of the mask: R garden bed, G trodden earth around paths,
 // B gravel spill around gravel paths, A dark earth around flower beds.
+// Газон (31.12): снимок густой травы Poly Haven withered_grass, перекрашенный в зелёный.
+// Прежний sparse_grass — это земля с соломой, вблизи он выглядел мутным пятном.
+// На компьютере картинка вдвое подробнее; на телефоне и планшете размер прежний.
+function lawnPictures(mobile){
+    return mobile?{grass:'models/ground-lawn.webp',relief:'models/ground-lawn-relief.webp'}:
+        {grass:'models/ground-lawn-2k.webp',relief:'models/ground-lawn-relief-1k.webp'};
+}
 function createGroundPaint(THREE,world,earth,texture,mobile){
     const res=4,W=world.width*res,H=world.depth*res;
     const x0=world.x-.5,z0=world.z-.5;
     const cells=new Uint8Array(W*H*4),swap=new Float32Array(W*H),blur=new Float32Array(W*H);
     const mask=new THREE.DataTexture(new Uint8Array(W*H*4),W,H);
     mask.magFilter=mask.minFilter=THREE.LinearFilter;mask.needsUpdate=true;
-    const maps={grass:'models/ground-grass.webp',soil:'models/ground-soil.webp',dirt:'models/ground-dirt.webp',
-        gravel:'models/ground-gravel.webp',grassRelief:'models/ground-grass-relief.webp',soilRelief:'models/ground-soil-relief.webp'};
+    const lawn=lawnPictures(mobile);
+    const maps={grass:lawn.grass,soil:'models/ground-soil.webp',dirt:'models/ground-dirt.webp',
+        gravel:'models/ground-gravel.webp',grassRelief:lawn.relief,soilRelief:'models/ground-soil-relief.webp'};
     const wetClock=new THREE.Vector2(),wetPour=new THREE.Vector3();
     const uniforms={groundPaint:{value:mask},wetClock:{value:wetClock},wetPour:{value:wetPour}};
     const ready=Promise.all(Object.entries(maps).map(async([name,url])=>{
@@ -225,7 +233,8 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             vec3 lawnRelief=texture2D(paint_grassRelief,lawnUV).rgb;
             float lumA=dot(lawnA,vec3(.2126,.7152,.0722))/.0478,lumB=dot(lawnB,vec3(.2126,.7152,.0722))/.0478;
             float green=smoothstep(.004,.05,diffuseColor.g-max(diffuseColor.r*.92,diffuseColor.b));
-            float lawnShade=mix(lumA,lumB,.38)*(.62+.76*lawnRelief.b);
+            // Не усреднять два снимка (травинки размываются), а менять их местами пятнами.
+            float lawnShade=mix(lumA,lumB,smoothstep(.40,.60,mix(paintPatch,paintClump,.4)))*(.62+.76*lawnRelief.b);
             // Real lawns are never one colour: dense dark-green clumps, paler dry
             // patches and a cooler tone than the painted map underneath.
             vec3 lawnTint=mix(vec3(.80,1.00,.74),vec3(1.06,1.02,.80),paintPatch);

@@ -855,8 +855,8 @@ async function mapWalk(world,earth,poses) {
 
 // Картинки земли и леса, нужные для первого кадра.
 const startTextures=['soil-detail-snow.webp','models/river-sand.webp','ground.jpg','models/soil-turn.webp',
-    'models/ground-forest.webp','models/ground-dirt.webp','models/ground-grass.webp','models/ground-soil.webp',
-    'models/ground-gravel.webp','models/ground-grass-relief.webp','models/ground-soil-relief.webp',
+    'models/ground-forest.webp','models/ground-dirt.webp',lawnPictures(mobileGraphics()).grass,'models/ground-soil.webp',
+    'models/ground-gravel.webp',lawnPictures(mobileGraphics()).relief,'models/ground-soil-relief.webp',
     'models/forest-oak.webp','models/forest-pine.webp','models/forest-spruce.webp','models/forest-birch.webp',
     'models/wild-plants.webp','map-sprites.png'];
 // Пока игрок вводит ник и выбирает жителя, уже скачиваем картинки земли и леса:
