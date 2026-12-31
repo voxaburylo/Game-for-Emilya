@@ -641,7 +641,7 @@ const cityPlan=(()=>{
         for(const fn of reliefWatchers)try{fn();}catch(err){console.warn(err);}
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
-    const live={roads:[],areas:[],houses:[],box:null};
+    const live={roads:[],areas:[],houses:[],corners:[],box:null};
     const buildings=[];   // {id,name,x0,x1,z0,z1,h}: bounding boxes of the houses (map, tests)
     let layout=null,revision=0;
     const corners=(o,w,d)=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>{const [dx,dz]=rot(a*w/2,b*d/2,o.r||0);return [o.x+dx,o.z+dz];});
@@ -1013,6 +1013,7 @@ const cityPlan=(()=>{
             }
         }
         live.box=x0<x1?[x0,x1,z0,z1]:null;
+        live.corners=globalThis.CityStreets?CityStreets.findCorners(live,rectGap):[];
         return layout;
     }
     // Distance from (x,z) to a rotated rectangle (0 inside).
@@ -1042,9 +1043,10 @@ const cityPlan=(()=>{
     }
     // Height of paving above the ground at (x,z): things stand on top of squares and pavements.
     function lift(x,z){
-        const at=liveAt(x,z,0);if(!at)return 0;
+        const corner=live.corners.length?CityStreets.cornerLift(live.corners,x,z,areaKinds.pavers.lift,roadKinds.lane.lift):0;
+        const at=liveAt(x,z,0);if(!at)return corner;
         const f=live.fountains.find(o=>Math.abs(Math.hypot(x-o.x,z-o.z)-FOUNTAIN_RING.middle)<FOUNTAIN_RING.half);
-        return Math.max(at.area?.lift||0,at.road?.lift||0,f?FOUNTAIN_RING.lift:0);
+        return Math.max(corner,at.area?.lift||0,at.road?.lift||0,f?FOUNTAIN_RING.lift:0);
     }
     // No wild trees or rocks on the town, the roads, the bridges and the road ends.
     function clear(x,z){
@@ -1275,13 +1277,15 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             .replace('#include <color_fragment>',`#include <color_fragment>
                 float grain=pNoise(vPaintXZ*38.)*.5+pNoise(vPaintXZ*9.)*.5;
                 float rub=smoothstep(.55,.85,pNoise(vPaintXZ*1.7)*.7+pNoise(vPaintXZ*6.)*.3);
-                diffuseColor.rgb*=mix(.78+.22*grain,.45,rub*.6);`);
+                diffuseColor.rgb*=.8+.2*grain;
+                diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.13,.13,.125),clamp(rub*.6+smoothstep(.62,.8,grain)*.55,0.,.85));`);
         };
         m.customProgramCacheKey=()=>'road-paint-worn';mergeShader(m,'world');   // мировые xz: склейке (static-merge.js) можно
         return m;
     }
     // Ленты на земле поднимаются вместе со снегом (weather.js liftOverSnow), иначе снег проступает пятнами.
     const overSnow=m=>globalThis.WorldWeather?.liftOverSnow?.(m)||m;
+    const streets=globalThis.CityStreets,mergeOk=globalThis.StaticMerge?.shader;
     function noTiling(m){
         m.onBeforeCompile=sh=>{
             sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
@@ -1293,9 +1297,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 vec3 second=texture2D(map,mat2(.8,-.6,.6,.8)*vMapUv*.43+vec2(.31,.17)).rgb;
                 float n=aNoise(vMapUv*1.3);
                 sampledDiffuseColor.rgb=mix(sampledDiffuseColor.rgb,second,smoothstep(.3,.7,n)*.6);
-                float wear=aNoise(vMapUv*.35+7.)*.65+aNoise(vMapUv*1.1+3.)*.35;
+                float wear=aNoise(vMapUv*.35+7.)*.65+n*.35;
                 sampledDiffuseColor.rgb*=.84+.3*smoothstep(.25,.75,wear);
                 diffuseColor*=sampledDiffuseColor;
+                ${streets?.ROAD_WEAR||''}
                 vec2 patches=wxWet+wxSnow>.01?roadPatch(vRoadXZ):vec2(0.);
                 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.5,.53,.58),wxSnow*(.12+.7*patches.y)*(.75+.25*aNoise(vRoadXZ*3.1)));`)
             // Мокрый асфальт после дождя (weather.js, wxWet): темнее, в лужах отражается небо. Зимой — пятна укатанного снега.
@@ -1314,8 +1319,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                     // wx-puddle
                 }
                 #include <opaque_fragment>`)
-            .replace('#include <common>','#include <common>\nvarying vec2 vRoadXZ;uniform float wxWet,wxDay,wxSnow;uniform samplerCube wxSky;'+roadPatchGLSL);
-            sh.vertexShader='varying vec2 vRoadXZ;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRoadXZ=(modelMatrix*vec4(transformed,1.)).xz;');
+            .replace('#include <common>','#include <common>\nvarying vec2 vRoadXZ;varying float vRoadEdge;uniform float wxWet,wxDay,wxSnow;uniform samplerCube wxSky;'+roadPatchGLSL);
+            sh.vertexShader='varying vec2 vRoadXZ;attribute float roadEdge;varying float vRoadEdge;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRoadEdge=roadEdge;vRoadXZ=(modelMatrix*vec4(transformed,1.)).xz;');
             const U=globalThis.WorldWeather?.uniforms;
             sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxSnow=U?.wxSnow||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
             globalThis.WorldWeather?.patchPuddle?.(sh,true);
@@ -1347,15 +1352,17 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         m.customProgramCacheKey=()=>patina?'weathered-porch':'weathered-wall';mergeShader(m,'world');
         return m;
     }
+    const streetWear=(kind,m)=>streets?streets[kind](m,mergeOk):m;
     const mat={
-        asphalt:overSnow(noTiling(lambert({map:tex('city/asphalt2.webp'),...relief('asphalt2',1.1),color:0xf4f4f4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))),
+        asphalt:overSnow(noTiling(lambert({map:tex('city/asphalt-street.webp'),...relief('asphalt-street',1),color:new THREE.Color(1.1,1.09,1.07),polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))),
         paint:overSnow(wornPaint(lambert({color:0xe4e4dc,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}))),
         // Poly Haven concrete_pavers: the grey interlocking slabs of every Ukrainian pavement.
-        pavers:overSnow(lambert({map:tex('city/paving-tile.webp'),...relief('paving-tile',1.1),color:new THREE.Color(1.32,1.29,1.22),polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
+        pavers:overSnow(streetWear('pavers',lambert({map:tex('city/paving-tile.webp'),...relief('paving-tile',1.1),color:new THREE.Color(1.24,1.21,1.14),polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))),
         cobble:overSnow(lambert({map:tex('city/cobble.jpg'),...relief('cobble',1.5),color:0xd0c8bc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
         // The same offset as the paving beside it: without it the slabs, a couple of centimetres
         // lower, won over the kerb at a distance, and the kerb flickered.
-        curb:lambert({map:tex('city/concrete.webp'),...relief('concrete',.8),color:0xf2eee6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}),
+        curb:overSnow(streetWear('kerb',lambert({map:tex('city/concrete.webp'),...relief('concrete',.8),color:0xf2eee6,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4}))),
+        verge:overSnow(streetWear('verge',lambert({map:tex('models/ground-dirt.webp'),color:new THREE.Color(1.75,1.6,1.4),polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1}))),
         concrete:lambert({map:tex('city/concrete.webp'),...relief('concrete',1),color:0xf4f0e8}),
         stone:lambert({map:tex('decor/castle_brick_02_white.jpg'),...relief('castle_brick_02_white'),color:0xcfc6b8,side:THREE.DoubleSide}),
         iron:lambert({color:0x2e3a36}),
@@ -1460,7 +1467,14 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const plankMat=lambert({map:tex('furniture/tex/rough_pine_door_Diffuse.jpg'),color:0xb79b78});
     globalThis.WorldWeather?.patchSurface?.(mat.roof);mergeShader(mat.roof,'world');
     const shared=new Set(Object.values(mat).concat(dirtMat,plankMat));
+    // Один общий материал бокового бордюра на все площадки: их куски склеиваются в одну отрисовку.
     let curbWallMat=null;
+    function kerbWall(){
+        if(!curbWallMat){curbWallMat=overSnow(streetWear('kerb',mat.curb.clone()));curbWallMat.side=THREE.DoubleSide;shared.add(curbWallMat);}
+        return curbWallMat;
+    }
+    // Обочина: полоса земли между камнем или асфальтом и травой.
+    const VERGE=.42,VERGE_LIFT=.028;
     const details=createCityDetails(THREE,{shared,mobile,sky});
     // Repeat a texture by real size: UVs of each box face scaled to metres/size.
     function boxGeo(w,h,d,size){
@@ -1502,6 +1516,28 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // While the dirt roads are built: how far to sink a dirt vertex that lies under asphalt,
     // paving or the road it branches off, so the dirt never shows on top of them.
     let dirtTuck=null;
+    const S=P.street;
+    const baseRoad=P.samples.filter(p=>p.x<=S.x0+.01);
+    // How far each vertex of asphalt is from the nearest kerb line, +10 (city-streets.js draws
+    // the wheel tracks and the silt with it). Joined roads count as one surface.
+    function roadEdges(g){
+        if(!streets)return;
+        const p=g.attributes.position,out=new Float32Array(p.count);
+        const gap=streets.roadIndex(P.live.roads),yards=P.live.areas.filter(a=>a.item.k==='asphalt');
+        for(let i=0;i<p.count;i++){
+            const x=p.getX(i),z=p.getZ(i);let e=0;
+            const box=b=>x>b[0]&&x<b[1]&&z>b[2]&&z<b[3];
+            e=Math.max(e,-gap.asphalt(x,z));
+            if(x<S.x0+S.half)e=Math.max(e,S.half-P.lineGap(baseRoad,x,z));
+            for(const {item:a,box:b} of yards)if(box(b)){
+                const [u,v]=P.rot(x-a.x,z-a.z,-(a.r||0));
+                e=Math.max(e,Math.min(a.w/2-Math.abs(u),a.d/2-Math.abs(v)));
+            }
+            for(const c of P.live.corners)if(box(c.box)){const q=c.parts(x,z);if(q)e=Math.max(e,CityStreets.WALK-q.edge);}
+            out[i]=10+e;
+        }
+        g.setAttribute('roadEdge',new THREE.BufferAttribute(out,1));
+    }
     function ribbon(points,half,lift,material,uScale,vScale,from=-half,to=half,parent=root,worldUV=false){
         const dense=[];
         for(let i=0;i<points.length;i++){
@@ -1530,6 +1566,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         if(material===dirtMat)g.setAttribute('roadProfile',new THREE.Float32BufferAttribute(profile,4));
         g.setIndex(idx);g.computeVertexNormals();
         if(material===dirtMat&&worldUV&&lift===.035){g.computeBoundingBox();roadSections.push(g);}
+        if(material===mat.asphalt)roadEdges(g);
         const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);
         if(roadSections.includes(g))m.userData.noMerge=true;   // колея меняет вершины (followRuts): не склеивать
         return m;
@@ -1558,23 +1595,36 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             for(let i=0;i<idx.length;i+=3)[idx[i+1],idx[i+2]]=[idx[i+2],idx[i+1]];
             g.setIndex(idx);g.computeVertexNormals();
         }
+        if(material===mat.asphalt)roadEdges(g);
         const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);
         if(roadSections.includes(g))m.userData.noMerge=true;   // колея меняет вершины (followRuts): не склеивать
         return m;
     }
     // Paving that meets paving: signed gap to the edge of each neighbour (below zero inside it).
     function pavingNear(o){
+        const index=streets?.roadIndex(P.live.roads);
         const own=[...P.live.roads,...P.live.areas].find(q=>q.item.id===o.id),out=[];
         if(!own)return out;
         const touch=b=>b[0]<=own.box[1]&&b[1]>=own.box[0]&&b[2]<=own.box[3]&&b[3]>=own.box[2];
         for(const q of P.live.roads)if(q.item.id!==o.id&&['asphalt','lane','path'].includes(q.kind)&&touch(q.box))
-            out.push({kind:q.kind,item:q.item,gap:(x,z)=>P.lineGap(q.samples,x,z)-q.half});
+            out.push({kind:q.kind,item:q.item,box:q.box,gap:index?(x,z)=>index.gap(q,x,z):(x,z)=>P.lineGap(q.samples,x,z)-q.half});
         for(const {item:a,box} of P.live.areas)if(a.id!==o.id&&touch(box))
-            out.push({kind:'area',item:a,gap:(x,z)=>{const [u,v]=P.rot(x-a.x,z-a.z,-(a.r||0));return Math.max(Math.abs(u)-a.w/2,Math.abs(v)-a.d/2);}});
+            out.push({kind:'area',item:a,box,gap:(x,z)=>{const [u,v]=P.rot(x-a.x,z-a.z,-(a.r||0));return Math.max(Math.abs(u)-a.w/2,Math.abs(v)-a.d/2);}});
+        for(const c of P.live.corners)if(touch(c.box))out.push({kind:'corner',item:{id:'corner',x:c.x,z:c.z},box:c.box,gap:(x,z)=>c.gap(x,z)});
         return out;
     }
     // Cut away the part of a paving mesh that lies on its neighbours, so nothing is laid twice.
     function trimPaving(mesh,near){
+        // Neighbours that don't reach this mesh change nothing: most of them, checked by its points alone.
+        const pts=mesh.geometry.attributes.position;
+        near=near.filter(q=>{
+            const b=q.box;
+            for(let i=0;i<pts.count;i++){
+                const x=pts.getX(i),z=pts.getZ(i);
+                if((!b||x>=b[0]&&x<=b[1]&&z>=b[2]&&z<=b[3])&&q.gap(x,z)<0)return true;
+            }
+            return false;
+        });
         if(!near.length)return;
         const old=mesh.geometry,flat=old.index?old.toNonIndexed():old,names=Object.keys(flat.attributes);
         const size=names.map(n=>flat.attributes[n].itemSize),out=names.map(()=>[]);
@@ -1584,7 +1634,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const at=names.indexOf('position');
         for(const q of near){
             const next=[];
+            const b=q.box,far=(t,k,lo,hi)=>t[0][at][k]<lo&&t[1][at][k]<lo&&t[2][at][k]<lo||t[0][at][k]>hi&&t[1][at][k]>hi&&t[2][at][k]>hi;
             for(const t of tris){
+                if(b&&(far(t,0,b[0],b[1])||far(t,2,b[2],b[3]))){next.push(t);continue;}
                 const d=t.map(v=>q.gap(v[at][0],v[at][2]));
                 if(d.every(v=>v>=0)){next.push(t);continue;}
                 const poly=[];
@@ -1617,14 +1669,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const a=points[i-1],b=points[i],l=Math.hypot(b.x-a.x,b.z-a.z),ang=Math.atan2(b.x-a.x,b.z-a.z);
             const mx=(a.x+b.x)/2,mz=(a.z+b.z)/2,nx=Math.cos(ang),nz=-Math.sin(ang);
             run+=l;if(crossing(mx,mz))continue;
-            if(Math.floor(run/3)%2===0)marks.box(.14,.02,l+.02,mx,ground(mx,mz)+.075,mz,ang);
-            if(edges)for(const s of [-1,1]){const ex=mx+nx*s*(half-.3),ez=mz+nz*s*(half-.3);if(!crossing(ex,ez))marks.box(.12,.02,l+.02,ex,ground(ex,ez)+.075,ez,ang);}
+            if(Math.floor(run/3)%2===0)marks.box(.14,.004,l+.02,mx,ground(mx,mz)+.078,mz,ang);
+            if(edges)for(const s of [-1,1]){const ex=mx+nx*s*(half-.3),ez=mz+nz*s*(half-.3);if(!crossing(ex,ez))marks.box(.12,.004,l+.02,ex,ground(ex,ez)+.078,ez,ang);}
         }
         return marks.mesh(mat.paint,parent);
     }
     // The asphalt road from the plot over the bridge up to the town gate (always there).
-    const S=P.street;
-    const baseRoad=P.samples.filter(p=>p.x<=S.x0+.01);
     {
         const g=new THREE.Group();g.name='home-road';lanes.add(g);
         ribbon(baseRoad,S.half,.055,mat.asphalt,7,7,-S.half,S.half,g,true);
@@ -2390,20 +2440,66 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const K=P.roadKinds[o.k],[material,uv]=roadLook[o.k],s=P.smoothLine(o.pts),g=new THREE.Group();
         const lift=K.lift+(index%6)*.003;
         if(s.length>1){
-            ribbon(s,K.half,lift,material,uv,uv,-K.half,K.half,g,true);
-            roundEnd(s[0],s[1],K.half,lift,material,uv,g);
-            roundEnd(s[s.length-1],s[s.length-2],K.half,lift,material,uv,g);
+            // A lane's asphalt reaches the kerb: the pavement stands 14 cm away from the edge of the lane.
+            const half=K.half+(streets&&o.k==='lane'?CityStreets.WALK+.02:0);
+            ribbon(s,half,lift,material,uv,uv,-half,half,g,true);
+            roundEnd(s[0],s[1],half,lift,material,uv,g);
+            roundEnd(s[s.length-1],s[s.length-2],half,lift,material,uv,g);
             // In town only the wide street is painted, and only down the middle.
             if(o.k==='asphalt')markings(s,K.half,g,others,false);
             // A walk stops at the edge of a street or a square. Its kerb also opens where walks meet.
             if(o.k==='path'){
-                const near=pavingNear(o),solid=near.filter(q=>q.kind!=='path');
+                const near=pavingNear(o),solid=near.filter(q=>q.kind!=='path'&&q.kind!=='corner');
                 for(const m of g.children)trimPaving(m,solid);
-                for(const side of [-1,1])trimPaving(ribbon(s,K.half,lift+.015,mat.curb,1,1,side>0?K.half-.13:-K.half,side>0?K.half:.13-K.half,g),near);
+                for(const side of [-1,1]){
+                    const edge=ribbon(s,K.half,lift+.015,mat.curb,1,1,side>0?K.half-.13:-K.half,side>0?K.half:.13-K.half,g),uv=edge.geometry.attributes.uv;
+                    for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getY(i),.35+uv.getX(i));   // метры вдоль: швы бордюра
+                    trimPaving(edge,near);
+                }
+            }
+        }
+        if(streets&&s.length>1&&['asphalt','lane','path'].includes(o.k)){
+            const near=pavingNear(o),half=K.half+(o.k==='lane'?CityStreets.WALK+.02:0);
+            for(const side of [-1,1]){
+                const strip=ribbon(s,half,VERGE_LIFT,mat.verge,1,1,side>0?half-.02:-half-VERGE,side>0?half+VERGE:.02-half,g),uv=strip.geometry.attributes.uv;
+                for(let i=0;i<uv.count;i++)uv.setX(i,(side>0?uv.getX(i):VERGE+.02-uv.getX(i))/VERGE);
+                trimPaving(strip,near);
             }
         }
         g.userData.cityItem=o.id;
         return {obj:g};
+    }
+    // The turn of the pavement round a street corner (city-streets.js finds the corners).
+    let cornersSig='';const cornerMeshes=new THREE.Group();cornerMeshes.name='street-corners';lanes.add(cornerMeshes);
+    function buildCorners(sig){
+        if(sig===cornersSig)return;cornersSig=sig;
+        for(const o of [...cornerMeshes.children])dispose(o);
+        const flat=(tris,lift,material,uvOf)=>{
+            if(!tris.length)return;
+            const pos=[],uv=[];
+            for(const t of tris)for(const [x,z] of t){pos.push(x,ground(x,z)+lift,z);uv.push(...uvOf(x,z));}
+            const g=new THREE.BufferGeometry();
+            g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+            g.computeVertexNormals();if(material===mat.asphalt)roadEdges(g);
+            const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;cornerMeshes.add(m);
+        };
+        const lift=P.areaKinds.pavers.lift;
+        for(const c of P.live.corners){
+            const shape=CityStreets.cornerShape(c,CityStreets.cornerRects(P,c));
+            // Метры вдоль закругления. Ноль на его середине: скачок угла остаётся за спиной тротуара.
+            const round=(x,z)=>{const a=Math.atan2(z-c.turn.z,x-c.turn.x)-c.face;return [Math.atan2(Math.sin(a),Math.cos(a))*1.36+20.5,.35+Math.hypot(z-c.turn.z,x-c.turn.x)%1];};
+            flat(shape.asphalt,P.roadKinds.lane.lift+.002,mat.asphalt,(x,z)=>[x/7,z/7]);
+            flat(shape.tile,lift,mat.pavers,(x,z)=>[x/1.5,z/1.5]);
+            flat(shape.kerb,lift+.02,mat.curb,round);
+            const pos=[],uv=[];
+            for(const [a,b] of shape.wall){
+                const A=[a[0],ground(...a),a[1]],B=[b[0],ground(...b),b[1]],ua=round(...a)[0],ub=round(...b)[0];
+                for(const [p,h,u,v] of [[A,lift+.02,ua,.2],[A,-.08,ua,0],[B,lift+.02,ub,.2],[B,lift+.02,ub,.2],[A,-.08,ua,0],[B,-.08,ub,0]]){pos.push(p[0],p[1]+h,p[2]);uv.push(u,v);}
+            }
+            if(!pos.length)continue;
+            const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
+            const m=new THREE.Mesh(g,kerbWall());m.matrixAutoUpdate=false;cornerMeshes.add(m);
+        }
     }
     // Load only on approach. An unloaded car has no invisible collision box.
     const carAssets=new Map();
@@ -2464,33 +2560,50 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         geo.setIndex(idx);geo.computeVertexNormals();
         if(geo.attributes.normal.getY(0)<0){idx.reverse();geo.setIndex(idx);geo.computeVertexNormals();}
+        if(material===mat.asphalt)roadEdges(geo);
         const g=new THREE.Group(),top=new THREE.Mesh(geo,material);top.receiveShadow=true;g.add(top);
         // Kerb: a little side all around, from the paving down into the ground.
         if(K.lift>.06){
             const ring=[];for(let i=0;i<nx;i++)ring.push(at(i,0));for(let j=0;j<nz;j++)ring.push(at(nx,j));for(let i=nx;i>0;i--)ring.push(at(i,nz));for(let j=nz;j>0;j--)ring.push(at(0,j));
-            const cp=[],cu=[],ci=[];
-            ring.forEach(([x,z],k)=>{const y=ground(x,z);cp.push(x,y+K.lift+.02,z,x,y-.08,z);cu.push((x+z),.2,(x+z),0);const a=k*2,b=((k+1)%ring.length)*2;ci.push(a,a+1,b,b,a+1,b+1);});
+            const cp=[],cu=[],ci=[];let run=0;
+            [...ring,ring[0]].forEach(([x,z],k)=>{const y=ground(x,z);cp.push(x,y+K.lift+.02,z,x,y-.08,z);const q=ring[(k+1)%ring.length];const u=run;run+=Math.hypot(q[0]-x,q[1]-z);cu.push(u,.2,u,0);if(k===ring.length)return;const a=k*2,b=a+2;ci.push(a,a+1,b,b,a+1,b+1);});
             const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(cp,3));cg.setAttribute('uv',new THREE.Float32BufferAttribute(cu,2));cg.setIndex(ci);cg.computeVertexNormals();
-            // Один общий материал бокового бордюра на все площадки: их куски склеиваются в одну отрисовку.
-            if(!curbWallMat){curbWallMat=mat.curb.clone();curbWallMat.side=THREE.DoubleSide;shared.add(curbWallMat);}
-            const wall=new THREE.Mesh(cg,curbWallMat);g.add(wall);
+            const wall=new THREE.Mesh(cg,kerbWall());g.add(wall);
             // A stone border along the edge, a little above the paving: the kerb's top.
-            const bp=[],bu=[],bi=[],inset=.15;
+            const bp=[],bu=[],bi=[],inset=.15;let along=0;
             const loc=[];for(let i=0;i<nx;i++)loc.push([-o.w/2+o.w*i/nx,-o.d/2]);for(let j=0;j<nz;j++)loc.push([o.w/2,-o.d/2+o.d*j/nz]);
             for(let i=nx;i>0;i--)loc.push([-o.w/2+o.w*i/nx,o.d/2]);for(let j=nz;j>0;j--)loc.push([-o.w/2,-o.d/2+o.d*j/nz]);
             const cl=(v,m)=>Math.max(-m,Math.min(m,v));
-            loc.forEach(([lx,lz],k)=>{
+            [...loc,loc[0]].forEach(([lx,lz],k)=>{
                 const [ax,az]=P.rot(lx,lz,o.r),[bx,bz]=P.rot(cl(lx,o.w/2-inset),cl(lz,o.d/2-inset),o.r);
                 const x1=o.x+ax,z1=o.z+az,x2=o.x+bx,z2=o.z+bz;
-                bp.push(x1,ground(x1,z1)+K.lift+.02,z1,x2,ground(x2,z2)+K.lift+.02,z2);bu.push(x1,z1,x2,z2);
-                const a=k*2,b=((k+1)%loc.length)*2;bi.push(a,b,a+1,a+1,b,b+1);
+                bp.push(x1,ground(x1,z1)+K.lift+.02,z1,x2,ground(x2,z2)+K.lift+.02,z2);{const q=loc[(k+1)%loc.length];bu.push(along,.35,along,.5);along+=Math.hypot(q[0]-lx,q[1]-lz);}
+                if(k===loc.length)return;
+                const a=k*2,b=a+2;bi.push(a,b,a+1,a+1,b,b+1);
             });
             const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.Float32BufferAttribute(bp,3));bg.setAttribute('uv',new THREE.Float32BufferAttribute(bu,2));bg.setIndex(bi);bg.computeVertexNormals();
             if(bg.attributes.normal.getY(0)<0){bi.reverse();bg.setIndex(bi);bg.computeVertexNormals();}
             const edge=new THREE.Mesh(bg,mat.curb);edge.receiveShadow=true;g.add(edge);
             // No kerb across a neighbouring pavement, or across a walk of the same tiles.
-            const near=pavingNear(o).filter(q=>q.kind==='area'&&P.areaKinds[q.item.k].lift>.06||q.kind==='path'&&o.k==='pavers');
+            const near=pavingNear(o).filter(q=>q.kind==='corner'&&o.k==='pavers'||q.kind==='area'&&P.areaKinds[q.item.k].lift>.06||q.kind==='path'&&o.k==='pavers');
             trimPaving(wall,near);trimPaving(edge,near);
+        }
+        if(streets){
+            const ring=[],pos=[],uv=[],idx=[];
+            for(let i=0;i<nx*2;i++)ring.push([-1+i/nx,-1]);for(let j=0;j<nz*2;j++)ring.push([1,-1+j/nz]);
+            for(let i=nx*2;i>0;i--)ring.push([-1+i/nx,1]);for(let j=nz*2;j>0;j--)ring.push([-1,-1+j/nz]);
+            [...ring,ring[0]].forEach(([u,v],k)=>{
+                const cu=Math.abs(u)>.999?Math.sign(u):0,cv=Math.abs(v)>.999?Math.sign(v):0;
+                for(const far of [-.02,VERGE]){
+                    const [dx,dz]=P.rot(u*o.w/2+cu*far,v*o.d/2+cv*far,o.r),x=o.x+dx,z=o.z+dz;
+                    pos.push(x,ground(x,z)+VERGE_LIFT,z);uv.push(far>0?1:0,0);
+                }
+                if(k<ring.length){const a=k*2;idx.push(a,a+2,a+1,a+1,a+2,a+3);}
+            });
+            const vg=new THREE.BufferGeometry();vg.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));vg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));vg.setIndex(idx);vg.computeVertexNormals();
+            if(vg.attributes.normal.getY(0)<0){idx.reverse();vg.setIndex(idx);vg.computeVertexNormals();}
+            const strip=new THREE.Mesh(vg,mat.verge);strip.receiveShadow=true;g.add(strip);
+            trimPaving(strip,pavingNear(o));
         }
         const slots=P.parking(o);
         if(slots.length)parkingDetail(g,o,slots);
@@ -2534,7 +2647,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             }
             return [geoParts(m,mat.wood)];
         },extra:()=>[detailPart(details.terrace)],solid:{hw:.46,hd:.84,rot:true}},
-        crossing:{stand:()=>{const m=merger();for(let k=-3;k<=3;k++)m.box(3.4,.02,.44,0,.03,k*.88);return [geoParts(m,mat.paint)];},y:'ground+'},
+        crossing:{stand:()=>{const m=merger();for(let k=-3;k<=3;k++)m.box(3.4,.004,.44,0,.026,k*.88);return [geoParts(m,mat.paint)];},y:'ground+'},
     };
     // The game's own plants as parts of a street thing: [x,y,z,scale] in its local metres.
     function plantParts(kind,spots){
@@ -2778,6 +2891,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             built.set(o.id,{sig,...made,t:o.t});
         }
         for(const [id,b] of built)if(!seen.has(id)){b.dispose?.();dispose(b.obj);built.delete(id);}
+        if(streets)buildCorners(roadsSig+areasSig+P.live.corners.length);
         // Doors: the same array object (odd jobs keep it), refilled.
         doors.length=0;
         for(const o of items){const b=built.get(o.id);if(!b)continue;if(b.door)doors.push(b.door);}

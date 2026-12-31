@@ -116,7 +116,7 @@ The tractor blade (`blade.js`) is original game geometry with Poly Haven texture
 
 The backhoe loader `jcb.glb` is "JCB Backhoe Loader 3CX Tractor" by Kyle Burton (chimeracreations) on Sketchfab, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) — https://sketchfab.com/3d-models/5b2d02e1c1c14deba0f9c8d75fff54b6. Changed for the game: split into body, loader arm with bucket and four wheels (so the bucket can lift and the wheels turn), simplified, textures reduced to WebP.
 
-The road asphalt (`walk/city/asphalt2.webp`, `walk/city/relief/asphalt2_nor.webp`) is Poly Haven "asphalt_02" (CC0), shrunk to 1K WebP.
+The road asphalt (`walk/city/asphalt2.webp`, `walk/city/relief/asphalt2_nor.webp`) is Poly Haven "asphalt_02" (CC0), shrunk to 1K WebP. The streets use `asphalt-street.webp`: the same photo with its thick repeating crack covered (`tools/street-asphalt.py`).
 
 # Wild birds and butterflies
 

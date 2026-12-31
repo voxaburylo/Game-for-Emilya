@@ -23,7 +23,7 @@
     // (computers only: plenty of video memory, and its KTX2 would be five times heavier to download).
     const folders=[
         /^decor\/(?:[\w-]+\.(?:jpg|webp)|relief\/[\w-]+-(?:ao|s)\.webp)$/,
-        /^city\/(?:asphalt2|paving-tile|cobble|concrete|plaster|silicate|green-metal)\.(?:jpg|webp)$/,
+        /^city\/(?:asphalt2|asphalt-street|paving-tile|cobble|concrete|plaster|silicate|green-metal)\.(?:jpg|webp)$/,
         /^city\/relief\/[\w-]+\.webp$/,
         /^city\/fun\/(?:paint|wood|rubber|sand|carousel|carousel-nor)\.webp$/,
         /^city\/inside\/(?:floor-tile|linoleum|prints|wall-tile)\.webp$/,
