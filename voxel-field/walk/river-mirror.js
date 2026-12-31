@@ -3,14 +3,15 @@
 // Расчёт зеркальной камеры — Reflector из three.js r160 (MIT, © three.js authors),
 // github.com/mrdoob/three.js/blob/r160/examples/jsm/objects/Reflector.js
 // Отличия от Reflector: небо остаётся в шейдере воды (прозрачность 0 = неба не касаемся),
-// рисуется только непрозрачное и крупное рядом, раз в два кадра и только когда вода видна.
-function createRiverMirror(THREE,renderer,scene,camera,{level,reach=130}){
+// рисуется только непрозрачное и крупное рядом, раз в три кадра и только когда вода видна.
+// Если кадры идут медленнее 50 в секунду, отражение обновляется вдвое реже.
+function createRiverMirror(THREE,renderer,scene,camera,{level,reach=100,now=()=>performance.now()}){
     const uniforms={riverMirror:{value:null},riverMirrorMatrix:{value:new THREE.Matrix4()},riverMirrorOn:{value:0}};
     const eye=new THREE.PerspectiveCamera(),size=new THREE.Vector2();
     const turn=new THREE.Matrix4(),normal=new THREE.Vector3(0,1,0),plane=new THREE.Plane();
     const at=new THREE.Vector3(),look=new THREE.Vector3(),clip=new THREE.Vector4(),q=new THREE.Vector4();
     const ball=new THREE.Sphere(),clear=new THREE.Color();
-    let target=null,tick=0,age=0,solid=[],lights=[],water=false;
+    let target=null,tick=0,last=0,pace=16,age=0,solid=[],lights=[],water=false;
     const flip=v=>{v.y=2*level-v.y;return v;};
     function aim(){
         at.setFromMatrixPosition(camera.matrixWorld);
@@ -40,8 +41,8 @@ function createRiverMirror(THREE,renderer,scene,camera,{level,reach=130}){
         if(!bound)return true;
         ball.copy(bound).applyMatrix4(o.matrixWorld);
         const far=ball.center.distanceTo(camera.position)-ball.radius;
-        // Мелочь меньше ~4 точек отражения в ряби всё равно не видна.
-        return ball.center.y+ball.radius>level+.05&&far<reach&&(far<0||ball.radius>far*.006);
+        // Мелочь меньше ~10 точек отражения в ряби всё равно не видна.
+        return ball.center.y+ball.radius>level+.05&&far<reach&&(far<0||ball.radius>far*.013);
     }
     function gather(){
         solid=[];lights=[];
@@ -87,9 +88,11 @@ function createRiverMirror(THREE,renderer,scene,camera,{level,reach=130}){
         // Кадр «Ультра» сообщает, есть ли на экране вода: без неё зеркало не рисуется.
         saw(on){water=on;},
         update(on,landscape){
+            const t=now(),dt=t-last;last=t;if(dt<200)pace+=(dt-pace)*.03;
             if(!on||camera.position.y<=level+.1){uniforms.riverMirrorOn.value=0;return false;}
             if(!water){age=0;return false;}
-            if(uniforms.riverMirrorOn.value&&(tick^=1))return false;
+            if(uniforms.riverMirrorOn.value&&++tick<(pace>20?6:3))return false;
+            tick=0;
             draw(landscape);return true;
         },
         get target(){return target;},get count(){return solid.length;},

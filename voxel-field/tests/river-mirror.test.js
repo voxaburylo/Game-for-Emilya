@@ -1,6 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict');
 const THREE=require('../walk/three.min.js'),{createRiverMirror}=require('../walk/river-mirror.js');
+let clock=0;
 function stage(){
     const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(50,2,.1,300);
     camera.position.set(3,8,12);camera.lookAt(0,4,0);camera.updateMatrixWorld();
@@ -12,7 +13,7 @@ function stage(){
     const renderer={shadowMap:{autoUpdate:true},getDrawingBufferSize:v=>v.set(3840,2160),getPixelRatio:()=>2,getClearAlpha:()=>1,
         getRenderTarget:()=>null,setRenderTarget(){},getClearColor:c=>c,setClearColor(){},clear(){},
         render:(s,eye)=>{if(renderer.fail)throw new Error('lost');drawn.push({list:[...s.children],eye:eye.clone(),shadow:renderer.shadowMap.autoUpdate});}};
-    return {scene,camera,items,sun,drawn,renderer,mirror:createRiverMirror(THREE,renderer,scene,camera,{level:4})};
+    return {scene,camera,items,sun,drawn,renderer,mirror:createRiverMirror(THREE,renderer,scene,camera,{level:4,now:()=>clock})};
 }
 test('Зеркало: только непрозрачное рядом и над водой, все лампы, сцена возвращается как была',()=>{
     globalThis.devicePixelRatio=1;
@@ -32,10 +33,11 @@ test('Зеркало: камера под водой симметрична, т�
     // Отражённая камера видит ту же точку воды с той же высотой, перевёрнутую по вертикали.
     assert.ok(Math.abs(Math.abs(v.x/v.w*2-1)-Math.abs(screen.x))<1e-5&&Math.abs(Math.abs(v.y/v.w*2-1)-Math.abs(screen.y))<1e-5);
 });
-test('Зеркало: без воды на экране не рисуется, с водой через кадр, при сбое сцена цела',()=>{
+test('Зеркало: без воды на экране не рисуется, с водой раз в три кадра, на медленном — раз в шесть, при сбое сцена цела',()=>{
     const s=stage();assert.equal(s.mirror.update(true),false);
-    s.mirror.saw(true);const n=[0,0,0,0].map(()=>s.mirror.update(true));
-    assert.equal(n.filter(Boolean).length,2);
+    s.mirror.saw(true);const run=n=>{let k=0;for(let i=0;i<n;i++){clock+=step;if(s.mirror.update(true))k++;}return k;};
+    let step=16;assert.equal(run(30),10);
+    step=30;run(120);assert.equal(run(30),5);
     assert.equal(s.mirror.update(false),false);assert.equal(s.mirror.uniforms.riverMirrorOn.value,0);
     const kids=s.scene.children;s.renderer.fail=true;assert.throws(()=>s.mirror.update(true));
     assert.equal(s.scene.children,kids);assert.equal(s.renderer.shadowMap.autoUpdate,true);
