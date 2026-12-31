@@ -161,8 +161,8 @@ const CultureHouse=(()=>{
 
     // ---------- зал ----------
     const live={};
-    function fit(THREE,{o,plan,inside,sides,details,merger,lining,tex,lambert,shared,goods,gltf,mobile}){
-        const X=o.w/2,Z=o.d/2,p=CultureGames.programme(),b=details.batch(),st=goods.stock(),decor=[];
+    function fit(THREE,{o,plan,inside,sides,details,merger,lining,batch=()=>details.batch(),tex,lambert,shared,goods,gltf,mobile}){
+        const X=o.w/2,Z=o.d/2,p=CultureGames.programme(),b=batch(),st=goods.stock(),decor=[];
         const red=velvet(THREE,tex,shared,0xb3202a),dark=velvet(THREE,tex,shared,0x7e151d);
         const wood=lambert({map:tex('decor/herringbone_parquet.jpg')}),boards=lambert({map:tex('decor/oak_wood_planks.jpg')});
         // Сцена и ступеньки.
@@ -208,7 +208,7 @@ const CultureHouse=(()=>{
         add(THREE,inside,new THREE.PlaneGeometry(.72,1),lambert({map}),poster.x,1.13,poster.z+.036);
         // Стены: панель из дерева, занавес и задник держатся за заднюю стену и прячутся вместе с ней.
         for(const {nx,nz,side} of sides){
-            const h=new THREE.Group(),w=details.batch(),span=(nx?o.d:o.w)-.48;h.name='venue-wall-decor';side.add(h);decor.push(h);
+            const h=new THREE.Group(),w=batch(),span=(nx?o.d:o.w)-.48;h.name='venue-wall-decor';side.add(h);decor.push(h);
             h.position.set(nx*(X-.24),0,nx?0:-Z+.24);h.rotation.y=-nx*Math.PI/2;
             // Светлая штукатурка внутри: та же обшивка с вырезами под окна, что в магазинах.
             lining(h,{low:'plain',lowColor:0xf1e6cf,top:0xf6ecd8},span,CITY_ROOM_CUT-.01,nx?citySideWindows(o.d).map(w=>({u:nx*w.z,width:w.width})):[]);
@@ -251,7 +251,7 @@ const CultureHouse=(()=>{
             trophies(THREE,room,inside);room.ready?.(room.props);
         },undefined,()=>{});
         // Тумба проектора за последним рядом.
-        const c=details.batch();c.box(0x4a3024,-4.05,.49,1.35,.55,.98,.75);
+        const c=batch();c.box(0x4a3024,-4.05,.49,1.35,.55,.98,.75);
         if(p.show.prop==='duck'){c.can(0x17171b,2.4,RISE+.16,-4.9,.2,.32,.2);c.can(0x17171b,2.4,RISE+.01,-4.9,.32,.02,.32);c.can(0x9c2530,2.4,RISE+.06,-4.9,.205,.06,.205);}
         c.finish(inside);
         room.off=CultureGames.onChange(()=>{if(!inside.parent)return room.off();art(THREE,room,inside);trophies(THREE,room,inside);});
@@ -261,7 +261,7 @@ const CultureHouse=(()=>{
         b.box(c,t.x,h-.02,t.z,t.w,.045,t.d);for(const i of [-1,1])for(const j of [-1,1])b.box(0x5b3f2b,t.x+i*(t.w/2-.07),(h-.04)/2,t.z+j*(t.d/2-.07),.06,h-.04,.06);
     }
     function props(THREE,m,shared){holder.props??=new THREE.MeshLambertMaterial({map:m.map,side:THREE.DoubleSide});shared.add(holder.props);return holder.props;}
-    // Рисунки ребёнка: одна картинка на весь стенд. Пустые места — белые листы в рамках.
+    // Рисунки ребёнка: одна картинка на весь стенд. Пустые места — бледные контуры раскрасок.
     function art(THREE,room,inside){
         const s=CultureGames.load(),n=4,cell=192;
         const map=picture(THREE,cell*n,cell*2,(g,w,h)=>{
@@ -271,6 +271,8 @@ const CultureHouse=(()=>{
                 const x=i%n*cell+14,y=Math.floor(i/n)*cell+14,a=s.art[s.art.length-1-i];
                 g.fillStyle='#d8c39a';g.fillRect(x-6,y-6,cell-16,cell-16);g.fillStyle='#f4efe2';g.fillRect(x,y,cell-28,cell-28);
                 if(a&&q){CultureGames.paintArt(q,a,cell-28);g.drawImage(c,x,y);}
+                // Пустое место ждёт рисунка: бледный контур одной из раскрасок.
+                else if(q){CultureGames.outline(q,CultureGames.templates[i%CultureGames.templates.length],cell-28);g.globalAlpha=.34;g.drawImage(c,x,y);g.globalAlpha=1;}
             }
         });
         if(room.art){room.art.material.map.dispose();room.art.material.map=map;return;}

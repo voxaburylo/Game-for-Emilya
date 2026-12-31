@@ -26,8 +26,9 @@ function createCityDetails(THREE,{shared,mobile,sky}){
     const cube=new THREE.BoxGeometry(),bud=new THREE.IcosahedronGeometry(1,0);
     const can=new THREE.CylinderGeometry(1,1,1,10);
     const palette=new Map();
-    function batch(){
-        const position=[],color=[],index=[];
+    // wood: {has(colour),size,tone,material} — boxes of these colours get a photo of wood (rooms, city-interiors.js).
+    function batch(wood=null){
+        const position=[],color=[],index=[],timber=[];
         const matrix=new THREE.Matrix4(),rotation=new THREE.Quaternion(),angles=new THREE.Euler();
         const v=new THREE.Vector3(),scale=new THREE.Vector3();
         function tint(c){
@@ -67,7 +68,7 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             const base=position.length/3,points=shape.attributes.position,ink=tint(c),shade=shape.userData.shade;
             rotation.setFromEuler(angles.set(rx,ry,rz,'YXZ'));
             matrix.compose(v.set(x,y,z),rotation,scale.set(w,h,d));
-            const out=shape===cube&&clearance(c,x,y,z,[w,h,d]);
+            const out=shape===cube&&clearance(c,x,y,z,[w,h,d]),grain=out&&wood?.has(c)?[w,h,d]:null,start=index.length;
             for(let i=0;i<points.count;i++){
                 v.fromBufferAttribute(points,i);
                 if(out){
@@ -79,6 +80,7 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             }
             if(shape.index)for(const i of shape.index.array)index.push(i+base);
             else for(let i=0;i<points.count;i++)index.push(base+i);
+            if(grain)timber.push({base,start,size:grain,ink});
         }
         function face(c,...vertices){
             const base=position.length/3,ink=tint(c);
@@ -95,8 +97,29 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             g.setIndex(index);g.computeVertexNormals();g.computeBoundingSphere();
             return g;
         }
+        // Take the wooden boxes out into a mesh of their own: the grain runs along the longest side.
+        function planks(parent){
+            const g=new THREE.BufferGeometry(),pos=[],uv=[],col=[],idx=[],[R,G,B]=wood.tone;
+            for(const [k,{base,size,ink}] of timber.entries()){
+                const long=size.indexOf(Math.max(...size)),at=k*24;
+                for(let i=0;i<24;i++){
+                    const p=[cube.attributes.position.getX(i),cube.attributes.position.getY(i),cube.attributes.position.getZ(i)],n=i>>3;   // faces come in pairs x, y, z
+                    const along=long===n?(n+1)%3:long,across=3-n-along;
+                    pos.push(...position.slice((base+i)*3,(base+i)*3+3));
+                    // Each board starts at its own place in the photo.
+                    uv.push(p[along]*size[along]/wood.size+k*.37,p[across]*size[across]/wood.size+k*.23);
+                    col.push(ink.r*R,ink.g*G,ink.b*B);
+                }
+                for(const i of cube.index.array)idx.push(at+i);
+            }
+            g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+            g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
+            const m=new THREE.Mesh(g,wood.material);m.name='room-wood';m.receiveShadow=true;m.matrixAutoUpdate=false;parent.add(m);
+            for(const {start} of timber.reverse())index.splice(start,36);
+        }
         function finish(parent){
-            if(!position.length)return;
+            if(timber.length)planks(parent);
+            if(!index.length)return;
             const m=new THREE.Mesh(geometry(),paint);
             m.receiveShadow=true;m.matrixAutoUpdate=false;parent.add(m);
             return m;

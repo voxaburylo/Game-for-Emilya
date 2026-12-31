@@ -3990,7 +3990,7 @@ ${bedLight('terrainPoint.y')}
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish||skating?0:Math.min(9,measured),
             !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
-        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.homes.light||city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||city.homes.active||currentLevel?.home?.size),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.homes.light||city.venueLight:city.homes.active?null:city.venueDaylight);weather?.update(dt,{indoors:!!(city.venue||city.homes.active||currentLevel?.home?.size),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         camp?.update(dt,elapsed);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();

@@ -172,9 +172,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=paint?paint(style.trim):lambert({color:style.trim}),accent=paint?paint(ink):lambert({color:ink});
         const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
-        const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',culture:'decor/herringbone_parquet.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp',candy:'decor/floor_tiles_08.jpg',toys:'decor/laminate_floor_03.jpg',florist:'decor/herringbone_parquet.jpg'}[s]||floor;
         merger().box(w,.535,d,0,-.3275,0,0,2).mesh(mat.stone,obj);
-        merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex(floorOf)}),obj).receiveShadow=true;
+        interiors.floor(o,obj);
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
         const trim=merger(),frames=merger(),panes=merger(),sides=[];
         trim.box(w+.38,.18,d+.38,0,h-.08,0);
@@ -385,7 +384,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
                 if(plan.clinic){
                     decor=[...furnishClinicRoom(THREE,{o,plan,inside,sides,details,merger,shared}),...interiors.clinic(o,plan,inside,sides)];
                 }else if(plan.culture){
-                    decor=CultureHouse.fit(THREE,{o,plan,inside,sides,details,merger,lining:interiors.lining,tex,lambert,shared,goods,gltf,mobile});
+                    decor=CultureHouse.fit(THREE,{o,plan,inside,sides,details,merger,lining:interiors.lining,batch:interiors.batch,tex,lambert,shared,goods,gltf,mobile});
                 }else{
                     fitShop();
                     decor=interiors.furnish(o,plan,inside,sides);
