@@ -223,12 +223,16 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             // angles hide the repeat. Only brightness and a little hue are taken
             // from the photo, so the valley keeps its colours.
             vec2 lawnUV=soilXZ*.43;
-            vec3 lawnA=texture2D(paint_grass,lawnUV).rgb;
-            vec3 lawnB=texture2D(paint_grass,vec2(soilXZ.y,-soilXZ.x)*.29+.21).rgb;
-            vec3 lawnRelief=texture2D(paint_grassRelief,lawnUV).rgb;
-            float lumA=dot(lawnA,vec3(.2126,.7152,.0722))/.0478,lumB=dot(lawnB,vec3(.2126,.7152,.0722))/.0478;
             float green=smoothstep(.004,.05,diffuseColor.g-max(diffuseColor.r*.92,diffuseColor.b));
-            float lawnShade=mix(lumA,lumB,.38)*(.62+.76*lawnRelief.b);
+            // Bare rock, sand and earth do not read the meadow pictures at all.
+            vec3 lawnA=vec3(.046),lawnRelief=vec3(.5);float lawnShade=1.;
+            if(green>0.){
+                lawnA=texture2D(paint_grass,lawnUV).rgb;
+                vec3 lawnB=texture2D(paint_grass,vec2(soilXZ.y,-soilXZ.x)*.29+.21).rgb;
+                lawnRelief=texture2D(paint_grassRelief,lawnUV).rgb;
+                float lumA=dot(lawnA,vec3(.2126,.7152,.0722))/.0478,lumB=dot(lawnB,vec3(.2126,.7152,.0722))/.0478;
+                lawnShade=mix(lumA,lumB,.38)*(.62+.76*lawnRelief.b);
+            }
             // Real lawns are never one colour: dense dark-green clumps, paler dry
             // patches and a cooler tone than the painted map underneath.
             vec3 lawnTint=mix(vec3(.80,1.00,.74),vec3(1.06,1.02,.80),paintPatch);
@@ -427,22 +431,37 @@ ${lawnShader}
 }
 
 // Forest floor and exposed rock are both 512 px tiles already loaded for the
-// forest and boulders. Pack them into one sampler, including with sun shadows.
-function wildSurfaceAtlas(THREE,litter,rock){
+// forest and boulders. One sampler holds both, including with sun shadows: two layers
+// of an array texture, each repeating by itself. WebGL 1 has no arrays and gets the
+// two pictures side by side, mirrored at the edges.
+function wildSurfaceAtlas(THREE,litter,rock,layers=true){
     const tile=litter.image.width,canvas=document.createElement('canvas');
-    canvas.width=tile*2;canvas.height=tile;
-    const ctx=canvas.getContext('2d');
-    ctx.drawImage(litter.image,0,0,tile,tile);
-    ctx.drawImage(rock.image,tile,0,tile,tile);
-    const atlas=new THREE.CanvasTexture(canvas);
+    canvas.width=layers?tile:tile*2;canvas.height=layers?tile*2:tile;
+    const ctx=canvas.getContext('2d',{willReadFrequently:layers});
+    if(layers)ctx.setTransform(1,0,0,-1,0,canvas.height);   // rows go up, as in an ordinary picture
+    ctx.drawImage(litter.image,0,layers?tile:0,tile,tile);
+    ctx.drawImage(rock.image,layers?0:tile,0,tile,tile);
+    let atlas;
+    if(layers){
+        atlas=new THREE.DataArrayTexture(new Uint8Array(ctx.getImageData(0,0,tile,tile*2).data.buffer),tile,tile,2);
+        atlas.format=THREE.RGBAFormat;atlas.type=THREE.UnsignedByteType;
+        atlas.wrapS=atlas.wrapT=THREE.RepeatWrapping;
+        atlas.magFilter=THREE.LinearFilter;atlas.minFilter=THREE.LinearMipmapLinearFilter;
+        atlas.generateMipmaps=true;atlas.needsUpdate=true;
+    }else atlas=new THREE.CanvasTexture(canvas);
     atlas.colorSpace=THREE.SRGBColorSpace;
     atlas.anisotropy=litter.anisotropy;
     return atlas;
 }
 const wildSurfaceGLSL=`
+#if __VERSION__ >= 300
+    uniform sampler2DArray forestFloor;
+    vec3 groundTile(float slot,vec2 uv){return texture(forestFloor,vec3(uv,slot)).rgb;}
+#else
     uniform sampler2D forestFloor;
     vec3 groundTile(float slot,vec2 uv){
-        vec2 inset=mix(vec2(.012),vec2(.988),uv);
+        vec2 inset=mix(vec2(.012),vec2(.988),1.-abs(mod(uv,2.)-1.));
         return texture2D(forestFloor,vec2((slot+inset.x)*.5,inset.y)).rgb;
     }
+#endif
 `;

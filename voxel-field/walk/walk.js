@@ -1091,7 +1091,7 @@ async function play() {
             diffuseColor.rgb*=1.+grit*.30;
             // Large soft patches of lush and sun-dried grass so the ground never looks tiled.
             float dry=clamp(.43+.31*sin(dot(soilXZ,vec2(.35,.19)))+.23*sin(dot(soilXZ,vec2(-.13,.51)))+(${surfaceHeight}-9.)*.014,0.,1.);
-            diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.62,.89,.95),vec3(1.15,1.02,.77),dry),${turf});
+            diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.76,.90,.70),vec3(1.15,1.02,.77),dry),${turf});
 `;
     // Земля усадьбы в районе красится так же, как лес вокруг (код ниже, у outsideMaterial).
     // Forest trails and painted dirt use the same texture. Sharing paint_dirt
@@ -1103,30 +1103,38 @@ async function play() {
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
             // Sample the grain at metre and ridge scales. All masks stay in world
             // space when a chunk changes detail or the resident crosses a seam.
-            float region=texture2D(soilDetail,soilXZ*.00029+.37).r-.5;
-            float pocket=texture2D(soilDetail,soilXZ*.00127+.16).r-.5;
+            // The two broad masks change over kilometres and metres, so the vertex
+            // shader samples them once per corner (1 m apart) instead of per pixel.
+            float region=soilBroad.x,pocket=soilBroad.y;
             float relief=region*2.05+pocket*1.21+weathering*.32;
             float upland=smoothstep(19.,44.,terrainPoint.y+region*19.);
             float cliff=smoothstep(.105,.27,incline);
             // Break talus into fans on steep faces, fading to grass at the toe.
             float talus=smoothstep(.13,.41,incline+pocket*.19)*smoothstep(10.,26.,terrainPoint.y);
-            float exposure=cliff*.27+upland*.57+relief+talus*(.33-.24*upland);
-            float stone=smoothstep(.34,.82,exposure);
+            // Turf cannot hold on a real cliff: ribs and steep faces are bare rock.
+            float steep=smoothstep(.19,.40,incline);
+            float exposure=cliff*.27+upland*.57+relief+talus*(.33-.24*upland)+steep*(.30+.38*smoothstep(12.,30.,terrainPoint.y+pocket*24.));
+            float stone=smoothstep(.40,.80,exposure);
             ${quarry?'stone=max(stone,smoothstep(1.,1.12,digMask));':''}
             float heath=smoothstep(.14,.58,exposure);
-            vec3 lowland=meadowMean*mix(vec3(.57,.84,.93),vec3(1.08,1.03,.76),smoothstep(-.21,.18,region+.46*pocket));
+            vec3 lowland=meadowMean*mix(vec3(.70,.86,.66),vec3(1.08,1.03,.76),smoothstep(-.21,.18,region+.46*pocket));
             lowland=mix(lowland,vec3(.169,.218,.094),upland*.72);
             vec3 groundColor=mix(lowland,vec3(.193,.197,.082),heath);
             float fissure=0.;
-            if(stone>.001){
+            if(stone>.004){
                 // Two sloping projections preserve grain across the crest and
                 // both diagonal faces. Tilt and break up the bedding planes.
                 float rise=terrainPoint.y+dot(soilXZ,vec2(.13,-.08))+region*2.08+pocket*.64;
-                vec2 ledge=sandMirror(vec2(dot(soilXZ,vec2(.14,-.22)),rise*.32+soilXZ.y*.086));
-                vec2 byX=sandMirror(vec2(terrainPoint.z+rise*.36,rise+terrainPoint.x*.26)*vec2(.12,.19));
-                vec2 byZ=sandMirror(vec2(terrainPoint.x-rise*.41,rise+terrainPoint.z*.26)*vec2(.12,.19)+.35);
-                vec3 cragX=groundTile(1.,byX),cragZ=groundTile(1.,byZ);
-                vec3 stoneColor=mix(mix(cragZ,cragX,cliffSide),groundTile(1.,ledge),.44+pocket);
+                vec2 ledge=vec2(dot(soilXZ,vec2(.17,-.11)),dot(soilXZ,vec2(.11,.17))+rise*.05);
+                vec2 byX=vec2(terrainPoint.z+rise*.36,rise+terrainPoint.x*.26)*vec2(.15,.21);
+                vec2 byZ=vec2(terrainPoint.x-rise*.41,rise+terrainPoint.z*.26)*vec2(.15,.21)+.35;
+                // Read only the projections that show: most faces need one or two, not three.
+                float flatness=clamp(.70-1.05*incline+pocket,.2,1.);
+                flatness=smoothstep(.25,.62,flatness);
+                vec3 stoneColor=vec3(0.);
+                if(flatness>.02)stoneColor+=flatness*groundTile(1.,ledge);
+                if(flatness<.98&&cliffSide>.02)stoneColor+=(1.-flatness)*cliffSide*groundTile(1.,byX);
+                if(flatness<.98&&cliffSide<.98)stoneColor+=(1.-flatness)*(1.-cliffSide)*groundTile(1.,byZ);
                 float seam=texture2D(soilDetail,vec2(soilXZ.x-soilXZ.y,rise)*vec2(.00051,.0048)).r-.5;
                 fissure=clamp((.118-dot(stoneColor,vec3(.30,.55,.15)))*3.-seam*.84,-.38,.42);
                 stoneColor*=clamp(1.+1.46*seam,.62,1.32);
@@ -1163,8 +1171,8 @@ ${groveShader}
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         paint.apply(shader);
         shader.uniforms.forestFloor=wildFloor;
-        const terrainVaryings='varying vec2 soilState,soilXZ;varying float landY,landIncline,landCliff;\n';
-        shader.vertexShader=terrainVaryings+'attribute vec2 soilChurn;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;soilState=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        const terrainVaryings='varying vec2 soilState,soilXZ,soilBroad;varying float landY,landIncline,landCliff;\n';
+        shader.vertexShader=terrainVaryings+'attribute vec2 soilChurn;uniform sampler2D soilDetail;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilBroad=vec2(texture2D(soilDetail,position.xz*.00029+.37).r,texture2D(soilDetail,position.xz*.00127+.16).r)-.5;soilXZ=position.xz;soilState=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
         shader.fragmentShader=terrainVaryings+riverSandShader+wildSurfaceGLSL+'uniform sampler2D soilArt;uniform vec4 soilStroke;uniform sampler2D bedMap;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
@@ -1692,7 +1700,7 @@ ${paint.bedShader}
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
     // Тропы и колея используют один paint_dirt. Второй sampler той же картинки
     // занимал 17-й слот на видеокартах с лимитом 16 при включённых тенях.
-    const forestFloor=wildSurfaceAtlas(THREE,await texture('models/ground-forest.webp'),await texture('models/rock.webp'));
+    const forestFloor=wildSurfaceAtlas(THREE,await texture('models/ground-forest.webp'),await texture('models/rock.webp'),renderer.capabilities.isWebGL2);
     wildFloor.value=forestFloor;
     // The dense forest (frontier.js grove and trails): leaf litter under the trees and
     // earth footpaths, computed from the same curves that keep trees off the paths.
@@ -1708,7 +1716,7 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
     return `            if(${u}>${n(t.from)}&&${u}<${n(t.to)})trail=min(trail,abs(${v}-(${n(t.c)}+${n(t.a1)}*sin(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2)}*sin(${u}*${n(t.f2)}+${n(t.p2)})))/length(vec2(1.,${n(t.a1*t.f1)}*cos(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2*t.f2)}*cos(${u}*${n(t.f2)}+${n(t.p2)}))));`;}).join('\n')}
             if(grove>.001||trail<3.){
                 float litterMix=smoothstep(-.16,.17,pocket+.45*region);
-                vec3 litter=mix(groundTile(0.,sandMirror(soilXZ*.33)),groundTile(0.,sandMirror(vec2(-soilXZ.y,soilXZ.x)*.23+.4)),litterMix);
+                vec3 litter=mix(groundTile(0.,soilXZ*.33),groundTile(0.,vec2(-soilXZ.y,soilXZ.x)*.23+.4),litterMix);
                 float moss=smoothstep(-.21,.14,-region-pocket*.75-weathering*.34);
                 litter*=mix(vec3(.94,.92,.71),vec3(.45,.86,.54),moss);
                 groundColor=mix(groundColor,litter,grove*(.61+.31*litterMix)*(1.-stone));
@@ -1728,9 +1736,9 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
             sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor}});
         paint.applyLawn(shader);
-        shader.vertexShader='attribute float dug;varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-            '#include <begin_vertex>\ndigMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+wildSurfaceGLSL+'const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.vertexShader='attribute float dug;uniform sampler2D soilDetail;varying vec3 terrainPoint;varying vec2 soilBroad;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nsoilBroad=vec2(texture2D(soilDetail,position.xz*.00029+.37).r,texture2D(soilDetail,position.xz*.00127+.16).r)-.5;digMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        shader.fragmentShader=riverSandShader+wildSurfaceGLSL+'const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying vec2 soilBroad;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz,meadowSlope=vec2(0.);
             float bedGrit;
             // The pit has its own exposed cross-section. Skip the distant
@@ -1758,7 +1766,7 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
                 }
                 // The same broken rock face as on the hills around: the stone layer itself,
                 // and only its cracks in the softer layers above.
-                vec3 crag=groundTile(1.,sandMirror(uv*.13));
+                vec3 crag=groundTile(1.,uv*.13);
                 float ribs=clamp(dot(crag,vec3(.30,.55,.15))/.118,.5,1.55);
                 section*=mix(1.,ribs,bank*.55);
                 section=mix(section,mix(gravel*vec3(.62,.63,.63),crag*vec3(1.5,1.47,1.4),bank),smoothstep(6.19,6.94,depth));
@@ -1813,6 +1821,10 @@ ${bedLight('terrainPoint.y')}
     light.applyTerrain(outsideMaterial);
     {const own=outsideMaterial.onBeforeCompile;outsideMaterial.onBeforeCompile=function(shader,...args){own.call(this,shader,...args);globalThis.WorldWeather?.patchGround(shader);};}
     const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material,landscape);
+    // Горы за краем загруженной земли (far-hills.js): те же высоты, но грубой сеткой.
+    const farHills=FarHills.create(THREE,scene,{height:field.mapHeight,water:riverLevel,snow:WorldWeather.uniforms.wxSnow,
+        town:(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.town(x,z),
+        wood:(x,z)=>.5+.26*Math.sin(x*.047+z*.023)+.24*Math.cos(z*.053-x*.011)+field.groveMask(x,z)});
     // Рельеф из режима разработчика пришёл с сервера (или отменён): перестроить землю вокруг.
     if(typeof cityPlan!=='undefined')cityPlan.onRelief(()=>wilderness.reshape(null,true));
     // Real grass blades around the resident, out in the wild (not on paths, roads, water or rock).
@@ -4005,6 +4017,8 @@ ${bedLight('terrainPoint.y')}
             }
         }
         homePicker.view(camera,dt,host);
+        farHills.update(p.x,p.z,{near:scene.fog.near,far:scene.fog.far,plan:typeof cityPlan==='undefined'?0:cityPlan.revision,
+            hidden:!!homePicker.focus()||!!city.venue||city.homes.active});
         followSun(freeCam?camFocus:p);
         city.updateView(p,sun);
         crystal.position.set(p.x,p.y+person.height+.37+Math.sin(elapsed*2.2)*.045,p.z);

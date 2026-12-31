@@ -498,6 +498,24 @@ function slopeStones(field,c){
     return stones;
 }
 
+// Ribs and gullies of a mountainside. They only turn the light on the metre vertices (and with
+// it the border of turf and rock in the shader, walk.js): the ground under the feet, trees and
+// saved holes keep their heights, and the video card has nothing more to do.
+function ribNormal(normal,x,z,y,dx,dz){
+    const slope=Math.hypot(dx,dz);let k=Math.min(1,Math.max(0,(slope-.42)/.4))*Math.min(1,Math.max(0,(y-13)/8));
+    if(k>0){
+        // Derivatives of .95|sin u|+.6|sin v| with bent crests: sharp ribs, wide hollows.
+        const wa=.11*z-.07*x,wb=.13*x+.05*z;
+        const u=.34*x+.15*z+2.1*Math.sin(wa),v=.45*z-.22*x+1.7*Math.sin(wb);
+        k*=.72+.28*Math.sin(.043*x-.061*z);
+        const du=.95*Math.cos(u)*Math.sign(Math.sin(u))*k,dv=.6*Math.cos(v)*Math.sign(Math.sin(v))*k;
+        const ca=2.1*Math.cos(wa),cb=1.7*Math.cos(wb);
+        dx+=du*(.34-.07*ca)+dv*(.13*cb-.22);
+        dz+=du*(.15+.11*ca)+dv*(.45+.05*cb);
+    }
+    return normal.set(-dx,1,-dz).normalize();
+}
+
 function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMeshes,treeSlots,waterMat,landscape){
     const radius=mobile?2:3,lands=[];
     const shallow=new THREE.Color(riverShallow),deep=new THREE.Color(riverDeep),waterTint=new THREE.Color();
@@ -530,16 +548,15 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
         g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         g.setAttribute('dug',new THREE.Float32BufferAttribute(soil,1));
-        g.setIndex(idx);g.computeVertexNormals();
-        // Both tiles at a seam must use the same slope, including their corners.
-        const normals=g.attributes.normal,normal=new THREE.Vector3();
+        g.setIndex(idx);
+        // Both tiles at a seam use the same slope: beyond the edge the heights are asked for.
+        const normals=new Float32Array(pos.length),normal=new THREE.Vector3(),H=c.heights;
+        const high=(i,j)=>i<0||j<0||i>n||j>n?field.mapHeight(c.x+i,c.z+j):H[j*stride+i];
         for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
-            if(i&&j&&i<n&&j<n)continue;
-            const x=c.x+i,z=c.z+j;
-            normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,
-                field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
-            normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
+            const k=j*stride+i;
+            ribNormal(normal,c.x+i,c.z+j,H[k],(high(i+1,j)-high(i-1,j))/2,(high(i,j+1)-high(i,j-1))/2).toArray(normals,3*k);
         }
+        g.setAttribute('normal',new THREE.BufferAttribute(normals,3));
         c.land=new THREE.Mesh(g,groundMat);
         c.land.receiveShadow=true;scene.add(c.land);lands.push(c.land);
         if(wet.length){
@@ -777,8 +794,8 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
                     const x=c.x+i,z=c.z+j;
                     if(!full&&box&&(x<box.x0||z<box.z0||x>box.x1||z>box.z1))continue;
-                    normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,
-                        field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
+                    ribNormal(normal,x,z,c.heights[j*stride+i],(field.mapHeight(x+1,z)-field.mapHeight(x-1,z))/2,
+                        (field.mapHeight(x,z+1)-field.mapHeight(x,z-1))/2);
                     normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
                 }
                 normals.needsUpdate=true;
@@ -822,7 +839,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             }
             for(let j=Math.max(0,j0-1);j<=Math.min(n,j1+1);j++)for(let i=Math.max(0,i0-1);i<=Math.min(n,i1+1);i++){
                 const x=c.x+i,z=c.z+j;
-                normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
+                ribNormal(normal,x,z,c.heights[j*stride+i],(field.mapHeight(x+1,z)-field.mapHeight(x-1,z))/2,(field.mapHeight(x,z+1)-field.mapHeight(x,z-1))/2);
                 normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
             }
             if(dirty){pos.needsUpdate=true;g.computeBoundingSphere();}
