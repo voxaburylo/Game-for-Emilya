@@ -371,40 +371,118 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // Крутая лестница для маленькой комнаты (22.12.2026): те же ступени, но короче, влезает в 3 клетки.
     const steepRun=2.8;
     const stairRun=(h,steep)=>steep?Math.min(steepRun,indoorCount(h)*stairDepth):indoorCount(h)*stairDepth;
-    function buildStair(id,h=wallHeight,steep=false){
-        const g=new THREE.Group(),n=indoorCount(h),run=stairRun(h,steep),w=stairWidth,d=run/n;
-        g.userData.height=h;g.userData.run=run;
-        if(id==='stair_open'){
-            const steel=metal(0x33444b),oak=wood('oak_veneer_01',[1,1]);
-            const slope=Math.atan2(h,run),len=Math.hypot(h,run);
-            const beam=box(.15,.17,len,steel,0,h/2-.09,0);beam.rotation.x=-slope;g.add(beam);
-            for(let i=0;i<n;i++){
-                const y=(i+1)*h/n,z=-run/2+d*(i+.5);
-                g.add(box(w,.065,d+.025,oak,0,y-.0325,z),box(.13,.115,.13,steel,0,y-.12,z));
-                if(i%3===0||i===n-1)for(const sign of [-1,1])g.add(box(.032,.87,.032,steel,sign*w/2,y+.425,z));
+    // Лестницы и перила (31.12.2026). Детали одного материала склеены в один предмет: раньше перила
+    // рисовались 11 кусочками на метр, лестница — 45. Рисунок дерева идёт вдоль доски и не растягивается.
+    const alongU=new Set();
+    function joinery(){
+        const bins=new Map(),spin=new THREE.Matrix4(),axes=['x','y','z'];let piece=0;
+        function add(mat,geo,x=0,y=0,z=0,lean=0){
+            geo.computeBoundingBox();
+            const size=geo.boundingBox.getSize(new THREE.Vector3()).toArray(),p=geo.attributes.position.array,n=geo.attributes.normal.array,uv=geo.attributes.uv.array;
+            const long=size.indexOf(Math.max(...size)),shift=(piece++*.37)%1;
+            for(let i=0;i<uv.length/2;i++){
+                const v=[0,1,2].map(k=>Math.abs(n[i*3+k])),face=v.indexOf(Math.max(...v));
+                const rest=[0,1,2].filter(k=>k!==face),g=rest.includes(long)?long:rest[0],c=rest.find(k=>k!==g);
+                const grain=p[i*3+g]+shift,cross=p[i*3+c]+shift*1.7;
+                uv[i*2]=alongU.has(mat)?grain:cross;uv[i*2+1]=alongU.has(mat)?cross:grain;
             }
-            for(const sign of [-1,1]){
-                const hand=box(.065,.055,len,oak,sign*w/2,h/2+h/(2*n)+.86,0);
-                hand.rotation.x=-slope;g.add(hand);
+            geo.applyMatrix4(spin.makeRotationX(lean).setPosition(x,y,z));
+            if(!bins.has(mat))bins.set(mat,[]);
+            bins.get(mat).push(geo);
+        }
+        const board=(mat,w,h,d,x,y,z)=>add(mat,new THREE.BoxGeometry(w,h,d),x,y,z);
+        // круглый поручень или прут вдоль z с наклоном
+        const rod=(mat,r,len,x,y,z,lean=0,sides=10)=>add(mat,new THREE.CylinderGeometry(r,r,len,sides).rotateX(Math.PI/2),x,y,z,lean);
+        // доска толщиной t по точкам [z,y]
+        function cut(mat,points,t,x){
+            const shape=new THREE.Shape(points.map(([z,y])=>new THREE.Vector2(z,y)));
+            add(mat,new THREE.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false}).rotateY(-Math.PI/2),x+t/2);
+        }
+        function finish(){
+            const g=new THREE.Group();
+            for(const [mat,list] of bins){
+                const out={position:[],normal:[],uv:[]},index=[];let base=0;
+                for(const geo of list){
+                    for(const k in out)for(const v of geo.attributes[k].array)out[k].push(v);
+                    const count=geo.attributes.position.count,ix=geo.index?.array||Array.from({length:count},(_,i)=>i);
+                    for(const i of ix)index.push(i+base);
+                    base+=count;geo.dispose();
+                }
+                const merged=new THREE.BufferGeometry();
+                for(const [k,n] of [['position',3],['normal',3],['uv',2]])merged.setAttribute(k,new THREE.Float32BufferAttribute(out[k],n));
+                merged.setIndex(index);g.add(new THREE.Mesh(merged,mat));
             }
             return g;
         }
-        const tread=id==='stair_white'?paint(0xf1eee6,.5):wood('oak_veneer_01',[1,1]),side=id==='stair_white'?paint(0xf7f5ef,.5):wood('dark_wood',[1,1]);
-        for(let i=0;i<n;i++){const top=(i+1)*h/n;g.add(box(w,.05,d+.032,tread,0,top-.025,-run/2+d/2+i*d),box(w-.02,h/n,.02,side,0,top-h/n/2,-run/2+i*d));}
-        const slope=Math.atan2(h,run),len=Math.hypot(h,run);
-        for(const s of[-1,1]){const st=box(.05,.3,len,side,s*(w/2+.025),h/2-.1,0);st.rotation.x=-slope;g.add(st);}
-        const rail=box(.05,.05,len,side,w/2+.025,h/2+h/(2*n)+.90,0);rail.rotation.x=-slope;g.add(rail);
-        for(let i=0;i<n;i++){if(i%2&&i!==n-1)continue;const top=(i+1)*h/n;g.add(box(.025,.9,.025,side,w/2+.025,top+.45,-run/2+d/2+i*d));}
+        return {board,rod,cut,finish};
+    }
+    function railWood(){const m=wood('dark_wood',[1,1]);alongU.add(m);return m;}
+    const blackSteel=()=>new THREE.MeshStandardMaterial({color:0x2f3437,metalness:.35,roughness:.5});
+    // Наклонная доска под маршем: снизу срезана по полу, сверху — по полу второго этажа.
+    function slopeCut(k,low,high,z0,z1,h){
+        let poly=[[z0,k*z0+low],[z1,k*z1+low],[z1,k*z1+high],[z0,k*z0+high]];
+        for(const [limit,sign] of [[0,1],[h,-1]]){
+            const next=[],over=p=>(p[1]-limit)*sign;
+            poly.forEach((a,i)=>{
+                const b=poly[(i+1)%poly.length],p=over(a),q=over(b);
+                if(p>=0)next.push(a);
+                if(p*q<0){const t=p/(p-q);next.push([a[0]+(b[0]-a[0])*t,limit]);}
+            });
+            poly=next;
+        }
+        return poly;
+    }
+    function buildStair(id,h=wallHeight,steep=false){
+        const n=indoorCount(h),run=stairRun(h,steep),w=stairWidth,d=run/n,rise=h/n,k=h/run;
+        const j=joinery(),lean=-Math.atan2(h,run),side=w/2+.025,end=run/2-.03;
+        const hand=h/2+rise/2+.9;            // высота поручня над серединой марша (рука в actors.js)
+        const rail=(mat,r)=>{for(const s of [-1,1])j.rod(mat,r,Math.hypot(h,run)*(2*end/run),s*side,hand,0,lean);};
+        if(id==='stair_open'){
+            const steel=blackSteel(),oak=wood('oak_veneer_01',[1,1]);
+            j.cut(steel,slopeCut(k,h/2-.3,h/2-.05,-run/2,run/2,h),.13,0);
+            for(let i=0;i<n;i++){
+                const y=(i+1)*rise,z=-run/2+d*(i+.5);
+                j.board(oak,w,.06,d+.03,0,y-.03,z);
+                j.board(steel,.12,.12,.12,0,y-.12,z);
+                if(i%4===0||i===n-1)for(const s of [-1,1])j.board(steel,.03,k*z+hand-y+.05,.03,s*side,(y+k*z+hand-.05)/2,z);
+            }
+            // три прута вместо пустоты под поручнем
+            for(const s of [-1,1])for(const down of [.2,.4,.6])j.rod(steel,.008,Math.hypot(h,run)*(n-1)/n,s*side,hand-down,0,lean,6);
+            rail(oak,.028);
+        }else{
+            const white=id==='stair_white',tread=white?paint(0xf1eee6,.5):wood('oak_veneer_01',[1,1]),trim=white?paint(0xf7f5ef,.5):railWood();
+            for(let i=0;i<n;i++){
+                const top=(i+1)*rise,z=-run/2+i*d;
+                j.board(tread,w,.04,d+.03,0,top-.02,z+d/2-.015);
+                j.board(trim,w,rise-.04,.02,0,top-.04-(rise-.04)/2,z+.01);
+            }
+            for(const s of [-1,1]){
+                j.cut(trim,slopeCut(k,h/2-.12,h/2+rise+.03,-run/2-.012,run/2,h),.05,s*side);
+                for(let i=0;i<n;i++){
+                    const z=-run/2+d*(i+.5),foot=Math.min(h,k*z+h/2+rise+.03),top=k*z+hand;
+                    if(i&&i<n-1)j.board(trim,.024,top-foot+.02,.024,s*side,(top+foot)/2,z);
+                }
+                // столбики в начале и в конце: поручень больше не обрывается в воздухе
+                for(const [z,foot] of [[-end,0],[end,h-.2]]){
+                    const top=k*z+hand+.07;
+                    j.board(trim,.06,top-foot,.06,s*side,(top+foot)/2,z);
+                    j.board(trim,.076,.022,.076,s*side,top+.011,z);
+                }
+            }
+            rail(trim,.028);
+        }
+        const g=j.finish();g.userData.height=h;g.userData.run=run;
         return g;
     }
-    // One metre of railing: posts, balusters and a top rail.
+    // One metre of railing. The posts stand exactly on the joints, so two neighbouring
+    // metres share one post instead of showing a double one.
     function buildRailing(id){
-        const g=new THREE.Group(),mat=id==='railing_metal'?metal(0x2c2c2c):id==='railing_white'?paint(0xf3f1ea,.5):wood('dark_wood',[1,1]),h=.95,l=1;
-        if(id==='railing_metal')mat.roughness=.45;
-        for(const s of[-1,1])g.add(box(.07,h,.07,mat,s*(l/2-.035),h/2,0));
-        g.add(box(l,.06,.08,mat,0,h-.03,0),box(l,.04,.05,mat,0,.12,0));
-        for(let i=1;i<8;i++)g.add(box(.025,h-.2,.025,mat,-l/2+i*l/8,h/2+.02,0));
-        return g;
+        const j=joinery(),steel=id==='railing_metal',mat=steel?blackSteel():id==='railing_white'?paint(0xf3f1ea,.5):railWood(),h=.95,l=1,p=steel?.04:.07;
+        for(const s of [-1,1]){j.board(mat,p,h-.02,p,s*l/2,(h-.02)/2,0);j.board(mat,p+.016,.02,p+.016,s*l/2,h-.01,0);}
+        j.board(mat,l-p,steel?.03:.045,steel?.05:.075,0,h-.05,0);j.board(mat,l-p,steel?.02:.04,steel?.03:.05,0,.1,0);
+        const count=steel?9:8,b=steel?.014:.026;
+        for(let i=1;i<count;i++)j.board(mat,b,h-.16,b,-l/2+i*l/count,(h-.06+.1)/2,0);
+        return j.finish();
     }
     function buildParking(){
         const g=new THREE.Group(),w=2.6,l=5;
@@ -482,6 +560,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             }
             wrap.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
+            if(railingIds.includes(id))size.set(1,.95,.08);   // общие столбики выступают за метр, место занимает ровно метр
             sizes.set(id,size);wrap.userData.size=size;return wrap;
         })();
         models.set(id,promise);
@@ -1754,6 +1833,35 @@ body.furn-drag canvas{cursor:grabbing}
         return {back:was.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0),
             hook:forward=>replay(was.map(o=>forward?[o,null]:[null,o]))};
     }
+    // Перила балкона и террасы (31.12.2026): на картинке они были, а в игре ребёнок получал голый пол.
+    // Встают сами по свободным краям, бесплатно, поэтому и при продаже ничего не дают.
+    // У балкона открыт только край у дома, у террасы ещё и сторона напротив дома: там выход во двор.
+    function rimRails(cells,deck,kind){
+        const own=new Set(cells.map(c=>c.x+','+c.z)),sides=[[0,1],[1,0],[0,-1],[-1,0]],same=c=>c&&Math.abs(c.deck-deck)<.42;
+        const touch=sides.map(([dx,dz])=>cells.filter(c=>!own.has((c.x+dx)+','+(c.z+dz))&&same(earth.foundationAt(c.x+dx,c.z+dz))).length);
+        const house=touch.indexOf(Math.max(...touch)),exit=kind!=='terrace'?-1:touch[house]?(house+2)%4:0;
+        const pairs=[],railAt=(x,z)=>placed.find(o=>railingIds.includes(o.id)&&Math.abs(o.x-x)<.01&&Math.abs(o.z-z)<.01&&Math.abs(o.y-deck)<.5);
+        for(const c of cells)sides.forEach(([dx,dz],i)=>{
+            const nx=c.x+dx,nz=c.z+dz;if(own.has(nx+','+nz))return;
+            const x=c.x+dx/2,z=c.z+dz/2,old=railAt(x,z);
+            if(earth.foundationAt(nx,nz)){
+                // пристроили ещё кусок балкона: бесплатные перила на стыке уходят, проход открыт
+                if(old&&!old.paid&&same(earth.foundationAt(nx,nz)))pairs.push([record(old),null]);
+                return;
+            }
+            if(old||i===exit||earth.walls.has(dx?wallKey(c.x+Number(dx>0),c.z,'z'):wallKey(c.x,c.z+Number(dz>0),'x')))return;
+            const rail={id:'railing_wood',x,z,y:deck,rot:dx?Math.PI/2:0,userRot:dx?Math.PI/2:0};
+            if(placed.some(o=>occupied({...rail,size:new THREE.Vector3(1,.95,.08)},o)))return;
+            pairs.push([null,rail]);
+        });
+        return pairs.length?forward=>replay(pairs.map(([a,b])=>forward?[a,b]:[b,a])):null;
+    }
+    // Перила, которые держатся только на этом полу, уходят вместе с ним, как картина со стеной.
+    function railsOn(cells){
+        const was=placed.filter(o=>railingIds.includes(o.id)&&onCells(cells,[o])).map(record);
+        return was.length?{back:was.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0),
+            hook:forward=>replay(was.map(o=>forward?[o,null]:[null,o]))}:null;
+    }
     // Сдвиг стены: двери, окна и картины едут с ней. Мебель, которую стена задевает, отъезжает
     // внутрь комнаты ровно настолько, чтобы встать к стене вплотную; если там занято — на ближайшее
     // свободное место этой же комнаты. Возвращает действие для истории или null, если вещь не помещается.
@@ -1848,10 +1956,10 @@ body.furn-drag canvas{cursor:grabbing}
     }
     // Check the actual supporting tile. Rounding a railing to the outside
     // cell misses two sides of the house. A porch centre can be metres away.
-    function onCells(cells){
+    function onCells(cells,items=placed){
         const keys=new Set(cells.map(c=>c.x+','+c.z));
         const has=(x,z)=>keys.has(Math.round(x)+','+Math.round(z));
-        return placed.some(o=>{
+        return items.some(o=>{
             if(o.mount)return false;   // висит на стене, а не стоит на полу
             if(stepMaterials[o.id]){
                 const e=porchEdge(o);
@@ -1866,11 +1974,11 @@ body.furn-drag canvas{cursor:grabbing}
             return has(o.x,o.z);
         });
     }
-    globalThis.furnitureOnCells=onCells;
+    globalThis.furnitureOnCells=cells=>onCells(cells,placed.filter(o=>!railingIds.includes(o.id)));
     // Also check the reverse order of construction, e.g. a wall added
     // after a railing, or extending a foundation into an existing flight.
     if(earth.buildingChecks)Object.assign(earth.buildingChecks,{
-        onCells,hungOn,planShift,
+        onCells:cells=>onCells(cells),hungOn,planShift,rimRails,railsOn,
         blocksTile(x,z){
             return placed.some(o=>stepMaterials[o.id]&&overlaps(footprint(o),{x,z,w:.5,d:.5,c:1,s:0}));
         },
