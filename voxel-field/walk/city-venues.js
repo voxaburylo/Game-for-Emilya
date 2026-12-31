@@ -180,7 +180,9 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
         if(weathered)weathered(plaster,base);
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=paint?paint(style.trim):lambert({color:style.trim}),accent=paint?paint(ink):lambert({color:ink});
-        const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
+        const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,
+            // Иначе three.js рисует каждую витрину дважды и каждый кадр заново подбирает ей программу: 4 мс на ПК (31.12).
+            forceSinglePass:true});
         merger().box(w,.535,d,0,-.3275,0,0,2).mesh(mat.stone,obj);
         interiors.floor(o,obj);
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);

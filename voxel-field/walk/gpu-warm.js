@@ -19,6 +19,9 @@ if(typeof THREE!=='undefined'&&THREE.GLTFLoader&&!THREE.GLTFLoader.prototype.par
             for(const root of gltf.scenes||[gltf.scene]){
                 const lights=[];root?.traverse(o=>{if(o.isLight)lights.push(o);});
                 for(const l of lights)l.parent?.remove(l);
+                // Тонкие стёкла машин: один проход вместо двух с новым подбором программы каждый кадр.
+                root?.traverse(o=>{for(const m of [o.material||[]].flat())
+                    if(m.transparent&&!m.depthWrite&&/^(Windows|Glass)$/.test(m.name))m.forceSinglePass=true;});
             }
             // После входа в игру любая новая модель (машина, трактор, дом, зверь,
             // мусор) сначала готовится для видеокарты и только потом отдаётся игре.

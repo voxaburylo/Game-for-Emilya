@@ -1315,7 +1315,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                     vec3 ray=inverseTransformDirection(reflect(-viewDir,normal),viewMatrix);
                     vec3 sky=textureCube(wxSky,vec3(-ray.x,abs(ray.y),ray.z)).rgb*wxDay;
                     outgoingLight*=1.-.42*wet;
-                    outgoingLight=mix(outgoingLight,sky,wet*(.06+.55*fres)*(.35+.65*puddle));
+                    // Standing water shows the sky even from above; plain wet asphalt only at a grazing angle.
+                    outgoingLight=mix(outgoingLight,sky,wet*((.06+.55*fres)*(.35+.65*puddle)+.15*puddle*(.25+.75*wxDay)));
                     // wx-puddle
                 }
                 #include <opaque_fragment>`)

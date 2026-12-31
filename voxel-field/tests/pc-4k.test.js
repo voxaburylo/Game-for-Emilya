@@ -92,3 +92,8 @@ test('мощный планшет в «Авто»: выше прежней чё�
     for(let i=0;i<40*4;i++)free.sample(1/40);
     assert.ok(Math.abs(free.ratio-old.ratio)<1e-6);
 });
+test('Витрины города рисуются одним проходом: без повторного подбора программы каждый кадр',()=>{
+    const src=require('node:fs').readFileSync(require('node:path').join(__dirname,'../walk/city-venues.js'),'utf8');
+    const glass=src.slice(src.indexOf('const glass=new THREE.MeshPhongMaterial('),src.indexOf('const floor=',src.indexOf('const glass=')));
+    assert.match(glass,/side:THREE\.DoubleSide/);assert.match(glass,/forceSinglePass:true/);
+});
