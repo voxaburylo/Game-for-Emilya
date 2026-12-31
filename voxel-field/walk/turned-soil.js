@@ -65,29 +65,32 @@ function clodPose(bed,c){
         size:Math.min(1,u*5),tilt:c.roll*arc};
 }
 
-function createTurnedSoil(THREE,scene,earth,ground){
-    const material=new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
+function createTurnedSoil(THREE,scene,earth,ground,photo=null){
+    // Та же фотография земли, что и на самой грядке: комок не отличается от почвы вокруг.
+    // Картинка общая с ground-paint.js, второй раз в видеопамять не грузится.
+    const material=new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true,...(photo?{map:photo}:{})});
     // Three groups, at most 16 × 35 triangles per nearby bed. Distant beds
     // still have their real furrows and the grain in the terrain material.
     const hw=globalThis.navigator||{};
     const limit=(hw.deviceMemory||8)<=4||(hw.hardwareConcurrency||8)<=4?24:40;
     const groups=[],pose=new THREE.Object3D(),shade=new THREE.Color();
     for(let shape=0;shape<3;shape++){
-        const verts=[],indices=[],colors=[];
+        const verts=[],indices=[],colors=[],uvs=[];
         for(let r=0;r<3;r++)for(let i=0;i<7;i++){
             const a=i*Math.PI*2/7+.16*shape;
             const crag=Math.sin(i*25.1+shape*12.9);
-            const radius=([.96,1,.55][r])*(.85+.12*crag);
-            verts.push(radius*Math.cos(a)+.10*r*crag,[-.42,.28,.86][r]+(r?.14*crag:0),radius*Math.sin(a));
+            const radius=([1.05,.92,.5][r])*(.78+.26*crag);
+            verts.push(radius*Math.cos(a)+.10*r*crag,[-.42,.20,.70][r]+(r?.24*crag:0),radius*Math.sin(a));
             const light=[.48,.79,1.15][r]+.07*crag;
-            colors.push(.118*light,.058*light,.024*light);   // matches the photographed garden soil
+            colors.push(light,light,light);uvs.push(verts[verts.length-3]*.05+.3*shape,verts[verts.length-1]*.05+verts[verts.length-2]*.03);
             if(r>0){const k=r*7+i,n=r*7+(i+1)%7;indices.push(k-7,k,n,n,n-7,k-7);}
         }
-        verts.push(.12,1.03,.08);colors.push(.13,.064,.027);
+        verts.push(.12,.80,.08);colors.push(1.1,1.1,1.1);uvs.push(.3*shape+.01,.03);
         for(let i=0;i<7;i++)indices.push(14+i,21,14+(i+1)%7);
         const geom=new THREE.BufferGeometry();
         geom.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));
         geom.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+        geom.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
         geom.setIndex(indices);geom.computeVertexNormals();
         const mesh=new THREE.InstancedMesh(geom,material,limit*16);
         mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);groups.push(mesh);
