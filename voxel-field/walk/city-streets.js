@@ -183,7 +183,7 @@ function cornerShape(c,rects=[]){
     for(const sides of rects)tris=cutRect(tris,sides);
     const asphalt=cut(tris,under('edge',WALK+.02));
     const walk=either(cut(tris,over('edge',WALK)),DEEP);
-    const mid=cut(walk,over('edge',WALK+KERB)),tile=either(mid,DEEP-KERB);
+    const mid=cut(walk,over('edge',WALK+KERB)),tile=walk;   // плитка заходит под бордюр: он выше на 2 см
     const kerb=[...cut(walk,under('edge',WALK+KERB)),...cut(cut(mid,over('a',DEEP-KERB)),over('b',DEEP-KERB))],wall=[];
     const rim=[p=>parts(p).edge-WALK,p=>Math.min(parts(p).a,parts(p).b)-DEEP];
     for(const t of kerb)for(let i=0;i<3;i++){
