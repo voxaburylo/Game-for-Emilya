@@ -64,7 +64,7 @@ test('Двери пропускают с обеих сторон, створки
         function checkHandles(dir){
             for(const leaf of leaves){
                 const at=motion.handle(new THREE.Vector3(),{x:item.x+dir,z:item.z-.2*leaf.userData.side},dir);
-                const handles=leaf.children.filter(o=>o.material.metalness===1);
+                const handles=leaf.children.filter(o=>o.name==='door-handle');
                 const gap=Math.min(...handles.map(o=>{
                     if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
                     return o.geometry.boundingBox.distanceToPoint(o.worldToLocal(at.clone()));
@@ -103,6 +103,50 @@ test('Двери пропускают с обеих сторон, створки
         assert.equal(motion.progress,0);
     }
     assert.deepEqual(JSON.parse(records.get(storage)),data);
+});
+
+test('Рама закрывает проём от края до края, стекло не бросает тень, шторы не задевают подоконник',async()=>{
+    const {ctx,earth,ground}=setup();
+    const three={...THREE,GLTFLoader:class{},TextureLoader:class{load(){return new THREE.Texture();}}};
+    const f=ctx.createFurniture(three,new THREE.Scene(),{menu:el(),earth,cottage:{},floorAt:ground});
+    await f.ready;
+    const openings=vm.runInContext('furnitureOpenings',ctx),ray=new THREE.Raycaster();
+    for(const [id,o] of Object.entries(openings)){
+        const model=await ctx.furnitureShop.preview(id);model.updateMatrixWorld(true);
+        // Сквозь щель у края проёма, где раньше была видна улица, больше ничего не видно.
+        for(const x of [-o.span/2+.01,-o.span/2+.05,o.span/2-.05,o.span/2-.01])for(let y=o.bottom+.03;y<o.top;y+=.1){
+            ray.set(new THREE.Vector3(x,y,2),new THREE.Vector3(0,0,-1));
+            assert.ok(ray.intersectObject(model,true).length,id+' '+x.toFixed(2)+' '+y.toFixed(2));
+        }
+        for(const x of [-o.span/2+.13,o.span/2-.13]){
+            ray.set(new THREE.Vector3(x,o.top-.02,2),new THREE.Vector3(0,0,-1));
+            assert.ok(ray.intersectObject(model,true).length,id+' сверху');
+        }
+        let draws=0;
+        model.traverse(m=>{if(!m.isMesh)return;draws++;if(m.material.opacity<1)assert.equal(m.castShadow,false,id);});
+        assert.ok(draws<=20,id+' сеток '+draws);
+        if(!id.startsWith('win_')||id.startsWith('win_shutters'))continue;
+        // Подоконник кончается раньше складок ткани.
+        assert.ok(new THREE.Box3().setFromObject(model).max.z<.0801+.068,id);
+    }
+    for(const id of ['curtain_linen','curtain_red']){
+        const model=await ctx.furnitureShop.preview(id),box=new THREE.Box3().setFromObject(model);
+        let near=Infinity;
+        model.traverse(m=>{if(m.isMesh&&m.material.side===THREE.DoubleSide){const b=new THREE.Box3().setFromObject(m);near=Math.min(near,b.min.z-box.min.z);}});
+        assert.ok(near>.055,id+' '+near);
+    }
+});
+
+test('Ставни встают на улицу, даже если окно выбирают из комнаты',async()=>{
+    const {f,ctx,earth}=await splitRoom();
+    earth.landscape.delete('0,0');earth.landscape.delete('1,0');   // пол только с северной стороны стены
+    f.setFocus(()=>({x:0,z:-1}));
+    for(const [id,rot] of [['win_shutters_blue',0],['win_classic_white',Math.PI]]){
+        ctx.furnitureShop.pick(id);await new Promise(r=>setImmediate(r));
+        assert.equal(f.ghost.wall?.length,1,id);
+        assert.ok(Math.abs(Math.cos(f.ghost.rot)-Math.cos(rot))<1e-6,id+' '+f.ghost.rot);
+        f.exit();
+    }
 });
 
 async function splitRoom(data=[]){

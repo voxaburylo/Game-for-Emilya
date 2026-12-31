@@ -83,7 +83,9 @@ test('С противоположного края двери ребёнок т�
     const id='door_barn',model=new T.Group();
     for(const side of [-1,1]){
         const bar=new T.Object3D();
-        bar.name='door-handle';bar.position.set(-.3,1,side*.055);
+        bar.name='door-handle';
+        // Полотно висит снаружи стены (barnDoor в furniture.js): внутренняя ручка утоплена в проём.
+        bar.position.set(side>0?-.3:-.24,1,side>0?.221:.059);
         model.add(bar);
     }
     c.rigOpening(T,model,id);

@@ -259,8 +259,8 @@ with sync_playwright() as pw:
         if group == 'furniture' and '--missing' in args:
             index.setdefault(group, {})
             n = ev('()=>{const have='+json.dumps(list(index.get(group,{})))+'; __L=__L.filter(x=>!have.includes(x.id));return __L.length}')
-        elif '--id' in args:   # переснять одну вещь группы, остальные снимки не трогать
-            n = ev('(id)=>{__L=__L.filter(x=>x.id===id);return __L.length}', args[args.index('--id') + 1])
+        elif '--id' in args:   # переснять вещи группы (id через запятую), остальные снимки не трогать
+            n = ev('(id)=>{const ids=id.split(",");__L=__L.filter(x=>ids.includes(x.id));return __L.length}', args[args.index('--id') + 1])
         else:
             index[group] = {}
         for i in range(n):
