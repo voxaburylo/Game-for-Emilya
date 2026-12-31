@@ -141,7 +141,8 @@ function createDoorMotion(item){
             const side=leaf.userData.side;
             if(sliding){
                 // Clear the trim before translating the panel along the wall.
-                leaf.position.z=.16*Math.min(1,k*5);
+                // The barn door already hangs in front of it.
+                if(item.id!=='door_barn')leaf.position.z=.16*Math.min(1,k*5);
                 leaf.position.x=side*(half===.4 ? .87 : .94)*Math.max(0,(k-.12)/.88);
             }else leaf.rotation.y=-side*direction*k*Math.PI/2;
         }
@@ -153,10 +154,9 @@ function createDoorMotion(item){
         // с ручкой перемещается и при сдвиге, и при открывании на петлях.
         handle(out,p,face){
             const leaf=leaves.length===1?leaves[0]:leaves[Number(local(p).x>=0)];
-            const grip=leaf.children.find(m=>m.name==='door-handle'&&m.position.z*face>=0);
-            // The French door has one through-bar. Reach its near face.
-            const z=grip.position.z===0?face*grip.geometry.parameters.depth/2:0;
-            return grip.localToWorld(out.set(0,0,z));
+            const grips=leaf.children.filter(m=>m.name==='door-handle');
+            // Two grips, back then front. The barn door has both on the rail's side.
+            return grips.reduce((a,b)=>(b.position.z-a.position.z)*face>0?b:a).getWorldPosition(out);
         },
         toggle(p){
             if(!item.obj.visible)return;
@@ -229,10 +229,17 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 
     // ---------- models ----------
     const texLoader=new THREE.TextureLoader(),texCache=new Map();
+    // Пока фото дерева не пришло, материал чёрный. Примерку показываем, когда фото на месте.
+    const arriving=new Set();
+    function arrival(){
+        if(!texLoader.manager)return [];
+        let done;const wait=new Promise(resolve=>{done=()=>{arriving.delete(wait);resolve();};});
+        arriving.add(wait);return [done,undefined,done];
+    }
     function wood(name,rep=[1,2]){
         const key=name+rep;if(texCache.has(key))return texCache.get(key);
         const m=new THREE.MeshStandardMaterial({roughness:1});
-        const set=(k,f,srgb)=>{const t=texLoader.load('furniture/tex/'+name+'_'+f+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...rep);if(srgb)t.colorSpace=THREE.SRGBColorSpace;m[k]=t;};
+        const set=(k,f,srgb)=>{const t=texLoader.load('furniture/tex/'+name+'_'+f+'.jpg',...arrival());t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...rep);if(srgb)t.colorSpace=THREE.SRGBColorSpace;m[k]=t;};
         set('map','Diffuse',1);set('normalMap','nor_gl');set('roughnessMap','Rough');texCache.set(key,m);return m;
     }
     const paint=(c,r=.45)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
@@ -240,100 +247,266 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     const glass=new THREE.MeshStandardMaterial({color:0x9fb6bf,metalness:.9,roughness:.05,transparent:true,opacity:.38,depthWrite:false});
     const gap=new THREE.MeshStandardMaterial({color:0x2a2622,roughness:.9});
     function box(w,h,d,mat,x=0,y=0,z=0){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);return m;}
-    // Trim on both faces so the opening looks finished from the room and from the street.
-    function casing(g,w,h,mat,y0=0,sill=false){
-        const first=g.children.length,c=.08,d=.03;
-        for(const s of[-1,1]){const z=s*(.08+d/2);
-            g.add(box(c,h+c,d,mat,-w/2-c/2,y0+(h+c)/2,z),box(c,h+c,d,mat,w/2+c/2,y0+(h+c)/2,z),box(w+2*c,c,d,mat,0,y0+h+c/2,z));
-            if(sill)g.add(box(w+.24,.04,.12,mat,0,y0-.02,s*.12));}
-        for(const part of g.children.slice(first))part.userData.fixed=true;
+    // ---------- двери, окна, шторы (31.12.2026) ----------
+    // Проём в стене шириной ровно в секцию. Коробка заполняет его от края до края на всю толщину
+    // стены, поэтому щелей вокруг двери и окна нет. Куски одного материала сразу склеены.
+    // Брусок со снятой фаской: на кромке ловится блик, как у настоящей столярки. Рисунок дерева
+    // в метрах, волокна вдоль длинной стороны.
+    const sideways=new Set();   // фото, где волокна идут поперёк
+    function slab(w,h,d,mat,x=0,y=0,z=0,b=.004){
+        const half=[w/2,h/2,d/2],pos=[],nor=[],uv=[],index=[];
+        const long=w>h&&w>d?0:h>=d?1:2;
+        const at=(signs,out)=>signs.map((s,i)=>s*(half[i]-(i===out?0:b)));
+        function face(points,n){
+            const base=pos.length/3,[p,q,r]=points,u=q.map((v,i)=>v-p[i]),v=r.map((v,i)=>v-p[i]);
+            const turn=n[0]*(u[1]*v[2]-u[2]*v[1])+n[1]*(u[2]*v[0]-u[0]*v[2])+n[2]*(u[0]*v[1]-u[1]*v[0])>0;
+            const flat=n.map(Math.abs).indexOf(Math.max(...n.map(Math.abs)));
+            const grain=flat===long?(long+1)%3:long,across=3-flat-grain;
+            for(const c of points){pos.push(...c);nor.push(...n);const u=c[across]+x*1.7+z,v=c[grain]+y*.37+x*.61;uv.push(...(sideways.has(mat)?[v,u]:[u,v]));}
+            for(let i=1;i<points.length-1;i++)index.push(base,base+(turn?i:i+1),base+(turn?i+1:i));
+        }
+        const both=[-1,1];
+        for(let i=0;i<3;i++)for(const s of both){
+            const j=(i+1)%3,k=(i+2)%3,sign=(a,c)=>{const v=[];v[i]=s;v[j]=a;v[k]=c;return v;},n=[0,0,0];n[i]=s;
+            face([[-1,-1],[1,-1],[1,1],[-1,1]].map(c=>at(sign(...c),i)),n);
+            if(b)for(const t of both){
+                const m=[0,0,0];m[i]=s*Math.SQRT1_2;m[j]=t*Math.SQRT1_2;
+                face([at(sign(t,-1),i),at(sign(t,1),i),at(sign(t,1),j),at(sign(t,-1),j)],m);
+            }
+        }
+        if(b)for(const i of both)for(const j of both)for(const k of both)
+            face([0,1,2].map(out=>at([i,j,k],out)),[i,j,k].map(v=>v/Math.sqrt(3)));
+        const geo=new THREE.BufferGeometry();
+        geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+        geo.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
+        geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        geo.setIndex(index);
+        const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);return m;
     }
-    function doorHandle(mesh){mesh.name='door-handle';return mesh;}
-    function panelDoor(leaf,frame,{panels=4,glassTop=false,w=.8,h=2.05,handle=metal()}={}){
-        const g=new THREE.Group(),t=.045;g.add(box(w,h,t,leaf,0,h/2,0));
-        // a dark gap round the leaf, so even a white door stands out on a white wall
-        g.add(box(w+.035,h+.018,t*.7,gap,0,(h+.018)/2,0));
-        const rows=panels/2,pw=w*.32,ph=(glassTop?h*.42:h*.78)/rows-.06;
-        for(const face of[-1,1])for(let r=0;r<rows;r++)for(const s of[-1,1]){
-            if(glassTop&&r===rows-1)continue;const y=h*.08+ph/2+r*(ph+.08)+.05;
-            g.add(box(pw,ph,.02,leaf,s*w*.22,y,face*(t/2+.006)),box(pw-.08,ph-.08,.03,leaf,s*w*.22,y,face*(t/2+.012)));}
-        if(glassTop){const gy=h*.72;g.add(box(w*.74,h*.38,.012,glass,0,gy,0));
-            for(const x of[-1,0,1])g.add(box(.025,h*.38,.05,leaf,x*w*.12,gy,0));g.add(box(w*.74,.025,.05,leaf,0,gy,0));}
-        for(const s of[-1,1]){const k=new THREE.Mesh(new THREE.SphereGeometry(.03,20,14),handle);k.position.set(w*.38,1.0,s*(t/2+.05));g.add(doorHandle(k),box(.05,.14,.01,handle,w*.38,1.0,s*(t/2+.005)));}
-        casing(g,w,h,frame);return g;
+    // Один материал — одна сетка. x — середина створки: по ней rigOpening делит пару.
+    function fuse(parts,{x=0,fixed=false}={}){
+        const sets=new Map();
+        for(const m of parts){if(!sets.has(m.material))sets.set(m.material,[]);sets.get(m.material).push(m);}
+        return [...sets].map(([mat,list])=>{
+            const data={position:[],normal:[],uv:[]},index=[];let base=0;
+            for(const m of list){
+                m.updateMatrix();const g=m.geometry;g.applyMatrix4(m.matrix);
+                for(const k in data)for(const v of g.attributes[k].array)data[k].push(v);
+                const n=g.attributes.position.count;
+                for(let i=0;i<(g.index?.count??n);i++)index.push(base+(g.index?g.index.getX(i):i));
+                base+=n;g.dispose();
+            }
+            const geo=new THREE.BufferGeometry();
+            for(const k in data)geo.setAttribute(k,new THREE.Float32BufferAttribute(data[k],k==='uv'?2:3));
+            geo.setIndex(index);geo.translate(-x,0,0);
+            const mesh=new THREE.Mesh(geo,mat);mesh.position.x=x;mesh.userData.fixed=fixed;return mesh;
+        });
     }
-    function flushDoor(mat,{w=.8,h=2.05}={}){
-        const g=new THREE.Group(),t=.045;g.add(box(w,h,t,mat,0,h/2,0));const hm=metal(0x2b2b2b);
-        for(const s of[-1,1])g.add(doorHandle(box(.025,1.0,.025,hm,w*.36,1.05,s*(t/2+.06))),box(.02,.02,.06,hm,w*.36,.65,s*(t/2+.03)),box(.02,.02,.06,hm,w*.36,1.45,s*(t/2+.03)));
-        casing(g,w,h,paint(0xf4f2ee));return g;
+    // Без отражений чистый металл чёрный, поэтому доля металла неполная.
+    const fitting=(color,roughness=.34)=>new THREE.MeshStandardMaterial({color,metalness:.45,roughness});
+    const brass=fitting(0xcba35a),steel=fitting(0xc3c6c9),iron=fitting(0x34353a,.5);
+    function rod(r,length,mat,x,y,z,axis='y',segments=12){
+        const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,length,segments),mat);
+        if(axis==='x')m.rotation.z=Math.PI/2;else if(axis==='z')m.rotation.x=Math.PI/2;
+        m.position.set(x,y,z);return m;
     }
-    function frenchDoors(mat){
-        const g=new THREE.Group(),w=1.8,h=2.05,t=.045,lw=w/2,f=.08;
-        for(const s of[-1,1]){const x=s*lw/2;
-            g.add(box(lw,f,t,mat,x,h-f/2,0),box(lw,f*2,t,mat,x,f,0),box(f,h,t,mat,x-lw/2+f/2,h/2,0),box(f,h,t,mat,x+lw/2-f/2,h/2,0),box(lw-2*f,h-3*f,.01,glass,x,h/2+f/2,0));
-            for(let i=1;i<5;i++)g.add(box(lw-2*f,.022,.035,mat,x,f*2+i*(h-3*f)/5,0));g.add(box(.022,h-3*f,.035,mat,x,h/2+f/2,0));
-            g.add(doorHandle(box(.02,.16,.08,metal(),x-s*(lw/2-.13),1.0,0)));}
-        casing(g,w,h,mat);return g;
+    // Коробка на всю толщину стены и наличник с обеих сторон. Он не шире секции: у соседних
+    // окон наличники встречаются встык.
+    function surround(id,w,h,mat,{y=0,door=false}={}){
+        const {span,top}=furnitureOpenings[id],half=span/2,side=half-w/2,parts=[],over=top-y-h;
+        for(const s of[-1,1])parts.push(slab(side,top-y,.16,mat,s*(w/2+side/2),(y+top)/2,0,0));
+        const head=Math.max(over,.008);parts.push(slab(w,head,.16,mat,0,top-head/2,0,0));
+        for(const face of[-1,1]){
+            const cap=over>.01?over+.03:.075;
+            for(const s of[-1,1])parts.push(slab(side,h,.024,mat,s*(w/2+side/2),y+h/2,face*.092,.006));
+            parts.push(slab(span,cap,.028,mat,0,y+h+cap/2,face*.094,.006),slab(span,.02,.042,mat,0,y+h+cap+.01,face*.101,.006));
+            if(!door)parts.push(slab(span,.032,.094,mat,0,y-.012,face*.077,.008),slab(span-.06,.05,.016,mat,0,y-.053,face*.088,.005));
+        }
+        if(door){
+            // Тёмный уплотнитель в притворе и порог.
+            for(const s of[-1,1])parts.push(slab(.01,h,.018,gap,s*w/2,h/2,0,0));
+            parts.push(slab(w,.01,.018,gap,0,h,0,0),slab(w,.012,.16,mat,0,.006,0,.004));
+        }
+        return fuse(parts,{fixed:true});
     }
-    function barnDoor(mat){
-        const g=new THREE.Group(),w=.8,h=2.05;
-        for(let i=0;i<5;i++)g.add(box(w/5-.006,h,.04,mat,-w/2+w/10+i*w/5,h/2,0));
-        const iron=metal(0x1f1f1f);iron.roughness=.5;
-        for(const s of[-1,1]){g.add(box(w*.9,.12,.02,mat,0,h*.85,s*.03),box(w*.9,.12,.02,mat,0,h*.15,s*.03));
-            const diag=box(.1,Math.hypot(w*.8,h*.7),.02,mat,0,h/2,s*.03);diag.rotation.z=Math.atan2(w*.8,h*.7);g.add(diag);}
-        for(const s of [-1,1])g.add(doorHandle(box(.025,.19,.04,iron,-.3,1,s*.055)));
-        const rail=box(1.76,.05,.02,iron,.43,h+.12,.16);rail.userData.fixed=true;g.add(rail);for(const x of[-.25,.25])g.add(box(.03,.2,.012,iron,x,h+.03,.09));
-        casing(g,w,h,paint(0xf4f2ee));return g;
+    function hinges(xs,mat){
+        const parts=[];
+        for(const x of xs)for(const y of[.25,1.05,1.82])parts.push(rod(.008,.1,mat,x,y,.026,'y',8),slab(.03,.09,.004,mat,x+Math.sign(x)*.012,y,.023,0));
+        return fuse(parts,{fixed:true});
+    }
+    const doorHandle=mesh=>{mesh.name='door-handle';return mesh;};
+    const leafDepth=.045;
+    // Ручка-шар на накладке с замочной скважиной, с обеих сторон створки.
+    function knobs(x,mat){
+        const grips=[],plates=[];
+        for(const s of[-1,1]){
+            const z=s*(leafDepth/2+.05),k=new THREE.Mesh(new THREE.SphereGeometry(.03,18,12),mat);
+            k.position.set(x,1,z);grips.push(doorHandle(k));
+            plates.push(slab(.046,.17,.008,mat,x,.965,s*(leafDepth/2+.004),.003),rod(.012,.04,mat,x,1,s*(leafDepth/2+.018),'z',10),
+                rod(.005,.002,gap,x,.915,s*(leafDepth/2+.009),'z',8),slab(.005,.018,.002,gap,x,.906,s*(leafDepth/2+.009),0));
+        }
+        return {grips,plates};
+    }
+    // Скоба на двух стойках.
+    function pulls(x,y,length,mat,z=0,depth=leafDepth){
+        const grips=[],plates=[];
+        for(const s of[-1,1]){
+            const front=z+s*(depth/2+.045),grip=rod(.0125,length,mat,x,y,front);grips.push(doorHandle(grip));
+            for(const t of[-1,1])plates.push(rod(.008,.045,mat,x,y+t*(length/2-.05),z+s*(depth/2+.0225),'z',8));
+        }
+        return {grips,plates};
+    }
+    // Филёнчатая створка: стойки и перекладины выступают, филёнки утоплены и со скосом.
+    // rows — высоты филёнок снизу вверх в долях; glazed — верхний ряд со стеклом.
+    function framedLeaf(mat,x,w,h,{rows=[.42,.58],cols=2,glazed=false,edge=.095}={}){
+        const parts=[],panes=[],rail=.1,foot=.18,t=leafDepth;
+        for(const s of[-1,1])parts.push(slab(edge,h,t,mat,x+s*(w-edge)/2,h/2));
+        const inner=w-2*edge,free=h-foot-rail*rows.length;
+        parts.push(slab(inner,foot,t,mat,x,foot/2));
+        let y=foot;
+        rows.forEach((share,r)=>{
+            const height=free*share,mid=y+height/2;
+            if(glazed&&r===rows.length-1){
+                panes.push(box(inner,height,.01,glass,x,mid,0));
+                parts.push(slab(.022,height,.034,mat,x,mid),slab(inner,.022,.034,mat,x,mid));
+                for(const s of[-1,1])parts.push(slab(.006,height,.026,gap,x+s*(inner/2-.003),mid,0,0),slab(inner,.006,.026,gap,x,mid+s*(height/2-.003),0,0));
+            }else{
+                const mullion=.08,pw=(inner-mullion*(cols-1))/cols;
+                parts.push(slab(inner,height,.016,mat,x,mid,0,0));
+                for(let c=0;c<cols;c++){
+                    const px=x-inner/2+pw/2+c*(pw+mullion);
+                    parts.push(slab(pw-.03,height-.03,.034,mat,px,mid,0,.013));
+                    if(c)parts.push(slab(mullion,height,t,mat,px-(pw+mullion)/2,mid));
+                }
+            }
+            parts.push(slab(inner,rail,t,mat,x,y+height+rail/2));y+=height+rail;
+        });
+        return {parts,panes};
+    }
+    // Рама со стеклом для французских, раздвижных и стеклянных дверей.
+    function glazedLeaf(mat,x,w,h,{edge=.08,foot=.16,bars=0,middle=false}={}){
+        const parts=[],t=leafDepth,inner=w-2*edge,height=h-edge-foot,mid=foot+height/2;
+        for(const s of[-1,1])parts.push(slab(edge,h,t,mat,x+s*(w-edge)/2,h/2),slab(.006,height,.026,gap,x+s*(inner/2-.003),mid,0,0),
+            slab(inner,.006,.026,gap,x,mid+s*(height/2-.003),0,0));
+        parts.push(slab(inner,edge,t,mat,x,h-edge/2),slab(inner,foot,t,mat,x,foot/2));
+        for(let i=1;i<=bars;i++)parts.push(slab(inner,.022,.034,mat,x,foot+i*height/(bars+1)));
+        if(middle)parts.push(slab(.022,height,.034,mat,x,mid));
+        return {parts,panes:[box(inner,height,.01,glass,x,mid,0)]};
+    }
+    function assemble(id,frame,leaves,{w,h=2.05,hinge=null}){
+        const g=new THREE.Group();
+        for(const {x=0,parts,panes=[],grips,plates} of leaves)g.add(...fuse([...parts,...plates],{x}),...panes,...grips);
+        g.add(...surround(id,w,h,frame,{door:true}));
+        if(hinge)g.add(...hinges(leaves.length>1?[-w/2,w/2]:[-w/2],hinge));
+        return g;
+    }
+    const slit=.006;   // зазор между створкой и коробкой
+    function panelDoor(id,mat,frame,{rows,glazed=false,handle=brass}={}){
+        return assemble(id,frame,[{...framedLeaf(mat,0,.8-2*slit,2.05-slit,{rows,glazed}),...knobs(.304,handle)}],{w:.8,hinge:handle});
+    }
+    function flushDoor(id,mat,frame){
+        return assemble(id,frame,[{parts:[slab(.8-2*slit,2.05-slit,leafDepth,mat,0,(2.05-slit)/2)],...pulls(.288,1.05,1,iron)}],{w:.8,hinge:iron});
+    }
+    function doubleDoor(id,mat,frame){
+        return assemble(id,frame,[-1,1].map(s=>({x:s*.45,...framedLeaf(mat,s*.45,.9-slit,2.05-slit),...knobs(s*.1,brass)})),{w:1.8,hinge:brass});
+    }
+    function glassPair(id,mat,handle,bars,swing){
+        return assemble(id,mat,[-1,1].map(s=>({x:s*.45,...glazedLeaf(mat,s*.45,.9-slit,2.05-slit,{bars,middle:!!bars}),...pulls(s*.04,1,.3,handle)})),{w:1.8,hinge:swing?handle:null});
+    }
+    function glassDoor(id,mat){
+        return assemble(id,mat,[{...glazedLeaf(mat,0,.8-2*slit,2.05-slit,{edge:.07,foot:.11}),...pulls(.31,1.05,.9,steel)}],{w:.8,hinge:steel});
+    }
+    // Амбарная дверь висит на рельсе снаружи стены и ездит вдоль неё.
+    function barnDoor(id,mat,frame){
+        const parts=[],w=.92,h=2.09,z=.14,t=.036;
+        for(let i=0;i<6;i++)parts.push(slab(w/6-.002,h,t,mat,-w/2+w/12+i*w/6,h/2,z,.006));
+        for(const y of[.14,h/2,h-.14])parts.push(slab(w,.13,.018,mat,0,y,z+t/2+.009));
+        for(const s of[-1,1]){
+            const from=s<0?.205:h/2+.065,run=h/2-.27,brace=slab(.11,Math.hypot(w-.13,run)-.06,.016,mat,0,from+run/2,z+t/2+.008);
+            brace.rotation.z=s*Math.atan2(w-.13,run);parts.push(brace);
+        }
+        const {grips,plates}=pulls(-.3,1.05,.3,iron,z,t+.036);
+        // Ручка изнутри утоплена в проём: ближе к середине до неё достаёт и ребёнок.
+        for(const m of [grips[0],plates[0],plates[1]])m.position.x=-.24;
+        for(const x of[-.28,.28])plates.push(slab(.045,.36,.008,iron,x,h-.05,z+t/2+.022,.002),rod(.042,.02,iron,x,h+.105,z,'z',18));
+        const g=assemble(id,frame,[{parts,grips,plates}],{w:.8});
+        const track=[slab(1.86,.045,.012,iron,.43,h+.04,z,.002)];
+        for(const x of[-.42,.14,.7,1.26])track.push(rod(.01,.07,iron,x,h+.04,z-.04,'z',8));
+        g.add(...fuse(track,{fixed:true}));return g;
     }
     // Стекло окна: вечером home-windows.js зажигает за ним свет.
     function pane(mesh){mesh.userData.pane=true;return mesh;}
-    function windowClassic(frame,{w=.8,h=1.3,y=.85,cols=2,rows=3,shutters=null,arch=false}={}){
-        const g=new THREE.Group(),f=.06,t=.08;
-        g.add(box(w,f,t,frame,0,y+h-f/2,0),box(w,f*1.2,t,frame,0,y+f*.6,0),box(f,h,t,frame,-w/2+f/2,y+h/2,0),box(f,h,t,frame,w/2-f/2,y+h/2,0));
-        g.add(box(w-2*f,.05,t*.9,frame,0,y+h/2,0),pane(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0)));
-        for(let i=1;i<cols;i++)g.add(box(.022,h-2*f,.03,frame,-w/2+f+i*(w-2*f)/cols,y+h/2,0));
-        for(let j=1;j<rows*2;j++)if(j!==rows)g.add(box(w-2*f,.022,.03,frame,0,y+f+j*(h-2*f)/(rows*2),0));
-        if(arch){const a=new THREE.Mesh(new THREE.TorusGeometry(w/2-f/2,f/2,8,32,Math.PI),frame);a.position.set(0,y+h,0);g.add(a);
-            const ag=new THREE.Mesh(new THREE.CircleGeometry(w/2-f,32,0,Math.PI),glass);ag.position.set(0,y+h,0);g.add(pane(ag));
-            // the wall above an arched window stays closed: fill the corners
-            const fill=paint(0xe9e3d8,.9);for(const s of[-1,1])g.add(box(.001,.001,.001,fill,s,0,0));}
-        if(shutters)for(const s of[-1,1]){const sh=new THREE.Group(),sw=w/2;
-            sh.add(box(sw,h,.035,shutters,0,0,0));for(let k=0;k<12;k++){const sl=box(sw-.07,.05,.01,shutters,0,-h/2+.08+k*(h-.16)/11,.03);sl.rotation.x=-.5;sh.add(sl);}
-            sh.position.set(s*(w/2+sw/2+.09),y+h/2,.14);g.add(sh);}
-        casing(g,w,h+(arch?w/2:0),frame,y,true);return g;
+    function sash(mat,w,h,y,f,cols,rows,meeting=true){
+        const parts=[],inner=w-2*f,height=h-2*f,mid=y+h/2;
+        for(const s of[-1,1])parts.push(slab(f,h,.07,mat,s*(w-f)/2,mid),slab(inner,f,.07,mat,0,mid+s*(h-f)/2),
+            slab(.006,height,.03,gap,s*(inner/2-.003),mid,0,0),slab(inner,.006,.03,gap,0,mid+s*(height/2-.003),0,0));
+        if(meeting)parts.push(slab(inner,.045,.06,mat,0,mid));
+        for(let i=1;i<cols;i++)parts.push(slab(cols===2&&!meeting?f:.022,height,cols===2&&!meeting?.07:.034,mat,-inner/2+i*inner/cols,mid));
+        for(let j=1;j<rows;j++)if(!meeting||j*2!==rows)parts.push(slab(inner,.022,.032,mat,0,y+f+j*height/rows));
+        // Поворотная ручка на раме.
+        for(const s of[-1,1])parts.push(slab(.022,.05,.008,steel,(cols===2&&!meeting?0:w/2-f/2),mid-.1,s*.039,.002),slab(.014,.1,.012,steel,(cols===2&&!meeting?0:w/2-f/2),mid-.14,s*.052,.004));
+        return parts;
     }
-    function pictureWindow(frame){
-        const g=new THREE.Group(),w=1.8,h=1.6,y=.55,f=.06,t=.08;
-        g.add(box(w,f,t,frame,0,y+h-f/2,0),box(w,f,t,frame,0,y+f/2,0),box(f,h,t,frame,-w/2+f/2,y+h/2,0),box(f,h,t,frame,w/2-f/2,y+h/2,0),box(f,h,t,frame,0,y+h/2,0));
-        g.add(pane(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0)));casing(g,w,h,paint(0xf4f2ee),y,true);return g;
-    }
-    function glassDoor(frame,{w=.8,h=2.05}={}){
-        const g=new THREE.Group(),f=.07,t=.05;
-        g.add(box(w,f,t,frame,0,h-f/2,0),box(w,f*1.6,t,frame,0,f*.8,0),box(f,h,t,frame,-w/2+f/2,h/2,0),box(f,h,t,frame,w/2-f/2,h/2,0),box(w-2*f,h-2.6*f,.01,glass,0,h/2+f*.3,0));
-        for(const s of[-1,1])g.add(doorHandle(box(.025,.9,.025,metal(0xb9bcc0),w*.34,1.05,s*(t/2+.05))));
-        casing(g,w,h,frame);return g;
-    }
-    function doubleDoor(mat,frame){
-        const g=new THREE.Group(),w=1.8,h=2.05,t=.045,lw=w/2;
-        for(const s of[-1,1]){const x=s*lw/2;g.add(box(lw-.01,h,t,mat,x,h/2,0));
-            for(const face of[-1,1])for(const r of[0,1]){const ph=r?h*.42:h*.36,y=r?h*.72:h*.28;
-                g.add(box(lw*.62,ph,.02,mat,x,y,face*(t/2+.008)));}
-            for(const face of[-1,1]){const k=new THREE.Mesh(new THREE.SphereGeometry(.03,16,12),metal());k.position.set(x-s*(lw/2-.1),1.0,face*(t/2+.05));g.add(doorHandle(k));}}
-        casing(g,w,h,frame);return g;
-    }
-    // Two gathered panels and a rail. Folds are a wave across the cloth.
-    function buildCurtain(id){
-        const [color,rough,opacity]=curtainColors[id],g=new THREE.Group(),w=1.5,h=2.3;
-        const cloth=new THREE.MeshStandardMaterial({color,roughness:rough,side:THREE.DoubleSide,transparent:opacity<1,opacity,depthWrite:opacity===1});
-        for(const s of[-1,1]){
-            const geo=new THREE.PlaneGeometry(.46,h-.06,24,1),pos=geo.attributes.position;
-            for(let i=0;i<pos.count;i++){const x=pos.getX(i);pos.setZ(i,.035*Math.sin(x*44));}
-            geo.computeVertexNormals();const m=new THREE.Mesh(geo,cloth);m.position.set(s*(w/2-.23),h/2-.04,0);g.add(m);
-            const tie=box(.48,.04,.09,cloth,s*(w/2-.23),1.0,0);g.add(tie);
+    function windowClassic(id,frame,{w=.8,h=1.3,y=.85,cols=2,rows=6,shutters=null,arch=false,meeting=true,trim=frame}={}){
+        const g=new THREE.Group(),f=.05,parts=sash(frame,w,h,y,f,cols,rows,meeting);
+        g.add(pane(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0)));
+        if(arch){
+            // Полукруг вырезан в сплошной доске, она же закрывает углы над аркой.
+            const r=w/2-f,top=y+h,board=new THREE.Shape();
+            board.moveTo(-w/2,0);board.lineTo(-r,0);board.absarc(0,0,r,Math.PI,0,true);board.lineTo(w/2,0);board.lineTo(w/2,w/2);board.lineTo(-w/2,w/2);
+            const panel=new THREE.Mesh(new THREE.ExtrudeGeometry(board,{depth:.07,bevelEnabled:false,curveSegments:24}),frame);panel.position.set(0,top,-.035);parts.push(panel);
+            for(const s of[-1,1]){const bead=new THREE.Mesh(new THREE.TorusGeometry(r+.012,.009,6,28,Math.PI),frame);bead.position.set(0,top,s*.036);parts.push(bead);}
+            for(const a of[Math.PI/3,Math.PI*2/3]){const ray=slab(.022,r,.032,frame,Math.cos(a)*r/2,top+Math.sin(a)*r/2);ray.rotation.z=a-Math.PI/2;parts.push(ray);}
+            const fan=pane(new THREE.Mesh(new THREE.CircleGeometry(r,32,0,Math.PI),glass));fan.position.set(0,top,0);g.add(fan);
         }
-        const rail=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,w+.1,12),metal(0x6b5a44));rail.rotation.z=Math.PI/2;rail.position.set(0,h-.02,0);g.add(rail);
-        for(const s of[-1,1]){const end=new THREE.Mesh(new THREE.SphereGeometry(.035,12,10),metal(0x6b5a44));end.position.set(s*(w/2+.07),h-.02,0);g.add(end);}
-        return g;
+        g.add(...fuse(parts));
+        if(shutters){
+            const leaves=[],sw=.4,mid=y+h/2;
+            for(const s of[-1,1]){
+                const x=s*(.5+sw/2+.004),z=.103;
+                for(const t of[-1,1])leaves.push(slab(.05,h,.032,shutters,x+t*(sw-.05)/2,mid,z),slab(sw-.1,.07,.03,shutters,x,mid+t*(h-.07)/2,z),
+                    rod(.007,.08,iron,s*.504,mid+t*(h/2-.18),z+.018,'y',8));
+                leaves.push(slab(sw-.1,.06,.03,shutters,x,mid,z));
+                for(const t of[-1,1])for(let k=0,n=8,span=h/2-.1;k<n;k++){
+                    const slat=slab(sw-.1,span/n*1.35,.007,shutters,x,mid+t*(.03+span*(k+.5)/n),z,0);slat.rotation.x=-.55;leaves.push(slat);
+                }
+            }
+            g.add(...fuse(leaves));
+        }
+        g.add(...surround(id,w,h+(arch?w/2:0),trim,{y}));return g;
+    }
+    // Шторы: складки собраны на кольцах, у бархата прихвачены лентой к краю окна.
+    // Кронштейны держат карниз перед подоконником, ткань сквозь него не проходит.
+    function buildCurtain(id){
+        const [color,rough,opacity]=curtainColors[id],g=new THREE.Group(),w=1.5,h=2.3,panel=.5,reach=.105,drop=h-.075;
+        const tied=id==='curtain_red'||id==='curtain_green',folds=tied?6:5;
+        const cloth=new THREE.MeshStandardMaterial({color,roughness:rough,side:THREE.DoubleSide,transparent:opacity<1,opacity,depthWrite:opacity===1});
+        if(!tied&&opacity===1){
+            const weave=texLoader.load('furniture/tex/hessian_380_nor_gl.jpg');weave.wrapS=weave.wrapT=THREE.RepeatWrapping;weave.repeat.set(1.5,6);
+            cloth.normalMap=weave;cloth.normalScale.set(.45,.45);
+        }
+        const smooth=t=>t*t*(3-2*t),hardware=[],bands=[];
+        for(const s of[-1,1]){
+            const geo=new THREE.PlaneGeometry(panel,drop,folds*8,tied?18:6),at=geo.attributes.position;
+            for(let i=0;i<at.count;i++){
+                const u=(at.getX(i)/panel+.5),v=at.getY(i)/drop+.5,y=v*drop,outer=s<0?u:1-u;
+                // У ленты полотно сужается к внешнему краю, ниже снова расходится.
+                const near=tied?(y>.95?smooth(Math.min(1,(y-.95)/1.05)):smooth(Math.min(1,(.95-y)/.7))*.55):1;
+                const wide=.3+.7*near,loose=1-.45*v,phase=u*folds*Math.PI*2+Math.sin(u*9+s)*.5*loose;
+                at.setXYZ(i,s*(w/2-outer*panel*wide),y,reach+(.02+.012*loose)*(tied?.55+.45*near:1)*Math.sin(phase));
+            }
+            geo.computeVertexNormals();
+            g.add(new THREE.Mesh(geo,cloth));
+            if(tied)bands.push(slab(panel*.3+.03,.05,.075,cloth,s*(w/2-panel*.15),.95,reach,.012));
+            for(let i=0;i<folds+1;i++){
+                const ring=new THREE.Mesh(new THREE.TorusGeometry(.021,.003,5,12),brass);
+                ring.rotation.y=Math.PI/2;ring.position.set(s*(w/2-i*panel/folds),h-.052,reach);hardware.push(ring);
+            }
+            const tip=new THREE.Mesh(new THREE.SphereGeometry(.026,12,9),brass);tip.position.set(s*(w/2+.075),h-.045,reach);
+            hardware.push(tip,slab(.035,.07,.006,brass,s*(w/2+.03),h-.045,.003,.002),rod(.007,reach,brass,s*(w/2+.03),h-.045,reach/2,'z',8));
+        }
+        hardware.push(rod(.013,w+.12,brass,0,h-.045,reach,'x'));
+        g.add(...fuse(bands),...fuse(hardware));return g;
     }
     // Two draws per porch regardless of its length. Keep the finish and the
     // box geometry shared, but each copy owns its tread transforms.
@@ -499,19 +672,23 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         return g;
     }
     function buildOpening(id){
-        const white=paint(0xf5f3ee,.35),oak=wood('oak_veneer_01'),walnut=wood('american_walnut_veneer'),pine=wood('rough_pine_door',[1,1]),dark=wood('dark_wood');
+        const white=paint(0xf5f3ee,.35),graphite=()=>paint(0x3a3d40,.4);
+        const oak=()=>wood('oak_veneer_01',[1,1]),across=name=>{const m=wood(name,[1,1]);sideways.add(m);return m;};
+        const dark=()=>across('dark_wood'),walnut=()=>across('american_walnut_veneer');
+        const six=[.36,.42,.22];
         return {
-            door_oak_panel:()=>panelDoor(oak,white),door_walnut_glass:()=>panelDoor(walnut,walnut,{glassTop:true}),
-            door_white_panel:()=>panelDoor(paint(0xfbf8f1,.22),white,{handle:metal(0xb9bcc0)}),door_green_front:()=>panelDoor(paint(0x3f5f4a,.5),white,{panels:6}),
-            door_flush_oak:()=>flushDoor(oak),door_flush_anthracite:()=>flushDoor(paint(0x3a3d40,.4)),door_french:()=>frenchDoors(white),door_barn:()=>barnDoor(pine),
-            win_classic_white:()=>windowClassic(white),win_classic_oak:()=>windowClassic(oak,{rows:2}),win_shutters_blue:()=>windowClassic(white,{shutters:paint(0x6f8fa8,.5)}),
-            win_arched:()=>windowClassic(white,{arch:true,h:1.0}),win_picture:()=>pictureWindow(paint(0x3a3d40,.4)),
-            win_dark_wood:()=>windowClassic(dark,{cols:3,rows:2,w:1.8,h:1.3}),
-            door_red_front:()=>panelDoor(paint(0x8e2f2a,.45),white,{panels:6}),door_blue_cottage:()=>panelDoor(paint(0x4f6f8f,.5),white,{glassTop:true}),
-            door_glass_modern:()=>glassDoor(paint(0x2f3133,.4)),door_double_oak:()=>doubleDoor(oak,white),door_sliding_glass:()=>frenchDoors(paint(0x3a3d40,.4)),
-            win_tall_white:()=>windowClassic(white,{y:.3,h:1.95,rows:4}),win_small_oak:()=>windowClassic(oak,{y:1.3,h:.7,w:.6,cols:1,rows:1}),
-            win_shutters_green:()=>windowClassic(white,{shutters:paint(0x5d7a4e,.5)}),win_wide_white:()=>windowClassic(white,{w:1.8,cols:4,rows:2}),
-            win_dark_cross:()=>windowClassic(paint(0x2f3133,.4),{rows:1,cols:2}),
+            door_oak_panel:()=>panelDoor(id,oak(),white),door_walnut_glass:()=>panelDoor(id,walnut(),walnut(),{glazed:true}),
+            door_white_panel:()=>panelDoor(id,paint(0xfbf8f1,.3),white,{handle:steel}),door_green_front:()=>panelDoor(id,paint(0x3f5f4a,.5),white,{rows:six}),
+            door_red_front:()=>panelDoor(id,paint(0x8e2f2a,.45),white,{rows:six}),door_blue_cottage:()=>panelDoor(id,paint(0x4f6f8f,.5),white,{glazed:true}),
+            door_flush_oak:()=>flushDoor(id,oak(),white),door_flush_anthracite:()=>flushDoor(id,graphite(),white),
+            door_barn:()=>barnDoor(id,dark(),white),door_double_oak:()=>doubleDoor(id,oak(),white),door_glass_modern:()=>glassDoor(id,graphite()),
+            door_french:()=>glassPair(id,white,brass,4,true),door_sliding_glass:()=>glassPair(id,graphite(),steel,0,false),
+            win_classic_white:()=>windowClassic(id,white),win_classic_oak:()=>windowClassic(id,oak(),{rows:4}),
+            win_shutters_blue:()=>windowClassic(id,white,{shutters:paint(0x6f8fa8,.5)}),win_shutters_green:()=>windowClassic(id,white,{shutters:paint(0x5d7a4e,.5)}),
+            win_arched:()=>windowClassic(id,white,{arch:true,h:1}),win_picture:()=>windowClassic(id,graphite(),{w:1.8,h:1.6,y:.55,rows:1,meeting:false,trim:white}),
+            win_dark_wood:()=>windowClassic(id,dark(),{cols:3,rows:4,w:1.8}),win_wide_white:()=>windowClassic(id,white,{w:1.8,cols:4,rows:4}),
+            win_tall_white:()=>windowClassic(id,white,{y:.3,h:1.95,rows:8}),win_small_oak:()=>windowClassic(id,oak(),{y:1.3,h:.7,cols:1,rows:1,meeting:false}),
+            win_dark_cross:()=>windowClassic(id,graphite(),{rows:2}),
         }[id]();
     }
     // Готовая модель из файла (furniture/<id>/<id>.glb, один файл с картинками внутри,
@@ -558,7 +735,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
                 const b=new THREE.Box3().setFromObject(obj),c=b.getCenter(new THREE.Vector3());
                 obj.position.sub(c.setY(b.min.y));
             }
-            wrap.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+            // Стекло пропускает солнце: на полу светлое пятно от окна.
+            wrap.traverse(o=>{if(o.isMesh){o.castShadow=o.material!==glass;o.receiveShadow=true;}});
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
             if(railingIds.includes(id))size.set(1,.95,.08);   // общие столбики выступают за метр, место занимает ровно метр
             sizes.set(id,size);wrap.userData.size=size;return wrap;
@@ -877,7 +1055,11 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
                 const nx=w.x+(along?dir:0),nz=w.z+(along?0:dir);
                 keys.push(wallKey(nx,nz,w.axis));if(along)cx+=dir*.5;else cz+=dir*.5;
             }
-            item.x=cx;item.z=cz;item.y=w.deck;item.rot=faceAway(w.axis,near.side)+(item.flip?Math.PI:0);item.wall=keys;
+            item.x=cx;item.z=cz;item.y=w.deck;
+            // Ставни висят на улице, даже если окно выбирают из комнаты.
+            const floorOn=s=>!!earth.foundationAt(w.x-(along||s>0?0:1),w.z-(along&&s<0?1:0));
+            const face=item.id.startsWith('win_shutters')&&floorOn(near.side)&&!floorOn(-near.side)?-near.side:near.side;
+            item.rot=faceAway(w.axis,face)+(item.flip?Math.PI:0);item.wall=keys;
             item.valid=keys.every(k=>!earth.walls.get(k)?.gate&&!slice?.walls.has(k)&&Math.abs(earth.walls.get(k)?.deck-w.deck)<.01&&!placed.some(o=>o!==item&&o.wall?.includes(k)));
             return;
         }
@@ -1208,7 +1390,7 @@ body.furn-drag canvas{cursor:grabbing}
         else if(railingIds.includes(id))message('Торкнися краю підлоги, щоб поставити поручні.');
         else if(curtainColors[id])message('Коснись стены изнутри, лучше там, где окно.');
         else message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
-        const obj=await instance(id);if(ghost!==item){return;}
+        const obj=await instance(id);if(arriving.size)await Promise.all(arriving);if(ghost!==item){return;}
         item.obj=obj;item.size=obj.userData.size;root.add(obj);
         obj.traverse(o=>{if(o.isMesh){o.castShadow=false;}});
         seeThrough(obj,true);
@@ -1487,7 +1669,7 @@ body.furn-drag canvas{cursor:grabbing}
         holePreview([]);
         const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
         seeThrough(item.obj,false);
-        item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
+        item.obj.traverse(o=>{if(o.isMesh)o.castShadow=o.material!==glass;});delete item.from;
         const riders=item.riders||[];delete item.riders;
         placed.push(item);if(item.wall)openWall(item);
         if(!save()&&!before[0]){

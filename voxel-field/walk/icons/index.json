@@ -119,122 +119,122 @@
   "door_oak_panel": {
    "name": "Дверь дубовая филёнчатая",
    "file": "icons/furniture/door_oak_panel.webp",
-   "lum": 0.592
+   "lum": 0.597
   },
   "door_white_panel": {
    "name": "Дверь белая филёнчатая",
    "file": "icons/furniture/door_white_panel.webp",
-   "lum": 0.855
+   "lum": 0.851
   },
   "door_green_front": {
    "name": "Входная дверь зелёная",
    "file": "icons/furniture/door_green_front.webp",
-   "lum": 0.474
+   "lum": 0.487
   },
   "door_flush_oak": {
    "name": "Дверь гладкая дуб, ручка-скоба",
    "file": "icons/furniture/door_flush_oak.webp",
-   "lum": 0.588
+   "lum": 0.59
   },
   "door_flush_anthracite": {
    "name": "Дверь гладкая графит",
    "file": "icons/furniture/door_flush_anthracite.webp",
-   "lum": 0.396
+   "lum": 0.402
   },
   "door_barn": {
    "name": "Амбарная раздвижная",
    "file": "icons/furniture/door_barn.webp",
-   "lum": 0.544
+   "lum": 0.507
   },
   "door_red_front": {
    "name": "Входная дверь красная",
    "file": "icons/furniture/door_red_front.webp",
-   "lum": 0.412
+   "lum": 0.43
   },
   "door_french": {
    "name": "Двустворчатая стеклянная (французская)",
    "file": "icons/furniture/door_french.webp",
-   "lum": 0.658
+   "lum": 0.641
   },
   "door_double_oak": {
    "name": "Двустворчатая дубовая дверь",
    "file": "icons/furniture/door_double_oak.webp",
-   "lum": 0.469
+   "lum": 0.46
   },
   "door_sliding_glass": {
    "name": "Раздвижная стеклянная дверь",
    "file": "icons/furniture/door_sliding_glass.webp",
-   "lum": 0.464
+   "lum": 0.537
   },
   "door_walnut_glass": {
    "name": "Дверь со стеклом, серое дерево",
    "file": "icons/furniture/door_walnut_glass.webp",
-   "lum": 0.421
+   "lum": 0.463
   },
   "door_blue_cottage": {
    "name": "Голубая дверь со стеклом",
    "file": "icons/furniture/door_blue_cottage.webp",
-   "lum": 0.528
+   "lum": 0.597
   },
   "door_glass_modern": {
    "name": "Стеклянная дверь",
    "file": "icons/furniture/door_glass_modern.webp",
-   "lum": 0.437
+   "lum": 0.444
   },
   "win_classic_white": {
    "name": "Окно классическое белое",
    "file": "icons/furniture/win_classic_white.webp",
-   "lum": 0.716
+   "lum": 0.689
   },
   "win_classic_oak": {
    "name": "Окно деревянное",
    "file": "icons/furniture/win_classic_oak.webp",
-   "lum": 0.536
+   "lum": 0.525
   },
   "win_shutters_blue": {
    "name": "Окно со ставнями",
    "file": "icons/furniture/win_shutters_blue.webp",
-   "lum": 0.678
+   "lum": 0.661
   },
   "win_arched": {
    "name": "Окно арочное",
    "file": "icons/furniture/win_arched.webp",
-   "lum": 0.83
+   "lum": 0.715
   },
   "win_tall_white": {
    "name": "Высокое окно до пола",
    "file": "icons/furniture/win_tall_white.webp",
-   "lum": 0.739
+   "lum": 0.715
   },
   "win_small_oak": {
    "name": "Маленькое окошко",
    "file": "icons/furniture/win_small_oak.webp",
-   "lum": 0.511
+   "lum": 0.543
   },
   "win_shutters_green": {
    "name": "Окно с зелёными ставнями",
    "file": "icons/furniture/win_shutters_green.webp",
-   "lum": 0.659
+   "lum": 0.643
   },
   "win_dark_cross": {
    "name": "Окно в тёмной раме",
    "file": "icons/furniture/win_dark_cross.webp",
-   "lum": 0.411
+   "lum": 0.427
   },
   "win_dark_wood": {
    "name": "Окно широкое, красное дерево",
    "file": "icons/furniture/win_dark_wood.webp",
-   "lum": 0.467
+   "lum": 0.488
   },
   "win_picture": {
    "name": "Окно панорамное графит",
    "file": "icons/furniture/win_picture.webp",
-   "lum": 0.552
+   "lum": 0.562
   },
   "win_wide_white": {
    "name": "Широкое белое окно",
    "file": "icons/furniture/win_wide_white.webp",
-   "lum": 0.655
+   "lum": 0.638
   },
   "Sofa_01": {
    "name": "Диван классический светлый",
@@ -489,27 +489,27 @@
   "curtain_linen": {
    "name": "Льняные шторы",
    "file": "icons/furniture/curtain_linen.webp",
-   "lum": 0.797
+   "lum": 0.769
   },
   "curtain_blue": {
    "name": "Синие шторы",
    "file": "icons/furniture/curtain_blue.webp",
-   "lum": 0.539
+   "lum": 0.501
   },
   "curtain_green": {
    "name": "Зелёные бархатные шторы",
    "file": "icons/furniture/curtain_green.webp",
-   "lum": 0.515
+   "lum": 0.677
   },
   "curtain_red": {
    "name": "Красные бархатные шторы",
    "file": "icons/furniture/curtain_red.webp",
-   "lum": 0.442
+   "lum": 0.641
   },
   "curtain_sheer": {
    "name": "Лёгкий тюль",
    "file": "icons/furniture/curtain_sheer.webp",
-   "lum": 0.865
+   "lum": 0.856
   },
   "steps_stone": {
    "name": "Каменные ступеньки",
