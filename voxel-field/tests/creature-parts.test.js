@@ -1,6 +1,6 @@
 'use strict';
 // Каждый кусочек модели видеокарта рисует отдельно (и ещё раз для тени). Бабочка была из
-// 8 кусочков, косуля из 7: склеены tools/merge-creature.mjs в один. Новая зверушка из многих
+// 8 кусочков, косуля была из 7: склеены tools/merge-creature.mjs в один. Новая зверушка из многих
 // кусочков — склей её тем же инструментом. Сами движения проверяют звериные тесты.
 const test=require('node:test'),assert=require('node:assert'),fs=require('node:fs'),path=require('node:path');
 const walk=path.join(__dirname,'..','walk');
@@ -8,9 +8,9 @@ function parts(file){
     const b=fs.readFileSync(path.join(walk,file)),json=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
     return json.nodes.filter(n=>n.mesh!==undefined).reduce((s,n)=>s+json.meshes[n.mesh].primitives.length,0);
 }
-// Лось: рога не привязаны к скелету и остаются вторым кусочком. У волка второй кусочек — шерсть с прозрачными краями.
+// Лось: рога не привязаны к скелету и остаются вторым кусочком. У волка и хаски второй кусочек — шерсть с прозрачными краями.
 const most={'models/birds/butterfly.glb':1,'models/birds/robin.glb':1,'models/birds/crow.glb':1,'models/birds/pigeon.glb':1,
-    'models/deer.glb':1,'models/fox.glb':1,'models/wolf-real.glb':2,'models/husky.glb':1,'models/bear.glb':1,'models/elk.glb':2};
+    'models/deer-real.glb':1,'models/fox.glb':1,'models/wolf-real.glb':2,'models/husky-real.glb':2,'models/bear.glb':1,'models/elk.glb':2};
 test('Птицы, бабочки и звери рисуются за 1–2 раза, а не кусочками',()=>{
     const heavy=Object.entries(most).filter(([f,n])=>parts(f)>n).map(([f])=>f+': '+parts(f));
     assert.deepStrictEqual(heavy,[],'Склей: node tools/merge-creature.mjs');

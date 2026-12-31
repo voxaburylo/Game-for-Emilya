@@ -22,11 +22,21 @@ const birdKinds={
     crow:{len:.44,w:.075,h:.078,head:.042,neck:[0,.035,.13],beak:[.05,.019,'crow'],tail:[.16,.08],span:.95,chord:.2,leg:.07,tilt:.28,
         paint:'crow',rough:.55},
     // Кряква (селезень и утка) — плавают по реке.
-    drake:{len:.5,w:.12,h:.085,head:.045,neck:[0,.095,.17],beak:[.055,.024,'duck'],tail:[.08,.08],span:.85,chord:.18,leg:.05,tilt:.02,
+    drake:{len:.5,w:.12,h:.085,head:.045,neck:[0,.1,.16],beak:[.055,.024,'duck'],tail:[.08,.08],span:.85,chord:.18,leg:.05,tilt:-.1,hug:-.13,fold:.66,
         paint:'drake',rough:.6,swim:true},
-    duck:{len:.47,w:.115,h:.082,head:.042,neck:[0,.09,.16],beak:[.05,.022,'duck'],tail:[.08,.08],span:.82,chord:.17,leg:.05,tilt:.02,
+    duck:{len:.47,w:.115,h:.082,head:.042,neck:[0,.095,.15],beak:[.05,.022,'duck'],tail:[.08,.08],span:.82,chord:.17,leg:.05,tilt:-.1,hug:-.13,fold:.66,
         paint:'duck',rough:.75,swim:true}
 };
+
+// Утка — одно гладкое тело от хвоста до клюва: сечения вдоль изогнутой линии.
+// Каждое: z и y середины, полуширина, полувысота (в длинах птицы), часть, место для окраски.
+const duckProfile=[
+    [-.47,.086,.022,.006,'body',-1],[-.41,.066,.056,.018,'body',-.9],[-.32,.036,.100,.054,'body',-.7],
+    [-.18,.012,.134,.092,'body',-.45],[.0,.0,.147,.108,'body',0],[.15,.006,.132,.108,'body',.36],
+    [.255,.045,.096,.092,'body',.5],[.305,.105,.063,.067,'body',.56],[.318,.150,.050,.054,'body',.605],
+    [.320,.172,.047,.050,'body',.66],[.322,.194,.045,.049,'body',.76],[.330,.238,.048,.053,'head',0],
+    [.352,.283,.054,.058,'head',.2],[.388,.302,.052,.050,'head',.5],[.420,.298,.036,.034,'head',.8],
+    [.438,.292,.025,.022,'beak',0],[.475,.280,.027,.012,'beak',.4],[.515,.272,.030,.009,'beak',.8],[.538,.270,.014,.004,'beak',1]];
 
 // Colour of a point of the bird. part: body/head/beak/tail/wingTop/wingBottom/leg;
 // p is the local position scaled to the bird (z: -1 tail … 1 breast, y: -1 belly … 1 back).
@@ -35,7 +45,7 @@ function birdPaint(kind,part,p,out){
     const mix=(a,b,t)=>{const A=new THREE.Color(a),B=new THREE.Color(b);out.copy(A).lerp(B,Math.max(0,Math.min(1,t)));};
     let streak=0;
     if(part==='leg'){c(kind==='pigeon'?0xc0505a:kind==='drake'||kind==='duck'?0xe08a2a:kind==='crow'||kind==='starling'?0x2a2522:0xa58468);return streak;}
-    if(part==='beak'){c(kind==='starling'?0xd9b13a:kind==='pigeon'?0x2e2a2b:kind==='crow'?0x161414:kind==='drake'?0xd8c437:kind==='duck'?0xc98a3a:0x5a4c40);return streak;}
+    if(part==='beak'){c(kind==='starling'?0xd9b13a:kind==='pigeon'?0x2e2a2b:kind==='crow'?0x161414:kind==='drake'?0xc2ab3e:kind==='duck'?0xc98a3a:0x5a4c40);return streak;}
     switch(kind){
     case 'sparrow':
         if(part==='head'){
@@ -76,11 +86,11 @@ function birdPaint(kind,part,p,out){
         if(part==='head')mix(0x0f4a2c,0x1d6b45,p.y*.5+.5);
         else if(part==='body'){
             if(p.z>.62&&p.y>.05){if(p.z<.7)c(0xf0eee8);else mix(0x0f4a2c,0x1d6b45,p.y);}  // white ring, green neck
-            else if(p.z>.3&&p.y<.25)c(0x6e3b26);                     // chestnut breast
+            else if(p.z>.3&&p.y<.25){c(0x5a3222);streak=.3;}                     // chestnut breast
             else if(p.z<-.62)c(p.y>-.1?0x141414:0xe8e4da);           // black curls over white under tail
-            else if(p.y>.45)c(0x6a6457);
+            else if(p.y>.45){c(0x6a6457);streak=.4;}
             else{mix(0xbab5aa,0xa49f95,p.y*.5+.5);streak=.25;}       // fine grey sides
-        }else if(part==='wingTop'){mix(0x847b6c,0x5d574c,p.x);if(Math.abs(p.z+.05)<.1&&p.x>.25&&p.x<.75)c(0x3546a0);}  // blue speculum
+        }else if(part==='wingTop'){mix(0x847b6c,0x5d574c,p.x);streak=.45;if(Math.abs(p.z+.05)<.1&&p.x>.25&&p.x<.75)c(0x3546a0);}  // blue speculum
         else if(part==='wingBottom')c(0xdedad2);
         else c(0x2a2a2a);
         break;
@@ -97,7 +107,8 @@ function birdPaint(kind,part,p,out){
 // low: fewer polygons for phones (the birds are small on screen anyway).
 function makeBirdGeometry(kind,low){
     const K=birdKinds[kind],pos=[],nor=[],col=[],rig=[],stk=[],idx=[];
-    const color=new THREE.Color(),L=K.len,bodyY=K.leg+K.h*.9;
+    // Утка сидит в воде по нижнюю треть тела, а не стоит над ней на лапах.
+    const color=new THREE.Color(),L=K.len,bodyY=K.swim?K.leg+.012:K.leg+K.h*.9;
     // The body: an egg along Z, thicker at the breast; tilted nose-up by K.tilt.
     const tilt=new THREE.Matrix4().makeRotationX(-K.tilt);
     const bodyCenter=new THREE.Vector3(0,bodyY,-L*.05);
@@ -115,21 +126,55 @@ function makeBirdGeometry(kind,low){
         }
         const I=geo.index.array;for(let i=0;i<I.length;i++)idx.push(base+I[i]);
     }
+    // Утка: гладкая труба по duckProfile. Голова и шея гнутся вместе с rig.z.
+    function addDuck(){
+        const rings=low?30:46,around=low?12:20,P=duckProfile,at=[],uv=[],index=[];
+        const mix=(k,u)=>{      // плавная кривая через сечения (Catmull–Rom)
+            const f=u*(P.length-1),i=Math.min(P.length-2,Math.floor(f)),t=f-i,g=j=>P[Math.max(0,Math.min(P.length-1,j))][k];
+            const a=g(i-1),b=g(i),c=g(i+1),d=g(i+2);
+            return b+.5*t*(c-a+t*(2*a-5*b+4*c-d+t*(3*(b-c)+d-a)));
+        };
+        for(let r=0;r<=rings;r++){
+            const u=r/rings,e=.004,z=mix(0,u),y=mix(1,u);
+            let dz=mix(0,Math.min(1,u+e))-mix(0,Math.max(0,u-e)),dy=mix(1,Math.min(1,u+e))-mix(1,Math.max(0,u-e));
+            const l=Math.hypot(dz,dy)||1;dz/=l;dy/=l;
+            // Сечения корпуса стоят отвесно, на шее ложатся поперёк неё.
+            const lie=Math.max(0,Math.min(1,(u-.27)/.14)),ny=1-lie+dz*lie,nz=-dy*lie,m=Math.hypot(ny,nz);
+            for(let k=0;k<around;k++){
+                const a=k/around*Math.PI*2,s=Math.sin(a),h=Math.max(.002,mix(3,u))*(s<0&&u<.33?.92:1);
+                at.push(Math.cos(a)*Math.max(.002,mix(2,u))*L,bodyY+(y+s*h*ny/m)*L,(z+s*h*nz/m)*L);
+                uv.push(u,s);
+                if(r<rings){const p=r*around+k,q=r*around+(k+1)%around;index.push(p,q,p+around,q,q+around,p+around);}
+            }
+        }
+        const geo=new THREE.BufferGeometry();
+        geo.setAttribute('position',new THREE.Float32BufferAttribute(at,3));geo.setIndex(index);geo.computeVertexNormals();
+        const N=geo.attributes.normal,base=pos.length/3;
+        for(let i=0;i<N.count;i++){
+            const u=uv[i*2],s=uv[i*2+1],f=u*(P.length-1),sec=P[Math.round(f)],part=sec[4];
+            const along=part==='body'?mix(5,Math.min(u,10/(P.length-1))):sec[5];
+            // На груди и шее цвет одинаков со всех сторон, на корпусе спина темнее боков.
+            const p={x:0,y:part==='body'?(along>.62?.5:along>.42?s*.2:s):s,z:part==='head'?0:along};
+            const st=birdPaint(kind,part,p,color),x=at[i*3],y=at[i*3+1],z=at[i*3+2],j=1+Math.sin(x*517+y*331+z*713)*.045;
+            pos.push(x,y,z);nor.push(N.getX(i),N.getY(i),N.getZ(i));col.push(color.r*j,color.g*j,color.b*j);stk.push(st);
+            rig.push(0,0,Math.max(0,Math.min(1,(f-7.5)/3)),0);
+        }
+        for(const i of index)idx.push(base+i);
+    }
     // Body
     const halfL=L*.36;
-    add(new THREE.SphereGeometry(1,low?12:18,low?8:12),'body',(v,n,q)=>{
+    if(K.swim)addDuck();else add(new THREE.SphereGeometry(1,low?12:18,low?8:12),'body',(v,n,q)=>{
         q.x=v.x;q.y=v.y;q.z=v.z;
         // egg: the breast is round, the rear tapers towards the tail
         const taper=v.z<0?1-.38*(-v.z):1-.08*v.z;
         v.set(v.x*K.w*taper,v.y*K.h*taper+(v.z<0?K.h*.15*(-v.z):0),v.z*halfL);
-        if(K.swim&&v.y<0)v.y*=.75;                                // ducks: flatter belly, they float
         n.set(n.x/(K.w*taper),n.y/(K.h*taper),n.z/halfL).normalize();
         v.applyMatrix4(tilt).add(bodyCenter);n.applyMatrix4(tilt);
     });
-    // Head: on the neck in front of the body; ducks have a longer neck.
+    // Head: on the neck in front of the body.
     const neck=new THREE.Vector3(K.neck[0],bodyY+K.neck[1],K.neck[2]);
     const headWeight=(v)=>1;
-    if(K.swim||kind==='pigeon'||kind==='crow'){
+    if(kind==='pigeon'||kind==='crow'){
         // a neck that joins the head and body smoothly
         const nk=new THREE.CylinderGeometry(K.head*.78,K.w*.75,Math.hypot(K.neck[1],K.neck[2]-halfL*.55)+K.head*.3,low?7:10,low?2:3,true);
         const from=new THREE.Vector3(0,bodyY+K.h*.25,halfL*.55).applyMatrix4(new THREE.Matrix4().makeRotationX(-K.tilt*.4));
@@ -140,46 +185,39 @@ function makeBirdGeometry(kind,low){
             v.applyQuaternion(qn).add(from.clone().lerp(neck,.5));n.applyQuaternion(qn);
         },(v,q)=>[0,0,Math.max(0,Math.min(1,(q.z-.66)/.3))*.9,0]);
     }
-    add(new THREE.SphereGeometry(K.head,low?9:14,low?7:10),'head',(v,n,q)=>{
+    if(!K.swim)add(new THREE.SphereGeometry(K.head,low?9:14,low?7:10),'head',(v,n,q)=>{
         q.x=v.x/K.head;q.y=v.y/K.head;q.z=v.z/K.head;
         v.z*=K.swim?1.15:1.05;v.add(neck);
     },()=>[0,0,1,0]);
     // Eyes: small dark beads.
     for(const s of [-1,1]){
-        const eye=new THREE.SphereGeometry(K.head*.2,6,5);
-        const at=new THREE.Vector3(s*K.head*.78,K.head*.28,K.head*.42).add(neck);
+        const eye=new THREE.SphereGeometry(K.head*(K.swim?.13:.2),6,5);
+        const at=K.swim?new THREE.Vector3(s*L*.047,bodyY+L*.312,L*.392):new THREE.Vector3(s*K.head*.78,K.head*.28,K.head*.42).add(neck);
         add(eye,'beak',(v,n,q)=>{v.add(at);},()=>[0,0,1,0]);
         // paint eyes black regardless of beak colour
         const start=col.length-eye.attributes.position.count*3;for(let i=start;i<col.length;i++)col[i]=.02;
     }
     // Beak
     const [bl,bw,shape]=K.beak;
-    const beakGeo=shape==='duck'?new THREE.SphereGeometry(1,10,6):new THREE.ConeGeometry(bw*.5,bl,8,1);
-    add(beakGeo,'beak',(v,n,q)=>{
-        if(shape==='duck'){
-            // a broad flat bill
-            v.set(v.x*bw*.55,v.y*bw*.32,(v.z*.5+.5)*bl);n.set(n.x/.55,n.y/.32,n.z).normalize();
-        }else{v.set(v.x,v.y,v.z);n.set(n.x,n.y,n.z);
-            // cone points along +Y: turn it to +Z
-            const y=v.y;v.y=-v.z;v.z=y+bl/2;const ny=n.y;n.y=-n.z;n.z=ny;
-            if(shape==='crow')v.y-=Math.max(0,v.z-bl*.5)*.18;    // a heavy, slightly hooked beak
-        }
-        v.add(neck).add(new THREE.Vector3(0,shape==='duck'?-K.head*.08:-K.head*.1,K.head*.82));
+    if(!K.swim)add(new THREE.ConeGeometry(bw*.5,bl,8,1),'beak',(v,n,q)=>{
+        // cone points along +Y: turn it to +Z
+        const y=v.y;v.y=-v.z;v.z=y+bl/2;const ny=n.y;n.y=-n.z;n.z=ny;
+        if(shape==='crow')v.y-=Math.max(0,v.z-bl*.5)*.18;    // a heavy, slightly hooked beak
+        v.add(neck).add(new THREE.Vector3(0,-K.head*.1,K.head*.82));
     },()=>[0,0,1,0]);
     // Tail: a fan of feathers behind the body.
     const [tl,tw]=K.tail;
     const tail=new THREE.BoxGeometry(1,1,1,4,1,3);
-    const tailRoot=new THREE.Vector3(0,bodyY+K.h*(K.swim?.35:.05),-halfL*.78).applyMatrix4(new THREE.Matrix4().makeRotationX(-K.tilt).setPosition(0,0,0));
+    const tailRoot=new THREE.Vector3(0,bodyY+K.h*.05,-halfL*.78).applyMatrix4(new THREE.Matrix4().makeRotationX(-K.tilt).setPosition(0,0,0));
     tailRoot.y=bodyY+(tailRoot.y-bodyY);
-    add(tail,'tail',(v,n,q)=>{
+    if(!K.swim)add(tail,'tail',(v,n,q)=>{
         const t=-(v.z-.5);   // 0 at the root, 1 at the tip
         q.x=v.x;q.y=v.y;q.z=-.6-.4*t;
         v.set(v.x*(tw*(.45+.55*t)),v.y*.008*(1-t*.5),-t*tl);
-        if(K.swim)v.y+=t*tl*.35;                                  // ducks hold the tail up
         v.applyMatrix4(tilt).add(tailRoot);n.applyMatrix4(tilt);
     });
     // Wings: built spread out (span along X), the shader folds them along the body.
-    const shoulder=new THREE.Vector3(K.w*.7,bodyY+K.h*.55,L*.08);
+    const shoulder=K.swim?new THREE.Vector3(L*.128,bodyY+L*.062,L*.12):new THREE.Vector3(K.w*.7,bodyY+K.h*.55,L*.08);
     for(const s of [-1,1]){
         const span=K.span/2-K.w*.7,chord=K.chord;
         // Built by hand: the top and the underside of a wing have different colours.
@@ -189,7 +227,7 @@ function makeBirdGeometry(kind,low){
             v.fromBufferAttribute(P,i);n.fromBufferAttribute(N,i);
             const u=v.x+.5,cz=v.z;              // u: 0 shoulder … 1 tip; cz: -.5 trailing … .5 leading edge
             // a tapered, swept wing with a rounded tip
-            const ch=chord*(1-.55*u*u)*(u>.85?Math.sqrt(Math.max(.05,1-(u-.85)/.15*.8)):1);
+            const ch=chord*(1-(K.swim?.68:.55)*u*u)*(u>.85?Math.sqrt(Math.max(.05,1-(u-.85)/.15*.8)):1);
             const sweep=-u*u*chord*.55;
             const thick=chord*.07*(1-u*.7);
             q.x=u;q.y=0;q.z=cz*2;
@@ -232,12 +270,13 @@ uniform vec3 neckAt;
 uniform float legTop;
 uniform float tilt;
 uniform float chordLen;
+uniform vec2 foldShape;   // насколько сложенное крыло прижато к спине и какой длины
 void birdDeform(inout vec3 bp,inout vec3 bn){
     if(abs(rig.x)>.5){
         float s=rig.x;vec3 sh=vec3(s*shoulder.x,shoulder.y,shoulder.z);vec3 q=bp-sh;
         // folded: the wing lies along the side of the body, tip towards the tail
         float cz=q.z+rig.y*rig.y*chordLen*.55;   // undo the sweep: place across the wing
-        vec3 fq=vec3(s*(.003+q.y*.5+abs(q.x)*.05),cz*.4-chordLen*.06-abs(q.x)*.03,-abs(q.x)*.5+cz*.1);
+        vec3 fq=vec3(s*(.003+q.y*.5+abs(q.x)*foldShape.x),cz*.4-chordLen*.06-abs(q.x)*.03,-abs(q.x)*foldShape.y+cz*.1);
         fq.y+=fq.z*tilt;
         vec3 fn=vec3(s*bn.y,bn.z,-s*bn.x);
         q=mix(fq,q,pose.y);bn=normalize(mix(fn,bn,pose.y));
@@ -261,7 +300,8 @@ void birdDeform(inout vec3 bp,inout vec3 bn){
 function birdUniforms(kind,geo,shader){
     const K=birdKinds[kind],{shoulder,neck,bodyY}=geo.userData;
     Object.assign(shader.uniforms,{shoulder:{value:shoulder},neckAt:{value:neck},legTop:{value:bodyY},
-        tilt:{value:Math.tan(K.tilt)},chordLen:{value:K.chord}});
+        tilt:{value:Math.tan(K.tilt)},chordLen:{value:K.chord},
+        foldShape:{value:new THREE.Vector2(K.hug??.05,K.fold??.5)}});
 }
 function makeBirdMaterial(kind,geo){
     const K=birdKinds[kind];

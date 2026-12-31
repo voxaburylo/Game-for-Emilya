@@ -1903,7 +1903,7 @@
   "deer": {
    "name": "Косуля",
    "file": "icons/album/deer.webp",
-   "lum": 0.67
+   "lum": 0.692
   },
   "stag": {
    "name": "Олень",
@@ -1918,7 +1918,7 @@
   "husky": {
    "name": "Хаски",
    "file": "icons/album/husky.webp",
-   "lum": 0.585
+   "lum": 0.66
   },
   "wolf": {
    "name": "Волк",
@@ -1953,12 +1953,12 @@
   "duck": {
    "name": "Утка",
    "file": "icons/album/duck.webp",
-   "lum": 0.642
+   "lum": 0.693
   },
   "drake": {
    "name": "Селезень",
    "file": "icons/album/drake.webp",
-   "lum": 0.599
+   "lum": 0.664
   }
  },
  "borders": {

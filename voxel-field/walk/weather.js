@@ -366,7 +366,8 @@ const WorldWeather=(()=>{
     }
 
     // Снег на камнях и пнях под открытым небом.
-    function patchSnow(m){
+    // amount — сколько снега держится: на листьях овощей меньше, чтобы урожай было видно.
+    function patchSnow(m,amount=1){
         if(!m||m.userData.snowCap)return m;
         m.userData.snowCap=true;
         const own=m.onBeforeCompile,key=m.customProgramCacheKey;
@@ -383,13 +384,13 @@ const WorldWeather=(()=>{
             if(wxSnow>.01){
                 float wxUp=dot(normal,viewMatrix[1].xyz);
                 float wxEdge=.5+.25*sin(wxAt.x*23.+sin(wxAt.z*17.)*1.7)+.25*sin(wxAt.z*29.+sin(wxAt.x*13.)*1.9);
-                float wxCap=smoothstep(.3,.62,wxUp+(wxEdge-.5)*.35)*min(1.,wxSnow*1.3);
+                float wxCap=smoothstep(.3,.62,wxUp+(wxEdge-.5)*.35)*min(1.,wxSnow*1.3)*${amount.toFixed(2)};
                 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.84,.88,.94)*(.94+.08*wxEdge),wxCap);
                 diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.72,.77,.85),(1.-wxCap)*.16*wxSnow);   // иней на боках
             }
             #include <emissivemap_fragment>`);
         };
-        m.customProgramCacheKey=function(){return (key?key.call(this):'')+'-snow-cap';};
+        m.customProgramCacheKey=function(){return (key?key.call(this):'')+'-snow-cap'+(amount===1?'':amount);};
         return m;
     }
     function patchGrass(shader){

@@ -553,50 +553,6 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         g.gain.setValueAtTime(level,t+duration-.021);g.gain.linearRampToValueAtTime(0,t+duration);
         src.connect(f).connect(g).connect(out);src.start(t,i*STEP_SLOT+.04,lens[i]+.03);
     }
-    // ---------- butterflies ----------
-    const flowers=world.plants.filter(r=>r[2]==='wild_flowers'||r[2]==='wild_heather');
-    const wing=new THREE.PlaneGeometry(.13,.1);wing.translate(.065,0,0);
-    const colors=[0xffd23f,0xffffff,0xff9f1c,0x8ecae6,0xf4a3c0];
-    const flock=[];
-    for(let i=0;i<14&&flowers.length;i++){
-        const material=new THREE.MeshLambertMaterial({color:colors[i%colors.length],side:THREE.DoubleSide,emissive:colors[i%colors.length],emissiveIntensity:.18});
-        const body=new THREE.Group(),left=new THREE.Mesh(wing,material),right=new THREE.Mesh(wing,material);
-        right.scale.x=-1;body.add(left,right);body.scale.setScalar(1.1);scene.add(body);
-        const home=flowers[(i*37)%flowers.length];
-        flock.push({body,left,right,home:[home[0],home[1]],x:home[0],z:home[1],y:1,phase:Math.random()*9,speed:.6+Math.random()*.5,goal:null,rest:0});
-    }
-    function updateButterflies(dt,t,p){
-        // Как и в butterflies.js: зимой, ночью и в дождь бабочек нет.
-        const W=globalThis.walkWeather,away=!!(globalThis.WorldWeather?.winter||W&&(W.night||W.raining||W.snowing||W.state.snow>.15));
-        for(const b of flock)b.body.visible=!away;
-        if(away)return;
-        for(const b of flock){
-            // Stay near the resident: pick flowers within reach so the meadow feels alive.
-            if(Math.hypot(b.x-p.x,b.z-p.z)>30){
-                const f=flowers[Math.floor(Math.random()*flowers.length)];
-                if(Math.hypot(f[0]-p.x,f[1]-p.z)<24){b.x=f[0];b.z=f[1];b.goal=null;}
-            }
-            if(!b.goal||Math.hypot(b.goal[0]-b.x,b.goal[1]-b.z)<.3){
-                if(b.goal&&b.rest<=0)b.rest=1+Math.random()*2.5;
-                const f=flowers[Math.floor(Math.random()*flowers.length)];
-                b.goal=Math.hypot(f[0]-b.x,f[1]-b.z)<9?[f[0],f[1]]:[b.x+(Math.random()-.5)*6,b.z+(Math.random()-.5)*6];
-            }
-            const floor=ground(b.x,b.z);
-            let flap;
-            if(b.rest>0){b.rest-=dt;flap=.25+.25*Math.sin(t*3+b.phase);b.y+=(floor+.35-b.y)*Math.min(1,dt*3);}
-            else{
-                const dx=b.goal[0]-b.x,dz=b.goal[1]-b.z,d=Math.hypot(dx,dz)||1;
-                const wobble=Math.sin(t*2.3+b.phase)*.8;
-                b.x+=(dx/d+Math.cos(t*1.7+b.phase)*.4)*b.speed*dt;b.z+=(dz/d+wobble*.4)*b.speed*dt;
-                b.y+=(floor+.8+.35*Math.sin(t*1.9+b.phase)-b.y)*Math.min(1,dt*2);
-                b.body.rotation.y=Math.atan2(dx,dz);
-                flap=1.1*Math.abs(Math.sin(t*17+b.phase));
-            }
-            b.left.rotation.z=flap;b.right.rotation.z=-flap;
-            b.body.position.set(b.x,Math.max(b.y,riverLevel+.3),b.z);
-        }
-    }
-
     let motorTimer=0,cycleClock=0,lastWork=null,contact=-1,airTime=0,rideBump=0;
     function garden(job){
         if(job!==lastWork){lastWork=job;contact=-1;}
@@ -622,7 +578,6 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         }
     }
     function update(dt,t,p,pace,wet,job=null,airborne=false,ride=null){
-        updateButterflies(dt,t,p);
         listenerX=p.x;listenerZ=p.z;
         if(fx?.context&&!audio)start();
         if(muted!==isMuted()){

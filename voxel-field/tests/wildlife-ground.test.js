@@ -56,7 +56,7 @@ test('Support removed underfoot causes a fall, contact arrests it, relocation st
         assert.ok(a.grounded && a.y===5);
     }
 });
-const load=(type,h)=>c.loadForestActor(type,h,({stag:'elk',horse:'horse-real',wolf:'wolf-real'})[type]||type);
+const load=(type,h)=>c.loadForestActor(type,h,({stag:'elk',horse:'horse-real',wolf:'wolf-real',deer:'deer-real',husky:'husky-real'})[type]||type);
 test('Bear and elk GLBs stay over their collision centre throughout travel clips',async()=>{
     for(const [type,h] of [['bear',1.25],['stag',2.2]]){
         const actor=await load(type,h);

@@ -257,7 +257,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     }
     // В исходных клипах медведя и оленя весь скелет за цикл проходит
     // ещё 3–4,6 м мимо коллизии. Перемещает зверя только симуляция.
-    if(type==='bear'||type==='stag'){
+    if(type==='bear'||type==='stag'||type==='deer'){
         for(const clip of animations){
             const root=clip.tracks.find(t=>t.name==='RigRoot_01.position');
             if(!root||!['Walk','Gallop'].includes(clip.name))continue;
@@ -1933,8 +1933,9 @@ const bodyBone=/Collarbone|Clavicle|Shoulder|Pelvis|Spine|Chest|Root/;
 function animalFootContacts(body,height,idleWeight){
     // При загрузке выбираем нижние точки контура. В игре обходим
     // только их. Для широких лап и копыт добавляем косые направления.
+    const hoofed=body.name==='stag'||body.name==='deer';   // косуля сделана из того же оленя
     const directions=[[0,-1.3],[0,0],[0,1.3],[-.74,0],[.74,0]];
-    if(body.name==='bear'||body.name==='horse'||body.name==='stag')directions.push([.23,.34],[-.23,.34],[.23,-.34],[-.23,-.34]);
+    if(body.name==='bear'||body.name==='horse'||hoofed)directions.push([.23,.34],[-.23,.34],[.23,-.34],[-.23,-.34]);
     const paws=[],v=new THREE.Vector3(),local=new THREE.Vector3(),inverse=new THREE.Matrix4();
     body.updateMatrixWorld(true);
     inverse.copy(body.matrixWorld).invert();
@@ -1951,8 +1952,8 @@ function animalFootContacts(body,height,idleWeight){
             const paw=paws[quadrant]??={points:[]};
             // Сгибающиеся пальцы и копыта на переломе опираются и
             // серединой стопы. Отбираем точки один раз при загрузке.
-            if(body.name==='bear'||(body.name==='stag'&&bone.includes('Leg3'))){
-                const band=Math.floor(v.z/(height*(body.name==='stag'?.012:.035)));
+            if(body.name==='bear'||(hoofed&&bone.includes('Leg3'))){
+                const band=Math.floor(v.z/(height*(hoofed?.012:.035)));
                 const bands=paw.bands??=new Map();
                 if(!bands.has(band)||v.y<bands.get(band).y)bands.set(band,{mesh,i,y:v.y});
             }

@@ -171,12 +171,12 @@ function createTownLife(THREE,{scene,city,collision,player,playerHeight,mobile,s
     function walkDog(slot,r,s,dt,held){
         if(!slot.dog){
             slot.dog={};
-            loadForestActor('husky',.62).then(actor=>{
-                const collar=new THREE.Mesh(new THREE.TorusGeometry(.094,.014,6,14),
+            loadForestActor('husky',.62,'husky-real').then(actor=>{
+                const collar=new THREE.Mesh(new THREE.TorusGeometry(.066,.009,6,16),
                     new THREE.MeshLambertMaterial({color:r.dog.color}));
-                collar.position.set(0,.42,-.205);collar.rotation.x=.92;
+                collar.position.set(0,.43,-.205);collar.rotation.x=.75;
                 actor.body.add(collar);
-                actor.joints.Neck2?.attach(collar);
+                actor.joints.BN_Neck_01_?.attach(collar);
                 actor.body.name='town-dog-'+r.i;
                 slot.dog=actor;actor.body.visible=false;scene.add(actor.body);shadow(actor.body);
             }).catch(err=>{slot.dog.retry=Date.now()+60000;console.warn('town dog',err);});
