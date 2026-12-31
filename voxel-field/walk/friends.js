@@ -40,7 +40,7 @@ function createFriends({client,me,people,onWhere=null}){
                 const ids=new Set();for(const r of rows||[])ids.add(r.a===me?r.b:r.a);for(const r of bl||[])ids.add(r.blocked);
                 const names=new Map();
                 if(ids.size){const {data:ps}=await client.from('profiles').select('id,nick').in('id',[...ids]);for(const p of ps||[])names.set(p.id,safe(p.nick));}
-                const keep=new Set();requests.clear();asked.clear();blocked.clear();
+                const keep=new Set(),before=new Set(requests.keys());requests.clear();asked.clear();blocked.clear();
                 for(const r of rows||[]){
                     const other=r.a===me?r.b:r.a,nick=names.get(other)||'Игрок';
                     if(r.status==='accepted'){
@@ -53,10 +53,11 @@ function createFriends({client,me,people,onWhere=null}){
                         if(added){
                             document.dispatchEvent(new Event('riverside:friend-added'));
                             toast(`${nick} теперь твой друг`);
+                            loadHomes();   // у нового друга сразу появляется 🏠 «В гости»
                         }
                         f.nick=nick;
                     }else if(r.requester===me)asked.set(other,nick);
-                    else{if(loaded&&allowed()&&!requests.has(other))askedToast(nick);requests.set(other,nick);}
+                    else{if(loaded&&allowed()&&!before.has(other))askedToast(nick);requests.set(other,nick);}
                 }
                 for(const [id,f] of friends)if(!keep.has(id)){client.removeChannel(f.ch);friends.delete(id);if(call?.with===id)endCall('');}
                 for(const r of bl||[])blocked.set(r.blocked,names.get(r.blocked)||'Игрок');
@@ -290,7 +291,16 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
 #friends-panel li button.warn,#voice-bar button.warn{background:#c8483a;border-color:#c8483a;color:#fff}
 #friends-panel .empty,#friends-panel .note{color:#6c776f;font-size:13px;margin:4px 0}
 #friends-panel .note{margin-top:14px;padding:9px 11px;border-radius:12px;background:#eef3e8}
+#friends-panel .handset,#voice-bar .handset{display:grid;place-items:center}
+.handset svg{width:22px;height:22px;fill:#fff;display:block}.handset.down svg{transform:rotate(135deg)}
+#voice-bar .handset svg{width:28px;height:28px}
+#friends-panel .grown{margin-top:10px;border-top:1px solid #e6e8de}
+#friends-panel .grown summary{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;cursor:pointer;list-style:none;color:#5b6a60;font:600 14px system-ui}
+#friends-panel .grown summary::-webkit-details-marker{display:none}
+#friends-panel .grown summary::after{content:'▾'}#friends-panel .grown[open] summary::after{content:'▴'}
 #voice-bar[hidden]{display:none}
+/* Пока идёт звонок, плашки наград стоят под его полоской, а не за ней. */
+body:has(#voice-bar:not([hidden])) #hud-activity{margin-top:70px}
 #voice-bar:popover-open{right:auto;bottom:auto;margin:0;border:0;overflow:visible}
 #voice-bar button.big{min-width:52px;min-height:46px;font-size:24px;padding:4px 10px;border-radius:14px}
 #friends-panel .fr-face{flex:0 0 auto;width:34px;height:34px;border-radius:50%;object-fit:cover;background:#dfe6d8;display:inline-flex;align-items:center;justify-content:center;font:700 16px system-ui;color:#35503f}
@@ -305,7 +315,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
 #friends-panel .by-nick input{flex:1;min-width:0;min-height:36px;border-radius:10px;border:1px solid #cfd6c6;padding:0 10px;font:15px system-ui}
 #friends-panel .by-nick button{border-radius:10px;padding:6px 10px;font:600 13px system-ui;background:#2f7d4f;border:1px solid #2f7d4f;color:#fff}
 #friends-panel > button.main{width:100%;min-height:42px;border-radius:12px;border:0;background:#2f7d4f;color:#fff;font:600 15px system-ui}
-#voice-bar{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 44px);z-index:41;display:flex;gap:8px;align-items:center;flex-wrap:nowrap;justify-content:center;
+#voice-bar{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 60px);z-index:41;display:flex;gap:8px;align-items:center;flex-wrap:nowrap;justify-content:center;
   width:max-content;box-sizing:border-box;max-width:calc(100vw - 20px);padding:8px 10px;border-radius:16px;background:#fbfaf5;color:#24302a;font:600 14px system-ui;box-shadow:0 4px 18px #0004}
 `;
     document.head.append(css);
@@ -348,16 +358,27 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
         if(src){const img=el('img',{className:'fr-face',alt:'',src:String(src)});img.onerror=()=>img.replaceWith(el('b',{className:'fr-face'},String(name||'?')[0]));return img;}
         return el('b',{className:'fr-face'},String(name||'?')[0]);
     }
+    // Белая трубка: на зелёной кнопке — говорить, на красной лежит — закончить (📞 и 📵 на цветном фоне сливались).
+    function handset(down=false){
+        const s=el('span',{className:'handset'+(down?' down':'')});
+        s.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6.6 10.8c1.4 2.8 3.8 5.1 6.6 6.6l2.2-2.2c.3-.3.7-.4 1-.2 1.1.4 2.3.6 3.6.6.6 0 1 .4 1 1V20c0 .6-.4 1-1 1C10.6 21 3 13.4 3 4c0-.6.4-1 1-1h3.5c.6 0 1 .4 1 1 0 1.2.2 2.4.6 3.6.1.4 0 .7-.2 1z"/></svg>';
+        return s;
+    }
     function nickSpan(text,...before){const s=el('span',{},...before,text);s.setAttribute('translate','no');return s;}
     // Заявка в друзья: плашку можно нажать — откроется окно друзей.
     function askedToast(nick){
-        walkNotice(`👋 ${nick} хочет дружить`,'',6000);
-        const n=[...document.querySelectorAll('#notice,#quest-toast,.walk-notice')].find(x=>x.textContent?.includes(nick));
-        if(n){n.style.cursor='pointer';n.onclick=()=>{panel.showModal();paint(true);};}
+        walkNotice(`👋 ${nick} хочет дружить`,'',6000,()=>openBtn.click());
     }
     function section(title,items,empty){
         const ul=el('ul');ul.append(...items);
         return [el('h3',{},title),items.length?ul:el('p',{className:'empty'},empty)];
+    }
+    // Всё для взрослого — под одной строкой, чтобы ребёнок видел в окне только друзей.
+    let grownOpen=false;
+    function grownUps(...kids){
+        const d=el('details',{className:'grown',open:grownOpen},el('summary',{},'🧑 Для взрослых'),...kids);
+        d.ontoggle=()=>{grownOpen=d.open;};
+        return d;
     }
     let painted='';
     function paint(force){
@@ -370,7 +391,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
         if(!panel.open)return;
         const sig=JSON.stringify([me,loaded,failed,[...openMore],[...requests],[...friends].map(([id,f])=>[id,f.nick,f.online]),people().map(p=>[p.uid,p.name]),[...asked.keys()],[...blocked.keys()],!!call,globalThis.Family?.sig,allowed()]);
         if(sig===painted&&force!==true)return;painted=sig;
-        const close=btn('×',()=>panel.close());close.setAttribute('aria-label','Закрыть');
+        const close=btn('×',()=>panel.close(),'ui-icon-btn','Закрыть');
         const head=el('div',{className:'head'},el('h2',{},'Друзья'),close);
         if(!me){
             const signIn=btn('🔑 Войти',()=>Account.signOut(),'main','Войти или создать аккаунт');
@@ -384,14 +405,22 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             return;
         }
         // 21.12 (T8): кнопки — значками (✓ ✕ 🚫 💔 🔓 📞), у каждого игрока — лицо его жителя.
-        const reqs=[...requests].map(([id,name])=>row(face(id,name),nickSpan(name),btn('✓',()=>answerRequest(id,true),'main','Принять'),btn('✕',()=>answerRequest(id,false),'','Нет'),btn('🚫',()=>block(id,name),'warn','Заблокировать'),btn('⚠️',()=>report(id,name),'warn','Пожаловаться')));
+        // 🚫 и ⚠️ везде за одной кнопкой «⋯»: рядом с «✓» и «+» малыш нажимал их случайно.
+        const guard=(id,name)=>{
+            const extra=()=>[btn('🚫',()=>{openMore.delete(id);block(id,name);},'warn','Заблокировать'),btn('⚠️',()=>{openMore.delete(id);report(id,name);},'warn','Пожаловаться')];
+            if(openMore.has(id))return extra();
+            const more=btn('⋯',()=>{openMore.add(id);more.replaceWith(...extra());},'','Ещё');
+            return [more];
+        };
+        const reqs=[...requests].map(([id,name])=>row(face(id,name),nickSpan(name),btn('✓',()=>answerRequest(id,true),'main','Принять'),btn('✕',()=>answerRequest(id,false),'','Нет'),...guard(id,name)));
         const fr=[...friends].sort((a,b)=>(b[1].online-a[1].online)||a[1].nick.localeCompare(b[1].nick)).map(([id,f])=>{
             const label=nickSpan(f.nick,el('i',{className:f.online?'on':''}));label.title=f.online?'В игре':'Не в игре';
-            const extra=()=>[btn('💔',()=>{openMore.delete(id);unfriend(id);},'','Удалить из друзей'),btn('🚫',()=>{openMore.delete(id);block(id,f.nick);},'warn','Заблокировать'),btn('⚠️',()=>{openMore.delete(id);report(id,f.nick);},'warn','Пожаловаться')];
+            const kin=globalThis.Family?.friendButtons?.(id,f.nick)||[];   // «Позвать в семью» нужна редко: она за «⋯», чтобы ник помещался
+            const extra=()=>[...kin.filter(k=>k.tagName==='BUTTON'),btn('💔',()=>{openMore.delete(id);unfriend(id);},'','Удалить из друзей'),btn('🚫',()=>{openMore.delete(id);block(id,f.nick);},'warn','Заблокировать'),btn('⚠️',()=>{openMore.delete(id);report(id,f.nick);},'warn','Пожаловаться')];
             const more=btn('⋯',()=>{openMore.add(id);more.replaceWith(...extra());},'','Ещё');
-            const callBtn=btn('📞',()=>{panel.close();ring(id);},'main','Позвонить');callBtn.disabled=!f.online||!!call;callBtn.dataset.act='call';
+            const callBtn=btn(handset(),()=>{panel.close();ring(id);},'main','Позвонить');callBtn.disabled=!f.online||!!call;callBtn.dataset.act='call';
             const visitBtn=homes.has(id)?[btn('🏠',()=>visitFriend(id),'','В гости')]:[];if(visitBtn[0])visitBtn[0].dataset.act='visit';
-            return row(face(id,f.nick),label,callBtn,...visitBtn,...(globalThis.Family?.friendButtons?.(id,f.nick)||[]),...(openMore.has(id)?extra():[more]));
+            return row(face(id,f.nick),label,callBtn,...visitBtn,...kin.filter(k=>k.tagName!=='BUTTON'),...(openMore.has(id)?extra():[more]));
         });
         const out=[...asked].map(([id,name])=>row(face(id,name),nickSpan(name),el('em',{className:'empty',title:'Ждём ответа'},'⏳')));
         const near=[];const seen=new Set();
@@ -400,7 +429,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             // Кто сам прислал заявку, уже стоит наверху в «Хотят дружить» — второй раз не показываем.
             if(p.uid&&(friends.has(p.uid)||blocked.has(p.uid)||asked.has(p.uid)||requests.has(p.uid)))continue;
             const name=safe(p.name);
-            near.push(okId(p.uid)?row(face(p.uid,name),nickSpan(name),btn('+',()=>ask(p.uid,name),'main plus','Дружить'),btn('🚫',()=>block(p.uid,name),'warn','Заблокировать'),btn('⚠️',()=>report(p.uid,name),'warn','Пожаловаться'))
+            near.push(okId(p.uid)?row(face(p.uid,name),nickSpan(name),btn('+',()=>ask(p.uid,name),'main plus','Дружить'),...guard(p.uid,name))
                 :row(face(null,name),nickSpan(name),el('em',{className:'empty',title:'Без аккаунта'},'👤✖')));
         }
         const byNick=el('form',{className:'by-nick'});
@@ -418,8 +447,8 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             ...(out.length?section('Ждут ответа',out,''):[]),
             ...section('Сейчас в игре',near,'Других игроков сейчас нет.'),
             ...(bl.length?section('Заблокированы',bl,''):[]),
-            el('p',{className:'note'},'🔒 Не говори свой адрес, школу и телефон. Обижают — нажми 🚫 или ⚠️ и расскажи взрослому.'),
-            ...(globalThis.Safety?[btn('🧑 Для взрослых: выключить друзей и звонки',async()=>{if(!await globalThis.Safety.askAdult())return;globalThis.Safety.revoke();if(call)hangUp();paint(true);},'','Взрослый выключает друзей и звонки'),globalThis.Safety.links()]:[]));
+            el('p',{className:'note'},'🔒 Не говори свой адрес, школу и телефон. Обижают — нажми ⋯ и 🚫, расскажи взрослому.'),
+            ...(globalThis.Safety?[grownUps(btn('Выключить друзей и звонки',async()=>{if(!await globalThis.Safety.askAdult())return;globalThis.Safety.revoke();if(call)hangUp();paint(true);},'','Взрослый выключает друзей и звонки'),globalThis.Safety.links())]:[]));
     }
     setInterval(()=>{if(panel.open)paint();},3000);
 
@@ -450,7 +479,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
         if(panel.open)panel.close();showBar(true);
         const who=call.nick;
         if(call.state==='ringing'){
-            bar.replaceChildren(nickSpan(who,'📞 '),btn('📞',answer,'main big','Ответить'),btn('📵',declineCall,'warn big','Отклонить'));
+            bar.replaceChildren(nickSpan(who,'📞 '),btn(handset(),answer,'main big','Ответить'),btn(handset(true),declineCall,'warn big','Отклонить'));
         }else{
             const status=el('span');
             const muted=call.mic&&!call.mic.getAudioTracks()[0]?.enabled;
@@ -463,7 +492,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             };
             tick();clock=setInterval(tick,1000);
             status.setAttribute('translate','no');
-            bar.replaceChildren(status,mic,btn('📵',hangUp,'warn big','Положить трубку'));
+            bar.replaceChildren(status,mic,btn(handset(true),hangUp,'warn big','Положить трубку'));
         }
         paint();
     }

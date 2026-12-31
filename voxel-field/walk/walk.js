@@ -2487,10 +2487,14 @@ ${bedLight('terrainPoint.y')}
     const homestead=createHomestead({world});globalThis.Homestead=homestead;earth.bindPlots(homestead);
     // «Домой» из чужого района: сохранить всё и открыть свой.
     const goHome=()=>globalThis.HomeHood.goHome();
+    // Сбоку от людей, на том же уровне и не в стене.
+    const friendSide=(x,z,who)=>besidePeople(x,z,who,(a,b)=>collision.free(a,b)&&Math.abs(floor(a,b)-floor(x,z))<.8);
     function reset() {
         acts.clearQueue();acts.cancel();
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
-        const home=homestead.spawn()||{x:-4,z:36};
+        let home=homestead.spawn()||{x:-4,z:36};
+        // В чужом районе хозяин стоит как раз на этой площадке: гость появляется сбоку от неё.
+        if(homestead.visiting)home=friendSide(home.x,home.z,[{...home,yaw:Math.PI-1.17}])||home;
         resident.position.set(home.x,ground(home.x,home.z),home.z); resident.rotation.y=Math.PI-1.17;
         yaw=-1.17;pitch=.58;zoomScale=1;viewBlend=0;followDistance=11.5;focusHeight=null;followCamera.pause();target=null;
     }
@@ -2560,7 +2564,11 @@ ${bedLight('terrainPoint.y')}
         travel:globalThis.walkTravel=(x,z)=>{
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
             if(x===-4&&z===36){if(homestead.visiting){goHome();return;}const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
-            stopInput();garden.resumeWalk();reset();body.reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
+            stopInput();garden.resumeWalk();reset();body.reset();
+            const side=friendSide(x,z,net.people||[]);if(side){x=side.x;z=side.z;}
+            resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
+            // Друг перед глазами: гость смотрит на него, камера чуть сбоку, чтобы спина его не закрывала.
+            if(side){resident.rotation.y=side.look+Math.PI;yaw=side.look+.35;pitch=.36;followCamera.pause();}
             if(camp&&Math.hypot(x+150,z+90)<3){
                 const [sx,sz]=pine.places.start;
                 yaw=Math.atan2(sx-x,sz-z);pitch=.32;camp.entry();

@@ -86,7 +86,9 @@ body.kid-pointing #bm .bm-blink{animation:none}
         if(el!==next){next?.classList.remove('kid-target');next=el;next?.classList.add('kid-target');}
         arrow.hidden=!el;
         if(!el)return;
-        const r=el.getBoundingClientRect(),corner=!!el.closest('#bm,#landscape-menu,#build-review,.hp-bottom'),up=!corner&&r.top<100;
+        const r=el.getBoundingClientRect(),corner=!!el.closest('#bm,#landscape-menu,#build-review');
+        // Участок у самой шапки: стрелка встаёт под ним, а не на кнопки районов.
+        const roof=el.closest('.hp-tags')?$('#home-pick .hp-top').getBoundingClientRect().bottom+38:100,up=!corner&&r.top<roof;
         arrow.classList.toggle('corner',corner);
         arrow.classList.toggle('up',up);
         arrow.style.left=(corner?r.right-10:r.left+r.width/2)+'px';

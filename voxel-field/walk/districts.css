@@ -38,6 +38,8 @@ html body dialog#district-map[open]{
 #district-map .dm-labels .site{display:flex;align-items:center;gap:5px;background:#183f38;color:#fff;border:2px solid #ffcc70;padding:4px 10px 4px 6px}
 #district-map .dm-labels .place{font-size:12px;padding:4px 8px;background:#fff2d7}
 #district-map .dm-labels .me{cursor:inherit;pointer-events:none;background:#205ebd;color:#fff;border:2px solid white}
+#district-map .dm-labels .me:has(img){padding:3px;border-radius:50%;box-shadow:0 0 0 3px #205ebd66,0 2px 8px #14291580}
+#district-map .dm-labels .me img{display:block;width:38px;height:38px;border-radius:50%;object-fit:cover;background:#dfe6d8}
 #district-map .dm-labels .other-home{background:#e6e6e1;color:#555;font-size:11px;padding:3px 7px;opacity:.9}
 #district-map .dm-labels .friend-home{background:#cdeccf;color:#1d5a32}
 #district-map .dm-labels .icon{font-size:22px;line-height:26px;padding:2px 6px;background:#fffaf0e8}
@@ -53,7 +55,9 @@ html body dialog#district-map[open]{
 #district-map .dm-caption b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px}
 #district-map .dm-caption small{color:#50675e;font-size:12px;line-height:1.2}
 #district-map .dm-pick button{flex:none;height:44px;border-radius:13px;font-size:14px}
-#district-map .dm-pick .dm-travel{background:#176c50;color:white;padding:0 12px}
+#district-map .dm-pick .dm-travel{background:#176c50;color:white;padding:0 12px;display:flex;align-items:center;gap:6px}
+#district-map .dm-pick .dm-travel[hidden]{display:none}
+#district-map .dm-travel svg{fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
 #district-map .dm-pick .dm-guide{width:52px;display:grid;place-items:center;background:#ffc83a;color:#5a3c00}
 #district-map .dm-pick .dm-guide svg{width:28px;height:28px}
 #district-map .dm-clear{width:40px;display:grid;place-items:center}

@@ -59,7 +59,9 @@ test('Скарга: причина зі списку, без вільного т
     for(const c of codes)assert.ok(sql.includes("'"+c+"'"),c);
     assert.match(s,/from\('player_reports'\)\.insert\(\{reported:target,reason:code\}\)/);
     assert.match(friends,/if\(sent===null\)return;\s*block\(id,nick\);/);
-    assert.equal(friends.split("'warn','Пожаловаться')").length-1,3);
+    // Три места: друг, заявка и «Сейчас в игре» (у двух последних кнопки общие — guard за «⋯»).
+    assert.equal(friends.split("'warn','Пожаловаться')").length-1,2);
+    assert.equal((friends.match(/\.\.\.guard\(/g)||[]).length,2);
     assert.match(sql,/grant insert \(reported, reason\) on public\.player_reports to authenticated/);
     assert.match(sql,/revoke all on public\.player_reports from anon, authenticated/);
 });

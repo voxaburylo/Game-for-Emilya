@@ -157,7 +157,9 @@ ${control('exit','Вийти з двору','🌳<i></i>')}
         pickBox.querySelector('b').textContent=translated(o.name);
         pickBox.querySelector('small').textContent=distance(o)+' м'+(at?'':wet(o.x,o.z)?' · Вода':' · Зайнято');
         const go=el('travel');
-        go.hidden=!at;go.textContent=o.site?'До кар’єру':o.guest?'У гості':'Перейти';
+        go.hidden=!at;
+        go.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 18c1-8 6-12 14-11"/><path d="M12 3l6 4-5 5"/><circle cx="4" cy="20" r="1.5"/></svg>';
+        go.append(o.site?'До кар’єру':o.guest?'У гості':'Перейти');
         if(guide){
             const lead=el('guide');lead.hidden=!at;
             lead.onclick=()=>{
@@ -366,6 +368,12 @@ ${control('exit','Вийти з двору','🌳<i></i>')}
         if(e.className!==cls||e._name!==name||e._icon!==icon){
             e.className=cls;e._name=name;e._icon=icon;e._w=e._hh=0;e.textContent='';
             if(cls==='site')e.innerHTML=mineIcon;
+            if(cls==='me'){
+                // «Я» на карте — лицо своего героя, читать не нужно.
+                const face=document.createElement('img');face.src=icon||'';face.alt='';
+                face.onerror=()=>{face.remove();e.append(name);};
+                e.append(face);e.setAttribute('aria-label',name);return e;
+            }
             if(icon){
                 const pic=document.createElement('b');pic.className='dm-pic';pic.textContent=icon;pic.setAttribute('aria-hidden','true');
                 if(swatch)pic.style.borderColor=swatch;
@@ -557,7 +565,7 @@ ${control('exit','Вийти з двору','🌳<i></i>')}
             const {x,z,name}=citizen;
             put('citizen',x,field.mapHeight(x,z)+2,z,name,'place selected',()=>select({x,z,name}),8);
         }
-        put('me',p.x,field.mapHeight(p.x,p.z)+11*pinScale,p.z,'Ви','me',null,7);
+        put('me',p.x,field.mapHeight(p.x,p.z)+11*pinScale,p.z,'Ви','me',null,7,null,null,document.getElementById('hero-face')?.src);
         for(const [k,e] of labelEls)if(!used.has(k)){e.remove();labelEls.delete(k);}
         spreadLabels(shown,W,H);
     }

@@ -275,7 +275,7 @@ html body .account-box button.account-guest:not(.account-forgot){display:flex;al
 .account-error{color:#b3352a;font-weight:600;min-height:1.2em;margin:4px 0 8px}
 .account-box button[type=submit]{width:100%}
 .account-fix{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.account-fix:empty{display:none}
-.account-fix button{flex:1 1 auto;min-height:38px;border-radius:12px;border:1px solid #2f7d4f;background:#eaf4ec;color:#1f4d2c;font:600 14px system-ui;padding:4px 10px}
+html body .account-box .account-fix button{flex:1 1 auto;min-height:48px;margin:0;border-radius:14px;border:2px solid #2f7d4f!important;background:#eaf4ec!important;color:#1f4d2c!important;box-shadow:none!important;text-shadow:none!important;font:700 15px system-ui;padding:4px 10px}
 .account-box .account-forgot{margin-top:8px}.account-box .account-forgot[hidden]{display:none}
 .account-box .account-guest{display:block;width:auto;min-height:0;margin:10px auto 0;padding:4px 8px;border:0!important;background:none!important;box-shadow:none!important;color:#5b6a60!important;text-decoration:underline;font:14px system-ui;text-shadow:none}
 body.signed-in .resident-choice .nick-field{display:none}`;
