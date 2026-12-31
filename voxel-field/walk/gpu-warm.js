@@ -225,9 +225,14 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         const u=material.uniforms;
         if(u)for(const key in u){const v=u[key]&&u[key].value;if(v&&v.isTexture&&!seenTex.has(v))out.push(v);}
     }
+    // Место на другой территории (zones.js) готовится на экране загрузки, когда туда идут.
+    function here(cb,o=scene){
+        if(o.userData?.zoneAway)return;
+        cb(o);for(const c of o.children||[])here(cb,c);
+    }
     function freshTextures(){
         const out=[];
-        scene.traverse(o=>{
+        here(o=>{
             const m=o.material;if(!m)return;
             for(const mat of Array.isArray(m)?m:[m]){
                 if(!mat)continue;
@@ -268,7 +273,8 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
             // live programs and stop scheduling work once the budget expires.
             if(THREE.REVISION==='160'&&renderer.compile&&renderer.properties){
                 const end=performance.now()+timeoutMs;
-                const pending=compileFor(renderer,scene,camera,scene);
+                const near=[];here(o=>near.push(o));
+                const pending=compileFor(renderer,scene,camera,sliceOf(near));
                 while(pending.size&&performance.now()<end&&!renderer.getContext().isContextLost()){
                     for(const mat of pending){
                         const program=renderer.properties.get(mat)?.currentProgram;
@@ -375,7 +381,7 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         if(!renderer.properties||!camera.layers)return;
         const groups=new Map();
         const lights=[];
-        scene.traverse(o=>{
+        here(o=>{
             if(o.isLight){lights.push(o);return;}
             if(!(o.isMesh||o.isPoints||o.isLine||o.isSprite)||!o.material)return;
             for(const mat of Array.isArray(o.material)?o.material:[o.material]){

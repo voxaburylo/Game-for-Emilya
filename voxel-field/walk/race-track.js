@@ -1295,6 +1295,9 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             $('best').textContent=(ahead+1)+'/4';
         }
     }
+    // Герой на другой территории (zones.js).
+    let away=false;
+    function setAway(on){away=on;root.userData.zoneAway=on;if(on)root.visible=false;}
     function update(dt,walker){
         const car=autos.car,p=car?{x:car.x,z:car.z}:null;
         if(p||walker)ensure(p||walker);
@@ -1310,7 +1313,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         if(puffs&&townTime)puffs.light=WorldWeather.daylight(townTime()%TownLife.day).light;
         puffs?.update(dt);
         if(p&&Math.abs(p.x-drift.x)+Math.abs(p.z-drift.z)<60)moveCones(Math.min(dt,.05),car);
-        const w=p||walker;if(w)root.visible=w.x>A.x0-160&&w.x<720&&w.z>A.z0-160&&w.z<A.z1+160;
+        const w=p||walker;if(w)root.visible=!away&&w.x>A.x0-160&&w.x<720&&w.z>A.z0-160&&w.z<A.z1+160;
         // Офлайн: соперники, часы и игрок продвигаются вместе. Длинная пауза
         // не съедает отсчёт или весь дрифт. В сети время общее для комнаты.
         const now=race&&race.mode!=='online'
@@ -1429,7 +1432,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     const api={tracks:raceTracks,update,
         // Машины, в которые можно врезаться (car-physics.js): соперники игры или живые гонщики.
         get rivals(){return race?.phase!=='go'?[]:race.bots?fleet.solid:race.mode==='online'?globalThis.RaceNet?.cars||[]:[];},
-        get opponents(){return race?.phase==='go'?race.bots:null;},get active(){return race?.t.id||null;},get hold(){return hold||!!menu?.open;},
+        get opponents(){return race?.phase==='go'?race.bots:null;},setAway,get active(){return race?.t.id||null;},get hold(){return hold||!!menu?.open;},
         get ghost(){return ghost?.mesh.visible?ghost.mesh.position:null;},carOnTrack:raceTrackAt,
         get result(){return race?.award||null;},begin:start,stop};
     return api;

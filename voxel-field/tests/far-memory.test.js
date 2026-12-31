@@ -146,6 +146,12 @@ test('после мгновенного переноса первым возвр
     assert.deepEqual(new Set(renderer.uploads.slice(0,4).map(([t])=>t)),new Set(near));
 });
 
+test('смена территории до первого обхода (вход с аккаунтом) не ломает запуск',async()=>{
+    const {T,renderer,scene,far,walk}=setup(),t=picture(),m=thing(scene,2,t);renderer.initTexture(t);
+    far.arrive();far.restore?.(m);
+    await assert.doesNotReject(walk(0));
+    assert.equal(far.settled,true);
+});
 test('герой уехал раньше, чем дошла очередь: картинку не возвращаем зря',async()=>{
     const {renderer,scene,walk}=setup(),all=[];
     for(let i=0;i<40;i++){const t=picture();all.push(t);thing(scene,0,t);}

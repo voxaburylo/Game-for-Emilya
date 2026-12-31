@@ -17,7 +17,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
     const LEAD=45,GAP=40,EDGE=12;                 // метры: запас подхода, разрыв туда-обратно, край камеры
     const records=new WeakMap(),spheres=new WeakMap(),places=new WeakMap(),custom=new WeakMap();
     const at=new THREE.Vector3(),stats={shrunk:0,textures:0,geometries:0,returned:0,pinned:0};
-    let stack=[],seen=[],cycle=0,player=null,limit=null,queue=[],growing=0,last=0,started=0,lead=LEAD,hurry=0,arriving=0,looked=false,stopped=false;
+    let stack=[],seen=[],cycle=0,player=null,limit=null,queue=[],growing=0,last=0,started=0,lead=LEAD,hurry=0,arriving=0,looked=false,stopped=false,moved=false;
 
     // Шар вокруг вещи. Свой boundingSphere мы вещи не оставляем: игра может потом поменять сетку.
     function sphereOf(o){
@@ -78,9 +78,9 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
         }
         for(const u of c.list)texture(u.value,d);
     }
-    function look(o){
+    function look(o,away){
         if(!o.geometry||!o.material)return;
-        const d=distance(o);
+        const d=away?Infinity:distance(o);
         note(o.geometry,d,o.geometry);
         for(const m of Array.isArray(o.material)?o.material:[o.material]){
             if(!m)continue;
@@ -168,7 +168,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
         const before=last;last=now();
         // Мгновенный перенос (карта, «Домой», в гости): обход начинаем заново и проходим сразу весь,
         // чтобы первыми вернулось то, что стоит у самого героя, а не то, что ждало с прошлого места.
-        const jumped=player&&Math.hypot(p.x-player.x,p.z-player.z)>40;
+        const jumped=moved||player&&Math.hypot(p.x-player.x,p.z-player.z)>40;moved=false;
         if(jumped){
             for(const r of queue)r.queued=false;
             queue=[];stack=[];seen=[];hurry=last+8000;arriving=last;looked=false;
@@ -202,9 +202,11 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
     }
     function scan(n,end){
         while(stack.length){
-            const o=stack.pop();
-            for(const c of o.children)stack.push(c);
-            look(o);
+            // Место на другой территории (zones.js) — «далеко», даже если до него два шага.
+            let o=stack.pop(),away=false;
+            if(o.zoneAway){o=o.zoneAway;away=true;}else away=!!o.userData.zoneAway;
+            for(const c of o.children)stack.push(away?{zoneAway:c}:c);
+            look(o,away);
             if(++n%4===0&&now()>end)return;
         }
         while(seen.length){
@@ -230,5 +232,8 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
     if(release)release.onSmallUpload=(t,g)=>{
         if(!inCard(t)||now()-last>500){const r=records.get(g);if(r){r.out=false;r.far=0;}release.grow(g).catch(()=>{});}
     };
-    return {update,restore,record:key=>records.get(key),stats:()=>({...stats,queue:queue.length,cycle}),stop(){stopped=true;}};
+    // Герой сменил территорию: осмотреть всё заново и вернуть здешнее первым.
+    // До первого обхода (вход с аккаунтом) ещё нечего пересматривать.
+    function arrive(){if(limit)moved=true;}
+    return {update,restore,arrive,get settled(){return !moved&&!arriving;},record:key=>records.get(key),stats:()=>({...stats,queue:queue.length,cycle}),stop(){stopped=true;}};
 }

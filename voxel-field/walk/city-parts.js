@@ -74,8 +74,10 @@ function createCityParts(THREE,{scene,mobile,shared,lots=cityLots,makers=CityPar
             if(!makers.has(id)||failed.has(id))continue;
             const d=gap(l,p),part=live.get(id);
             // Не больше одной новой части за раз: без рывка.
-            if(!part&&d<near&&!opened){open(id);opened=.6;}
-            else if(part&&d>near+30)close(id);
+            // allow — работает ли сейчас эта территория, rush — идёт экран загрузки (zones.js): ждать незачем.
+            const here=kit.allow?.(l)??true;
+            if(!part&&here&&d<near&&(!opened||kit.rush?.())){open(id);opened=.6;}
+            else if(part&&(d>near+30||!here))close(id);
         }
         for(const [id,part] of live)try{part.update?.(dt,p,time);}
             catch(e){console.error('city part '+id,e);failed.add(id);close(id);}
@@ -89,7 +91,13 @@ function createCityParts(THREE,{scene,mobile,shared,lots=cityLots,makers=CityPar
         return best;
     }
     // То, что появляется позже города: житель, столкновения, тени людей, часы и погода (walk.js).
+    // Всё, что должно стоять рядом, построено и показано.
+    function ready(p){
+        for(const part of live.values())if(!part.root.parent)return false;
+        for(const [id,l] of Object.entries(lots))if(p&&makers.has(id)&&!failed.has(id)&&!live.has(id)&&gap(l,p)<near&&(kit.allow?.(l)??true))return false;
+        return true;
+    }
     function provide({time,...more}){if(time)clock=time;Object.assign(kit,more);}
-    return {update,pick,live,provide,get obstacles(){return [...live.values()].flatMap(p=>p.obstacles||[]);},
+    return {update,pick,live,provide,get ready(){return ready(kit.player?.position);},get obstacles(){return [...live.values()].flatMap(p=>p.obstacles||[]);},
         dispose(){for(const id of [...live.keys()])close(id);}};
 }

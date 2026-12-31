@@ -441,7 +441,7 @@ function streamFrontier(field,radius,load,release){
             const c=field.chunk(next.a,next.b);load(c);active.set(next.k,c);
         }
     }
-    return {active,update};
+    return {active,update,get ready(){return !queue.length;}};
 }
 
 function frontierTint(h,slope){
@@ -847,7 +847,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
     field.pit?.onChange(box=>reshape(box,false,true));
-    return {update,reshape,lands,chunks:stream.active};
+    return {update,reshape,lands,chunks:stream.active,get ready(){return stream.ready;}};
 }
 
 function frontierMap(field,atlas){

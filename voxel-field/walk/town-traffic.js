@@ -274,7 +274,11 @@ function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacle
         }
         return best;
     }
+    // Герой не в городе (zones.js): машины горожан не ездят.
+    let away=false;
+    function setAway(on){away=on;if(on)for(const c of cars)hide(c);}
     function update(dt){
+        if(away)return;
         const p=player.position;
         if((check-=dt)<=0){
             check=1;streets();
@@ -332,6 +336,6 @@ function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacle
         }
         bodies=parked;
     }
-    return {update,cars,get net(){return net;}};
+    return {update,setAway,cars,get net(){return net;}};
 }
 globalThis.createTownTraffic=createTownTraffic;

@@ -2633,6 +2633,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
             for(const d of pitDoors)d.room.view(frustum);
         }
+        // Машины — и когда город спрятан: купленная может стоять у дома.
+        for(const entry of built.values()){
+            if(gltf&&entry.slots?.length&&!entry.requested){
+                const near=entry.slots.some(s=>Math.hypot(camera.position.x-s.x,camera.position.z-s.z)<(scene.fog?.far??100)+35);
+                if(showAll||near){
+                    entry.requested=true;
+                    showCars(entry);
+                }
+            }
+        }
         if(!root.visible)return;
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         // На телефоне дымка к 63 м уже сплошная: лавочки, люки и вещи в витринах за ней не рисуем.
@@ -2673,13 +2683,6 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             shadow=sun.shadow.getFrustum();
         }
         for(const entry of built.values()){
-            if(gltf&&entry.slots?.length&&!entry.requested){
-                const near=entry.slots.some(s=>Math.hypot(camera.position.x-s.x,camera.position.z-s.z)<(scene.fog?.far??100)+35);
-                if(showAll||near){
-                    entry.requested=true;
-                    showCars(entry);
-                }
-            }
             entry.select?.(showAll?null:frustum,wallMask,shadow);
         }
     }
@@ -3030,11 +3033,11 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
 
     // Задания (quests.js) узнают, что житель вошёл в здание: в комнату ногами или в окно службы.
     const entered=kind=>dispatchEvent(new CustomEvent('city-enter',{detail:{kind}}));
-    let time=0,showAll=false,lastRoom=null;
+    let time=0,showAll=false,lastRoom=null,away=false;
     function update(dt,p,body){
         homes.update(p,dt);
         lightWindows(Math.max(0,Math.min(1,(.75-(globalThis.WorldWeather?.uniforms.wxDay.value??1))/.5)));
-        windowLife.update(p,windowLight);
+        if(!away)windowLife.update(p,windowLight);
         if(current?.east)parts?.update(dt,p);   // без кварталов в раскладке и частей нет
         if(visit)runScene(dt,p,body);
         school?.update(dt,p);
@@ -3042,7 +3045,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         venues.update(dt,p,showAll||!!visit);
         if(venues.active!==lastRoom){lastRoom=venues.active;ukraine?.conceal(lastRoom?.item.id);if(lastRoom)entered(lastRoom.item.s);}
         time+=dt;roadClock.value=time;followRuts();
-        const far=!showAll&&Math.hypot(p.x-Math.max(40,Math.min(250,p.x)),p.z-8)>240;root.visible=!far;
+        const far=!showAll&&Math.hypot(p.x-Math.max(40,Math.min(250,p.x)),p.z-8)>240;root.visible=!far&&(!away||showAll);
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
         details.clock.value=time;
         if(showAll||venues.active||homes.active){act.hidden=true;doorNear=null;return;}
@@ -3077,7 +3080,18 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {addPitRoom,updateView,merges:{root:rootMerge,lanes:lanesMerge},setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
+    // Герой на другой территории (zones.js): дома города не рисуются и отдают память видеокарты.
+    // Стены дома для вида издали (skyline.js): то же фото и цвет, что у makeBuilding.
+    function wallLook(o){
+        const st=P.styles[o.s]||P.styles.house,wall=o.wall||st.wall;
+        if(!/^(sin-flat|apt-)/.test(o.id||''))return {key:wall,map:tex('decor/'+wall+'.jpg'),color:brighten[wall]||0xffffff,size:st.wallSize||2};
+        const panels=Number(o.id.slice(-1))%2===1;
+        return panels?{key:'panels',map:tex('city/plaster.webp'),color:new THREE.Color(1.12,1.04,.86),size:3}:
+            {key:'silicate',map:tex('city/silicate.webp'),color:new THREE.Color(1.02,1,.94),size:2.2};
+    }
+    const skylineRoofs=()=>({flat:tex('roof/grey_roof_01_diff.jpg'),tile:tex('roof/clay_roof_tiles_02_diff.jpg')});
+    function setAway(on){away=on;root.userData.zoneAway=on;root.visible=!on;}
+    return {setAway,wallLook,skylineRoofs,addPitRoom,updateView,merges:{root:rootMerge,lanes:lanesMerge},setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
         floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??globalThis.CityBuild?.floorAt(x,z)??pitFloor(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
