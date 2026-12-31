@@ -3,7 +3,7 @@
 Из корня репозитория:
     python3 voxel-field/tools/icon-studio/shoot.py                 # всё
     python3 voxel-field/tools/icon-studio/shoot.py furniture roofs # только эти группы
-    python3 voxel-field/tools/icon-studio/shoot.py album --id fir-tree  # одну вещь группы
+    python3 voxel-field/tools/icon-studio/shoot.py album --id fir-tree  # одну вещь группы (или несколько через запятую)
     python3 voxel-field/tools/icon-studio/shoot.py --sheet DIR     # ещё листы «все снимки» и «было/стало» в DIR
 
 Что делает: открывает настоящую игру в Chrome без окна (без сети и без базы), подключает
@@ -62,7 +62,8 @@ async (group)=>{
       L.push({id:set.id,name:set.name,make:()=>iconScenes.interior(items,set)});
   }
   if(group==='furniture')for(const it of furnitureShop.catalog)
-      L.push({id:it.id,name:it.name,old:it.thumb||'walk/furniture/thumbs/'+it.id+'.jpg',make:async()=>furnitureShop.preview(it.id)});
+      L.push({id:it.id,name:it.name,old:it.thumb||'walk/furniture/thumbs/'+it.id+'.jpg',make:async()=>{const o=await furnitureShop.preview(it.id);
+          if(it.id.startsWith('stair_')&&o)o.userData.turn=Math.PI*.86;return o;}});   // лестница — ступенями к зрителю, а не изнанкой
   if(group==='foundations')for(const [id,f] of Object.entries(foundationMaterials))
       L.push({id,name:f.title,old:'walk/models/foundation-'+id+'-icon.webp',make:async()=>S.block(named('foundation-'+id),f.scale)});
   if(group==='walls')for(const [tool,id] of Object.entries(wallTools))if(id)
@@ -260,7 +261,7 @@ with sync_playwright() as pw:
             index.setdefault(group, {})
             n = ev('()=>{const have='+json.dumps(list(index.get(group,{})))+'; __L=__L.filter(x=>!have.includes(x.id));return __L.length}')
         elif '--id' in args:   # переснять одну вещь группы, остальные снимки не трогать
-            n = ev('(id)=>{__L=__L.filter(x=>x.id===id);return __L.length}', args[args.index('--id') + 1])
+            n = ev('(id)=>{__L=__L.filter(x=>id.split(",").includes(x.id));return __L.length}', args[args.index('--id') + 1])
         else:
             index[group] = {}
         for i in range(n):

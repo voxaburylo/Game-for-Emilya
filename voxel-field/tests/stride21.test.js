@@ -278,23 +278,26 @@ test('On a staircase with a handrail the near hand slides along the rail',async(
         const index=Math.floor(z/depth);
         return index<0||index>=count?null:{index,count,depth,rise,along:z-index*depth,y:support(x,z),dx:0,dz:1,item};
     };
-    // Верх поручня в furniture.js buildStair: справа от подъёма, на 0,9 м над ступенями.
+    // Верх поручня в furniture.js buildStair: с обеих сторон, на 0,9 м над ступенями.
     const rail=z=>h/2+h/(2*count)+.925+(z-run/2)*h/run;
     const a=await load('mark'),g=c.createResidentGait(a,{support,tread});
     a.body.rotation.y=Math.PI;
-    let near=Infinity,worst=0;
+    let worst=0;
+    const held=new Set();
     for(let i=0;i<60;i++){
         const z=.3+i*.02;
         a.body.position.set(0,support(0,z),z);
         g.update(1/30,.6);
         if(i<20)continue;
-        const best=Math.min(...['handl','handr'].map(k=>{
+        const best=['handl','handr'].flatMap(k=>{
             const v=a.joints[k].getWorldPosition(vec());
-            return Math.hypot(v.x-.5,v.y-rail(v.z));
-        }));
-        near=Math.min(near,best);worst=Math.max(worst,best);
+            return [-1,1].map(side=>({hold:k+side,d:Math.hypot(v.x-side*.5,v.y-rail(v.z))}));
+        }).sort((p,q)=>p.d-q.d)[0];
+        held.add(best.hold);worst=Math.max(worst,best.d);
     }
     assert.ok(worst<.12,'hand on the rail '+worst.toFixed(2));
+    // Посередине марша рука не перескакивает с одних перил на другие.
+    assert.equal(held.size,1,[...held].join());
 });
 
 for(const model of ['mark','elina']){
