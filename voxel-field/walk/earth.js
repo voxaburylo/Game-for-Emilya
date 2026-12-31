@@ -83,7 +83,7 @@ const foundationFinishes=Object.freeze({
 });
 const foundationMaterials=Object.freeze({
     stone:{title:'Каменный фундамент',color:'#685c48',scale:.5,extension:'webp'},
-    brick:{title:'Кирпичный фундамент',color:'#90462f',scale:1,extension:'webp'},
+    brick:{title:'Кирпичный фундамент',color:'#90462f',scale:.8,extension:'webp',relief:'large_red_bricks'},
     'white-brick':{title:'Фундамент из белёного кирпича',color:'#c7c3b8',scale:1,extension:'jpg'},
     'aged-brick':{title:'Фундамент из состаренного кирпича',color:'#9d6350',scale:.67,extension:'jpg'}
 });
