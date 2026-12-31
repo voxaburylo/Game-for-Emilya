@@ -22,7 +22,7 @@ from capture import DEVICES, SETUP, TRACK_LOADS, QuietServer, instrument, primed
 HOOK = """
 let detailCamera, weatherTick=1020;
 window.advanceWeather=([kind,hour])=>{
-    window.wxKind=hour===12?kind:'clear';
+    window.wxKind=kind;
     window.wxHour=hour;
     weather.state.wet=kind==='rain'?1:0;
     weather.state.snow=kind==='snow'?.9:0;
@@ -48,9 +48,10 @@ def main():
     parser.add_argument('output', type=Path)
     parser.add_argument('--root', type=Path, default=Path('voxel-field'))
     parser.add_argument('--device', choices=('phone2', 'pc'), default='phone2')
-    parser.add_argument('--views', nargs='+', choices=('home', 'city', 'sky'), default=['home', 'city'])
+    parser.add_argument('--views', nargs='+', choices=('home', 'city', 'vista', 'glow', 'river', 'sky'), default=['home', 'city'])
     parser.add_argument('--weather', nargs='+', choices=('clear', 'rain', 'snow'), default=['clear', 'rain', 'snow'])
     parser.add_argument('--frames', type=int, default=30)
+    parser.add_argument('--cases', nargs='+', help='kind:hour for every view, e.g. rain:12 clear:19.8 fog:7')
     args = parser.parse_args()
     if args.frames < 1:
         parser.error('--frames must be positive')
@@ -99,14 +100,23 @@ def main():
         views = {
             'home': [109, 19, -3, .24, .74, [107, g+6.4, 21, 109.72, g+3.2, 12.04]],
             'city': [55, 6, -1.57, .38, .8, [63, 16, 7, 35, 11.4, 5]],
+            'vista': [-4, 42, .24, .23, .60, [-4, 16, 46, 20, 17, 30]],
+            'glow': [-4, 42, .24, .23, .60, [-4, 44, 46, -42, 50, 72]],
+            'river': [-4, 42, .24, .23, .60],
             'sky': [-4, 42, .24, .23, .6, [-4, 26, 46, -24, 34.9, 57]],
         }
         results = []
         for name in args.views:
             state = primed_view(page, views[name])
-            cases = [('dawn', 6.4), ('dusk', 19.8), ('night', 23)] if name == 'sky' else [
+            cases = [('clear', 6.4), ('clear', 19.8), ('clear', 23)] if name == 'sky' else [
                 (kind, 12) for kind in args.weather]
+            if args.cases:
+                cases = [(c.split(':')[0], float(c.split(':')[1])) for c in args.cases]
             for kind, hour in cases:
+                page.evaluate('args=>advanceWeather(args)', [kind, hour])
+                page.evaluate('measureWeather(1)')
+                # Sky photos load on demand (weather.js): wait until they are on the screen.
+                page.wait_for_function('()=>{const w=window.walkWeather;if(!w?.skyBusy)return true;advanceWeather([wxKind,wxHour]);return !w.skyBusy;}', polling=200)
                 page.evaluate('args=>advanceWeather(args)', [kind, hour])
                 warm = page.evaluate('measureWeather(5)')
                 data = page.evaluate('n=>measureWeather(n)', args.frames)
@@ -119,7 +129,7 @@ def main():
                             p95=sorted(times)[math.ceil(.95*len(times))-1])
                 print(name, kind, data['mean'], data['p95'], flush=True)
                 results.append(data)
-                page.screenshot(path=args.output / f'{name}-{kind}.jpg', quality=94)
+                page.screenshot(path=args.output / f'{name}-{kind}{hour:g}.jpg', quality=94)
                 (args.output / 'frames.json').write_text(json.dumps(results, indent=2))
         browser.close()
 
