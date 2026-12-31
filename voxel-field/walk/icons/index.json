@@ -1208,12 +1208,12 @@
   "white_plaster_02": {
    "name": "Белая штукатурка",
    "file": "icons/wallpaper/white_plaster_02.webp",
-   "lum": 0.57
+   "lum": 0.795
   },
   "beige_wall_001": {
    "name": "Бежевая стена",
    "file": "icons/wallpaper/beige_wall_001.webp",
-   "lum": 0.566
+   "lum": 0.767
   },
   "yellow_plaster": {
    "name": "Охристая штукатурка",
@@ -1233,12 +1233,12 @@
   "plastered_wall_04": {
    "name": "Светлая штукатурка",
    "file": "icons/wallpaper/plastered_wall_04.webp",
-   "lum": 0.524
+   "lum": 0.81
   },
   "plastered_wall_02": {
    "name": "Кремовая штукатурка",
    "file": "icons/wallpaper/plastered_wall_02.webp",
-   "lum": 0.658
+   "lum": 0.79
   },
   "white_stucco_02": {
    "name": "Серая шуба",
@@ -1248,22 +1248,22 @@
   "wp-stripes": {
    "name": "Широкая полоска",
    "file": "icons/wallpaper/wp-stripes.webp",
-   "lum": 0.873
+   "lum": 0.864
   },
   "wp-pinstripe": {
    "name": "Тонкая полоска",
    "file": "icons/wallpaper/wp-pinstripe.webp",
-   "lum": 0.894
+   "lum": 0.887
   },
   "wp-damask": {
    "name": "Дамаск",
    "file": "icons/wallpaper/wp-damask.webp",
-   "lum": 0.865
+   "lum": 0.872
   },
   "wp-flowers": {
    "name": "Цветочки",
    "file": "icons/wallpaper/wp-flowers.webp",
-   "lum": 0.886
+   "lum": 0.882
   },
   "wp-dots": {
    "name": "Горошек",
@@ -1273,22 +1273,22 @@
   "wp-diamonds": {
    "name": "Ромбы",
    "file": "icons/wallpaper/wp-diamonds.webp",
-   "lum": 0.871
+   "lum": 0.859
   },
   "wp-stars": {
    "name": "Звёзды",
    "file": "icons/wallpaper/wp-stars.webp",
-   "lum": 0.89
+   "lum": 0.887
   },
   "wp-chevron": {
    "name": "Ёлочка",
    "file": "icons/wallpaper/wp-chevron.webp",
-   "lum": 0.871
+   "lum": 0.858
   },
   "wp-check": {
    "name": "Клетка",
    "file": "icons/wallpaper/wp-check.webp",
-   "lum": 0.848
+   "lum": 0.838
   },
   "floral_jacquard": {
    "name": "Тёмный жаккард",

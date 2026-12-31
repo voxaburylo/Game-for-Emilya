@@ -256,7 +256,7 @@ function createApartmentRooms(T,{homes,plan:P,ground,furniture}){
     function decorate(room,paper,floor){
         const [paperId,tint]=(paper||'wp-stripes--f3ead6').split('--'),W=finishMap(paperId,'wall')||finishMap('white_stucco','wall');
         const F=finishMap(floor||'laminate_floor','floor')||finishMap('laminate_floor','floor');
-        room.paperMat.map=W[0];room.paperMat.color.set(tint?'#'+tint:'#ffffff');room.paperMat.needsUpdate=true;
+        room.paperMat.map=W[0];room.paperMat.color.set(tint?'#'+tint:'#ffffff').multiply(decorLight(T,paperId));room.paperMat.needsUpdate=true;
         room.floorMat.map=F[0];room.floorMat.needsUpdate=true;
         for(const m of room.walls)scaleUv(room,m,W[1]);
         scaleUv(room,room.floorMesh,F[1]);

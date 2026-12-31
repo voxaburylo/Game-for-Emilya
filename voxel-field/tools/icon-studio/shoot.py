@@ -52,10 +52,9 @@ SUBJECTS = r"""
 async (group)=>{
   const T=THREE,S=iconStudio,sc=g.scene;
   const named=n=>{const o=sc.getObjectByName(n);if(!o)throw new Error('нет '+n);return Array.isArray(o.material)?o.material[0]:o.material;};
-  // «Белые» обои в фото тёмные — игра поднимает их так же (sky-light.js, brighter).
-  const lift={white_plaster_02:1.5,castle_brick_02_white:1.3,beige_wall_001:1.2};
+  // «Белые» обои в фото тёмные — игра поднимает их так же (decorLights в decor-data.js).
   const cover=(id,kind)=>{const m=new T.MeshLambertMaterial({map:decorTexture(T,id,kind),...decorSurface(T,id,kind),vertexColors:true});
-      if(kind==='wall'&&lift[id])m.color.multiplyScalar(lift[id]);return m;};
+      if(kind==='wall')m.color.copy(decorLight(T,id));return m;};
   const L=[];
   if(group==='sets')for(const set of furnitureShop.roomSets){
       const items=set.parts.map(([id,x,z,q=0,y=0])=>({id,x,z,r:q*Math.PI/2,y}));
