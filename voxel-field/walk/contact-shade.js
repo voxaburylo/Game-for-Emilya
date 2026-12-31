@@ -119,6 +119,7 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
     // (22.12.2026: дома 14–37 команд за кадр). Пятна чёрные: при наложении друг на друга
     // результат не зависит от порядка, поэтому картинка та же, что у отдельных пятен.
     const box=new THREE.Box3(),size=new THREE.Vector3(),at=new THREE.Matrix4();
+    const up=new THREE.Vector3(0,1,0),spot=new THREE.Vector3(),lay=new THREE.Quaternion();
     // Программу пачки собираем заранее (gpu-warm.js), чтобы не собирать её посреди кадра.
     let pack=null,shown=-1,ready=false,preparing=false;
     function packFor(n){
@@ -147,8 +148,14 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
             box.getSize(size);
             const thin=Math.min(size.x,size.z);
             if(thin<.22||size.y<.05||(size.y>1.5&&thin<.4))continue;   // doors and windows sit in walls
+            // Во дворе пятно лежит по склону, а не по горизонту (yard-ground.js).
+            const slope=obj.userData.yard;
             const p=packFor(used+1),a=p.instanceMatrix.array,j=used*16;
             at.makeScale(size.x*1.3+.1,1,size.z*1.3+.1).setPosition((box.min.x+box.max.x)/2,box.min.y+.004,(box.min.z+box.max.z)/2);
+            if(slope){
+                lay.setFromUnitVectors(up,slope.ground);
+                at.compose(spot.set((box.min.x+box.max.x)/2,slope.mean+.02,(box.min.z+box.max.z)/2),lay,size.set(size.x*1.3+.1,1,size.z*1.3+.1));
+            }
             for(let k=0;k<16;k++){const e=Math.fround(at.elements[k]);if(a[j+k]!==e){a[j+k]=e;changed=true;}}
             used++;
         }

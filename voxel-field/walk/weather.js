@@ -578,7 +578,7 @@ const WorldWeather=(()=>{
         const glowU={scale:{value:1},on:{value:0}};
         function buildLamps(){
             const list=lamps(),bright=list.filter(o=>!o.ownHalo);   // у фонарей в парках ореол свой
-            const sig=list.length+':'+list.reduce((a,o)=>(a*31+o.x*7+o.z)%1e9,0);
+            const sig=list.length+':'+list.reduce((a,o)=>(a*31+o.x*7+o.z+(o.small?o.head.y+1:0))%1e9,0);
             if(sig===lampSig)return;
             lampSig=sig;
             if(glowPoints){scene.remove(glowPoints);glowPoints.geometry.dispose();glowPoints=null;}
@@ -586,11 +586,12 @@ const WorldWeather=(()=>{
             const pos=new Float32Array(list.length*3);
             // Свет там, где у фонаря лампа: над дорогой у столба, внутри чугунного (city-real.js).
             list.forEach((o,i)=>{const h=o.head||{x:o.x,y:3.3,z:o.z};pos.set([h.x,height(o.x,o.z)+h.y,h.z],i*3);});
-            lampLight?.set(list.map((o,i)=>({x:pos[i*3],y:pos[i*3+1],z:pos[i*3+2],pole:!!o.pole})));
+            lampLight?.set(list.map((o,i)=>({x:pos[i*3],y:pos[i*3+1],z:pos[i*3+2],pole:!!o.pole,small:!!o.small})));
             if(!bright.length)return;
             const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(list.flatMap((o,i)=>o.ownHalo?[]:[...pos.subarray(i*3,i*3+3)])),3));
+            g.setAttribute('halo',new THREE.Float32BufferAttribute(bright.map(o=>o.small?.8:2.8),1));
             glowPoints=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:glowU,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false,
-                vertexShader:`uniform float scale;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=scale*2.8/max(1.,-mv.z);}`,
+                vertexShader:`uniform float scale;attribute float halo;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=scale*halo/max(1.,-mv.z);}`,
                 fragmentShader:`uniform float on;void main(){float r=length(gl_PointCoord-.5)*2.;float a=on*(pow(max(0.,1.-r),2.)*.75+smoothstep(.22,.1,r)*.6);gl_FragColor=vec4(mix(vec3(1.,.66,.32),vec3(1.,.9,.7),smoothstep(.3,.08,r)),a);}`}));
             glowPoints.frustumCulled=false;scene.add(glowPoints);
         }
@@ -686,6 +687,7 @@ const WorldWeather=(()=>{
             if((lampCheck-=dt)<=0){lampCheck=5;buildLamps();}
             glowU.on.value=smooth(.15,.75,night+.35*cloud);
             glowU.scale.value=h;
+            globalThis.YardGround?.glow(glowU.on.value);
             lampLight?.update(glowU.on.value,{indoors,head:globalThis.carHeadlight});
             if(glowPoints)glowPoints.visible=glowU.on.value>.01;
             // Следы: только пешком по снегу на улице. Пока идёт снег, их заметает быстрее.

@@ -1073,7 +1073,8 @@ async function play() {
         }
         const parks=[];
         for(const part of city?.parts?.live.values()||[])part.root.traverse(o=>{if(o.userData.nightLamps)parks.push(...o.userData.nightLamps);});
-        return parks.length?[...lampPlan,...parks]:lampPlan;
+        const own=globalThis.yardLamps?.()||[];   // фонарики во дворе игрока (yard-ground.js)
+        return parks.length||own.length?[...lampPlan,...parks,...own]:lampPlan;
     }
     // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
     const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,grain,
@@ -1812,8 +1813,9 @@ ${bedLight('terrainPoint.y')}
     // actual painted edge, not just the nearest metre of the turf map.
     function rootCover(x,z){
         if(earth.foundationAt(x,z))return 0;
-        if(!field.home(x,z))return 1;
-        const lawn=homeLawn(x,z);
+        const yard=globalThis.YardGround?.cover(x,z)??1;   // под столом и скамьёй трава не растёт
+        if(!yard||!field.home(x,z))return yard;
+        const lawn=homeLawn(x,z)*yard;
         if(!lawn||(earth.beds.size&&earth.bedAt(x,z)))return 0;
         if(!earth.beds.size&&!earth.landscape.size)return lawn;
         return lawn*Math.max(0,1-paint.cover(x,z,true)*3);
@@ -2034,6 +2036,7 @@ ${bedLight('terrainPoint.y')}
             }
         }});
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
+    globalThis.yardLamps=()=>furniture.yardLamps(ground);
     furniture.setFocus(()=>({x:resident.position.x,z:resident.position.z}));
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
     const acts=createObjectActs(THREE,{scene,garden,apartmentItems:()=>city?.homes.active?.items,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
@@ -3855,6 +3858,8 @@ ${bedLight('terrainPoint.y')}
             grassBlades.forget(justWild?earth.wildBounds:local);
             grassRevision=earth.revision;grassTerrain=earth.terrainRevision;grassWild=earth.wildRevision;
         }
+        const yardEdit=furniture.takeYardChange();
+        if(yardEdit){grassBlades.forget(yardEdit);plants.refresh();}
         grassBlades.update(fc.x,fc.z);
         trailBits(fc.x,fc.z);
         natureProps?.update(fc.x,fc.z);
