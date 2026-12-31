@@ -138,20 +138,33 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         const camera=new THREE.PerspectiveCamera(mobile?62:55,1,.05,40);
         const W=9.4,D=7.6,H=3.3;
         const std=o=>new THREE.MeshStandardMaterial({roughness:.9,metalness:0,...o});
+        // Мягкая тень в углах, запечённая в цвет вершин: k — сила у левого-правого, нижнего и верхнего края.
+        const shaded=(w,h,{side=.26,low=0,high=0,reach=.34}={})=>{
+            const g=new THREE.PlaneGeometry(w,h,Math.ceil(w*2.5),Math.ceil(h*3.4)),p=g.attributes.position,c=[];
+            const edge=(d,k)=>1-k*Math.exp(-d/reach);
+            for(let i=0;i<p.count;i++){const v=edge(w/2-Math.abs(p.getX(i)),side)*edge(p.getY(i)+h/2,low)*edge(h/2-p.getY(i),high);c.push(v,v,v);}
+            g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));return g;
+        };
         // Floor, walls, ceiling: the same Poly Haven photo textures as the houses.
-        const floor=new THREE.Mesh(new THREE.PlaneGeometry(W,D),std({map:tex('decor/oak_wood_planks.jpg',W/2.2,D/2.2)}));
+        const floor=new THREE.Mesh(shaded(W,D,{side:.4,low:.3,high:.4}),std({map:tex('decor/oak_wood_planks.jpg',W/2.2,D/2.2),vertexColors:true,roughness:.62}));
         floor.rotation.x=-Math.PI/2;floor.receiveShadow=true;scene.add(floor);
-        const wallTex=tex('decor/beige_wall_001.jpg',W/2.4,H/2.4),wallMat=std({map:wallTex});
-        const panelMat=std({map:tex('decor/blue_painted_planks.jpg',W/2,.5),color:0xc9d9d2});
-        const ceil=new THREE.Mesh(new THREE.PlaneGeometry(W,D),std({color:0xf4f1ea}));ceil.rotation.x=Math.PI/2;ceil.position.y=H;scene.add(ceil);
+        const wallTex=tex('decor/beige_wall_001.jpg',W/2.4,H/2.4),wallMat=std({map:wallTex,vertexColors:true,color:new THREE.Color(1.22,1.2,1.16)});
+        const panelMat=std({map:tex('decor/blue_painted_planks.jpg',W/2,.5),color:new THREE.Color(1.5,1.62,1.55),vertexColors:true});
+        const ceil=new THREE.Mesh(shaded(W,D,{side:.2,low:.2,high:.2,reach:.5}),std({color:0xfffdf8,vertexColors:true}));ceil.rotation.x=Math.PI/2;ceil.position.y=H;scene.add(ceil);
         const walls=[[0,-D/2,0,W],[0,D/2,Math.PI,W],[-W/2,0,Math.PI/2,D],[W/2,0,-Math.PI/2,D]];
         for(const [x,z,ry,len] of walls){
-            const m=new THREE.Mesh(new THREE.PlaneGeometry(len,H),wallMat);m.position.set(x,H/2,z);m.rotation.y=ry;m.receiveShadow=true;scene.add(m);
-            const p=new THREE.Mesh(new THREE.PlaneGeometry(len,1),panelMat);p.position.set(x,.5,z);p.rotation.y=ry;p.translateZ(.012);scene.add(p);
+            const m=new THREE.Mesh(shaded(len,H,{high:.16}),wallMat);m.position.set(x,H/2,z);m.rotation.y=ry;m.receiveShadow=true;scene.add(m);
+            const p=new THREE.Mesh(shaded(len,1,{low:.4,reach:.25}),panelMat);p.position.set(x,.5,z);p.rotation.y=ry;p.translateZ(.012);scene.add(p);
             const rail=new THREE.Mesh(new THREE.BoxGeometry(len,.06,.04),std({color:0xf2efe6}));rail.position.set(x,1.02,z);rail.rotation.y=ry;rail.translateZ(.02);scene.add(rail);
         }
         // Windows on the right wall: bright daylight behind the frames.
-        const glass=new THREE.MeshBasicMaterial({color:0xdcefff}),frame=std({color:0xffffff,roughness:.6});
+        const glass=new THREE.MeshBasicMaterial({map:canvasTex(128,136,(g,w,h)=>{
+            // За окном небо, облака и зелень не в фокусе.
+            const sky=g.createLinearGradient(0,0,0,h);sky.addColorStop(0,'#a9cdeb');sky.addColorStop(.6,'#eaf4fa');g.fillStyle=sky;g.fillRect(0,0,w,h);
+            const blob=(x,y,r,c)=>{const f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,`rgba(${c},.9)`);f.addColorStop(1,`rgba(${c},0)`);g.fillStyle=f;g.fillRect(0,0,w,h);};
+            for(const [x,y,r] of [[30,34,26],[52,30,20],[98,48,24]])blob(x,y,r,'255,255,255');
+            for(const [x,y,r,c] of [[10,112,38,'120,160,98'],[52,120,34,'142,176,110'],[92,108,40,'108,150,92'],[124,118,34,'150,182,118'],[70,136,46,'126,164,96']])blob(x,y,r,c);
+        })}),frame=std({color:0xffffff,roughness:.6});
         for(const z of [-2.2,0,2.2]){
             const win=new THREE.Mesh(new THREE.PlaneGeometry(1.5,1.6),glass);win.position.set(W/2-.01,1.95,z);win.rotation.y=-Math.PI/2;scene.add(win);
             for(const [w,h,dy,dz] of [[1.62,.07,.8,0],[1.62,.07,-.8,0],[.07,1.6,0,.78],[.07,1.6,0,-.78],[.05,1.6,0,0],[1.62,.05,.25,0]]){
@@ -163,26 +176,29 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         writeBoard('Вітаємо!',['Вибери урок унизу']);
         boardTex=new THREE.CanvasTexture(boardCanvas);boardTex.colorSpace=THREE.SRGBColorSpace;boardTex.anisotropy=8;
         const bw=4.2,bh=bw*440/1024;
-        const board=new THREE.Mesh(new THREE.PlaneGeometry(bw,bh),std({map:boardTex,roughness:.95}));board.position.set(0,1.75,-D/2+.04);scene.add(board);
+        const board=new THREE.Mesh(new THREE.PlaneGeometry(bw,bh),std({map:boardTex,roughness:.95}));board.position.set(0,1.75,-D/2+.046);scene.add(board);   // впереди рейки панели: на одной глубине они мерцали
         const bframe=std({color:0x7a5536,roughness:.7});
         for(const [w,h,x,y] of [[bw+.16,.08,0,1.75+bh/2+.04],[bw+.16,.08,0,1.75-bh/2-.04],[.08,bh,bw/2+.04,1.75],[.08,bh,-bw/2-.04,1.75]]){
             const f=new THREE.Mesh(new THREE.BoxGeometry(w,h,.05),bframe);f.position.set(x,y,-D/2+.04);scene.add(f);
         }
         const tray=new THREE.Mesh(new THREE.BoxGeometry(bw,.04,.1),bframe);tray.position.set(0,1.75-bh/2-.07,-D/2+.08);scene.add(tray);
         // Light: soft daylight from the windows and two ceiling lamps.
-        scene.add(new THREE.HemisphereLight(0xfff8ec,0x8a7a64,1.25));
+        scene.add(new THREE.HemisphereLight(0xfff8ec,0xcdbb9e,1.75));
         const sun=new THREE.DirectionalLight(0xfff1dc,2.2);sun.position.set(9,6,1);sun.target.position.set(-1,0,0);scene.add(sun,sun.target);
         sun.castShadow=!mobile;sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-6,right:6,top:5,bottom:-5,near:1,far:20});sun.shadow.bias=-.0005;
-        for(const z of [-1.6,1.6]){const p=new THREE.PointLight(0xfff3df,6,9,1.6);p.position.set(0,H-.4,z);scene.add(p);}
+        // The lamps' light starts below their shades: right under the ceiling it burned a white spot there.
+        for(const x of [-2.1,2.1]){const p=new THREE.PointLight(0xffeed2,6,9,1.6);p.position.set(x,H-1.25,-1.1);scene.add(p);}
         const mine=view={renderer,scene,camera,actor:null,yaw:0,alive:true,canvas};
         // Furniture (Poly Haven, CC0).
         const put=async(id,x,z,ry=0,s=1)=>{const m=await model(id);if(!m||!mine.alive)return null;const c=m.clone(true);c.position.set(x,0,z);c.rotation.y=ry;c.scale.setScalar(s);scene.add(c);return c;};
+        // Матовое стекло включённой лампы светится само; тёмный металл на фото остаётся тёмным.
+        const lit=c=>c.traverse(o=>{if(o.isMesh&&o.material?.map){o.castShadow=false;o.material=o.material.clone();o.material.emissive=new THREE.Color(0xffe2b0);o.material.emissiveMap=o.material.map;o.material.emissiveIntensity=.8;}});
         const rows=[-.6,1.05,2.7],cols=[-2.6,0,2.6];
         const jobs=[];
         for(const z of rows)for(const x of cols){jobs.push(put('SchoolDesk_01',x,z,Math.PI),put('SchoolChair_01',x,z+.55,Math.PI));}
         jobs.push(put('WoodenTable_01',-2.7,-2.45,0),put('SchoolChair_01',-2.7,-3.15,0),put('standing_chalkboard_01',3.35,-2.6,-.5),
             put('wooden_bookshelf_worn',-W/2+.35,1.6,Math.PI/2),put('wall_clock',0,-D/2+.06,0).then(c=>{if(c)c.position.y=2.95;}),
-            ...[-2.1,2.1].map(x=>put('modern_ceiling_lamp_01',x,-1.2).then(c=>{if(c){const h=new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;c.position.y=H-h;}})));
+            ...[-2.1,2.1].map(x=>put('modern_ceiling_lamp_01',x,-1.2).then(c=>{if(c){const h=new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;c.position.y=H-h;lit(c);}})));
         // Плакаты, книги, тетради, цветы (school-decor.js).
         globalThis.dressClassroom?.(THREE,scene,{W,D,H,rows,cols,mobile,tex});
         // Одноклассники за партами (venue-crew.js): тянут руку, радуются, машут в ответ.
