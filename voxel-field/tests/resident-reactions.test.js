@@ -23,6 +23,7 @@ for(const model of ['mark','resident','ilya','lina']){
         const prior=[.4,.35,.18,.72];weights.splice(0,fields.length,...prior);
         const expression=c.residentExpressions(scene);
         const value=k=>face.morphTargetInfluences[face.morphTargetDictionary[k]];
+        const calm=Object.fromEntries(['smile','sad','open'].map(k=>[k,value(k)]));
         for(const key of ['smile','sad','open','smile']){
             expression.react(key);
             for(let i=0;i<10;i++)expression.update(1/30);
@@ -34,7 +35,7 @@ for(const model of ['mark','resident','ilya','lina']){
             assert.ok(face.morphTargetInfluences===weights);
         }
         for(let i=0;i<70;i++)expression.update(1/30);
-        for(const key of ['smile','sad','open'])assert.equal(value(key),0);
+        for(const key of ['smile','sad','open'])assert.equal(value(key),calm[key],'back to the calm face');
         assert.deepEqual(weights.slice(0,fields.length),prior);
     });
 }

@@ -139,7 +139,7 @@ def capture(browser, origin, args):
             rest=page.evaluate('faceReaction',None)
             (args.output/'face.json').write_text(json.dumps([initial,held,rest],indent=2))
             assert initial['features']==held['features']==rest['features']
-            assert initial['smile']==rest['smile']==0 and held['smile']>.95,'Missing smile'
+            assert initial['smile']==rest['smile']<.6 and held['smile']>.95,'Missing smile'
             assert not any(r['marker'] for r in (initial,held,rest)),'Marker covers portrait'
             return
         sample('walk',51,.67)

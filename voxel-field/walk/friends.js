@@ -344,7 +344,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
     function face(uid,name){
         const p=uid&&people().find(x=>x.uid===uid);
         let src=null;try{src=p?.model&&typeof ResidentFace!=='undefined'?ResidentFace.portrait(p.model):null;}catch{}
-        if(!src&&p?.model)src='models/'+p.model+'-portrait.jpg?v=people6';
+        if(!src&&p?.model)src='models/'+p.model+'-portrait.jpg?v=people7';
         if(src){const img=el('img',{className:'fr-face',alt:'',src:String(src)});img.onerror=()=>img.replaceWith(el('b',{className:'fr-face'},String(name||'?')[0]));return img;}
         return el('b',{className:'fr-face'},String(name||'?')[0]);
     }

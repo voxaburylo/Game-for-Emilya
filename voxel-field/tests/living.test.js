@@ -24,6 +24,8 @@ for(const id of ['resident','mark','lina','ilya']){
         layer.environment?.('high',a.body.position,{at:()=>({x:.9,z:0})});
         const eyes=find(a,'GazeX'),skin=find(a,'smile'),hair=find(a,'BreezeX');
         assert.ok(eyes&&hair&&skin?.morphTargetDictionary.Blink!=null);
+        const calm=get(skin,'smile');
+        assert.ok(calm>.2&&calm<.6,'calm friendly face');
         a.life.lookAt(vec().set(-2,1.1,-2));a.react('smile');
         idle(a,3);
         assert.ok(get(eyes,'GazeX')>.095&&get(eyes,'GazeY')<-.04);
@@ -43,7 +45,7 @@ for(const id of ['resident','mark','lina','ilya']){
             idle(a);
             peak=Math.max(peak,get(skin,'Blink'));
         }
-        assert.ok(peak>.94&&get(skin,'smile')<.01&&get(skin,'Blink')<.01);
+        assert.ok(peak>.94&&Math.abs(get(skin,'smile')-calm)<.01&&get(skin,'Blink')<.01);
         const lid=skin.geometry.morphAttributes.position[skin.morphTargetDictionary.Blink];
         let up=0,down=0;
         for(let i=0;i<lid.count;i++){
@@ -104,6 +106,7 @@ test('Fatigue eases in and a reward changes the expression without overwriting t
     const initial=angle();
     idle(tired,36);idle(rested,36);
     assert.ok(initial<.02&&angle()>.05,'fatigue must build up without a snap');
+    assert.ok(get(find(tired,'smile'),'smile')<.05&&get(find(rested,'smile'),'smile')>.2,'a tired resident stops smiling');
     tired.life.emote('happy');
     idle(tired,15);
     assert.ok(get(find(tired,'smile'),'smile')>.9);

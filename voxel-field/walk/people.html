@@ -202,12 +202,6 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #t-cloth::before{content:"";display:inline-block;width:20px;height:19px;vertical-align:middle;margin-right:6px;background:currentColor;clip-path:polygon(29% 4%,40% 16%,60% 16%,71% 4%,100% 24%,88% 49%,77% 43%,77% 96%,23% 96%,23% 43%,12% 49%,0 24%)}
 @media(max-width:860px){
  .edit-cloth #view{position:sticky;top:0;z-index:2;height:clamp(222px,35dvh,310px)}
- .edit-cloth .viewtools{position:absolute;display:grid;left:auto;right:9px;top:10px;gap:6px}
- .edit-cloth #view .viewtools button{display:grid;place-items:center;width:44px;height:44px;padding:0;font-size:0;gap:0;line-height:0}
- .edit-cloth .viewtools button::before{content:"";display:block;width:24px;height:24px;background:currentColor;mask:var(--icon) center/contain no-repeat;-webkit-mask:var(--icon) center/contain no-repeat}
- .edit-cloth #v-face{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linecap='round' fill='none'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M9 10v1m6-1v1m-6 4q3 3 6 0'/%3E%3C/svg%3E")}
- .edit-cloth #v-body{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='4' r='2.5'/%3E%3Cpath d='M3 7q9 3 18 0M12 9v5m-4 7 4-7 4 7' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round'/%3E%3C/svg%3E")}
- .edit-cloth #v-spin{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 16C-2 14 1 6 12 6s14 10 0 11m3-4-4 4 4 4'/%3E%3C/svg%3E")}
  .edit-cloth .tabs{top:clamp(222px,35dvh,310px)}
  .edit-cloth #pane button{scroll-margin-top:calc(clamp(222px,35dvh,310px) + 68px)}
  .edit-cloth .lookbook{grid-template-columns:repeat(auto-fit,minmax(min(135px,45%),1fr))}
@@ -225,6 +219,16 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .portraits i{display:block;aspect-ratio:120/92;background:var(--sheet) no-repeat;background-size:var(--grid);pointer-events:none}
 .chips.portraits [aria-pressed=true]{box-shadow:inset 0 0 0 3px #17624a}
 .chips.portraits [aria-pressed=true]::after{content:"✓";position:absolute;right:3px;bottom:3px;width:20px;height:20px;border-radius:50%;background:#17624a;color:white;font:700 15px/20px system-ui}
+/* Камера значками на всех вкладках и экранах: лицо, весь рост, поворот. */
+#view .viewtools{position:absolute;order:0;display:grid;left:auto;right:9px;top:10px;gap:6px;padding:0}
+#view .viewtools button{display:grid;place-content:center;width:44px;height:44px;padding:0;font-size:0;gap:0;line-height:0;overflow:hidden}
+#view .viewtools button::before{content:"";display:block;width:24px;height:24px;background:currentColor;mask:var(--icon) center/contain no-repeat;-webkit-mask:var(--icon) center/contain no-repeat}
+#v-face{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' stroke='black' stroke-width='1.8' stroke-linecap='round' fill='none'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M9 10v1m6-1v1m-6 4q3 3 6 0'/%3E%3C/svg%3E")}
+#v-body{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='4' r='2.5'/%3E%3Cpath d='M3 7q9 3 18 0M12 9v5m-4 7 4-7 4 7' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round'/%3E%3C/svg%3E")}
+#v-spin{--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M8 16C-2 14 1 6 12 6s14 10 0 11m3-4-4 4 4 4'/%3E%3C/svg%3E")}
+#view .viewtools button[aria-pressed=true]{background:var(--acc);color:light-dark(white,#14372d)}
+header .back{flex:none;display:grid;place-content:center;line-height:0;overflow:hidden;width:44px;height:44px;font-size:0;border-radius:15px;background:var(--chip);color:var(--ink)}
+.back::before{content:"";width:22px;height:22px;background:currentColor;mask:var(--icon) center/contain no-repeat;-webkit-mask:var(--icon) center/contain no-repeat;--icon:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 12H4m7-7-7 7 7 7'/%3E%3C/svg%3E")}
 </style>
 </head>
 <body>
@@ -235,7 +239,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
   <button id="m-look" aria-pressed="true">Внешность</button>
   <button id="m-home" aria-pressed="false">Дом</button>
  </div>
- <a class="back" href="./">Назад без изменений</a>
+ <a class="back" href="./" aria-label="Назад без изменений" title="Назад без изменений">Назад без изменений</a>
  <button id="done" class="done">Готово</button>
 </header>
 <main>
@@ -243,9 +247,9 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
   <div id="viewport"></div>
   <div id="loading">Загружаем жителя…</div>
   <div class="viewtools">
-   <button id="v-face">Лицо крупно</button>
-   <button id="v-body">Во весь рост</button>
-   <button id="v-spin" aria-pressed="false">Крутить</button>
+   <button id="v-face" title="Лицо крупно">Лицо крупно</button>
+   <button id="v-body" title="Во весь рост">Во весь рост</button>
+   <button id="v-spin" aria-pressed="false" title="Крутить">Крутить</button>
   </div>
   <div id="status" role="status"></div>
  </section>
@@ -273,14 +277,14 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 <script src="render-quality.js?v=adapt37-android26-adapt47-smooth1-boot1-judder1"></script>
 <script src="gltf-loader.js?v=meshopt1-shared1-mem2"></script><script src="vendor/ktx2-loader.min.js"></script>
 <script src="outfit-sets.js?v=1"></script>
-<script src="person-look.js?v=emotions1-dice1-tone1-jacket1"></script>
+<script src="person-look.js?v=emotions1-dice1-tone1-jacket1-hair1"></script>
 <script src="emotions.js?v=emotions1-motion24-living1-skin3"></script>
-<script src="resident-expression.js?v=emotions1-living1-skin3-faces1-mem1-hitch3"></script>
+<script src="resident-expression.js?v=emotions1-living1-skin3-faces1-mem1-hitch3-hair1"></script>
 <script src="elina-look.js?v=elina23-emotions1-motion24-living1-skin3"></script>
 <script src="clothing.js?v=mem2"></script>
 <script src="hair-strands.js?v=1"></script>
 <script src="wardrobe.js?v=motion48-faces1-mem2-peoplefit1-hair1"></script>
-<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1-dice1-halo1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1-dice1-outfits1-mem2-peoplefit1-crowd2-hair1"></script>
+<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1-dice1-halo1-hair1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1-dice1-outfits1-mem2-peoplefit1-crowd2-hair1"></script>
 <script src="person-motion.js"></script>
 <script src="person-home.js?v=glb1"></script>
 <script src="person-acts.js"></script>
@@ -326,18 +330,18 @@ let piece='suit';
 const CLOTH=['#2f5d9e','#3a8a5a','#8a2a3a','#d8a23a','#e07a3a','#6a4a9a','#e0b8c8','#f2efe6','#2a2a2e','#7a8a9a'];
 const L=ResidentWardrobe.labels;
 const PRESETS=[
- {name:'Алёна',base:'resident'},
+ {name:'Алёна',base:'resident',outfit:{top:'toigo_basic_tucked_t-shirt',bottom:'elvs_jeans_straight_leg',shoes:'punkduck_tennis_shoes',tint:{'toigo_basic_tucked_t-shirt':'#70a0c0'}}},
  {name:'Марк',base:'mark'},
- {name:'Лина',base:'lina'},
+ {name:'Лина',base:'lina',outfit:{suit:'female_casualsuit01',shoes:'punkduck_comfortable_sneakers',tint:{}}},
  {name:'Илья',base:'ilya'},
- {name:'Катя',base:'resident',height:1.62,shape:{weight:-.3,nose_tip:.6,lips_upper:.5,eyes_size:.5,cheeks:.3},skin:'#f6dcc8',hairStyle:13,hairColor:'#a23a20',cloth:'#3a8a5a',makeup:{lip:.6,lipColor:'#d8506a',blush:.6,blushColor:'#f09aa0'},outfit:{dress:'toigo_halter_dress_knee_length',shoes:'toigo_ballet_flats',tint:{}}},
- {name:'Света',base:'lina',height:1.70,shape:{weight:.45,bust:.4,lips_lower:.6,face_fat:.3,nose_size:-.3},skin:'#e3b994',hairStyle:35,hairColor:'#5b3a24',cloth:'#8a2a3a',makeup:{lip:.85,lipColor:'#8a2440',shadow:.7,shadowColor:'#6a5040',liner:.8}},
- {name:'Дима',base:'mark',height:1.80,shape:{weight:1,face_fat:.6,cheeks:.6,nose_size:.3},skin:'#c58d62',hairStyle:21,hairColor:'#16110e',cloth:'#3a8a5a',outfit:{suit:'male_casualsuit01',shoes:'shoes01',tint:{}}},
- {name:'Артём',base:'ilya',height:1.88,shape:{muscle:1,weight:.2,jaw:.7,chin:.4,nose_hump:.7,nose_size:.3},skin:'#d6a47c',hairStyle:20,hairColor:'#3a2418',cloth:'#2a2a2e',outfit:{top:'toigo_fisherman_sweater',bottom:'cortu_cargo_pants',shoes:'toigo_ankle_boots_male',tint:{}}},
- {name:'Зарина',base:'lina',height:1.66,shape:{lips_upper:.8,lips_lower:.8,nose_width:.5,cheekbones:.6,eyes_size:.4},skin:'#70452b',hairStyle:32,hairColor:'#16110e',cloth:'#d8a23a',makeup:{lip:.7,lipColor:'#6a2a52',shadow:.6,shadowColor:'#d0a050',liner:.6},earrings:13},
- {name:'Олег',base:'ilya',height:1.76,shape:{weight:.8,face_fat:.5,nose_length:.4,brows:-.4},skin:'#efcfb2',hairStyle:4,hairColor:'#9a9aa0',cloth:'#7a8a9a',glasses:2},
- {name:'Ника',base:'resident',height:1.68,shape:{weight:.15,nose_tip:.3,mouth_corners:.6,cupid:.6},skin:'#8e5a38',hairStyle:16,hairColor:'#3a2418',cloth:'#e07a3a',makeup:{lip:.6,lipColor:'#c86048',blush:.5,blushColor:'#d8705a',shadow:.5,shadowColor:'#b08060'},outfit:{top:'toigo_keyhole_tank_top',bottom:'cortu_jeans_shorts',shoes:'toigo_ankle_boots_female',tint:{}}},
- {name:'Ваня',base:'mark',height:1.72,shape:{weight:-.6,muscle:-.3,nose_tip:.5,face_long:.4},skin:'#efcfb2',hairStyle:28,hairColor:'#d4672e',cloth:'#2f5d9e',hat:1,outfit:{suit:'male_worksuit01',shoes:'toigo_mj_cloth_shoes',tint:{}}},
+ {name:'Катя',base:'resident',height:1.62,shape:{weight:-.3,nose_tip:.6,lips_upper:.5,eyes_size:.5,cheeks:.3},skin:'#efcfb2',hairStyle:11,hairColor:'#8c3b1e',cloth:'#3a8a5a',makeup:{lip:.6,lipColor:'#d8506a',blush:.6,blushColor:'#f09aa0'},outfit:{dress:'toigo_halter_dress_knee_length',shoes:'toigo_ballet_flats',tint:{}}},
+ {name:'Света',base:'lina',height:1.70,shape:{weight:.45,bust:.4,lips_lower:.6,face_fat:.3,nose_size:-.3},skin:'#e3b994',hairStyle:35,hairColor:'#5b3a24',cloth:'#8a2a3a',makeup:{lip:.85,lipColor:'#8a2440',shadow:.7,shadowColor:'#6a5040',liner:.8},outfit:{top:'toigo_basic_tucked_t-shirt',bottom:'punkduck_female_tight_jeans',shoes:'punkduck_tennis_shoes',tint:{'toigo_basic_tucked_t-shirt':'#d8a0a0'}}},
+ {name:'Дима',base:'mark',height:1.80,shape:{weight:1,face_fat:.6,cheeks:.6,nose_size:.3},skin:'#c58d62',hairStyle:4,hairColor:'#16110e',cloth:'#3a8a5a',outfit:{suit:'male_casualsuit01',shoes:'shoes01',tint:{}}},
+ {name:'Артём',base:'ilya',height:1.88,shape:{muscle:1,weight:.2,jaw:.7,chin:.4,nose_hump:.7,nose_size:.3},skin:'#d6a47c',hairStyle:3,hairColor:'#3a2418',cloth:'#2a2a2e',outfit:{top:'toigo_fisherman_sweater',bottom:'cortu_cargo_pants',shoes:'toigo_ankle_boots_male',tint:{}}},
+ {name:'Зарина',base:'lina',height:1.66,shape:{lips_upper:.8,lips_lower:.8,nose_width:.5,cheekbones:.6,eyes_size:.4},skin:'#70452b',hairStyle:16,hairColor:'#16110e',cloth:'#d8a23a',makeup:{lip:.5,lipColor:'#8a3a48',shadow:.6,shadowColor:'#d0a050',liner:.6},earrings:13,outfit:{dress:'toigo_dress_with_tiered_skirt',shoes:'toigo_flats',tint:{}}},
+ {name:'Олег',base:'ilya',height:1.76,shape:{weight:.8,face_fat:.5,nose_length:.4,brows:-.4},skin:'#efcfb2',hairStyle:4,hairColor:'#9a9aa0',cloth:'#7a8a9a',glasses:2,outfit:{suit:'male_casualsuit05',shoes:'shoes03',tint:{}}},
+ {name:'Ника',base:'resident',height:1.68,shape:{weight:.15,nose_tip:.3,mouth_corners:.6,cupid:.6},skin:'#8e5a38',hairStyle:33,hairColor:'#3a2418',cloth:'#e07a3a',makeup:{lip:.6,lipColor:'#c86048',blush:.5,blushColor:'#d8705a',shadow:.5,shadowColor:'#b08060'},outfit:{top:'elvs_ruffle_sleeve_peasant_blouse_1',bottom:'elvs_jeans_bootcut',shoes:'dressupdoc_sandals1',tint:{}}},
+ {name:'Ваня',base:'mark',height:1.72,shape:{weight:-.6,muscle:-.3,nose_tip:.5,face_long:.4},skin:'#efcfb2',hairStyle:28,hairColor:'#a8532c',cloth:'#2f5d9e',outfit:{top:'elvs_hooded_sweat_jacket1',bottom:'punkduck_male_classic_jeans',shoes:'punkduck_running_shoes_01',tint:{}}},
  {name:PersonLook.emiliaName,base:'elina',height:1.20}
 ];
 const GIRL={resident:true,lina:true,mark:false,ilya:false,elina:true};
@@ -689,7 +693,7 @@ $('#reset').onclick=()=>loadPerson(fresh(PRESETS[presetIndex]||PRESETS.find(p=>p
 
 // Готовые жители и их портреты.
 const people=$('#people');
-people.innerHTML=PRESETS.map((p,i)=>`<button aria-pressed="${i===0}" data-i="${i}">${p.base==='elina'?'<img src="models/elina-portrait.jpg?v=people6" alt="">':`<i>${p.name[0]}</i>`}${p.name}</button>`).join('');
+people.innerHTML=PRESETS.map((p,i)=>`<button aria-pressed="${i===0}" data-i="${i}">${p.base==='elina'?'<img src="models/elina-portrait.jpg?v=people7" alt="">':`<i>${p.name[0]}</i>`}${p.name}</button>`).join('');
 people.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(!await loadPerson(fresh(PRESETS[+b.dataset.i]),{remember:true}))return;
  for(const k in locks)setLock(k,false);
@@ -720,7 +724,7 @@ function portraits(){
   const img=new Image();
   img.alt='';
   img.onload=()=>placeholder.replaceWith(img);
-  img.src='models/'+file+'.jpg?v=people6';
+  img.src='models/'+file+'.jpg?v=people7';
  });
 }
 

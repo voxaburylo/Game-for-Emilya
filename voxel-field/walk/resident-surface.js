@@ -1,4 +1,36 @@
 'use strict';
+// В исходных записях ключицы стоят как у куклы с разведёнными руками, и опущенные руки
+// задирают плечи к ушам. Опускаем ключицы, направление руки сохраняем. Поднятая рука и
+// сидячие позы (ладони на коленях) не меняются. Записи общие, поэтому правим каждую один раз.
+const relaxShoulders=(()=>{
+    const done=new WeakSet();
+    return clip=>{
+        if(!clip||done.has(clip))return;done.add(clip);
+        if(/^Sit|^Lie/.test(clip.name))return;
+        // Рубка и удочка переходят прямо в шаг: там ключица та же, что при ходьбе.
+        const work=clip.name==='Fishing';
+        const arm=new THREE.Quaternion(),blade=new THREE.Quaternion(),drop=new THREE.Quaternion();
+        const axis=new THREE.Vector3(0,0,1),way=new THREE.Vector3();
+        for(const [key,side] of [['l',1],['r',-1]]){
+            const upper=clip.tracks.find(t=>t.name==='upperarm'+key+'.quaternion');
+            const old=clip.tracks.find(t=>t.name==='shoulder'+key+'.quaternion');
+            if(!upper||old&&(old.times.length!==upper.times.length||old.times.some((t,i)=>t!==upper.times[i])))continue;
+            const own=upper.values.slice(),values=new Float32Array(own.length);
+            for(let i=0;i<own.length;i+=4){
+                blade.identity();if(old)blade.fromArray(old.values,i);
+                arm.fromArray(own,i).premultiply(blade);
+                way.set(side*.72,-.69,.035).applyQuaternion(arm);
+                drop.setFromAxisAngle(axis,-side*.23*(work?1:1-THREE.MathUtils.smoothstep(way.y,-.82,-.1)));
+                blade.premultiply(drop).toArray(values,i);
+                arm.premultiply(blade.invert()).toArray(own,i);
+            }
+            const track=(name,v)=>new THREE.QuaternionKeyframeTrack(name,upper.times,v);
+            clip.tracks[clip.tracks.indexOf(upper)]=track(upper.name,own);
+            const next=track('shoulder'+key+'.quaternion',values);
+            if(old)clip.tracks[clip.tracks.indexOf(old)]=next;else clip.tracks.push(next);
+        }
+    };
+})();
 // All residents share atlas landmarks, but not proportions or vertex indices.
 // Fit the surface in bind space before building editor landmarks and expressions.
 function refineResident(scene,id,shape){

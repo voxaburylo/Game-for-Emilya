@@ -109,7 +109,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const hero=ResidentChoice.selected;
     const heroName=ResidentChoice.names?.[hero]||hero;
     const heroCard=typeof ResidentChoice!=='undefined'&&ResidentChoice.card?.name&&ResidentChoice.card;
-    find('hero-name').textContent=heroCard?.name||heroName;find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg?v=people6';
+    find('hero-name').textContent=heroCard?.name||heroName;find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg?v=people7';
     // Звіряємо показаний баланс, без синхронізації гаманця з іншого пристрою.
     const audibleCoins=()=>family.coins-(globalThis.walletServerShift||0);
     let lastCoins;

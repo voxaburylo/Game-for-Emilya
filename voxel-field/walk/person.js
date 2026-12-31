@@ -755,6 +755,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         }
         const mixer=new THREE.AnimationMixer(scene);
         // Движения у одного тела одинаковые: набор один на всех.
+        if(typeof relaxShoulders==='function')gltf.animations.forEach(relaxShoulders);
         const clips=new Map(gltf.animations.map(c=>[c.name,c]));
         const bones={};scene.traverse(o=>{if(o.isBone)bones[o.name]=o;});
         // Рост по сцене: измеряем в позе «Idle».

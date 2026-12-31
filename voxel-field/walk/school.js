@@ -418,7 +418,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         const all=kids(),list=all.filter(schoolAge);
         if(!list.length){
             // У Эмилии и Аделины семьи нет: родителями бывают взрослые жители.
-            if(!family())return `<div class="sc-heroes">${['resident','lina','mark','ilya'].map(id=>`<img src="models/${id}-portrait.jpg?v=people6" alt="">`).join('')}</div><p class="sc-note" style="text-align:center">Діти є в дорослих мешканців. А ти поки ходиш на уроки!</p>`;
+            if(!family())return `<div class="sc-heroes">${['resident','lina','mark','ilya'].map(id=>`<img src="models/${id}-portrait.jpg?v=people7" alt="">`).join('')}</div><p class="sc-note" style="text-align:center">Діти є в дорослих мешканців. А ти поки ходиш на уроки!</p>`;
             return `<div class="sc-heroes">${pic(all.length?'baby':'family')}${pic('backpack')}</div><p class="sc-note" style="text-align:center">${all.length?'Малюк підросте й піде до школи.':'Коли в родині з’явиться дитина, вона ходитиме сюди.'}</p>`;
         }
         return list.map(k=>{
