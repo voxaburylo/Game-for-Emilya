@@ -36,9 +36,10 @@ for(const reed of [false,true]){
 
 test('Верхушки пяти початков закрыты под любым углом камеры',()=>{
     const g=ctx.bankGeometry(THREE,true),p=g.attributes.position,idx=g.index.array;
-    const edges=new Map();
+    const edges=new Map(),leaves=17*(6*3+1);// листья идут в сетке первыми, дальше — стебли с початками
     for(let k=0;k<idx.length;k+=3)for(let j=0;j<3;j++){
         const i=idx[k+j],l=idx[k+(j+1)%3];
+        if(i<leaves)continue;
         if(p.getY(i)<=1||p.getY(l)<=1)continue;
         const key=Math.min(i,l)*p.count+Math.max(i,l);
         edges.set(key,(edges.get(key)||0)+1);
@@ -46,7 +47,7 @@ test('Верхушки пяти початков закрыты под любы�
     assert.ok(edges.size>0);
     assert.equal([...edges.values()].filter(n=>n!==2).length,0,'Есть открытые рёбра над листьями');
     const tops=new Set();
-    for(let i=0;i<p.count;i++)if(p.getY(i)>1.25)tops.add(i);
+    for(let i=leaves;i<p.count;i++)if(p.getY(i)>1.25)tops.add(i);
     for(let k=0;k<idx.length;k+=3){
         const face=idx.subarray(k,k+3),highest=Math.max(...Array.from(face,i=>p.getY(i)));
         for(const i of face)if(p.getY(i)<highest)tops.delete(i);

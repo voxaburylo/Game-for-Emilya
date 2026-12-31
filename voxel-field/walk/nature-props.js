@@ -79,6 +79,16 @@ function natureCell(cx,cz,ctx){
     return [];
 }
 
+// Что река вынесла на берег: сухие ветки, изредка бревно, пара замшелых камней.
+// Те же модели и пулы, что в лесу. h — высота над водой в середине клетки.
+function shoreCell(cx,cz,h){
+    if(h<.12||h>1.5)return [];
+    const r=natureHash(cx,cz,301);
+    if(r>.17)return [];
+    const name=r<.085?'branches':r<.11?'log':['moss_rock_a','moss_rock_b','moss_rock_c'][Math.floor(natureHash(cx,cz,302)*3)%3];
+    return [{name,x:cx*3+.5+2*natureHash(cx,cz,303),z:cz*3+.5+2*natureHash(cx,cz,304),k:305,shore:true}];
+}
+
 function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,applyLight}){
     const reach=mobile?16:30,cell=3;
     const pools=new Map(),solidList=[];
@@ -188,6 +198,25 @@ function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,ap
         if(!globalThis.WorldWeather?.winter)leaves.setMatrixAt(leaves.count++,pose.matrix);
         solidList.push({x,z,r:.29});
     }
+    // На берегу свободно: мостки, мосты, дороги, место появления и посадки не загорожены.
+    function shoreFree({name,x,z}){
+        const spread=name==='log'?1.6:.6,y=ground(x,z);
+        if(y<riverLevel+.06||y>riverLevel+1.7)return false;
+        if(typeof sandMargin!=='function'||sandMargin(x,z,y)>.4)return false;   // только песок у воды
+        if(Math.hypot(x+4,z-36)<4||field.trailDistance(x,z)<2.6+spread||field.reserved?.(x,z))return false;
+        if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(z-q.z)<4+spread&&(x-3)*q.side>0))return false;
+        if(typeof bridgeKeep==='function'&&bridgeKeep(x,z)>0||globalThis.ForestCamp?.underBridge?.(x,z))return false;
+        if(typeof estatePadAt==='function'&&estatePadAt(x,z,2))return false;
+        if(typeof countryFarmClear==='function'&&countryFarmClear(x,z,1.5)||typeof propertyYardClear==='function'&&propertyYardClear(x,z,1.5))return false;
+        for(const [dx,dz] of [[0,0],[spread,0],[-spread,0],[0,spread],[0,-spread]]){
+            const a=x+dx,b=z+dz,h=ground(a,b);
+            if(h<riverLevel-.12||Math.abs(h-y)>.45)return false;
+            if(typeof cityPlan!=='undefined'&&(cityPlan.paved?.(a,b)||cityPlan.clear?.(a,b)))return false;
+            if(earth.foundationAt?.(a,b)||earth.bedAt?.(a,b)||earth.landscapeAt?.(a,b)||
+                earth.scraped?.has(Math.round(a)+','+Math.round(b)))return false;
+        }
+        return !nearTrunk(x,z,1.2+spread);
+    }
     function update(x,z){
         if(!ready)return;
         const cx=Math.round(x/cell),cz=Math.round(z/cell);
@@ -204,6 +233,11 @@ function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,ap
         for(const [,gx,gz] of order){
             const mx=gx*cell+1.5,mz=gz*cell+1.5;
             const home=field.home(mx,mz);
+            const low=ground(mx,mz)-riverLevel;
+            if(low>=.12&&low<1.5){
+                for(const it of shoreCell(gx,gz,low))if(shoreFree(it))place(it,solidList);
+                if(home)continue;
+            }
             if(home&&!wildValley(gx,gz))continue;
             if(typeof estatePadAt==='function'&&estatePadAt(mx,mz,2))continue;
             if(typeof cityPlan!=='undefined'&&cityPlan.clear?.(mx,mz))continue;
@@ -246,4 +280,4 @@ function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,ap
     return {update,solids,count,pools};
 }
 
-if(typeof module!=='undefined')module.exports={NATURE_PROPS,natureCell,natureHash,createNatureProps};
+if(typeof module!=='undefined')module.exports={NATURE_PROPS,natureCell,shoreCell,natureHash,createNatureProps};
