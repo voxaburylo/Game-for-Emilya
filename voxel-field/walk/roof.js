@@ -42,6 +42,7 @@ function cottageLevels(earth){
             }
             for(const floor of floors){
                 floor.x/=floor.cells.size;floor.z/=floor.cells.size;
+                floor.cellar=!!earth.underground&&[...floor.cells].every(earth.underground);
                 for(const c of floor.cells)byCell.set(c,floor);
                 // An L-shaped floor's centre can land in the yard or on another level.
                 if(!floor.cells.has(earth.foundationAt(floor.x,floor.z))){
@@ -85,6 +86,9 @@ function cottageLevels(earth){
             if(base&&Math.abs(base.deck-cell.deck)<.01){manual=byCell.get(base);break;}
         }
     }
+    // Погреб во дворе — тоже «нижний этаж», но показываем сначала то, что стоит на земле: иначе дом,
+    // гараж и терраса рядом с погребом пропадали с экрана (31.12.2026).
+    const mainFloor=floors=>floors.find(f=>!f.cellar)||floors[0];
     function standingAt(p){
         const cell=earth.foundationAt(p.x,p.z);
         if(!cell&&gaps.size){
@@ -115,7 +119,7 @@ function cottageLevels(earth){
         if(manual?.home!==current?.home)manual=null;
         if(!current||manual)return manual;
         const standing=standingAt(resident);
-        return standing?.home===current.home?standing:current.floors[0];
+        return standing?.home===current.home?standing:mainFloor(current.floors);
     }
     // Walking in the yard should give the same cutaway as standing just
     // inside the door. Cache the nearest house per tile, never per frame.
@@ -129,7 +133,7 @@ function cottageLevels(earth){
             yard=null;
             for(const [c,f] of byCell){
                 const distance=(p.x-c.x)**2+(p.z-c.z)**2;
-                if(distance<best){best=distance;yard=f.floors[0];}
+                if(distance<best){best=distance;yard=mainFloor(f.floors);}
             }
         }
         let target=standing||yard;
