@@ -104,5 +104,5 @@ test('Elina has the right game portrait when an account restores the look withou
     assert.equal(choice.card.portrait,'data:custom');
     store.delete('riverside.look.portrait');
     store.set('riverside.look',JSON.stringify(dress));
-    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-portrait.jpg?v=people6');
+    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-portrait.jpg?v=people7');
 });

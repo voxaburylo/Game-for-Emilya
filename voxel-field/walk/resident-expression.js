@@ -192,13 +192,14 @@ function residentExpressions(scene,skin){
         mouthMesh=null;
     }
     // В покое лицо приветливое: уголки губ чуть вверх, хмурая складка расправлена.
-    // Ползунок игрока сильнее, а любая эмоция сразу занимает место этой позы.
+    // Ползунок игрока прибавляется к этой позе, грусть и злость её убирают.
     let cheer=0;
     const calm=(key,v)=>{
         // Уставший или грустный житель не улыбается, довольный улыбается чуть шире.
-        const rest=(style.rest?.[key]||0)*(1-current.active)*(key==='smile'?Math.max(0,1+cheer*(cheer<0?1.6:.3)):1);
+        const {sad,frown,open}=current,free=Math.max(0,1-4*sad-3*frown-1.5*open);
+        const rest=(style.rest?.[key]||0)*free*(key==='smile'?Math.max(0,1+cheer*(cheer<0?1.6:.3)):1);
         if(key==='sad'&&cheer<0)return Math.max(v,-.3*cheer*(1-current.active));
-        return rest<0?v+rest:Math.max(v,rest);
+        return key==='smile'?rest+v*(1-rest):rest<0?v+rest:Math.max(v,rest);
     };
     current=motion.update(0);
     for(const s of slots)s.weights[s.index]=calm(s.key,current[s.key]);
