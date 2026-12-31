@@ -907,7 +907,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             farmNow=c;
             const hit=tr.takeImpact?.()||0;if(hit)c.impact=Math.max(c.impact||0,hit);
             drive(c,dt,true);
-            const hp=record(c).hp??100;tr.power=hp<=0?.25:hp<35?.6:1;
+            const hp=record(c).hp??100;tr.power=hp<=0?.8:hp<35?.9:1;   // как у легковых (boostOf): побитый трактор едет, а не ползёт
         }
         else if(farmNow){drive(farmNow,dt,false);farmNow=null;}
     }

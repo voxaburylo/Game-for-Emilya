@@ -107,6 +107,8 @@ function pitExcavatorPose(t){
     return {side:S(6.4,9.4)-S(11.8,15),boom:lo+(-.24-lo)*up-.05*(1-ready)*(1-up),stick,bucket,full:t>3.4&&t<10.6};
 }
 // Рейс игрока. rig: {x,z,speed,volume,driving}. Возвращает цель и что случилось.
+// Большой самосвал не встаёт точно на метку: погрузчик дотянется и так.
+const pitReach=7;
 function pitDriver({capacity=4}={}){
     let stage='load',weigh=0;
     return {
@@ -117,11 +119,12 @@ function pitDriver({capacity=4}={}){
             if(stage!=='load'&&rig.volume<=0&&stage!=='tip')stage='load';
             if(stage==='load'){
                 if(rig.volume>=capacity*.98){stage='weigh';weigh=0;}
-                else return {...Q.load,road:'down',event:near(Q.load,5)&&still?'fill':''};
+                else return {...Q.load,road:'down',event:near(Q.load,pitReach)&&still?'fill':''};
             }
             if(stage==='weigh'){
-                weigh=near(Q.scale,3.4)&&still?weigh+dt:0;
-                if(weigh>1.4){stage='tip';return {...Q.raw,event:'weighed'};}
+                // Проехал по весам тихонько — тоже взвесили: точно на них встать трудно.
+                weigh=near(Q.scale,5.5)&&Math.abs(rig.speed)<3?weigh+dt:0;
+                if(weigh>.9){stage='tip';return {...Q.raw,event:'weighed'};}
                 return {...Q.scale,road:'up',event:weigh?'weighing':''};
             }
             const tip=near(Q.raw,10.5)&&still;
@@ -132,11 +135,11 @@ function pitDriver({capacity=4}={}){
 }
 // Сколько ковшей земли перенёс игрок (передним или задним ковшом JCB): копнул и высыпал в кузов.
 function pitDigger(need=.6){
-    let last=0,volume=0,dug=0,loaded=0;
+    let last=null,volume=0,dug=0,loaded=0;   // что уже лежало в ковше до работы, не считаем
     return {
         need,
         update({carry,bed}){
-            dug+=Math.max(0,carry-last);
+            if(carry===null)last=null;else dug+=Math.max(0,carry-(last??carry));
             loaded+=Math.max(0,bed-volume);
             last=carry;volume=bed;
             return {dug:Math.min(1,dug/need),loaded:Math.min(1,loaded/need),done:loaded>=need};

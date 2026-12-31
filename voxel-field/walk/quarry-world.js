@@ -450,12 +450,14 @@ if(typeof CityParts!=='undefined')CityParts.add('quarry',kit=>{
             globalThis.VehicleFinish?.lights(d.g,'loader',line.state.lights,!!d.brake&&working);
         }
         const target=d.yard?{add(){if(rawFill>.18){rawFill-=.08;feed++;}}}:customer();
-        if((!working||!target||d.yard&&(broken||rawFill<=.18))&&d.t===0||d.hold){d.box.on=visible;return;}   // начатый ковш доводит до конца
+        // Для игрока погрузчик работает и вечером, и в обед: иначе рейс нельзя закончить.
+        if((!(working||!d.yard&&job?.id==='truck')||!target||d.yard&&(broken||rawFill<=.18))&&d.t===0||d.hold){d.box.on=visible;return;}   // начатый ковш доводит до конца
         if(d.t===0&&!d.yard)d.yaw[1]=Math.atan2(target.x-d.x,target.z-d.z);
         // Рядом человек пешком: погрузчик ждёт, пока он отойдёт.
         const g=d.g.position,near=Math.hypot(p.x-g.x,p.z-g.z)<4.6&&!kit.tractor?.driving;
         if(near)return;
-        const before=d.t;d.t+=dt*d.rate;
+        // Под погрузкой у игрока погрузчик торопится: полминуты вместо минуты.
+        const before=d.t;d.t+=dt*d.rate*(!d.yard&&job?.id==='truck'?1.8:1);
         const k=poseDigger(d,dt);
         if(before<3&&d.t>=3){d.bucket.getWorldPosition(X);dust(X.x,X.y,X.z,3,1.5,1.6,.4);if(here<45)boom(95,42,.5,.09,{type:'noise'});}
         if(before<10.1&&d.t>=10.1){
@@ -659,7 +661,7 @@ body:has(dialog[open]) .pit-chip{display:none}`;
         const s=kit.tractor.state.tipper;
         rig.x=s.x;rig.z=s.z;rig.yaw=s.yaw;rig.speed=kit.tractor.speed;rig.volume=kit.tractor.haul?.volume||0;
         rig.driving=kit.tractor.driving&&kit.tractor.machine==='tipper';
-        rig.filling=rig.driving&&job.logic.stage==='load'&&rig.volume<tipperSpec.capacity*.98&&Math.hypot(s.x-Q.load.x,s.z-Q.load.z)<5&&Math.abs(rig.speed)<.35;
+        rig.filling=rig.driving&&job.logic.stage==='load'&&rig.volume<tipperSpec.capacity*.98&&Math.hypot(s.x-Q.load.x,s.z-Q.load.z)<pitReach&&Math.abs(rig.speed)<.35;
         return rig;
     }
     function fillPlayer(){
@@ -687,8 +689,8 @@ body:has(dialog[open]) .pit-chip{display:none}`;
         kit.guide?.({x,z},goal.event==='sit'?truckPic:goal.road==='down'?stonesPic:goal.road?'../ui/toys/map_pin.webp':stonesPic,.5);
     }
     function digJob(){
-        const tr=kit.tractor,s=job.logic.update({carry:(tr.rear?.carry||0)+(tr.blade?.carry||0),bed:tr.haul?.volume||0});
-        showChip(pitJobs[1].img,Math.min(6,Math.round((s.dug+s.loaded)*3)),6);
+        const tr=kit.tractor,s=job.logic.update({carry:tr.driving?(tr.rear?.carry||0)+(tr.blade?.carry||0):null,bed:tr.haul?.volume||0});
+        showChip(pitJobs[1].img,s.done?6:Math.min(5,Math.floor((s.dug+s.loaded)*3+.01)),6);
         if(!tr.driving){const j=tr.state.jcb;kit.guide?.({x:j.x,z:j.z},pitJobs[1].img,2.5);}
         else kit.guide?.(null);
         if(s.done)finish(true);
@@ -803,7 +805,10 @@ body:has(dialog[open]) .pit-chip{display:none}`;
                 setTimeout(()=>{if(win.open&&job?.id==='sort')show();},230);
             };
         }
-        show();win.onclose=()=>{win.onclose=null;if(job?.id==='sort'&&n<list.length)finish(false);};
+        show();win.onclose=()=>{
+            // Браузер сообщает о закрытии с опозданием: это ещё про доску работ, а не про камешки.
+            if(win.open)return;
+            win.onclose=null;if(job?.id==='sort'&&n<list.length)finish(false);};
     }
 
     function settle(b){

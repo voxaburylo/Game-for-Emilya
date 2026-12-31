@@ -1346,6 +1346,59 @@ function createTractor(THREE,scene,{night=()=>false,ground,collision,boarding,re
         if(wet(o.x+f.x,o.z+f.z)||wet(o.x-f.x,o.z-f.z))return true;
         return collision&&!collision.gather&&!clear(o,len,width);
     }
+    // Машина уже в воде (стояла на льду, а настала весна): вперёд, где мельче, пускаем.
+    function shallower(o,next,len){
+        const deep=q=>{const f=fwd(q.yaw,len*.5);return [1,-1].map(k=>wet(q.x+f.x*k,q.z+f.z*k)?20-ground(q.x+f.x*k,q.z+f.z*k):0);};
+        const a=deep(o),b=deep(next);
+        return a[0]+a[1]>0&&b[0]+b[1]<a[0]+a[1]+.01&&Math.abs(next.x)<limit-3&&Math.abs(next.z)<limit-3;
+    }
+    // Застряла между водой, склоном и деревом (с прицепом это бывало и насовсем): педали давят, а машина
+    // не отъехала и на 80 см. Попробовал обе педали — 5 с, держит одну — 9 с, потом ставим рядом на ровное.
+    // Легковые делают то же (rescue в car-physics.js), карьер — своё (pitRescue в pit-work.js).
+    let jam=null;
+    function unjam(dt,throttle){
+        if(!throttle||waitingForAnimal||earth?.job||hitchArmed)return;
+        if(!jam||jam.k!==st.drive||Math.hypot(cur.x-jam.x,cur.z-jam.z)>.8){jam={k:st.drive,x:cur.x,z:cur.z,a:0,b:0};return;}
+        if(throttle>0)jam.a+=dt;else jam.b+=dt;
+        if(jam.a+jam.b<(Math.min(jam.a,jam.b)>1?5:9))return;
+        const dir=jam.a>=jam.b?1:-1;jam=null;
+        const spot=jamSpot(dir);
+        if(spot){api.put(spot.x,spot.z,spot.yaw);car.v=car.steer=0;car.shake=.2;}
+    }
+    function jamSpot(dir){
+        const from={...cur},low=ground(from.x,from.z),tow=towing();
+        const was=tow&&{...st.trailer};
+        const flat=(o,len,width)=>{
+            const f=fwd(o.yaw,len*.5),r=side(o.yaw,width*.5),h=ground(o.x,o.z);
+            return [[1,0],[-1,0],[0,1],[0,-1]].every(([a,b])=>Math.abs(ground(o.x+f.x*a+r.x*b,o.z+f.z*a+r.z*b)-h)<(a?.3*len*.5:.55))&&!earth?.foundationAt?.(o.x,o.z);
+        };
+        const roomy=q=>{
+            if(!clear(q,T.len,T.width)||!flat(q,T.len,T.width))return false;
+            // Впереди должно быть куда ехать, иначе застрянет снова.
+            const f=fwd(q.yaw,3.5),next={x:q.x+f.x,z:q.z+f.z,yaw:q.yaw};
+            if(!clear(next,T.len,T.width)||Math.abs(ground(next.x,next.z)-ground(q.x,q.z))>1.4)return false;
+            if(!tow)return true;
+            const back=fwd(q.yaw,T.hitch-P.tongue),t={x:q.x+back.x,z:q.z+back.z,yaw:q.yaw};
+            checkingTrailer=true;
+            try{return clear(t,P.len,P.width)&&flat(t,P.len,P.width);}finally{checkingTrailer=false;}
+        };
+        for(const r of [2,3.5,5,7,9,12,15,19,24])for(let i=0;i<16;i++){
+            const a=from.yaw+(dir>0?0:Math.PI)+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8;
+            const x=from.x+Math.sin(a)*r,z=from.z+Math.cos(a)*r;
+            // Не через реку и не со дна оврага на скалу.
+            if(Math.abs(ground(x,z)-low)>5)continue;
+            let river=false;
+            for(let k=1;k<r&&!river;k++)river=wet(from.x+(x-from.x)*k/r,from.z+(z-from.z)*k/r);
+            if(river&&!wet(from.x,from.z))continue;
+            for(const turn of [0,Math.PI/4,-Math.PI/4,Math.PI/2,-Math.PI/2,Math.PI]){
+                const q={x,z,yaw:from.yaw+turn};
+                if(!roomy(q))continue;
+                if(was){const b=fwd(q.yaw,T.hitch-P.tongue);Object.assign(st.trailer,{x:x+b.x,z:z+b.z,yaw:q.yaw});}
+                return q;
+            }
+        }
+        return null;
+    }
     let crashTold=0;
     function impact(o,next,dt,trailer=false){
         const speed=Math.abs(car.v);
@@ -1571,7 +1624,7 @@ function createTractor(THREE,scene,{night=()=>false,ground,collision,boarding,re
             if(broken)message('Повреждена стена. Чтобы восстановить её, открой «Стройка» и нажми «Назад».');
             return {dx:0,dz:0};
         }
-        if(offRoad(next,T.len,T.width)){
+        if(offRoad(next,T.len,T.width)&&!shallower(o,next,T.len)){
             tryOther(car.v>0?-1:1);
             car.v=car.yawRate=0;
             const now=performance.now();if(now-wetTold>4000){wetTold=now;message('Дальше проехать нельзя.');}
@@ -1587,7 +1640,7 @@ function createTractor(THREE,scene,{night=()=>false,ground,collision,boarding,re
             o.x=ox;o.z=oz;o.yaw=oy;
             const fold=Math.abs(wrap(next.yaw-st.trailer.yaw));
             const animal=animalLimit(old,travel,st.trailer,true)<0;
-            const stuck=solidHit(old,st.trailer,true)||offRoad(st.trailer,P.len,P.width);
+            const stuck=solidHit(old,st.trailer,true)||offRoad(st.trailer,P.len,P.width)&&!shallower(old,st.trailer,P.len);
             if(animal||stuck||fold>1.3&&car.v<0){
                 Object.assign(st.trailer,old);
                 if(animal)return animalStop();
@@ -2613,6 +2666,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
                 advanced=true;
             }
             gearbox(dt,!!throttle&&!locked);
+            if(!locked)unjam(dt,Math.sign(throttle));
             if(afterStop){
                 const {fn}=afterStop;
                 if(!car.v&&car.shiftWait<=0){afterStop=null;fn();}
@@ -2758,7 +2812,8 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         data.skin=skin;body.add(skin);
     }
     function pitEquipment(spots,skin){
-        if(driving||loan||earth?.job||haul?.volume||haul?.busy||rear.carry||blade?.carry)return false;
+        // Своя земля в кузове и ковше не мешает: на время смены она лежит в loan и вернётся вместе с машиной.
+        if(driving||loan||earth?.job||haul?.busy)return false;
         loan={drive:st.drive};
         for(const k of ['jcb','tipper'])if(spots[k])loan[k]={...st[k]};
         if(spots.tipper){
@@ -2766,7 +2821,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if(!haul){enableTruck();addTruck();setupTruck();}
             dressTruck(skin);bodies.tipper.userData.setLoad(0);
         }
-        if(spots.jcb)Object.assign(st.jcb,spots.jcb,{owned:true});
+        if(spots.jcb)Object.assign(st.jcb,spots.jcb,{owned:true,bucket:0});
         place();return true;
     }
     function returnEquipment(){
