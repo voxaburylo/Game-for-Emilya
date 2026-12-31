@@ -3,7 +3,7 @@
 Из корня репозитория:
     python3 voxel-field/tools/icon-studio/shoot.py                 # всё
     python3 voxel-field/tools/icon-studio/shoot.py furniture roofs # только эти группы
-    python3 voxel-field/tools/icon-studio/shoot.py album --id fir-tree  # одну вещь группы
+    python3 voxel-field/tools/icon-studio/shoot.py album --id fir-tree  # одну вещь группы (или несколько через запятую)
     python3 voxel-field/tools/icon-studio/shoot.py --sheet DIR     # ещё листы «все снимки» и «было/стало» в DIR
 
 Что делает: открывает настоящую игру в Chrome без окна (без сети и без базы), подключает
@@ -19,7 +19,7 @@ import threading, functools, sys, shutil, base64, json, os
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'sets', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild', 'park', 'album']
+GROUPS = ['furniture', 'sets', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'borders', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild', 'park', 'album']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -52,17 +52,17 @@ SUBJECTS = r"""
 async (group)=>{
   const T=THREE,S=iconStudio,sc=g.scene;
   const named=n=>{const o=sc.getObjectByName(n);if(!o)throw new Error('нет '+n);return Array.isArray(o.material)?o.material[0]:o.material;};
-  // «Белые» обои в фото тёмные — игра поднимает их так же (sky-light.js, brighter).
-  const lift={white_plaster_02:1.5,castle_brick_02_white:1.3,beige_wall_001:1.2};
+  // «Белые» обои в фото тёмные — игра поднимает их так же (decorLights в decor-data.js).
   const cover=(id,kind)=>{const m=new T.MeshLambertMaterial({map:decorTexture(T,id,kind),...decorSurface(T,id,kind),vertexColors:true});
-      if(kind==='wall'&&lift[id])m.color.multiplyScalar(lift[id]);return m;};
+      if(kind==='wall')m.color.copy(decorLight(T,id));return m;};
   const L=[];
   if(group==='sets')for(const set of furnitureShop.roomSets){
       const items=set.parts.map(([id,x,z,q=0,y=0])=>({id,x,z,r:q*Math.PI/2,y}));
       L.push({id:set.id,name:set.name,make:()=>iconScenes.interior(items,set)});
   }
   if(group==='furniture')for(const it of furnitureShop.catalog)
-      L.push({id:it.id,name:it.name,old:it.thumb||'walk/furniture/thumbs/'+it.id+'.jpg',make:async()=>furnitureShop.preview(it.id)});
+      L.push({id:it.id,name:it.name,old:it.thumb||'walk/furniture/thumbs/'+it.id+'.jpg',make:async()=>{const o=await furnitureShop.preview(it.id);
+          if(it.id.startsWith('stair_')&&o)o.userData.turn=Math.PI*.86;return o;}});   // лестница — ступенями к зрителю, а не изнанкой
   if(group==='foundations')for(const [id,f] of Object.entries(foundationMaterials))
       L.push({id,name:f.title,old:'walk/models/foundation-'+id+'-icon.webp',make:async()=>S.block(named('foundation-'+id),f.scale)});
   if(group==='walls')for(const [tool,id] of Object.entries(wallTools))if(id)
@@ -140,6 +140,28 @@ async (group)=>{
           base.add(bed,out);base.userData.view='plant';return base;
       }});
   }
+  if(group==='borders'){
+      // Бордюры клумб: клетка роз с каждым бордюром. Сетки камня и дерева берём прямо из мира.
+      const soilMap=new T.TextureLoader().load('models/ground-soil.webp');soilMap.colorSpace=T.SRGBColorSpace;
+      const soil=new T.MeshLambertMaterial({map:soilMap,color:0xc4b096});
+      const names={edge:'Камень',cutEdge:'Тёсаный камень',logEdge:'Бревенчатый',boardEdge:'Дощатый',wovenEdge:'Плетёный'};
+      for(const [id,name] of Object.entries(names))L.push({id,name,old:'walk/models/yard-'+id+'.webp',make:async()=>{
+          const r=g.resident.position,x0=Math.round(r.x)+3,z0=Math.round(r.z)+3,saved=[...g.earth.landscape];
+          g.earth.landscape.clear();
+          g.earth.landscape.set(x0+','+z0,{x:x0,z:z0,type:'flowers',flowers:'meadow',edged:true,border:id,paid:true});g.earth.touch();
+          const out=new T.Group();
+          for(let k=0;k<60;k++){g.step(1/30);await new Promise(r=>setTimeout(r,50));if(k>1&&sc.getObjectByName('bed-meadow-leaf').geometry.index)break;}
+          for(const n of ['bed-edge-rock','bed-edge-path-planks']){const o=sc.getObjectByName(n);if(!o.visible)continue;
+              const m=new T.Mesh(o.geometry.clone(),o.material);m.castShadow=m.receiveShadow=true;out.add(m);}
+          const box=new T.Box3().setFromObject(out),y=box.max.y;
+          for(const n of ['bed-meadow-leaf','bed-meadow-petal']){const o=sc.getObjectByName(n),m=new T.InstancedMesh(o.geometry,o.material,1),e=new T.Matrix4();
+              o.getMatrixAt(0,e);m.setMatrixAt(0,e.multiply(new T.Matrix4().makeScale(.8,.72,.8)));out.add(m);}
+          g.earth.landscape.clear();for(const [k,c] of saved)g.earth.landscape.set(k,c);g.earth.touch();
+          out.position.set(-x0,-box.min.y,-z0);
+          const base=new T.Group(),bed=new T.Mesh(new T.BoxGeometry(.9,.06,.9),soil);bed.position.y=.03;base.add(bed,out);
+          base.userData.view='plant';return base;
+      }});
+  }
   if(group==='garden'){
       // «Собрать»: та же корзинка (Poly Haven wicker_basket_01), что игра ставит над спелой грядкой.
       L.push({id:'harvest',name:'Собрать',old:'walk/models/harvest-carrot.png',make:async()=>(await new T.GLTFLoader().loadAsync('garden/basket.glb')).scene});
@@ -193,7 +215,7 @@ async (group)=>{
   // B1: виды комнат — маленькие домики из настоящих фундамента, стен, пола и досок игры.
   const Z=iconScenes;
   if(group==='rooms')for(const [id,make,cross] of [['roomFoundation',()=>Z.foundation()],['room',()=>Z.room()],['blueprint',()=>Z.blueprint()],
-      ['terrace',()=>Z.terrace()],['garage',()=>Z.garage()],['cellar',()=>Z.cellar()],['balcony',()=>Z.balcony()],['projects',()=>Z.projects()],
+      ['terrace',()=>Z.terrace()],['garage',()=>Z.garage()],['cellar',()=>Z.cellar()],['balcony',()=>Z.balcony()],['upstairs',()=>Z.upstairs()],['projects',()=>Z.projects()],
       ['removeRoom',()=>Z.room(),1]])L.push({id,name:id,old:null,cross,make:async()=>make()});
   // B8: участок и снос — картинка результата.
   if(group==='sitework')for(const [id,make,cross] of [['level-land',()=>Z.levelLand()],['clear',()=>Z.clearCell()],['unedge',()=>Z.edgeBed(),1],
@@ -260,7 +282,7 @@ with sync_playwright() as pw:
             index.setdefault(group, {})
             n = ev('()=>{const have='+json.dumps(list(index.get(group,{})))+'; __L=__L.filter(x=>!have.includes(x.id));return __L.length}')
         elif '--id' in args:   # переснять одну вещь группы, остальные снимки не трогать
-            n = ev('(id)=>{__L=__L.filter(x=>x.id===id);return __L.length}', args[args.index('--id') + 1])
+            n = ev('(ids)=>{__L=__L.filter(x=>ids.includes(x.id));return __L.length}', args[args.index('--id') + 1].split(','))
         else:
             index[group] = {}
         for i in range(n):

@@ -214,7 +214,8 @@ body.kid-pointing #bm .bm-blink{animation:none}
         if(t!==tried&&tried&&t)tried='';
         const room=['roomFoundation','room','blueprint','terrace','garage','cellar','balcony'].includes(t);
         const guided=!!step||active()&&['roomFoundation','room'].includes(t);
-        hand.hidden=!(bar&&room&&!busy&&!placing&&(guided?step?.tap||step?.at:tried!==t));
+        hand.hidden=!(bar&&room&&!busy&&!placing&&(guided?step?.tap||step?.at:tried!==t&&!(t==='room'&&globalThis.walkEarth?.walls.size&&!bareFoundation())));
+        // дом уже стоит и пустого фундамента нет — рамку тянуть незачем, хватает стрелок на стенах
         if(!hand.hidden)place(t,step?.at);
         $('#build-catalog')?.classList.toggle('kid-next',!step&&bar&&!busy&&t==='roomFoundation'&&tried===t&&bareFoundation());
     }

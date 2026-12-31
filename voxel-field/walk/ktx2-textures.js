@@ -9,8 +9,8 @@
     // Ground, forest and plant pictures (18.12) are listed by name: other files in
     // models/ are drawn onto canvases (ground-forest, rock: wildSurfaceAtlas) and must stay ordinary pictures.
     // 22.12: floors and foundations of the yard, paths, water ripples, the rustic fence.
-    const models=new Set(['ground-grass','ground-soil','ground-dirt','ground-gravel',
-        'forest-oak','forest-pine','forest-spruce','forest-birch','wild-plants','river-sand','garden-crop-stages',
+    const models=new Set(['ground-grass','ground-lawn','ground-soil','ground-dirt','ground-gravel',
+        'forest-oak','forest-pine-bough','forest-spruce-bough','forest-birch','wild-plants','river-sand','garden-crop-stages',
         'foundation-aged-brick','foundation-brick','foundation-sand','foundation-slab','foundation-stone','foundation-white-brick',
         'laminate-3','laminate-4','laminate-8','marble-1','marble-2','marble-4','marble-6',
         'yard-materials','path-bricks','path-flagstone','path-planks','water-normals','fence-rustic']);
@@ -23,14 +23,16 @@
     // (computers only: plenty of video memory, and its KTX2 would be five times heavier to download).
     const folders=[
         /^decor\/(?:[\w-]+\.(?:jpg|webp)|relief\/[\w-]+-(?:ao|s)\.webp)$/,
-        /^city\/(?:asphalt2|paving-tile|cobble|concrete|plaster|silicate|green-metal)\.(?:jpg|webp)$/,
+        /^city\/(?:asphalt2|asphalt-street|paving-tile|cobble|concrete|plaster|silicate|green-metal)\.(?:jpg|webp)$/,
         /^city\/relief\/[\w-]+\.webp$/,
         /^city\/fun\/(?:paint|wood|rubber|sand|carousel|carousel-nor)\.webp$/,
         /^city\/inside\/(?:floor-tile|linoleum|prints|wall-tile)\.webp$/,
         /^roof\/[a-z0-9_]+_(?:diff|nor_gl|rough)\.jpg$|^roof\/box_profile_metal_sheet_grey\.webp$/,
         /^race\/(?:asphalt|mud|pad)(?:-nor)?\.webp$/,
         /^furniture\/tex\/[\w-]+\.jpg$/,
-        /^models\/(?:flowers|reeds)\/[\w-]+\.webp$/];
+        /^models\/(?:flowers|reeds)\/[\w-]+\.webp$/,
+        // 31.12: fruit trees and raspberry canes by the house (tools/orchard/leaves.py).
+        /^garden\/(?:leaf-(?:apple|pear|raspberry)(?:-bloom)?|bark-(?:apple|pear)(?:-nor)?)\.webp$/];
     // Fine detail that UASTC still changes visibly (PSNR under 36 dB, or petals with thin veins): kept as they are.
     const exact=new Set(['models/flowers/anemone-petal.webp','models/flowers/ranunculus-petal.webp',
         'decor/relief/medieval_blocks_03-s.webp','roof/reed_roof_04_nor_gl.jpg','furniture/tex/bark_brown_02_nor_gl.jpg']);

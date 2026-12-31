@@ -10,7 +10,9 @@
 // Что меняется:
 //  - свет: солнце, небо, дымка; ночью «солнце» становится луной (голубой свет),
 //    на небе звёзды и луна; на рассвете и закате свет тёплый;
-//  - пасмурно: солнце слабее, небо серее;
+//  - пасмурно: солнце слабее, на небе настоящие тучи, они медленно плывут;
+//  - утренний туман, дымка в дождь и снегопад: даль видно хуже;
+//  - небо — фото Poly Haven (walk/sky/): день, закат, ночь, тучи; лишние не загружаются;
 //  - дождь и снег: частицы двигает видеокарта (в коде нет цикла по каплям),
 //    на телефоне и планшете частиц меньше;
 //  - земля темнеет от дождя и белеет от снега (снег копится и тает);
@@ -22,7 +24,7 @@
 // известная техника из статьи Soledad Penades «Rendering snow with shaders»
 // (soledadpenades.com/articles/three-js-tutorials/rendering-snow-with-shaders/), код свой.
 //
-// Проверка: адрес с ?hour=22 (час игры) и ?weather=rain|snow|clear|cloudy.
+// Проверка: адрес с ?hour=22 (час игры) и ?weather=rain|snow|clear|cloudy|fog.
 const WorldWeather=(()=>{
     const day=1440;
     const query=(()=>{try{return new URLSearchParams(globalThis.location?.search||'');}catch{return new URLSearchParams('');}})();
@@ -147,16 +149,20 @@ const WorldWeather=(()=>{
             episodes.push({start:120+s*1140,length:50+hash(d*2.3+i*9.1)*170,
                 power:.45+.55*hash(d*5.9+i*1.7),snow:hash(d*4.4+i*6.3+month)<snowShare(month)});
         }
-        const plan={episodes,cloud:count?.35+.4*hash(d*3.7):.15*hash(d*8.3)};
+        // Туманное утро: чаще осенью, реже летом.
+        const foggy=[.2,.2,.22,.18,.12,.08,.06,.1,.22,.34,.36,.28][month]??.15;
+        const plan={episodes,cloud:count?.35+.4*hash(d*3.7):.15*hash(d*8.3),
+            fog:hash(d*6.1+.9)<foggy?.55+.45*hash(d*2.9+.2):0};
         if(days.size>8)days.clear();
         days.set(key,plan);return plan;
     }
     // Погода в момент total (игровые минуты от начала часов).
     function at(total,month=calendarMonth){
-        if(forced==='clear')return {rain:0,snow:0,cloud:0};
-        if(forced==='cloudy')return {rain:0,snow:0,cloud:.8};
-        if(forced==='rain')return {rain:.9,snow:0,cloud:.9};
-        if(forced==='snow')return {rain:0,snow:.9,cloud:.85};
+        if(forced==='clear')return {rain:0,snow:0,cloud:0,fog:0};
+        if(forced==='cloudy')return {rain:0,snow:0,cloud:.8,fog:0};
+        if(forced==='rain')return {rain:.9,snow:0,cloud:.9,fog:0};
+        if(forced==='snow')return {rain:0,snow:.9,cloud:.85,fog:0};
+        if(forced==='fog')return {rain:0,snow:0,cloud:.35,fog:1};
         const d=Math.floor(total/day);
         let rain=0,snow=0;
         // Облачность дня плавно перетекает в следующий день за первые три часа.
@@ -170,7 +176,9 @@ const WorldWeather=(()=>{
                 if(e.snow)snow=Math.max(snow,a*e.power);else rain=Math.max(rain,a*e.power);
             }
         }
-        return {rain,snow,cloud};
+        const m=total-d*day;
+        const fog=plan(d,month).fog*smooth(230,330,m)*(1-smooth(470,630,m))*(1-Math.max(rain,snow));
+        return {rain,snow,cloud,fog};
     }
     // Снег на земле и мокрая земля: копятся во время осадков и сходят после.
     function ground(state,w,minutes,month,light){
@@ -322,7 +330,9 @@ const WorldWeather=(()=>{
                         float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
                         vec3 sheen=vec3(.5,.64,.78);
                         ${roof?`vec3 dir=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-                        sheen=textureCube(wxSkyMap,vec3(-dir.x,abs(dir.y),dir.z)).rgb;`:''}
+                        sheen=textureCube(wxSkyMap,vec3(-dir.x,abs(dir.y),dir.z)).rgb;
+                        // Rain falls from a grey sky: a blue reflection turned red roofs purple.
+                        sheen=mix(vec3(dot(sheen,vec3(.21,.72,.07))),sheen,.2);`:''}
                         outgoingLight=mix(outgoingLight*(1.-.12*wxShine),sheen*wxSun,(.065+.42*rim*rim)*wxShine);
                     }
                     #include <opaque_fragment>`);
@@ -402,68 +412,151 @@ const WorldWeather=(()=>{
         const base={sunColor:sun.color.clone(),sun:sun.intensity,probe:probe?.intensity??0,hemi:hemi?.intensity??0,
             hemiColor:hemi?.color.clone(),fog:scene.fog?.color.clone(),exposure:renderer.toneMappingExposure};
         const moonColor=new THREE.Color(0x9db4ff),dawnColor=new THREE.Color(0xff9d5c);
-        const nightFog=new THREE.Color(0x1d2738),dawnFog=new THREE.Color(0xc9a68f),greyFog=new THREE.Color(0x9ca2aa);
+        // Дымка — цвет неба у горизонта на каждом фото (линейные числа).
+        const duskFog=new THREE.Color(),duskWarm=new THREE.Color(.50,.27,.15),duskCool=new THREE.Color(.155,.125,.16),nightFog=new THREE.Color(.0105,.018,.036),
+            cloudFog=new THREE.Color(.31,.33,.36),mistFog=new THREE.Color(.47,.45,.45);
         const month=calendarMonth;
 
-        // ---------- небо поверх фото: ночь, закат, тучи, звёзды, луна ----------
+        // ---------- небо: закат, ночь и тучи поверх дневного фото ----------
+        // Каждый слой — свой куб из фото Poly Haven (walk/sky/CREDITS.md). Он загружается, только
+        // когда скоро понадобится, и уходит из видеопамяти, когда долго не нужен. Пока фото
+        // едет, вместо него ровный цвет дымки, потом оно плавно проявляется.
         const sunDir=sun.position.clone().sub(sun.target.position).normalize();
-        const domeU={tint:{value:new THREE.Color()},tintA:{value:0},glow:{value:new THREE.Color(0xff8a4c)},glowA:{value:0},
-            stars:{value:0},moon:{value:0},sunDir:{value:sunDir}};
+        const domeU={sunDir:{value:sunDir},haze:{value:new THREE.Color()},hazeUp:{value:.05},
+            dayMap:{value:scene.background?.isCubeTexture?scene.background:null},dayA:{value:0},dayPower:{value:1},
+            duskMap:{value:null},duskA:{value:0},duskOn:{value:0},duskTint:{value:new THREE.Color(1,1,1)},
+            nightMap:{value:null},nightA:{value:0},nightOn:{value:0},
+            cloudMap:{value:null},cloudA:{value:0},cloudOn:{value:0},cloudTint:{value:new THREE.Color(1,1,1)},
+            drift:{value:new THREE.Vector3()},stars:{value:0},moon:{value:0},moonMap:{value:null}};
         const dome=new THREE.Mesh(new THREE.SphereGeometry(150,24,12),new THREE.ShaderMaterial({
-            uniforms:domeU,side:THREE.BackSide,depthWrite:false,depthTest:true,fog:false,
+            uniforms:domeU,side:THREE.BackSide,depthWrite:false,depthTest:true,fog:false,toneMapped:false,
             blending:THREE.CustomBlending,blendSrc:THREE.SrcAlphaFactor,blendDst:THREE.OneMinusSrcAlphaFactor,
             vertexShader:`varying vec3 vDir;void main(){vDir=position;vec4 p=projectionMatrix*modelViewMatrix*vec4(position,1.);gl_Position=p.xyww;}`,
-            fragmentShader:`uniform vec3 tint,glow,sunDir;uniform float tintA,glowA,stars,moon;varying vec3 vDir;
+            fragmentShader:`uniform samplerCube dayMap,duskMap,nightMap,cloudMap;uniform sampler2D moonMap;
+                uniform vec3 sunDir,haze,duskTint,cloudTint,drift;varying vec3 vDir;
+                uniform float hazeUp,dayA,dayPower,duskA,duskOn,nightA,nightOn,cloudA,cloudOn,stars,moon;
                 float h3(vec3 p){return fract(sin(dot(p,vec3(12.9898,78.233,37.719)))*43758.5453);}
+                vec3 look(samplerCube map,vec3 d){return textureCube(map,vec3(-d.x,d.yz)).rgb;}
+                // Облака плывут по плоскости над головой: у горизонта медленно, вверху быстрее.
+                // Две копии со сдвигом сменяют друг друга, поэтому прыжка нет.
+                vec3 flow(samplerCube map,vec3 d,float k){
+                    vec3 wind=vec3(.8,0.,.6)*k*max(d.y,0.);
+                    return mix(look(map,d+wind*drift.x),look(map,d+wind*drift.y),drift.z);
+                }
                 void main(){
                     vec3 d=normalize(vDir);
                     float up=clamp(d.y,0.,1.);
-                    vec3 col=tint;float a=tintA;
-                    // закат: тёплая полоса у горизонта, сильнее со стороны солнца
-                    float side=.65+.35*dot(d.xz,normalize(sunDir.xz));
-                    float band=glowA*side*(1.-smoothstep(.04,.71,up));
-                    vec3 sunset=mix(glow,vec3(.84,.31,.35),smoothstep(.1,.45,up));
-                    col=mix(col,sunset,min(1.,band/max(a,.001)));a=max(a,band);
-                    float star=0.,m=0.,halo=0.;
-                    if(stars>.001 && up>.02){
-                        vec2 tile=d.xz/(1.+up)*198.;
-                        vec2 cell=floor(tile);
-                        float seed=h3(vec3(cell,1.));
-                        vec2 dotPos=fract(tile)-.5+.6*(fract(seed*vec2(13.,31.))-.5);
-                        star=stars*smoothstep(.982,1.,seed)*smoothstep(.02,.26,up)*
-                            (1.-smoothstep(.022,.225,length(dotPos)));
+                    vec3 col=vec3(0.);float a=0.;
+                    if(dayA>.001){
+                        // У солнца облака стоят на месте: оно на фото и не должно уплыть.
+                        col=flow(dayMap,d,.13*smoothstep(.25,.75,length(d-sunDir)))*dayPower;a=1.;
                     }
-                    if(moon>.001){
-                        vec3 delta=d-normalize(vec3(sunDir.x,.26,sunDir.z));
-                        float r=length(delta);
-                        float maria=h3(floor(delta*185.));
-                        m=moon*(1.-smoothstep(.019,.022,r))*(.86+.14*maria);
-                        halo=moon*.28/(1.+600.*r*r);
+                    if(duskA>.001){
+                        vec3 c=mix(haze,look(duskMap,d)*duskTint,duskOn);
+                        col=mix(col,c,duskA);a=mix(a,1.,duskA);
                     }
-                    vec3 light=vec3(.9,.93,1.)*max(star,m)+vec3(.55,.62,.8)*halo;
-                    gl_FragColor=vec4(col*(1.-max(star,m))+light,clamp(a+max(star,m)+halo,0.,1.));
+                    float moonR=length(d-normalize(vec3(sunDir.x,.26,sunDir.z)));
+                    if(nightA>.001){
+                        vec3 c=mix(haze,look(nightMap,d),nightOn);
+                        if(stars>.001 && up>.02){
+                            // Звёзды-точки: много слабых, мало ярких, у ярких лёгкий оттенок.
+                            vec2 tile=d.xz/(1.+up)*170.;
+                            float seed=h3(vec3(floor(tile),1.)),lum=fract(seed*57.3);
+                            vec2 dotPos=fract(tile)-.5+.6*(fract(seed*vec2(13.,31.))-.5);
+                            lum=.10+.9*lum*lum*lum*lum*lum;
+                            c+=mix(vec3(1.,.86,.7),vec3(.75,.86,1.),fract(seed*91.7))*stars*lum*step(.955,seed)*smoothstep(.02,.3,up)*
+                                (1.-smoothstep(.03,.12+.12*lum,length(dotPos)));
+                        }
+                        if(moon>.001){
+                            vec3 m=normalize(vec3(sunDir.x,.26,sunDir.z)),side=normalize(cross(m,vec3(0.,1.,0.)));
+                            vec2 at=vec2(dot(d,side),dot(d,cross(side,m)))/.025;
+                            float disc=moon*(1.-smoothstep(.94,1.,length(at)))*step(0.,dot(d,m));
+                            c=mix(c,texture2D(moonMap,at/2.1+.5).rgb*1.05,disc);
+                            c+=(1.-disc)*moon*(vec3(.30,.34,.42)*.5/(1.+900.*moonR*moonR)+vec3(.024,.031,.05)/(1.+22.*moonR*moonR));
+                        }
+                        col=mix(col,c,nightA);a=mix(a,1.,nightA);
+                    }
+                    if(cloudA>.001){
+                        vec3 photo=mix(vec3(.27),flow(cloudMap,d,.42),cloudOn);
+                        // Тучи не «проступают» разом по всему небу, а собираются пятнами.
+                        float cover=smoothstep(0.,.55,cloudA*1.6-1.05*clamp(photo.g*1.7,0.,1.));
+                        vec3 c=photo*cloudTint+moon*nightA*vec3(.05,.06,.09)*photo/(.35+14.*moonR*moonR);
+                        col=mix(col,c,cover);a=mix(a,1.,cover);
+                    }
+                    // Внизу небо растворяется в той же дымке, что и дальняя земля.
+                    float low=1.-smoothstep(-.01,hazeUp,d.y);
+                    low*=low;
+                    if(a>.001){col=mix(col/a,haze,low);a=mix(a,1.,low*step(.02,duskA+nightA+cloudA));}
+                    // Зерно в четверть тона убирает полосы на плавных переходах.
+                    gl_FragColor=vec4(max(col,0.),a);
+                    #include <colorspace_fragment>
+                    gl_FragColor.rgb+=(h3(d*917.)-.5)/255.;
                 }`}));
         dome.frustumCulled=false;dome.renderOrder=1000;dome.name='weather-sky';
         scene.add(dome);
+        const photos={dusk:{},night:{},cloud:{}};
+        let skyLoads=0;
+        async function loadSky(name){
+            const dir=`sky/${mobile?512:1024}/${name}/`,files=['px','nx','py','ny','pz','nz'].map(f=>dir+f+'.jpg?v=3');
+            let images=null;
+            if(typeof createImageBitmap==='function')
+                images=await Promise.all(files.map(async f=>{
+                    const r=await fetch(f);
+                    if(!r.ok)throw new Error(f);
+                    return createImageBitmap(await r.blob(),{premultiplyAlpha:'none',colorSpaceConversion:'none'});
+                })).catch(()=>null);
+            images||=await Promise.all(files.map(f=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=f;})));
+            const t=new THREE.CubeTexture(images);
+            t.colorSpace=THREE.SRGBColorSpace;t.generateMipmaps=false;t.minFilter=THREE.LinearFilter;t.needsUpdate=true;
+            // Картинка уже в видеокарте — копия в памяти не нужна.
+            t.onUpdate=()=>{t.onUpdate=null;for(const i of images)i.close?.();};
+            renderer.initTexture?.(t);
+            return t;
+        }
+        function skyPhoto(name,need,dt){
+            const p=photos[name];
+            if(need){
+                p.idle=0;
+                if(!p.map&&!p.busy&&!(p.wait>0)&&typeof Image!=='undefined'){
+                    p.busy=true;skyLoads++;
+                    loadSky(name).then(t=>{p.map=t;},()=>{p.wait=30;}).finally(()=>{p.busy=false;skyLoads--;});
+                }
+                if(p.wait>0)p.wait-=dt;
+            }else if(p.map&&(p.idle+=dt)>90){
+                p.map.dispose();p.map=null;
+            }
+            domeU[name+'Map'].value=p.map||null;
+            const on=domeU[name+'On'];
+            on.value=p.map?Math.min(1,on.value+dt*.7):0;
+        }
+        if(typeof Image!=='undefined'){
+            const t=new THREE.TextureLoader().load('sky/moon.jpg?v=1');
+            t.colorSpace=THREE.SRGBColorSpace;domeU.moonMap.value=t;
+        }
 
         // ---------- дождь и снег ----------
-        const box=new THREE.Vector3(mobile?24:34,18,mobile?24:34);
-        function field(count,lines){
-            const pos=new Float32Array(count*(lines?2:1)*3),end=new Float32Array(count*(lines?2:1));
+        const box=new THREE.Vector3(mobile?18:28,mobile?14:16,mobile?18:28);
+        // Капля — узкая полоска из 4 вершин (верх/низ, лево/право), снежинка — точка.
+        function field(count,drops){
+            const n=drops?4:1,pos=new Float32Array(count*n*3),end=new Float32Array(count*n),side=new Float32Array(count*n);
+            const index=drops?new Uint16Array(count*6):null;
             for(let i=0;i<count;i++){
                 const x=hash(i*1.7)*box.x,y=hash(i*2.9+.3)*box.y,z=hash(i*4.1+.7)*box.z;
-                for(let j=0;j<(lines?2:1);j++){const k=i*(lines?2:1)+j;pos.set([x,y,z],k*3);end[k]=j;}
+                for(let j=0;j<n;j++){const k=i*n+j;pos.set([x,y,z],k*3);end[k]=j>>1;side[k]=j&1?1:-1;}
+                if(index)index.set([0,1,2,2,1,3].map(v=>v+i*4),i*6);
             }
             const g=new THREE.BufferGeometry();
             g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('wxEnd',new THREE.BufferAttribute(end,1));
+            if(drops){g.setAttribute('wxSide',new THREE.BufferAttribute(side,1));g.setIndex(new THREE.BufferAttribute(index,1));}
             return g;
         }
         const bounds=Array.from({length:8},()=>new THREE.Vector4());
         const ceilings=new Float32Array(8);
         const coverCount={value:0};
+        const air=new THREE.Color(1,1,1);   // капли и снежинки освещены небом: ночью тёмные, а не белые
         const fallU=()=>({bounds:{value:bounds},ceilings:{value:ceilings},coverCount,
             shift:{value:new THREE.Vector3()},cam:{value:new THREE.Vector3()},size:{value:box},
-            amount:{value:0},vel:{value:new THREE.Vector3(0,-1,0)},len:{value:.85},scale:{value:1}});
+            amount:{value:0},vel:{value:new THREE.Vector3(0,-1,0)},len:{value:.85},scale:{value:1},air:{value:air}});
         const wrap=`uniform vec3 shift,cam,size,vel;uniform float amount,len,scale;attribute float wxEnd;varying float vA;
             uniform vec4 bounds[8];uniform float ceilings[8];uniform int coverCount;
             void shelter(vec3 p){
@@ -481,20 +574,34 @@ const WorldWeather=(()=>{
                 return p;
             }`;
         const rainU=fallU();
-        const rain=new THREE.LineSegments(field(mobile?1400:3200,true),new THREE.ShaderMaterial({uniforms:rainU,transparent:true,depthWrite:false,fog:false,
-            vertexShader:wrap+`void main(){vec3 p=place();float drop=fract(position.y*1.317);
-                vec3 tip=p+vel*len*(.22+.74*drop);shelter(tip);p=mix(p,tip,wxEnd);
+        const rain=new THREE.Mesh(field(mobile?2000:4200,true),new THREE.ShaderMaterial({uniforms:rainU,transparent:true,depthWrite:false,fog:false,toneMapped:false,side:THREE.DoubleSide,
+            vertexShader:wrap+`attribute float wxSide;varying float vSide,vEnd;void main(){vec3 p=place();float drop=fract(position.y*1.317);
+                vec3 tip=p+vel*len*(.25+.75*drop);shelter(tip);p=mix(p,tip,wxEnd);
+                vec3 eye=cameraPosition-p;float far=length(eye);
+                // Не тоньше пикселя: далёкая капля бледнеет, а не рябит.
+                float wide=.0042+.0034*drop,seen=max(wide,far*.62/scale);
+                p+=normalize(cross(vel,eye))*seen*wxSide;vSide=wxSide;vEnd=wxEnd;
                 gl_Position=vA<.01?vec4(2.,2.,2.,1.):projectionMatrix*viewMatrix*vec4(p,1.);
-                vA*=(.38+.52*drop)*(.55+.45*wxEnd);}`,
-            fragmentShader:`varying float vA;void main(){gl_FragColor=vec4(.8,.86,.92,.6*vA);}`}));
+                vA*=(.45+.55*drop)*pow(wide/seen,.6)*smoothstep(1.,3.6,far);}`,
+            fragmentShader:`uniform vec3 air;varying float vA,vSide,vEnd;void main(){
+                float a=vA*(1.-vSide*vSide)*smoothstep(0.,.7,vEnd)*(1.-smoothstep(.9,1.,vEnd));
+                gl_FragColor=vec4(air,.85*a);
+                #include <colorspace_fragment>
+            }`}));
+        rain.name='weather-rain';
         const snowU=fallU();
-        const snow=new THREE.Points(field(mobile?1300:3000,false),new THREE.ShaderMaterial({uniforms:snowU,transparent:true,depthWrite:false,fog:false,
+        const snow=new THREE.Points(field(mobile?2600:5000,false),new THREE.ShaderMaterial({uniforms:snowU,transparent:true,depthWrite:false,fog:false,toneMapped:false,
             vertexShader:wrap+`uniform float time;void main(){vec3 p=place();float s=fract(position.y*5.3);
                 p.x+=sin(time*.9+s*40.)*.35;p.z+=cos(time*.7+s*31.)*.35;shelter(p);
                 vec4 mv=viewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
-                gl_PointSize=clamp(scale*(.026+.102*s*s)/max(.5,-mv.z),1.,scale*.049);
-                vA*=smoothstep(.35,1.6,-mv.z)*(.58+.42*s);if(vA<.01)gl_Position=vec4(2.,2.,2.,1.);}`,
-            fragmentShader:`varying float vA;void main(){float r=length(gl_PointCoord-.5);if(r>.5)discard;gl_FragColor=vec4(.96,.97,1.,vA*.9*(1.-smoothstep(.2,.5,r)));}`}));
+                float size=scale*(.03+.085*s*s)/max(.5,-mv.z),least=max(1.5,scale*.0052);
+                gl_PointSize=clamp(size,least,scale*.06);
+                // Вблизи снежинка не в фокусе: крупнее, мягче и прозрачнее.
+                vA*=smoothstep(.35,2.2,-mv.z)*(.6+.4*s)*min(1.,.45+size/least*.55);if(vA<.01)gl_Position=vec4(2.,2.,2.,1.);}`,
+            fragmentShader:`uniform vec3 air;varying float vA;void main(){float r=length(gl_PointCoord-.5);if(r>.5)discard;
+                gl_FragColor=vec4(min(vec3(1.),air*1.55),vA*.92*(1.-smoothstep(.12,.5,r)));
+                #include <colorspace_fragment>
+            }`}));
         snowU.time={value:0};
         for(const m of [rain,snow]){m.frustumCulled=false;m.visible=false;m.renderOrder=5;scene.add(m);}
 
@@ -578,7 +685,7 @@ const WorldWeather=(()=>{
         const glowU={scale:{value:1},on:{value:0}};
         function buildLamps(){
             const list=lamps(),bright=list.filter(o=>!o.ownHalo);   // у фонарей в парках ореол свой
-            const sig=list.length+':'+list.reduce((a,o)=>(a*31+o.x*7+o.z)%1e9,0);
+            const sig=list.length+':'+list.reduce((a,o)=>(a*31+o.x*7+o.z+(o.small?o.head.y+1:0))%1e9,0);
             if(sig===lampSig)return;
             lampSig=sig;
             if(glowPoints){scene.remove(glowPoints);glowPoints.geometry.dispose();glowPoints=null;}
@@ -586,24 +693,26 @@ const WorldWeather=(()=>{
             const pos=new Float32Array(list.length*3);
             // Свет там, где у фонаря лампа: над дорогой у столба, внутри чугунного (city-real.js).
             list.forEach((o,i)=>{const h=o.head||{x:o.x,y:3.3,z:o.z};pos.set([h.x,height(o.x,o.z)+h.y,h.z],i*3);});
-            lampLight?.set(list.map((o,i)=>({x:pos[i*3],y:pos[i*3+1],z:pos[i*3+2],pole:!!o.pole})));
+            lampLight?.set(list.map((o,i)=>({x:pos[i*3],y:pos[i*3+1],z:pos[i*3+2],pole:!!o.pole,small:!!o.small})));
             if(!bright.length)return;
             const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(list.flatMap((o,i)=>o.ownHalo?[]:[...pos.subarray(i*3,i*3+3)])),3));
+            g.setAttribute('halo',new THREE.Float32BufferAttribute(bright.map(o=>o.small?.8:2.8),1));
             glowPoints=new THREE.Points(g,new THREE.ShaderMaterial({uniforms:glowU,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,fog:false,
-                vertexShader:`uniform float scale;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=scale*2.8/max(1.,-mv.z);}`,
+                vertexShader:`uniform float scale;attribute float halo;void main(){vec4 mv=modelViewMatrix*vec4(position,1.);gl_Position=projectionMatrix*mv;gl_PointSize=scale*halo/max(1.,-mv.z);}`,
                 fragmentShader:`uniform float on;void main(){float r=length(gl_PointCoord-.5)*2.;float a=on*(pow(max(0.,1.-r),2.)*.75+smoothstep(.22,.1,r)*.6);gl_FragColor=vec4(mix(vec3(1.,.66,.32),vec3(1.,.9,.7),smoothstep(.3,.08,r)),a);}`}));
             glowPoints.frustumCulled=false;scene.add(glowPoints);
         }
 
         // ---------- состояние ----------
-        const state={season,snow:winter?.9:0,wet:0,w:{rain:0,snow:0,cloud:0},minute:720,total:0,light:1};
+        const state={season,snow:winter?.9:0,wet:0,w:{rain:0,snow:0,cloud:0,fog:0},haze:0,fog:0,minute:720,total:0,light:1};
         {
             // Снег и лужи за последние двое суток, чтобы при входе земля была как надо.
             const t=now();
             for(let s=t-2*day;s<t;s+=10)ground(state,at(s,month),10,month,daylight(s%day).light);
         }
         let lastTotal=now(),tick=0,lampCheck=0,started=false;
-        const show={rain:0,snow:0,cloud:0,light:1,dusk:0,mist:0};
+        const show={rain:0,snow:0,cloud:0,fog:0,light:1,dusk:0,mist:0,e:1};
+        let driftT=0;
         const tmpColor=new THREE.Color(),tmp2=new THREE.Color();
         function update(dt,{indoors=false,time=0,player=null,onFoot=false}={}){
             const total=now();
@@ -617,14 +726,17 @@ const WorldWeather=(()=>{
             }
             // Плавно, чтобы смена была незаметной (в первом кадре — сразу как есть).
             const k=started?1-Math.exp(-dt*.8):1;started=true;
-            for(const key of ['rain','snow','cloud'])show[key]+=(state.w[key]-show[key])*k;
+            for(const key of ['rain','snow','cloud','fog'])show[key]+=((state.w[key]||0)-show[key])*k;
             const dayNow=daylight(state.minute);
             const dawn=mist(state.minute,show.cloud);
             show.light+=(dayNow.light-show.light)*k;
             show.dusk+=(1-smooth(0,.36,Math.abs(dayNow.e))-show.dusk)*k;
             show.mist+=(dawn-show.mist)*k;
+            show.e+=(dayNow.e-show.e)*k;
             const light=show.light;
-            state.mist=show.mist;
+            state.mist=show.mist;state.fog=show.fog;
+            // Насколько близко видно (walk.js приближает дымку): утро, дождь, снегопад, туман.
+            state.haze=1-(1-show.mist)*(1-.7*show.rain)*(1-.8*show.snow)*(1-show.fog);
             const cap=surface.wxCap,film=surface.wxFilm;
             cap.value+=(state.snow*(1-.95*show.rain)-cap.value)*(k===1?1:1-Math.exp(-dt*.38));
             film.value+=(Math.max(show.rain,Math.pow(state.wet,3)*.72)-film.value)*k;
@@ -633,7 +745,7 @@ const WorldWeather=(()=>{
             state.light=light;
             uniforms.wxDay.value=(.12+.88*light)*(1-.5*show.cloud);
             const dusk=show.dusk*(1-.6*show.cloud);   // рассвет и закат
-            const night=1-light,cloud=show.cloud;
+            const night=1-light,cloud=Math.max(show.cloud,.8*show.fog);
             // Солнце днём, луна ночью — один и тот же свет с той же стороны (тени не пересчитываются).
             const moon=.46*(1-.6*cloud);
             sun.intensity=base.sun*light*(1-.72*cloud)+moon*night;
@@ -641,20 +753,44 @@ const WorldWeather=(()=>{
             if(probe)probe.intensity=base.probe*(.27+.73*light)*(1+.18*cloud*light);
             if(hemi){hemi.intensity=base.hemi*(.45+.55*light);hemi.color.copy(base.hemiColor).lerp(moonColor,.6*night);}
             renderer.toneMappingExposure=base.exposure*(1+.35*night);
+            // Веса фото: закат у самого горизонта солнца, потом ночь, поверх — тучи.
+            const duskA=1-smooth(.02,.34,Math.abs(show.e+.02)),nightA=smooth(.02,.3,-show.e);
+            const cloudA=smooth(.12,.85,cloud),veil=cloudA*.92;
+            // Свет туч: днём полный, на закате тёплый и тусклый, ночью почти чёрно-синий.
+            const cloudTint=domeU.cloudTint.value.setRGB(1,1,1);
+            cloudTint.lerp(tmp2.setRGB(.62,.46,.45),duskA).lerp(tmp2.setRGB(.05,.062,.095),nightA);
+            cloudTint.multiplyScalar(1-.16*show.rain);
+            // На закате горизонт у солнца золотой, а с другой стороны сизый: дымка берёт цвет той
+            // стороны, куда смотрит камера.
+            if(duskA>0){
+                const m=camera.matrixWorld.elements,flat=Math.hypot(m[8],m[10])*Math.hypot(sunDir.x,sunDir.z)||1;
+                duskFog.copy(duskCool).lerp(duskWarm,smooth(.1,1,-(m[8]*sunDir.x+m[10]*sunDir.z)/flat));
+            }
             if(scene.fog){
-                tmpColor.copy(base.fog).lerp(greyFog,.7*cloud).lerp(dawnFog,.58*dusk*light+.24*state.mist).lerp(nightFog,night);
+                tmpColor.copy(base.fog).lerp(mistFog,.3*state.mist*(1-duskA)).lerp(duskFog,duskA).lerp(nightFog,nightA);
+                tmp2.copy(cloudFog).multiply(cloudTint);tmpColor.lerp(tmp2,veil);
                 scene.fog.color.copy(tmpColor);
             }
-            scene.backgroundIntensity=.12+.88*light*(1-.25*cloud);
-            // Небо: ночью тёмно-синее со звёздами и луной, в тучах серое, на закате тёплое у горизонта.
-            tmp2.set(0x0b1426);
-            domeU.tint.value.copy(tmpColor).lerp(tmp2,night*.85);
-            domeU.tintA.value=Math.min(.92,.86*night+.7*cloud*light+.21*state.mist);
-            domeU.glowA.value=.85*dusk;
-            domeU.stars.value=smooth(.6,.95,night)*(1-cloud)*(indoors?0:1);
-            domeU.moon.value=smooth(.64,.98,night)*(1-.8*cloud);
+            scene.backgroundIntensity=.12+.88*light*(1-.12*cloud);
+            domeU.haze.value.copy(tmpColor);
+            domeU.hazeUp.value=.05+.16*state.haze+.75*show.fog;
+            domeU.duskA.value=duskA;domeU.nightA.value=nightA;domeU.cloudA.value=cloudA;
+            // Рассвет холоднее и розовее заката.
+            domeU.duskTint.value.setRGB(.98,.84,.8);
+            if(state.minute<720)domeU.duskTint.value.setRGB(.95,.86,.95);
+            domeU.stars.value=smooth(.25,.9,nightA)*(1-cloud)*(indoors?0:1);
+            domeU.moon.value=smooth(.35,.95,nightA);
+            // На компьютере плывут и дневные облака; телефон в ясный день небо вторым слоем не рисует.
+            domeU.dayA.value=!mobile&&domeU.dayMap.value&&light>.02?1:0;
+            domeU.dayPower.value=scene.backgroundIntensity;
+            driftT=(driftT+dt/150)%1;
+            {const a=driftT,b=(a+.5)%1;domeU.drift.value.set(a-.5,b-.5,.5-.5*Math.cos(2*Math.PI*a+Math.PI));}
+            skyPhoto('dusk',Math.abs(show.e)<.4||Math.abs(dayNow.e)<.4,dt);
+            skyPhoto('night',show.e<.12||dayNow.e<.12,dt);
+            skyPhoto('cloud',cloud>.1||(state.w.cloud||0)>.1||(state.w.fog||0)>.1,dt);
             dome.position.copy(camera.position);
-            dome.visible=domeU.tintA.value>.01||domeU.glowA.value>.01||domeU.stars.value>.01;
+            dome.visible=!indoors&&(domeU.dayA.value>0||duskA>.002||nightA>.002||cloudA>.002)||indoors&&duskA+nightA+cloudA>.002;
+            air.copy(tmpColor).multiplyScalar(1.7).lerp(tmp2.setRGB(1,1,1),.35*light*(1-.4*cloud)+.035);
             // Осадки
             coverCount.value=0;
             if(!indoors&&Math.max(show.rain,show.snow)>.02){
@@ -686,6 +822,7 @@ const WorldWeather=(()=>{
             if((lampCheck-=dt)<=0){lampCheck=5;buildLamps();}
             glowU.on.value=smooth(.15,.75,night+.35*cloud);
             glowU.scale.value=h;
+            globalThis.YardGround?.glow(glowU.on.value);
             lampLight?.update(glowU.on.value,{indoors,head:globalThis.carHeadlight});
             if(glowPoints)glowPoints.visible=glowU.on.value>.01;
             // Следы: только пешком по снегу на улице. Пока идёт снег, их заметает быстрее.
@@ -695,7 +832,7 @@ const WorldWeather=(()=>{
             else lastStep=null;
             return state;
         }
-        return {update,snowLift,prints,state,get minute(){return state.minute;},get total(){return now();},
+        return {update,snowLift,prints,state,get skyBusy(){return skyLoads>0||['dusk','night','cloud'].some(n=>photos[n].map&&domeU[n+'On'].value<1);},get minute(){return state.minute;},get total(){return now();},
             get raining(){return show.rain>.2;},get snowing(){return show.snow>.2;},get night(){return state.light<.35;},now};
     }
     // Для TownLife (зонтики у горожан): идёт ли дождь в момент total.

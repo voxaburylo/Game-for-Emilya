@@ -158,6 +158,15 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
         }));
         return cache.get(name);
     }
+    // Город закрыт: мебель заведений прочитается снова, когда герой вернётся.
+    function drop(){
+        for(const wait of cache.values())wait.then(data=>{
+            if(!data)return;
+            data.scene.traverse(o=>{for(const m of [o.material||[]].flat())shared.delete(m);});
+            globalThis.freeModel?.(data.scene);
+        });
+        cache.clear();
+    }
     function make(o,plan){
         const {w,d,h,s,r}=o,X=w/2,Z=d/2,style=P.styles[s],wall=o.wall||style.wall;
         const b={...style,id:o.id,s,name:o.name||style.name};
@@ -171,10 +180,11 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
         if(weathered)weathered(plaster,base);
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=paint?paint(style.trim):lambert({color:style.trim}),accent=paint?paint(ink):lambert({color:ink});
-        const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
-        const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',culture:'decor/herringbone_parquet.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp',candy:'decor/floor_tiles_08.jpg',toys:'decor/laminate_floor_03.jpg',florist:'decor/herringbone_parquet.jpg'}[s]||floor;
+        const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,
+            // Иначе three.js рисует каждую витрину дважды и каждый кадр заново подбирает ей программу: 4 мс на ПК (31.12).
+            forceSinglePass:true});
         merger().box(w,.535,d,0,-.3275,0,0,2).mesh(mat.stone,obj);
-        merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex(floorOf)}),obj).receiveShadow=true;
+        interiors.floor(o,obj);
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
         const trim=merger(),frames=merger(),panes=merger(),sides=[];
         trim.box(w+.38,.18,d+.38,0,h-.08,0);
@@ -193,10 +203,10 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
                 const wallParts=merger();
                 if(nx){
                     const windows=merger();
-                    details.side({...o,h:cut},part,side,wallParts,windows,ink);
+                    details.side({...o,h:cut,wallSize:style.wallSize},part,side,wallParts,windows,ink);
                     windows.mesh(glass,side);
                 }else wallParts.box(width,cut,depth,x,cut/2,z,0,style.wallSize);
-                if(h>cut)upper.box(width,h-cut,depth,x,(h+cut)/2,z,0,nx?2:style.wallSize);
+                if(h>cut)upper.box(width,h-cut,depth,x,(h+cut)/2,z,0,style.wallSize);
                 const masonry=wallParts.mesh(plaster,side);masonry.castShadow=masonry.receiveShadow=true;
                 if(!nx)merger().box(width+.03,.19,depth+.035,x,.095,z).mesh(mat.wood,side);
             }
@@ -224,13 +234,13 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
         trim.mesh(cream,roof);
         frames.mesh(accent,front);panes.mesh(glass,front);
         merger().box(w,cut-2.55,.24,0,(cut+2.55)/2,Z-.12,0,style.wallSize).mesh(plaster,front);
-        if(h>cut){
-            const mesh=upper.box(w,h-cut,.24,0,(h+cut)/2,Z-.12,0,style.wallSize).mesh(plaster,roof);
-            mesh.castShadow=mesh.receiveShadow=true;
-        }
+        if(h>cut)upper.box(w,h-cut,.24,0,(h+cut)/2,Z-.12,0,style.wallSize);
         if(!plan.clinic)interiors.front(o,front);
-        const pairs=plan.culture?0:details.storefront(o,plan,front,roof,ink);
+        roof.userData.wall={parts:upper,size:style.wallSize};
+        const pairs=plan.culture?0:details.storefront(o,plan,front,roof,ink,!!style.awning);
         if(plan.culture)CultureHouse.facade(THREE,{o,roof,details,shared});
+        // The parapet (city-details.js skyline) is one mesh with the upper walls.
+        {const mesh=upper.mesh(plaster,roof);if(mesh)mesh.castShadow=mesh.receiveShadow=true;}
         const picture=globalThis.WalkSigns?.pictureFor?.(s,b.name)||(plan.clinic?'hospital':'');
         const signW=Math.min(w-1.96,plan.clinic?6.2:4.8),signH=Math.min(signW*.1875,h-2.86);
         const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signH),
@@ -385,7 +395,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
                 if(plan.clinic){
                     decor=[...furnishClinicRoom(THREE,{o,plan,inside,sides,details,merger,shared}),...interiors.clinic(o,plan,inside,sides)];
                 }else if(plan.culture){
-                    decor=CultureHouse.fit(THREE,{o,plan,inside,sides,details,merger,lining:interiors.lining,tex,lambert,shared,goods,gltf,mobile});
+                    decor=CultureHouse.fit(THREE,{o,plan,inside,sides,details,merger,lining:interiors.lining,batch:interiors.batch,tex,lambert,shared,goods,gltf,mobile});
                 }else{
                     fitShop();
                     decor=interiors.furnish(o,plan,inside,sides);
@@ -662,5 +672,5 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         }
         return best;
     }
-    return {make,reset,update,floorAt,pick,setClinic(controller){clinic=controller;},get active(){return active;}};
+    return {make,reset,drop,update,floorAt,pick,setClinic(controller){clinic=controller;},get active(){return active;}};
 }

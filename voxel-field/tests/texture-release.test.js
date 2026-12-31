@@ -129,3 +129,39 @@ test('KTX2: два одновременных запроса одного фай
     const [a,b]=await Promise.all([get(),get()]);
     assert.equal(a,b);assert.equal(created(),1);
 });
+
+test('KTX2: пока картинка распаковывается, видеокарта получает размытую копию, а не пустоту',async()=>{
+    // 31.12: пустой блок ASTC — ярко-фиолетовый: заборы в городе были фиолетовыми.
+    for(const texel of [1,4]){                          // ASTC/BC7: блок 4×4 = 16 байт; RGBA: 4 байта на точку
+        const timers=[];
+        class KTX2Loader{_createTexture(){
+            const mips=[256,128,64,32,16,8,4,2,1].map(n=>{
+                const cell=texel===1?4:1,w=Math.ceil(n/cell),size=texel===1?16:4,data=new Uint8Array(w*w*size);
+                // Левая половина — 10, правая — 200.
+                for(let y=0;y<w;y++)for(let x=0;x<w;x++)data.fill(x<w/2?10:200,(y*w+x)*size,(y*w+x+1)*size);
+                return {data,width:n,height:n};
+            });
+            return Promise.resolve(new THREE.CompressedTexture(mips,256,256));
+        }}
+        const T={...THREE,KTX2Loader,FileLoader:class{}};
+        const ctx=vm.createContext({THREE:T,WeakRef,localStorage:{getItem:()=>null},setTimeout:fn=>timers.push(fn),
+            ArrayBuffer,Uint8Array,Promise,Blob,Error});
+        vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/texture-release.js'),'utf8'),ctx);
+        const t=await new KTX2Loader()._createTexture(new ArrayBuffer(8)),real=t.mipmaps[0].data.slice();
+        t.onUpdate(t);timers.shift()();
+        assert.deepEqual([...t.mipmaps[0].data],[...real],'цвета на своих местах, размер тот же');
+        assert.ok(t.mipmaps[8].data.every(v=>v),'и в самых мелких уровнях');
+    }
+});
+
+test('KTX2: вернувшуюся картинку не отпускаем, пока экран загрузки не дал её нарисовать',async()=>{
+    const {T,loader,timers}=setup(),R=T.TextureRelease;
+    loader._createTexture=T.KTX2Loader.prototype._createTexture;
+    const mips=()=>[128,64].map(n=>({data:new Uint8Array(n*n).fill(7),width:n,height:n}));
+    const t=await loader._createTexture(new ArrayBuffer(8)),g=R.group(t);
+    g.mips.forEach((m,i)=>Object.assign(m,mips()[i]));
+    t.onUpdate(t);timers.shift()();
+    assert.ok(R.shrink(g));await R.grow(g);
+    timers.shift()();assert.equal(g.freed,false,'ещё не нарисована — ждём');
+    t.onUpdate(t);timers.shift()();assert.equal(g.freed,true,'нарисована — копия не нужна');
+});

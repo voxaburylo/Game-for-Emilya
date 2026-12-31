@@ -89,7 +89,7 @@ test('Стекло с transmission из моделей рисуется проз
 test('Кольцо автодрома показывается после подготовки программ видеокарты',()=>{
     const src=fs.readFileSync(path.join(WALK,'race-track.js'),'utf8');
     assert.match(src,/zone\.waiting=true;group\.visible=false;/);
-    assert.match(src,/then\(\(\)=>prepare\(group\)\)\.catch\(\(\)=>\{\}\)\.then\(\(\)=>\{if\(zone\.mesh===group\)zone\.waiting=false;\}\)/);
+    assert.match(src,/then\(\(\)=>zone\.mesh===group&&prepare\(group\)\)\.catch\(\(\)=>\{\}\)\.then\(\(\)=>\{if\(zone\.mesh===group\)zone\.waiting=false;\}\)/);
     assert.match(src,/zone\.mesh\.visible=!zone\.waiting&&dx<90&&dz<90/);
 });
 

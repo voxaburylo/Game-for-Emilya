@@ -569,6 +569,23 @@ const riverSandShader=`
         vec2 uv=(slot+mix(vec2(.006),vec2(.994),clamp(local,0.,1.)))*vec2(.5,.25);
         return texture2D(sandAtlas,vec2(uv.x,1.-uv.y)).rgb;
     }
+    // Мелкая галька и щебёнка у воды: по камешку на клетку, без текстур и геометрии.
+    // rgb — цвет, a — накрытие. Работает только у кромки и вблизи (scale — размер пикселя в клетках).
+    vec4 riverGravel(vec2 p,float amount,float scale){
+        vec2 cell=floor(p);
+        vec3 h=fract(vec3(cell.xyx)*vec3(.1031,.1030,.0973));
+        h+=dot(h,h.yxz+33.33);
+        h=fract((h.xxy+h.yzz)*h.zyx);
+        if(h.z>amount)return vec4(0.);
+        float a=6.283*h.x,size=.12+.30*pow(fract(h.y*7.3),2.2);
+        vec2 q=mat2(cos(a),sin(a),-sin(a),cos(a))*(fract(p)-.5-(h.xy-.5)*(.94-2.*size));
+        q.y*=1.18+.7*h.y;
+        float d=length(q)/size,edge=max(.10,scale/size);
+        // Верх светлее, у песка тень — камешек лежит, а не нарисован.
+        float dome=sqrt(max(0.,1.-min(1.,d*d)));
+        vec3 tone=mix(vec3(.47,.39,.29),vec3(.36,.325,.275),step(.6,fract(h.x*13.7)))*(.62+.70*fract(h.y*3.1+h.x));
+        return vec4(tone*(.56+.56*dome),1.-smoothstep(1.-edge,1.+edge,d));
+    }
     vec3 riverSand(vec3 grass,vec2 p,vec2 shore){
         if(shore.r>=.996)return grass;
         float m=shore.r*3.-1.5;
@@ -583,9 +600,15 @@ const riverSandShader=`
         // relief, including where the local soil mask meets streamed terrain.
         float speckle=texture2D(soilDetail,p*.41).r-.5;
         float relief=texture2D(soilDetail,p*.076).r-.5;
+        // Grain underfoot: the same photo at close scale, its mip levels fade it with distance.
+        float grain=texture2D(soilDetail,mat2(.8,-.6,.6,.8)*p*1.7).r-.5;
+        sand*=1.+.62*grain+.24*speckle;
         float strand=shore.g+.12*relief+.061*speckle+.08*(sandVariation-.5);
         float dry=smoothstep(.31,.77,strand);
-        sand*=mix(vec3(.54,.62,.61),vec3(.99,.965,.91),dry);
+        // Речной песок серо-бежевый, не пустынный: гасим желтизну фотографии.
+        sand=mix(sand,vec3(dot(sand,vec3(.30,.55,.15)))*vec3(1.10,1.,.82),.27);
+        sand*=mix(vec3(.50,.55,.54),vec3(.94,.915,.87),dry);
+        sand*=1.+.34*speckle+.30*relief;
         if(shore.g<1.){
             float field=.5+.27*sin(p.x*.54+p.y*.29)+.23*sin(p.y*.71-p.x*.16);
             float silt=smoothstep(.57,.98,field+.28*relief+.14*speckle)*(1.-smoothstep(.30,.64,strand));
@@ -593,6 +616,25 @@ const riverSandShader=`
             sand=mix(sand,clay,.68*silt);
             float line=1.-smoothstep(.013,.083,abs(strand-.407));
             sand*=1.-line*(.09+.26*field);
+            // Вдоль отметок воды лежат полосы гальки и сора, который принесла река.
+            #if __VERSION__ >= 300
+            float px=length(fwidth(p));
+            if(px<.075){
+                float band=smoothstep(.20,.33,strand)*(1.-smoothstep(.50,.86,strand));
+                float heap=band*smoothstep(.40,.86,1.-field+.9*relief+.35*speckle);
+                float near=1.-smoothstep(.028,.075,px);
+                if(heap*near>.01){
+                    vec4 pebble=riverGravel(p*6.3,heap*.50,px*6.3);
+                    vec4 chip=riverGravel(p*14.7+3.7,heap*.85,px*14.7);
+                    float wet=mix(.56,1.,dry);
+                    sand*=1.-.12*heap*near;
+                    sand=mix(sand,chip.rgb*wet,chip.a*near*.85);
+                    sand=mix(sand,pebble.rgb*wet,pebble.a*near*.92);
+                }
+            }
+            #endif
+            float litter=(1.-smoothstep(.02,.085,abs(strand-.62-.05*sandVariation)))*smoothstep(.02,.20,speckle+.35*relief);
+            sand=mix(sand,vec3(.088,.066,.042),.62*litter);
             // Зыбучий мокрый песок (bankMire, bog.js): тот же песок, чуть темнее, края плавные.
             float h=shore.g*1.45-.45;
             float quick=smoothstep(.56,.99,field+.10*relief)*smoothstep(-.05,.10,h)*(1.-smoothstep(.40,1.05,h));
@@ -608,10 +650,14 @@ const riverSandShader=`
             float grassEdge=1.-smoothstep(2.,6.,abs(p.y-354.+relief*2.));
             m+=2.55*bank*grassEdge*smoothstep(.19,.45,strand);
             float clayFace=(1.-smoothstep(3.,8.,abs(p.y-392.)))*smoothstep(14.,19.,-p.x)*bank;
-            vec3 ochre=vec3(.245,.114,.052)*(.95+relief*.56+speckle*.68);
-            sand=mix(sand,ochre,clayFace*smoothstep(.37,.88,strand));
+            vec3 ochre=vec3(.205,.142,.088)*(.95+relief*.56+speckle*.68);
+            sand=mix(sand,ochre,.72*clayFace*smoothstep(.37,.88,strand+.5*relief));
             m-=1.12*clayFace;
         }
-        return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.66+relief*.63));
+        // Трава спускается к песку языками и кочками, а не растушёвкой. Под дерниной — тёмная земля.
+        float turf=m+.34+speckle*1.05+relief*1.9+.42*(sandVariation-.5);
+        float humus=smoothstep(-.42,.24,turf)*(1.-smoothstep(.30,.62,turf));
+        sand=mix(sand,vec3(.118,.088,.052)*(1.+1.1*speckle),.46*humus);
+        return mix(sand,grass,smoothstep(.02,.60,turf));
     }
 `;

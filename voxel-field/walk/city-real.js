@@ -109,7 +109,9 @@ function createCityReal(THREE,{P,root,shared,mobile,ground,lambert,concrete,prof
         led.box(.15,.012,.46,0,7.045,1.63,0,-.06);
         // An old notice glued at eye level, as on every pole.
         const paper=new THREE.PlaneGeometry(.17,.24);caps.add(paper,0,1.55,.141,0,-.0095);
-        return [gather().add(shaft,0,3.7,0).part(concrete),iron.part(steel),caps.part(china),black.part(dark),led.part(glow)];
+        // A low concrete collar: the pole is set into the pavement, not stood on top of it.
+        const collar=new THREE.CylinderGeometry(.19,.23,.09,seg);
+        return [gather().add(shaft,0,3.7,0).add(collar,0,.165,0).part(concrete),iron.part(steel),caps.part(china),black.part(dark),led.part(glow)];
     }
     const group=new THREE.Group();group.name='city-real';root.add(group);
     const wire=new THREE.LineBasicMaterial({color:0x23272a,transparent:true,opacity:.7});shared.add(wire);

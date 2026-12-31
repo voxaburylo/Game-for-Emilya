@@ -89,7 +89,7 @@ function createBirds(THREE,scene,{ground,riverLevel,waterHeight,earth,mobile,tre
     }
     let cityObjects=null;
     function townRoofs(){
-        if(cityObjects)return cityObjects;
+        if(cityObjects?.every(o=>o.parent))return cityObjects;
         cityObjects=[];scene.traverse(o=>{if(o.userData?.cityItem&&!o.userData.anim)cityObjects.push(o);});
         return cityObjects;
     }
@@ -447,5 +447,5 @@ function createBirds(THREE,scene,{ground,riverLevel,waterHeight,earth,mobile,tre
             if(M.used){M.mesh.instanceMatrix.needsUpdate=true;M.pose.needsUpdate=true;}
         }
     }
-    return {update,get birds(){return birds;},get groups(){return groups;},get perches(){return perches;},skyFlock};
+    return {update,get birds(){return birds;},get groups(){return groups;},get perches(){return perches;},forget(){cityObjects=null;},skyFlock};
 }

@@ -61,9 +61,12 @@ THREE.ShaderChunk.fog_fragment=THREE.ShaderChunk.fog_fragment.replace('gl_FragCo
     `float fogRise = clamp( vFogRay.x / max( vFogRay.y, 1e-3 ), 0., 1. );
 	float fogLow = clamp( ( .30 - fogRise ) / .32, 0., 1. );
 	fogLow = max( .85 * pow( fogLow * fogLow * ( 3. - 2. * fogLow ), 1.6 ), clamp( ( .02 - fogRise ) / .04, 0., 1. ) );
-	// Ночью и в тучи дымка темнеет (weather.js меняет fogColor): синий верх темнеет вместе с ней.
-	float fogDim = clamp( dot( fogColor, vec3( .2126, .7152, .0722 ) ) / .481, 0., 1.2 );
-	vec3 fogSky = mix( fogColor * .87, vec3( .153, .220, .417 ) * fogDim, smoothstep( .05, .38, fogRise ) );
+	// Выше по лучу дымка синеет, как небо на фото: доля от fogColor, поэтому ночью и на закате
+	// она темнеет вместе с ним. Серая и тёплая дымка (тучи, закат) в синий не уходит.
+	// Туман считается уже после перевода цвета в экранный, доли переводятся туда же.
+	float fogBlue = clamp( ( ( fogColor.b - fogColor.r ) / max( fogColor.b, 1e-4 ) - .06 ) / .05, 0., 1. );
+	vec3 fogTop = linearToOutputTexel( vec4( mix( vec3( .8 ), vec3( .339, .459, .714 ), fogBlue ), 1. ) ).rgb;
+	vec3 fogSky = mix( fogColor * linearToOutputTexel( vec4( vec3( .87 ), 1. ) ).r, fogColor * fogTop, smoothstep( .05, .38, fogRise ) );
 	gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( fogSky, fogColor, fogLow ), fogFactor );`);
 
 function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
@@ -84,7 +87,7 @@ function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
     if(sun)sun.intensity=3;
 
     // «White» covers and bricks are dark in their photos: bring them up to a real white.
-    const brighter={'wall-cover:white_plaster_02':1.5,'wall-cover:castle_brick_02_white':1.3,'wall-cover:beige_wall_001':1.2,'wall-white-brick':1.12};
+    const brighter={'wall-white-brick':1.12};   // wall coverings: decorLights in decor-data.js
     const seen=new WeakSet();
     function tune(){
         scene.traverse(o=>{

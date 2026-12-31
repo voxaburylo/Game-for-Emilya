@@ -285,7 +285,9 @@ function movePlotBadge(e){
     const cam=document.querySelector('#build-camera'),r=cam&&!cam.hidden&&cam.getBoundingClientRect();
     if(r&&r.width){
         const w=badge.offsetWidth||70,h=badge.offsetHeight||28,x=parseFloat(badge.style.left),y=parseFloat(badge.style.top);
-        if(x+w>r.left-6&&x<r.right&&y+h>r.top&&y<r.bottom+6)badge.style.left=Math.max(8,Math.min(e.clientX-12-w,r.left-6-w))+'px';
+        // на телефоне кнопки камеры — ряд во всю ширину под монетами: плашка встаёт под ним, а не прячется за ним
+        if(r.width>host.clientWidth*.6){if(y<r.bottom+6)badge.style.top=r.bottom+6+'px';}
+        else if(x+w>r.left-6&&x<r.right&&y+h>r.top&&y<r.bottom+6)badge.style.left=Math.max(8,Math.min(e.clientX-12-w,r.left-6-w))+'px';
     }
 }
 
@@ -855,9 +857,9 @@ async function mapWalk(world,earth,poses) {
 
 // Картинки земли и леса, нужные для первого кадра.
 const startTextures=['soil-detail-snow.webp','models/river-sand.webp','ground.jpg','models/soil-turn.webp',
-    'models/ground-forest.webp','models/ground-dirt.webp','models/ground-grass.webp','models/ground-soil.webp',
-    'models/ground-gravel.webp','models/ground-grass-relief.webp','models/ground-soil-relief.webp',
-    'models/forest-oak.webp','models/forest-pine.webp','models/forest-spruce.webp','models/forest-birch.webp',
+    'models/ground-forest.webp','models/ground-dirt.webp',lawnPictures(mobileGraphics()).grass,'models/ground-soil.webp',
+    'models/ground-gravel.webp',lawnPictures(mobileGraphics()).relief,'models/ground-soil-relief.webp',
+    'models/forest-oak.webp','models/forest-pine-bough.webp','models/forest-spruce-bough.webp','models/forest-birch.webp',
     'models/wild-plants.webp','map-sprites.png'];
 // Пока игрок вводит ник и выбирает жителя, уже скачиваем картинки земли и леса:
 // после «Начать игру» они берутся из памяти браузера, и ждать почти не надо.
@@ -1073,7 +1075,8 @@ async function play() {
         }
         const parks=[];
         for(const part of city?.parts?.live.values()||[])part.root.traverse(o=>{if(o.userData.nightLamps)parks.push(...o.userData.nightLamps);});
-        return parks.length?[...lampPlan,...parks]:lampPlan;
+        const own=globalThis.yardLamps?.()||[];   // фонарики во дворе игрока (yard-ground.js)
+        return parks.length||own.length?[...lampPlan,...parks,...own]:lampPlan;
     }
     // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
     const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,grain,
@@ -1088,7 +1091,7 @@ async function play() {
             diffuseColor.rgb*=1.+grit*.30;
             // Large soft patches of lush and sun-dried grass so the ground never looks tiled.
             float dry=clamp(.43+.31*sin(dot(soilXZ,vec2(.35,.19)))+.23*sin(dot(soilXZ,vec2(-.13,.51)))+(${surfaceHeight}-9.)*.014,0.,1.);
-            diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.62,.89,.95),vec3(1.15,1.02,.77),dry),${turf});
+            diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.76,.90,.70),vec3(1.15,1.02,.77),dry),${turf});
 `;
     // Земля усадьбы в районе красится так же, как лес вокруг (код ниже, у outsideMaterial).
     // Forest trails and painted dirt use the same texture. Sharing paint_dirt
@@ -1100,30 +1103,38 @@ async function play() {
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
             // Sample the grain at metre and ridge scales. All masks stay in world
             // space when a chunk changes detail or the resident crosses a seam.
-            float region=texture2D(soilDetail,soilXZ*.00029+.37).r-.5;
-            float pocket=texture2D(soilDetail,soilXZ*.00127+.16).r-.5;
+            // The two broad masks change over kilometres and metres, so the vertex
+            // shader samples them once per corner (1 m apart) instead of per pixel.
+            float region=soilBroad.x,pocket=soilBroad.y;
             float relief=region*2.05+pocket*1.21+weathering*.32;
             float upland=smoothstep(19.,44.,terrainPoint.y+region*19.);
             float cliff=smoothstep(.105,.27,incline);
             // Break talus into fans on steep faces, fading to grass at the toe.
             float talus=smoothstep(.13,.41,incline+pocket*.19)*smoothstep(10.,26.,terrainPoint.y);
-            float exposure=cliff*.27+upland*.57+relief+talus*(.33-.24*upland);
-            float stone=smoothstep(.34,.82,exposure);
+            // Turf cannot hold on a real cliff: ribs and steep faces are bare rock.
+            float steep=smoothstep(.19,.40,incline);
+            float exposure=cliff*.27+upland*.57+relief+talus*(.33-.24*upland)+steep*(.30+.38*smoothstep(12.,30.,terrainPoint.y+pocket*24.));
+            float stone=smoothstep(.40,.80,exposure);
             ${quarry?'stone=max(stone,smoothstep(1.,1.12,digMask));':''}
             float heath=smoothstep(.14,.58,exposure);
-            vec3 lowland=meadowMean*mix(vec3(.57,.84,.93),vec3(1.08,1.03,.76),smoothstep(-.21,.18,region+.46*pocket));
+            vec3 lowland=meadowMean*mix(vec3(.70,.86,.66),vec3(1.08,1.03,.76),smoothstep(-.21,.18,region+.46*pocket));
             lowland=mix(lowland,vec3(.169,.218,.094),upland*.72);
             vec3 groundColor=mix(lowland,vec3(.193,.197,.082),heath);
             float fissure=0.;
-            if(stone>.001){
+            if(stone>.004){
                 // Two sloping projections preserve grain across the crest and
                 // both diagonal faces. Tilt and break up the bedding planes.
                 float rise=terrainPoint.y+dot(soilXZ,vec2(.13,-.08))+region*2.08+pocket*.64;
-                vec2 ledge=sandMirror(vec2(dot(soilXZ,vec2(.14,-.22)),rise*.32+soilXZ.y*.086));
-                vec2 byX=sandMirror(vec2(terrainPoint.z+rise*.36,rise+terrainPoint.x*.26)*vec2(.12,.19));
-                vec2 byZ=sandMirror(vec2(terrainPoint.x-rise*.41,rise+terrainPoint.z*.26)*vec2(.12,.19)+.35);
-                vec3 cragX=groundTile(1.,byX),cragZ=groundTile(1.,byZ);
-                vec3 stoneColor=mix(mix(cragZ,cragX,cliffSide),groundTile(1.,ledge),.44+pocket);
+                vec2 ledge=vec2(dot(soilXZ,vec2(.17,-.11)),dot(soilXZ,vec2(.11,.17))+rise*.05);
+                vec2 byX=vec2(terrainPoint.z+rise*.36,rise+terrainPoint.x*.26)*vec2(.15,.21);
+                vec2 byZ=vec2(terrainPoint.x-rise*.41,rise+terrainPoint.z*.26)*vec2(.15,.21)+.35;
+                // Read only the projections that show: most faces need one or two, not three.
+                float flatness=clamp(.70-1.05*incline+pocket,.2,1.);
+                flatness=smoothstep(.25,.62,flatness);
+                vec3 stoneColor=vec3(0.);
+                if(flatness>.02)stoneColor+=flatness*groundTile(1.,ledge);
+                if(flatness<.98&&cliffSide>.02)stoneColor+=(1.-flatness)*cliffSide*groundTile(1.,byX);
+                if(flatness<.98&&cliffSide<.98)stoneColor+=(1.-flatness)*(1.-cliffSide)*groundTile(1.,byZ);
                 float seam=texture2D(soilDetail,vec2(soilXZ.x-soilXZ.y,rise)*vec2(.00051,.0048)).r-.5;
                 fissure=clamp((.118-dot(stoneColor,vec3(.30,.55,.15)))*3.-seam*.84,-.38,.42);
                 stoneColor*=clamp(1.+1.46*seam,.62,1.32);
@@ -1160,8 +1171,8 @@ ${groveShader}
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         paint.apply(shader);
         shader.uniforms.forestFloor=wildFloor;
-        const terrainVaryings='varying vec2 soilState,soilXZ;varying float landY,landIncline,landCliff;\n';
-        shader.vertexShader=terrainVaryings+'attribute vec2 soilChurn;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;soilState=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        const terrainVaryings='varying vec2 soilState,soilXZ,soilBroad;varying float landY,landIncline,landCliff;\n';
+        shader.vertexShader=terrainVaryings+'attribute vec2 soilChurn;uniform sampler2D soilDetail;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilBroad=vec2(texture2D(soilDetail,position.xz*.00029+.37).r,texture2D(soilDetail,position.xz*.00127+.16).r)-.5;soilXZ=position.xz;soilState=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
         shader.fragmentShader=terrainVaryings+riverSandShader+wildSurfaceGLSL+'uniform sampler2D soilArt;uniform vec4 soilStroke;uniform sampler2D bedMap;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
@@ -1230,6 +1241,8 @@ ${paint.bedShader}
     const water = new THREE.Mesh(new THREE.PlaneGeometry(valley.width-1,valley.depth-1,valley.width-1,valley.depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
     water.rotation.x=-Math.PI/2; water.position.set(vx0+(valley.width-1)/2,riverLevel,vz0+(valley.depth-1)/2); scene.add(water);
     if(typeof createFishingPiers==='function')globalThis.fishingPiers=createFishingPiers(THREE,scene,world);
+    // «Ультра» на ПК: деревья, мостки и дома отражаются в реке (river-mirror.js).
+    const riverMirror=!mobile&&!frozen&&typeof createRiverMirror==='function'?createRiverMirror(THREE,renderer,scene,camera,{level:riverLevel}):null;
     const waterVerts=water.geometry.getAttribute('position');
     if(!frozen)riverFlowMap(THREE,water.geometry,water.position.x,water.position.z);
     const updateWaterCells=riverCoverage(water.geometry,valley);
@@ -1337,8 +1350,10 @@ ${paint.bedShader}
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
     const riverRain={value:0};
     water.material.defines={...water.material.defines,RIVER_TIER:riverQuality(graphics,mobile)};
+    if(riverMirror){water.material.defines.RIVER_MIRROR=1;hd.onTransparent=list=>riverMirror.saw(list.some(i=>i.material===water.material));}
     water.material.onBeforeCompile=shader=>{
         shader.uniforms.riverRain=riverRain;
+        if(riverMirror)Object.assign(shader.uniforms,riverMirror.uniforms);
         shader.uniforms.riverSky={value:scene.fog.color};
         shader.uniforms.riverSun={value:sun.color};
         shader.uniforms.forestTime=breeze;
@@ -1387,7 +1402,7 @@ ${paint.bedShader}
         shader.uniforms.sunView=sunView;
         fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
         shader.uniforms.waterNormals=waterNormals;
-        shader.fragmentShader='uniform vec3 riverSky,riverSun;uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader
+        shader.fragmentShader='#ifdef RIVER_MIRROR\nuniform sampler2D riverMirror;uniform mat4 riverMirrorMatrix;uniform float riverMirrorOn;\nconst float riverPlane='+riverLevel.toFixed(4)+';\n#endif\nuniform vec3 riverSky,riverSun;uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader
         .replace('#include <envmap_fragment>','') // reflectivity is zero, use the single custom sky lookup
         .replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\n'+riverMobileShader)
         .replace('#include <normal_fragment_maps>',`
@@ -1416,7 +1431,19 @@ ${paint.bedShader}
             float shelter=texture2D(gardenShade,treeUV).r*(1.-smoothstep(.38,.49,max(edge.x,edge.y)));
             vec3 skyTint=mix(skyColor*riverSun*(.11+.74*wxDay),riverSky,.16+.51*riverRain);
             vec3 reflection=mix(skyTint,vec3(.025,.089,.047)*wxDay,shelter);
-            outgoingLight=mix(outgoingLight,reflection,clamp(.055+fresnel*.85,0.,.9));
+            float mirrorGain=0.;
+            #ifdef RIVER_MIRROR
+            if(riverMirrorOn>.5){
+                // Planar mirror: ripples bend the lookup, empty texels keep the sky.
+                vec2 bent=(normal-mat3(viewMatrix)*vec3(0.,1.,0.)).xy;
+                vec4 spot=riverMirrorMatrix*vec4(riverXZ.x,riverPlane,riverXZ.y,1.);
+                vec2 mirrorUV=spot.xy/spot.w+bent*vec2(.16,.22);
+                vec4 seen=texture2D(riverMirror,clamp(mirrorUV,.002,.998));
+                reflection=skyTint*(1.-seen.a)+seen.rgb;
+                mirrorGain=.11*seen.a;
+            }
+            #endif
+            outgoingLight=mix(outgoingLight,reflection,clamp(.055+mirrorGain+fresnel*.85,0.,.9));
             #endif
             vec3 halfDir=(sunView+toEye)/max(length(sunView+toEye),.001);
             // Солнечные блики: мелкие искры и мягкая дорожка к солнцу.
@@ -1459,9 +1486,9 @@ ${paint.bedShader}
     light.applyTerrain(water.material);
     loadingStep(31,'Завантажуємо ліс…');
     await Promise.all([...groups.keys()].map(async type=>{
-        const isTree=type.startsWith('forest_');
-        const modelUrl=type+'.mesh'+(isTree?'?v=branches31':type==='wild_rock'?'?v=surface12':'');
-        const [file,map]=await Promise.all([getAsset(modelUrl).then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
+        const isTree=type.startsWith('forest_'),conifer=type==='forest_pine'||type==='forest_spruce';
+        const modelUrl=type+'.mesh'+(isTree?'?v=boughs32':type==='wild_rock'?'?v=surface12':type==='wild_bush'?'?v=sprays2':'');
+        const [file,map]=await Promise.all([getAsset(modelUrl).then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':isTree?'models/forest-'+type.slice(7)+(conifer?'-bough':'')+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
@@ -1520,6 +1547,10 @@ ${paint.bedShader}
         }
         templates.set(type,mesh);
         mesh.material.alphaToCoverage=isTree&&smoothLeaves;
+        // The coverage of a leaf edge travels in the alpha channel. Keep it out of the picture's
+        // own alpha: the white page showed through and every distant crown had a white rim.
+        if(mesh.material.alphaToCoverage)Object.assign(mesh.material,{blending:THREE.CustomBlending,
+            blendSrc:THREE.OneFactor,blendDst:THREE.ZeroFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor});
         model.computeBoundingBox();
         const positions=model.getAttribute('position'),bottom=model.boundingBox.min.y;
         if(type!=='wild_rock'){
@@ -1545,13 +1576,15 @@ ${paint.bedShader}
                 // Match the bark tile used by tools/forest-normals.js. Bark
                 // receives neutral light, while leaves transmit a little sun.
                 const lighting=isTree?`
-                    bool bark=uv.x<1./7.&&uv.y>6./7.;
+                    bool bark=uv.x<1./7.${conifer?'':'&&uv.y>6./7.'};
                     float top=smoothstep(1.9,${model.boundingBox.max.y.toFixed(4)},position.y);
+                    // Deep inside a spruce little light is left; the ends of the boughs are bright.
+                    top*=${conifer?'mix(.30,1.,smoothstep(.15,1.35,length(position.xz)+.3*top))':'1.'};
                     vec3 wood=vec3(1.04,1.,.96)*mix(.81,1.15,smoothstep(0.,1.6,position.y));
                     leafTint=bark?wood:leafTint*mix(.78,1.46,top);
                     leafLight=bark?0.:mix(.28,.84,top);
                 `:type==='wild_bush'?`
-                    leafTint*=mix(vec3(.35,.49,.43),vec3(1.29,1.24,1.04),crown);
+                    leafTint*=mix(vec3(.46,.56,.48),vec3(1.32,1.26,1.04),crown);
                     leafLight=crown*.85;
                 `:'leafTint*=mix(.62,1.08,crown);leafLight=crown;';
                 const varyings='varying float leafLight;varying vec3 leafTint;\n';
@@ -1559,9 +1592,10 @@ ${paint.bedShader}
                     shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
                         ${sway}${touch}
                         float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);
-                        leafTint=${type==='forest_pine'||type==='forest_spruce'?
-                            'mix(vec3(.54,.82,1.11),vec3(.91,1.04,.92),seed)':
-                            'mix(vec3(.64,.92,.93),vec3(1.34,1.10,.64),seed)'};
+                        leafTint=${conifer?
+                            'mix(vec3(.80,.90,.96),vec3(1.10,1.04,.86),seed)':type==='forest_birch'?
+                            'mix(vec3(.74,.84,.92),vec3(1.06,.92,.80),seed)':
+                            'mix(vec3(.80,.92,.90),vec3(1.20,1.06,.74),seed)'};
                         ${lighting}`);
                 // Свечение листвы на просвет есть только днём (weather.js: wxDay ночью мал).
                 shader.uniforms.wxDay=globalThis.WorldWeather?.uniforms.wxDay||{value:1};
@@ -1576,7 +1610,16 @@ ${paint.bedShader}
                             diffuseColor.rgb=lum*mix(vec3(1.85,.38,.085),vec3(2.18,1.12,.14),
                                 smoothstep(.2,.98,leafLight+leafTint.r*.32-.24));
                         }`:''))
-                    .replace('#include <emissivemap_fragment>','diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.85,.9),min(1.,wxSnow*1.12)*smoothstep(.09,.63,dot(normal,viewMatrix[1].xyz)+.18*(wxSnow-.5)));\n#include <emissivemap_fragment>')
+                    .replace('#include <emissivemap_fragment>',`
+                        float cap=min(1.,wxSnow*1.12)*smoothstep(.09,.63,dot(normal,viewMatrix[1].xyz)+.18*(wxSnow-.5));
+                        ${conifer?`if(cap>0.&&leafLight>0.){
+                            // Snow lies on top of a bough: the underside gets a touch of frost, the gaps between the needles stay dark.
+                            vec3 sheet=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
+                            cap*=mix(.26,1.,smoothstep(-.12,.5,dot(sheet,viewMatrix[1].xyz)))*
+                                mix(.12,1.,smoothstep(.035,.15,dot(diffuseColor.rgb,vec3(.3,.6,.1))));
+                        }`:''}
+                        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.85,.9),cap);
+                        #include <emissivemap_fragment>`)
                     .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafLight*wxDay;\n#include <opaque_fragment>');
                 // Light both sides of each leaf alike without duplicating every triangle.
                 if(leafCards)shader.fragmentShader=shader.fragmentShader.replace(
@@ -1673,7 +1716,7 @@ ${paint.bedShader}
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
     // Тропы и колея используют один paint_dirt. Второй sampler той же картинки
     // занимал 17-й слот на видеокартах с лимитом 16 при включённых тенях.
-    const forestFloor=wildSurfaceAtlas(THREE,await texture('models/ground-forest.webp'),await texture('models/rock.webp'));
+    const forestFloor=wildSurfaceAtlas(THREE,await texture('models/ground-forest.webp'),await texture('models/rock.webp'),renderer.capabilities.isWebGL2);
     wildFloor.value=forestFloor;
     // The dense forest (frontier.js grove and trails): leaf litter under the trees and
     // earth footpaths, computed from the same curves that keep trees off the paths.
@@ -1689,7 +1732,7 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
     return `            if(${u}>${n(t.from)}&&${u}<${n(t.to)})trail=min(trail,abs(${v}-(${n(t.c)}+${n(t.a1)}*sin(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2)}*sin(${u}*${n(t.f2)}+${n(t.p2)})))/length(vec2(1.,${n(t.a1*t.f1)}*cos(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2*t.f2)}*cos(${u}*${n(t.f2)}+${n(t.p2)}))));`;}).join('\n')}
             if(grove>.001||trail<3.){
                 float litterMix=smoothstep(-.16,.17,pocket+.45*region);
-                vec3 litter=mix(groundTile(0.,sandMirror(soilXZ*.33)),groundTile(0.,sandMirror(vec2(-soilXZ.y,soilXZ.x)*.23+.4)),litterMix);
+                vec3 litter=mix(groundTile(0.,soilXZ*.33),groundTile(0.,vec2(-soilXZ.y,soilXZ.x)*.23+.4),litterMix);
                 float moss=smoothstep(-.21,.14,-region-pocket*.75-weathering*.34);
                 litter*=mix(vec3(.94,.92,.71),vec3(.45,.86,.54),moss);
                 groundColor=mix(groundColor,litter,grove*(.61+.31*litterMix)*(1.-stone));
@@ -1709,9 +1752,9 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
             sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor}});
         paint.applyLawn(shader);
-        shader.vertexShader='attribute float dug;varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-            '#include <begin_vertex>\ndigMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+wildSurfaceGLSL+'const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.vertexShader='attribute float dug;uniform sampler2D soilDetail;varying vec3 terrainPoint;varying vec2 soilBroad;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nsoilBroad=vec2(texture2D(soilDetail,position.xz*.00029+.37).r,texture2D(soilDetail,position.xz*.00127+.16).r)-.5;digMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        shader.fragmentShader=riverSandShader+wildSurfaceGLSL+'const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying vec2 soilBroad;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz,meadowSlope=vec2(0.);
             float bedGrit;
             // The pit has its own exposed cross-section. Skip the distant
@@ -1739,7 +1782,7 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
                 }
                 // The same broken rock face as on the hills around: the stone layer itself,
                 // and only its cracks in the softer layers above.
-                vec3 crag=groundTile(1.,sandMirror(uv*.13));
+                vec3 crag=groundTile(1.,uv*.13);
                 float ribs=clamp(dot(crag,vec3(.30,.55,.15))/.118,.5,1.55);
                 section*=mix(1.,ribs,bank*.55);
                 section=mix(section,mix(gravel*vec3(.62,.63,.63),crag*vec3(1.5,1.47,1.4),bank),smoothstep(6.19,6.94,depth));
@@ -1794,6 +1837,10 @@ ${bedLight('terrainPoint.y')}
     light.applyTerrain(outsideMaterial);
     {const own=outsideMaterial.onBeforeCompile;outsideMaterial.onBeforeCompile=function(shader,...args){own.call(this,shader,...args);globalThis.WorldWeather?.patchGround(shader);};}
     const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material,landscape);
+    // Горы за краем загруженной земли (far-hills.js): те же высоты, но грубой сеткой.
+    const farHills=FarHills.create(THREE,scene,{height:field.mapHeight,water:riverLevel,snow:WorldWeather.uniforms.wxSnow,
+        town:(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.town(x,z),
+        wood:(x,z)=>.5+.26*Math.sin(x*.047+z*.023)+.24*Math.cos(z*.053-x*.011)+field.groveMask(x,z)});
     // Рельеф из режима разработчика пришёл с сервера (или отменён): перестроить землю вокруг.
     if(typeof cityPlan!=='undefined')cityPlan.onRelief(()=>wilderness.reshape(null,true));
     // Real grass blades around the resident, out in the wild (not on paths, roads, water or rock).
@@ -1812,8 +1859,9 @@ ${bedLight('terrainPoint.y')}
     // actual painted edge, not just the nearest metre of the turf map.
     function rootCover(x,z){
         if(earth.foundationAt(x,z))return 0;
-        if(!field.home(x,z))return 1;
-        const lawn=homeLawn(x,z);
+        const yard=globalThis.YardGround?.cover(x,z)??1;   // под столом и скамьёй трава не растёт
+        if(!yard||!field.home(x,z))return yard;
+        const lawn=homeLawn(x,z)*yard;
         if(!lawn||(earth.beds.size&&earth.bedAt(x,z)))return 0;
         if(!earth.beds.size&&!earth.landscape.size)return lawn;
         return lawn*Math.max(0,1-paint.cover(x,z,true)*3);
@@ -2019,7 +2067,7 @@ ${bedLight('terrainPoint.y')}
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
     const garageDoors=createGarageDoors(THREE,scene,earth);
-    const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
+    const roofs=createRoofs(THREE,scene,earth,{ground,wallFace:cottage.wallFace});globalThis.walkRoofs=roofs;
     const furniture=createFurniture(THREE,scene,{camera,earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;},reveal:p=>showItem(p),
@@ -2034,6 +2082,7 @@ ${bedLight('terrainPoint.y')}
             }
         }});
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
+    globalThis.yardLamps=()=>furniture.yardLamps(ground);
     furniture.setFocus(()=>({x:resident.position.x,z:resident.position.z}));
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
     const acts=createObjectActs(THREE,{scene,garden,apartmentItems:()=>city?.homes.active?.items,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
@@ -2278,6 +2327,22 @@ ${bedLight('terrainPoint.y')}
         if(on&&buildPick!=='roof'){levels.choose(buildPick);buildPick='roof';levelKey='';}
         else if(!on&&buildPick==='roof'){buildPick=0;levels.choose(0);levelKey='';}
     };
+    // Второй этаж построен: сразу показываем его, а не нижнюю комнату со срезанным верхом.
+    globalThis.showStorey=({x0,x1,z0,z1,stair})=>{
+        // житель стоял там, где встала лестница: он отходит к первой ступеньке
+        const s=stair?.item;
+        if(s){
+            const q=resident.position,sin=Math.sin(s.rot),cos=Math.cos(s.rot),along=(q.x-s.x)*sin+(q.z-s.z)*cos,side=(q.x-s.x)*cos-(q.z-s.z)*sin;
+            if(Math.abs(side)<.8&&Math.abs(along)<s.run/2+.3&&Math.abs(q.y-s.y)<1){
+                stopInput();target=null;motionState.stop();
+                const x=s.x-sin*(s.run/2+.42),z=s.z-cos*(s.run/2+.42);q.set(x,floor(x,z),z);body.reset();
+            }
+        }
+        const x=(x0+x1)/2,z=(z0+z1)/2,p={x,y:-1e4,z};
+        levels.update(p,true,false,p);
+        const f=levels.nearby?.findIndex(l=>l.cells.has(earth.foundationAt(x,z)));
+        if(f>0){buildPick=f;levels.choose(f);levelKey='';}
+    };
     function updateWallView(dt){
         const building=globalThis.roofAway||!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
         const p=building&&freeCam?camFocus:resident.position;
@@ -2334,8 +2399,8 @@ ${bedLight('terrainPoint.y')}
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
     const updateBank=frozen?()=>{}:createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground,earth,breeze);
-    const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
-    const plants=createGardenPlants(THREE,scene,world,ground,earth,renderer.capabilities.maxAttributes>=9,rootCover);
+    const updateClumps=createTurnedSoil(THREE,scene,earth,ground,await texture('models/ground-soil.webp'));
+    const plants=createGardenPlants(THREE,scene,world,ground,earth,renderer.capabilities.maxAttributes>=10,rootCover);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
     const float=new THREE.Group();
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),new THREE.MeshPhongMaterial({color:0xf3e4b2}));
@@ -2438,7 +2503,7 @@ ${bedLight('terrainPoint.y')}
             }}});
     // E2: стрелки на земле к цели задания и круглый значок над целью (goal-trail.js).
     // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
-    const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
+    const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+(earth.bedAt(Math.round(x),Math.round(z))?.2:.05); // грядка поднята над землёй
     const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY,{collision}):null;
     // Дорога к месту, выбранному на карте (way-guide.js): по дорогам и мостам, пешком и за рулём.
     let wayTurn=false;
@@ -3124,6 +3189,13 @@ ${bedLight('terrainPoint.y')}
         pinchTwist=0;
     });
     // Точка мира → точка экрана: подсказка-рука (kid-guide.js) встаёт прямо над фундаментом.
+    // Второй этаж предлагаем за домом: тогда он не заслоняет комнату и видно лестницу.
+    globalThis.buildAhead=()=>({x:camFocus.x+Math.sin(yaw)*8,z:camFocus.z+Math.cos(yaw)*8});
+    globalThis.buildFrame=(x0,x1,z0,z1)=>{
+        if(!freeCam)return;
+        const x=(x0+x1)/2,z=(z0+z1)/2,size=Math.max(x1-x0,z1-z0),wide=(size+3)/(18*Math.tan(camera.fov*Math.PI/360)*Math.max(.3,camera.aspect));
+        focusGoal=new THREE.Vector3(x,floor(x,z)+1,z);buildZoom=Math.max(buildZoom,clamp(Math.max((size+5)/7,wide),1.3,3.4));
+    };
     globalThis.buildScreen=(x,y,z)=>{
         const v=new THREE.Vector3(x,y,z).project(camera),r=canvas.getBoundingClientRect();
         return freeCam&&v.z<1?{x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height}:null;
@@ -3348,7 +3420,7 @@ ${bedLight('terrainPoint.y')}
             globalThis.farMemory?.arrive();
         },
         // Вокруг героя построены земля, части города и вернулись картинки.
-        calm:()=>wilderness.ready&&(city.parts?.ready??true)&&(globalThis.farMemory?.settled??true),
+        calm:()=>wilderness.ready&&city.ready&&(raceTrack?.ready??true)&&(city.parts?.ready??true)&&(globalThis.farMemory?.settled??true),
         async prepare(id,step){
             await gpuWarm?.now();
             // Программы нового места видеокарта собирает здесь, а не в первых кадрах игры.
@@ -3855,6 +3927,8 @@ ${bedLight('terrainPoint.y')}
             grassBlades.forget(justWild?earth.wildBounds:local);
             grassRevision=earth.revision;grassTerrain=earth.terrainRevision;grassWild=earth.wildRevision;
         }
+        const yardEdit=furniture.takeYardChange();
+        if(yardEdit){grassBlades.forget(yardEdit);plants.refresh();}
         grassBlades.update(fc.x,fc.z);
         trailBits(fc.x,fc.z);
         natureProps?.update(fc.x,fc.z);
@@ -3949,9 +4023,10 @@ ${bedLight('terrainPoint.y')}
             // «Режим гонки» на телефоне/планшете: пока идёт заезд, дымка чуть ближе,
             // а всё, что за ней, не рисуется вовсе (камера видит до края дымки).
             raceFog+=((mobile&&globalThis.RaceTrack?.active?1:0)-raceFog)*Math.min(1,dt*1.5);
-            const mist=weather?.state.mist||0;
-            scene.fog.near=fogNear*(1-.68*mist)+lift-12*raceFog;
-            scene.fog.far=fogFar*(1-.24*mist)+lift-8*raceFog;
+            // haze: утренняя дымка, дождь и снегопад; fog: туманное утро, видно ещё ближе (weather.js).
+            const haze=weather?.state.haze||0,thick=weather?.state.fog||0;
+            scene.fog.near=Math.max(1,fogNear*(1-.68*haze-.16*thick)+lift-12*raceFog);
+            scene.fog.far=fogFar*(1-.24*haze-.16*thick)+lift-8*raceFog;
             if(raceFog>.01||raceFar){
                 raceFar=raceFog>.01;
                 const viewFar=raceFar?175+(scene.fog.far+6-175)*raceFog:175;
@@ -3959,6 +4034,8 @@ ${bedLight('terrainPoint.y')}
             }
         }
         homePicker.view(camera,dt,host);
+        farHills.update(p.x,p.z,{near:scene.fog.near,far:scene.fog.far,plan:typeof cityPlan==='undefined'?0:cityPlan.revision,
+            hidden:!!homePicker.focus()||!!city.venue||city.homes.active});
         followSun(freeCam?camFocus:p);
         city.updateView(p,sun);
         crystal.position.set(p.x,p.y+person.height+.37+Math.sin(elapsed*2.2)*.045,p.z);
@@ -3990,7 +4067,7 @@ ${bedLight('terrainPoint.y')}
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish||skating?0:Math.min(9,measured),
             !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
-        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.homes.light||city.venueLight:null);weather?.update(dt,{indoors:!!(city.venue||city.homes.active||currentLevel?.home?.size),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p,weather?.night?city.homes.light||city.venueLight:city.homes.active?null:city.venueDaylight);weather?.update(dt,{indoors:!!(city.venue||city.homes.active||currentLevel?.home?.size),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         camp?.update(dt,elapsed);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
@@ -4029,8 +4106,9 @@ ${bedLight('terrainPoint.y')}
                     Math.abs(resident.position.y-ground(resident.position.x,resident.position.z))<.08)
                     snowUp=.75*weather.snowLift(resident.position.x,resident.position.z);
                 resident.position.y+=snowUp;
-                landscape.begin(camera);
                 hd.set(graphics.mode);
+                riverMirror?.update(hd.active,landscape);
+                landscape.begin(camera);
                 if(hd.active)hd.render();else renderer.render(scene,camera);
             }finally{landscape.end();resident.position.y-=snowUp;snowUp=0;}
         }

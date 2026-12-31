@@ -34,6 +34,25 @@ function fishingPierLayout(world){
     return piers;
 }
 
+// Сваи темнеют от воды, у самой кромки — зелёный налёт. Без новых текстур и отрисовок.
+function wetPosts(material){
+    if(!material||material.userData.wetPosts)return;
+    material.userData.wetPosts=true;
+    const before=material.onBeforeCompile,key=material.customProgramCacheKey?.();
+    material.onBeforeCompile=function(shader,...args){
+        before?.call(this,shader,...args);
+        shader.vertexShader='varying vec3 pierWorld;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\npierWorld=(modelMatrix*vec4(position,1.)).xyz;');
+        shader.fragmentShader='varying vec3 pierWorld;\n'+shader.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+            float tide=pierWorld.y-${riverLevel.toFixed(2)}+.035*sin(pierWorld.x*9.)+.03*sin(pierWorld.z*13.);
+            float soaked=1.-smoothstep(.06,.24,tide);
+            float slime=soaked*smoothstep(-.42,.05,tide);
+            diffuseColor.rgb*=mix(vec3(1.),vec3(.46,.44,.42),soaked);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.050,.078,.026),.55*slime);`);
+    };
+    material.customProgramCacheKey=()=>'wet-posts'+(key||'');
+}
+
 function createFishingPiers(THREE,scene,world){
     const piers=fishingPierLayout(world),LEN=fishingPierLength,HALF=1.25;
     function deckAt(x,z){
@@ -53,7 +72,7 @@ function createFishingPiers(THREE,scene,world){
     const group=new THREE.Group();group.name='fishing-piers';scene.add(group);
     new THREE.GLTFLoader().load('models/fishing-pier.glb',gltf=>{
         const src=gltf.scene;
-        src.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;}});
+        src.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;wetPosts(o.material);}});
         for(const p of piers){
             const m=src.clone(true);
             // Повернуть: край настила (−3.4) смотрит в реку, начало настила (−9.5) — на берегу.

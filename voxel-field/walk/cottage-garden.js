@@ -78,7 +78,40 @@ const cottageShapes = (() => {
         return matches(cell.x,cell.z-1)+matches(cell.x,cell.z+1)>
             matches(cell.x-1,cell.z)+matches(cell.x+1,cell.z);
     }
-    return {hash,tile,edges,clip,runsNorth};
+    // Куда лежат доски настила. Дорожка в одну клетку — поперёк соседей, как раньше; у площадки
+    // шире (есть блок 2×2) все доски одного настила идут вдоль его длинной стороны, без лоскутов.
+    function deckRuns(landscape){
+        const same=(x,z)=>{const c=landscape.get(x+','+z);return c?.type==='path'&&c.material==='boardPath';},out=new Map();
+        const wide=(x,z)=>[[0,0],[-1,0],[0,-1],[-1,-1]].some(([a,b])=>
+            same(x+a,z+b)&&same(x+a+1,z+b)&&same(x+a,z+b+1)&&same(x+a+1,z+b+1));
+        for(const c of landscape.values()){
+            const key=c.x+','+c.z;if(!same(c.x,c.z)||out.has(key))continue;
+            if(!wide(c.x,c.z)){out.set(key,runsNorth(c,landscape));continue;}
+            const cells=[[c.x,c.z]],seen=new Set([key]);
+            let x0=c.x,x1=c.x,z0=c.z,z1=c.z;
+            for(const [x,z] of cells)for(const [nx,nz] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]){
+                const k=nx+','+nz;if(seen.has(k)||!same(nx,nz)||!wide(nx,nz))continue;
+                seen.add(k);cells.push([nx,nz]);
+                x0=Math.min(x0,nx);x1=Math.max(x1,nx);z0=Math.min(z0,nz);z1=Math.max(z1,nz);
+            }
+            for(const k of seen)out.set(k,z1-z0>x1-x0);
+        }
+        return out;
+    }
+    // Плитняк не режут по линейке: край дорожки из дикого камня неровный, углы скруглены.
+    // Сдвиг зависит только от места в мире, поэтому соседние клетки сходятся без щелей.
+    function raggedEdge(x,z,landscape){
+        const paved=(a,b)=>landscape.get(a+','+b)?.type==='path';
+        const u=x+.5,v=z+.5,onX=Math.abs(u-Math.round(u))<.01,onZ=Math.abs(v-Math.round(v))<.01;
+        if(!onX&&!onZ)return [0,0];
+        let nx=0,nz=0,empty=0;
+        for(const a of onX?[-1,1]:[0])for(const b of onZ?[-1,1]:[0])
+            if(!paved(onX?Math.round(u)+(a>0?0:-1):Math.round(x),onZ?Math.round(v)+(b>0?0:-1):Math.round(z))){nx-=a;nz-=b;empty++;}
+        if(!empty||(!nx&&!nz))return [0,0];
+        const deep=(empty>2?.13:.015)+.085*hash(Math.round(x*4),Math.round(z*4),23);
+        return [Math.sign(nx)*deep,Math.sign(nz)*deep];
+    }
+    return {hash,tile,edges,clip,runsNorth,deckRuns,raggedEdge};
 })();
 
 function bankPlantType(id){return id==='tuft'||id==='cattail';}
@@ -272,10 +305,11 @@ function bankGeometry(THREE,reed){
     const hash=cottageShapes.hash;
     for(let i=0;i<(reed?17:16);i++){
         const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),age=hash(i,23,5);
-        const reach=(reed?.24:.32)+.25*age,height=(reed?.80:.36)+(reed?.38:.27)*hash(i,7,2);
-        const w=(reed?.021:.033)+.014*age,root=.04+.10*age;
+        // Рогоз: узкие почти прямые листья в рост стебля, наружные ниже и отогнуты.
+        const reach=(reed?.10+.34*age*age:.32+.25*age),height=reed?1.42-.52*age+.24*hash(i,7,2):.36+.27*hash(i,7,2);
+        const w=reed?.0135+.006*age:.033+.014*age,root=.04+.10*age;
         const curl=(hash(i,33,9)-.5)*1.15,droop=.04+.22*age;
-        const tint=[0x597e3a,0x839842,0x4e763e,0x738b3b][i%4];
+        const tint=(reed?[0x5b7440,0x7d8a4a,0x4f6c40,0x6f7f43]:[0x597e3a,0x839842,0x4e763e,0x738b3b])[i%4];
         let prev;
         // Twist the leaf about its bent midrib. Older outer blades droop
         // and dry at the end. All three base vertices stay at ground level.
@@ -302,11 +336,11 @@ function bankGeometry(THREE,reed){
     }
     if(reed)for(let i=0;i<5;i++){
         const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),r=.07+.15*hash(i,4,7);
-        const h=1.24+.34*hash(i,27,2),lean=.055+.09*hash(i,33,9);
-        const base=h-.22-.065*hash(i,32,3),width=.027+.006*hash(i,55,9);
+        const h=1.27+.50*hash(i,27,2),lean=.035+.085*hash(i,33,9);
+        const base=h-.22-.065*hash(i,32,3),width=.0175+.005*hash(i,55,9);
         const rings=[[0,.014,0x4f5d2d],[.48,.012,0x829044],[base-.008,.010,0x9ca15a],
-            [base+.012,width*.91,0x5d3925],[(base+h)*.5,width,0x814929],
-            [h-.028,width*.96,0x724024],[h-.011,width*.78,0x885835],
+            [base+.012,width*.91,0x4a2f20],[(base+h)*.5,width,0x633a24],
+            [h-.028,width*.96,0x593421],[h-.011,width*.78,0x6f4a30],
             [h,.007,0x9b723f],[h+.037,.003,0xb08f4c]];
         // Cross sections perpendicular to the curved stalk keep the seed
         // head round on its underside as well as at the shoulder.
@@ -477,7 +511,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth,contact=null){
     mesh.userData.skipSunCast=true;
     scene.add(mesh);
     const {hash}=cottageShapes,pose=new THREE.Object3D(),color=new THREE.Color();
-    const palette=[0xa99279,0x92897c,0x676e70,0xb0a99a,0x847669,0x777775];
+    const palette=[0x9c8b76,0x8a8174,0x6d6a64,0xa39b8b,0x7b6d60,0x75716a];
     return (plants,x,z)=>{
         let n=0;
         if(typeof riverRocks!=='undefined'&&Math.abs(z-365)<reach+4)for(const [px,pz,r] of riverRocks){
@@ -499,7 +533,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth,contact=null){
             if(distance>=reach)continue;
             const fade=Math.min(1,(reach-distance)*.36);
             const angle=p.seed*6.28,dx=Math.cos(angle),dz=Math.sin(angle);
-            const bar=p.variant==='shingle',count=(bar?18:8)+Math.floor(hash(p.x,p.z,83)*9);
+            const bar=p.variant==='shingle',count=(bar?20:9)+Math.floor(hash(p.x,p.z,83)*11);
             // Group small stones in the lee of a larger, partly buried rock.
             const fan=submerged?.78:1.14;
             for(let i=0;i<count&&n<capacity;i++){
@@ -513,7 +547,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth,contact=null){
                 if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(pz-q.z)<2.35&&(px-3)*q.side>0))continue;
                 if(Math.hypot(px+4,pz-36)<1.65||bridgeKeep(px,pz)>.28)continue;
                 const anchor=i===0||(bar&&i<3),grain=hash(p.x,p.z,136+i);
-                const size=(anchor?.15+.11*grain:.036+.118*grain)*(1.05-.35*t)*fade;
+                const size=(anchor?.15+.13*grain:.030+.124*grain*grain)*(1.05-.35*t)*fade;
                 const tone=hash(p.x,p.z,163+i);
                 pose.position.set(px,y-size*.061,pz);
                 pose.rotation.set(.32*(t-.5),angle+tone*5,.34*(tone-.5));
@@ -522,7 +556,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth,contact=null){
                 color.setHex(palette[Math.floor(tone*palette.length)]);
                 const dry=Math.max(0,Math.min(1,(h+.045)*3.4));
                 color.multiplyScalar(submerged?.88:.66+.54*dry);
-                color.b*=1+.17*(1-dry);
+                color.b*=1-.06*(1-dry);// мокрый камень темнее, но не синий
                 mesh.setColorAt(n++,color);
                 if(contact&&size>.066&&h>-.045)contact(px,y,pz,size);
             }
@@ -858,110 +892,6 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             previous=ring;
         }
     }
-    function blade(g,p,a,reach,lift,width,base,face){
-        const x=Math.cos(a),z=Math.sin(a),mid=p.clone().add(V(x*reach*.52,lift*.67,z*reach*.52));
-        const ids=[g.point(p,base),g.point(mid.clone().add(V(-z*width,0,x*width)),face),
-            g.point(mid.clone().add(V(0,.22*width,0)),base),
-            g.point(mid.clone().add(V(z*width,0,-x*width)),face),g.point(p.clone().add(V(x*reach,lift,z*reach)),face)];
-        g.tri(ids[0],ids[1],ids[2]);g.tri(ids[0],ids[2],ids[3]);g.tri(ids[1],ids[4],ids[2]);g.tri(ids[2],ids[4],ids[3]);
-    }
-    function petal(g,p,angle,radius,width,lift,base,outer){
-        const dir=V(Math.cos(angle),0,Math.sin(angle)), side=V(-dir.z,0,dir.x);
-        const at=(r,w,h)=>p.clone().addScaledVector(dir,r*radius).addScaledVector(side,w*width).add(V(0,h,0));
-        const a=g.point(at(.06,-.24,0),base),b=g.point(at(.06,.24,0),base),
-            c=g.point(at(.63,.9,lift*.84),outer),d=g.point(at(.63,-.9,lift*.84),outer),
-            e=g.point(at(1,0,lift),outer);
-        g.quad(a,b,c,d);g.tri(c,e,d);
-    }
-    function flowerBush(type){
-        const g=geometryBuilder(),seed={meadow:182,rose:353,lavender:648}[type];
-        const count=type==='lavender'?14:type==='rose'?8:12;
-        for(let i=0;i<count;i++){
-            const a=i*2.39996, spread=.40*Math.sqrt((i+.3)/count),cx=Math.cos(a),cz=Math.sin(a);
-            const h=(type==='lavender'?.43:type==='rose'?.51:.37)*(.70+.67*hash(i,seed,2));
-            const root=V(cx*spread*.47,.009,cz*spread*.47),head=V(cx*spread,h,cz*spread);
-            const mid=root.clone().lerp(head,.61).add(V(.016,0,-.019));
-            branch(g,[root,mid,head],[type==='rose'?.008:.004,.004,.0025],type==='rose'?0x54613d:0x526e38,0x80914d,4);
-            const pairs=type==='rose'?5:type==='lavender'?6:4;
-            for(let k=0;k<pairs;k++){
-                const p=root.clone().lerp(head,.12+.77*k/pairs),angle=a+k*1.57;
-                for(const sign of [0,Math.PI]){
-                    blade(g,p,angle+sign,type==='rose'?.132:type==='lavender'?.094:.106,
-                        type==='lavender'?.057:.043,type==='rose'?.032:type==='lavender'?.010:.018,
-                        type==='lavender'?0x7b8a71:0x456239,type==='lavender'?0xa7b59a:0x718d51);
-                }
-            }
-            if(type==='lavender'){
-                // A floret spike has separated whorls lower down and a tight terminal bud.
-                for(let side=0;side<(i%2?1:2);side++){
-                    const stalk=head.clone().add(V(side*Math.cos(a+1.3)*.09,-side*.068,side*Math.sin(a+1.3)*.09));
-                    if(side)branch(g,[mid,stalk],[.0035,.002],0x738261,0x99aa85,3);
-                    for(let k=0;k<6;k++){
-                        const p=stalk.clone().add(V(cx*.007*k,(k-3)*.024,cz*.007*k));
-                        for(let j=0;j<4;j++)petal(g,p,j*1.57+k*1.8,.034-.0016*k,.015,.020,
-                            0x69539c,k%2?0x9981bc:0xb09dd1);
-                    }
-                }
-            }else if(type==='rose'){
-                // Compound leaves fan out from short petioles along each rose cane.
-                for(let leafNo=0;leafNo<3;leafNo++){
-                    const angle=a+leafNo*1.97,origin=root.clone().lerp(head,.29+leafNo*.21);
-                    const end=origin.clone().add(V(Math.cos(angle)*.16,.066,Math.sin(angle)*.16));
-                    branch(g,[origin,end],[.003,.0018],0x566d3d,0x819450,3);
-                    for(let j=0;j<2;j++){
-                        const n=origin.clone().lerp(end,.36+j*.37);
-                        for(const sign of [-1,1])blade(g,n,angle+sign*.79,.076,.033,.029,0x476237,0x719250);
-                    }
-                    blade(g,end,angle,.075,.023,.027,0x4a683e,0x729459);
-                }
-                const soft=i%3!==0;
-                if(i%3!==2){
-                    const off=head.clone().add(V(Math.cos(a+1.8)*.085,.022-.052*hash(i,6,18),Math.sin(a+1.8)*.085));
-                    branch(g,[mid.clone().lerp(head,.55),off],[.004,.002],0x586d40,0x789457,3);
-                    for(let j=0;j<6;j++)petal(g,off,j*1.047+a,.045,.024,.029,0xb56773,soft?0xe9aeb4:0xe7b09a);
-                    for(let j=0;j<3;j++)petal(g,off.clone().add(V(0,.016,0)),j*2.095,.028,.017,.028,0xb46c78,0xe4a2a1);
-                }
-                for(let ring=0;ring<3;ring++){
-                    const p=head.clone().add(V(0,ring*.009,0));
-                    const n=ring===0?7:ring===1?5:3;
-                    for(let j=0;j<n;j++)petal(g,p,2*Math.PI*j/n+ring*1.39+a,.062-ring*.016,.030-ring*.005,.024+ring*.005,
-                        soft?0xad5062:0xa85744,soft?(ring===0?0xe49ca4:0xd88593):(ring===0?0xe5a28a:0xde8874));
-                }
-            }else{
-                const blue=i%3===1;
-                for(let j=0;j<(blue?8:10);j++)petal(g,head,j*2*Math.PI/(blue?8:10)+a,.052,.013,blue?.012:-.004,
-                    blue?0x8275ac:0xe0d8a7,blue?0xb2a3d5:0xfff8d6);
-                const cap=head.clone().add(V(0,.011,0));branch(g,[head,cap],[.014,.012],0xc89a31,0xe2b746,6);
-            }
-        }
-        for(let i=0;i<(type==='lavender'?34:22);i++){
-            const a=i*2.39996,r=.32*Math.sqrt((i+.4)/(type==='lavender'?34:22));
-            const p=V(Math.cos(a)*r,.012,Math.sin(a)*r);
-            const silvery=type==='lavender';
-            blade(g,p,a,.11+.1*hash(i,seed,3),.11+.09*hash(i,seed,8),
-                silvery?.015:.032,silvery?0x718465:0x465e34,silvery?0xa6b69c:0x79945a);
-        }
-        return g.finish();
-    }
-
-    function leafyMound(type){
-        const g=geometryBuilder(),n=low?19:31;
-        for(let i=0;i<n;i++){
-            const a=i*2.39996,ring=Math.sqrt((i+.4)/n),u=V(Math.cos(a),0,Math.sin(a)),side=V(-u.z,0,u.x);
-            const r=ring*(type==='lavender'?.54:.57);
-            const height=(type==='rose'?.44:type==='lavender'?.36:.29)*(1-.56*ring*ring)*(.86+.34*hash(i,64,2));
-            let last;
-            for(let j=0;j<4;j++){
-                const t=j/3, mid=u.clone().multiplyScalar(r*(.14+.86*t)).add(V(0,.035+height*(1.8*t-.84*t*t),0));
-                const w=(.12+.064*hash(i,73,7))*(.64+.36*Math.sin(Math.PI*t));
-                const tint=ring>.58?0xfffbed:0xe2e8cb;
-                const pair=[g.point(mid.clone().addScaledVector(side,-w),tint,0,t),g.point(mid.clone().addScaledVector(side,w),tint,1,t)];
-                if(last)g.quad(last[0],last[1],pair[1],pair[0]);
-                last=pair;
-            }
-        }
-        return g.finish();
-    }
     function softenCard(ctx,w,h){
         ctx.save();ctx.globalCompositeOperation='destination-in';
         for(const [dx,dy] of [[w,0],[0,h]]){
@@ -971,30 +901,6 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         }
         ctx.restore();
     }
-    function shrubLeaves(type){
-        const c=document.createElement('canvas');c.width=128;c.height=160;
-        const ctx=c.getContext('2d'), lavender=type==='lavender', rose=type==='rose';
-        const shades=lavender?['#a9b396','#9cae90','#b6bfaa']:rose?['#527746','#719653','#86a35c']:['#64914c','#8aaa64','#779853'];
-        for(let sprig=0;sprig<6;sprig++){
-            const x=20+hash(sprig,28,4)*90,begin=58+(hash(sprig,42,7)-.5)*28;
-            const y=4+hash(sprig,86,2)*27;
-            ctx.strokeStyle=lavender?'#85977a':'#71864d';ctx.lineWidth=2;
-            ctx.beginPath();ctx.moveTo(begin,156);ctx.quadraticCurveTo(x,95,x,y);ctx.stroke();
-            for(let j=0;j<11;j++){
-                const t=(j+.5)/11, px=begin*(1-t)*(1-t)+x*(2*t-t*t),py=156*(1-t)+y*t;
-                const side=(j%2?1:-1),dx=side*(7+hash(sprig,j,4)*(lavender?6:14)),dy=-13-hash(j,sprig,19)*15;
-                const w=lavender?2.6:rose?7:5.3;
-                ctx.fillStyle=shades[(sprig+j)%3];ctx.beginPath();ctx.moveTo(px,py);
-                ctx.quadraticCurveTo(px+dx*.45-side*w,py+dy*.65,px+dx,py+dy);
-                ctx.quadraticCurveTo(px+dx*.68+side*w,py+dy*.18,px,py);ctx.fill();
-                if(rose){ctx.strokeStyle='#9eae78';ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(px,py);
-                    ctx.lineTo(px+dx*.89,py+dy*.89);ctx.stroke();}
-            }
-        }
-        softenCard(ctx,c.width,c.height);
-        const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;return texture;
-    }
-
     // Each translucent spray contains curved twigs and tapered, two-tone lanceolate leaves.
     // The same painted texture is wrapped around curved strips throughout the crown.
     function willowSpray(){
@@ -1063,32 +969,50 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     if(globalThis.WorldWeather?.autumn)foliage.color.setHex(0xffb058);
     fieldWind.material(foliage,'.16*(1.-uv.y)+.025*smoothstep(0.,4.,position.y)');
     globalThis.WorldWeather?.patchSnow?.(foliage);   // зимой ива в снегу, как остальные деревья
-    const flowerMaterial=fieldWind.material(matte.clone(),'.12*position.y*position.y');
     function pool(geometry,material,count){
         const mesh=new THREE.InstancedMesh(geometry,material,count);mesh.count=0;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;scene.add(mesh);return mesh;
     }
-    const flowers={},mounds={};
-    for(const name of ['rose','lavender','meadow']){
-        flowers[name]=pool(flowerBush(name),flowerMaterial,low?44:85);
-        const shrubMaterial=new THREE.MeshLambertMaterial({vertexColors:true,map:shrubLeaves(name),alphaTest:.28,
-            emissive:0x2c4523,emissiveIntensity:.27,side:THREE.DoubleSide});
-        fieldWind.material(shrubMaterial,'.12*position.y*position.y');
-        mounds[name]=pool(leafyMound(name),shrubMaterial,low?44:85);
+    // Клумбы (31.12.2026): на клетку — зелень и цветы отдельными сетками из models/flowers, их собирает
+    // tools/flower-beds (фото листьев и лепестков Poly Haven, луковичные — из Sketchfab-пака, см. CREDITS.md).
+    // Зимой остаётся только зелень кустов под снегом: клумба не выглядит брошенной.
+    const flowerModels={},flowerLoader=new THREE.TextureLoader(),flowerMaps=new Map();
+    const bedParts={rose:['leaf','petal'],lavender:['leaf','petal'],meadow:['leaf','petal'],
+        tulip:['leaf','petal','base'],narcissus:['leaf','petal','base'],anemone:['leaf','petal','base'],ranunculus:['leaf','petal','base']};
+    const evergreen=new Set(['rose','lavender']),winterBeds=!!globalThis.WorldWeather?.winter;
+    function flowerMap(file){
+        if(!flowerMaps.has(file)){
+            const map=flowerLoader.load('models/flowers/'+file+'.webp');map.colorSpace=THREE.SRGBColorSpace;flowerMaps.set(file,map);
+        }
+        return flowerMaps.get(file);
     }
-    // Real garden flowers (Sketchfab «Gardening flowers and tools pack»): four plants to a
-    // bed cell, stems and leaves solid, petals cut out of their photo texture.
-    const flowerModels={},flowerLoader=new THREE.TextureLoader();
-    for(const name of ['tulip','narcissus','anemone','ranunculus'])flowerModels[name]=['leaf','petal'].map(part=>{
-        const mesh=pool(new THREE.BufferGeometry(),matte,low?44:85),url='models/flowers/'+name+'-'+part;
-        fetch(url+'.mesh').then(r=>r.arrayBuffer()).then(buffer=>{
+    function bedMaterial(map,cutout){
+        const material=fieldWind.material(new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide,alphaTest:cutout?.38:0}),'.12*position.y*position.y');
+        const patch=material.onBeforeCompile,key=material.customProgramCacheKey();
+        // Лепесток просвечивает: изнанка освещена как лицо, а не чернеет. У земли, в глубине куста, темнее.
+        material.onBeforeCompile=(shader,gl)=>{
+            patch.call(material,shader,gl);
+            shader.vertexShader='varying float bedHeight;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nbedHeight=position.y;');
+            shader.fragmentShader='varying float bedHeight;\n'+shader.fragmentShader
+                .replace('#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal=normalize(vNormal);')
+                .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=mix(.42,1.,smoothstep(-.02,.24,bedHeight));'+(winterBeds?`
+                    float frost=smoothstep(.04,.50,bedHeight+.5*(diffuseColor.g-.16));
+                    diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.92,.80,.72),vec3(.84,.88,.94),.08+.56*frost);`:''));
+        };
+        material.customProgramCacheKey=()=>key+'/bed31';
+        return material;
+    }
+    for(const [name,parts] of Object.entries(bedParts))flowerModels[name]=parts.filter(part=>!winterBeds||part==='leaf'&&evergreen.has(name)).map(part=>{
+        const mesh=pool(new THREE.BufferGeometry(),matte,low?44:85),file=name+'-'+part;
+        mesh.name='bed-'+file;
+        fetch('models/flowers/'+file+'.mesh').then(r=>r.arrayBuffer()).then(buffer=>{
             const [count,indices]=new Uint32Array(buffer,0,2),packed=new THREE.InterleavedBuffer(new Float32Array(buffer,8,count*8),8),g=new THREE.BufferGeometry();
             g.setAttribute('position',new THREE.InterleavedBufferAttribute(packed,3,0));
             g.setAttribute('normal',new THREE.InterleavedBufferAttribute(packed,3,3));
             g.setAttribute('uv',new THREE.InterleavedBufferAttribute(packed,2,6));
             g.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer,8+count*32,indices),1));
-            const map=flowerLoader.load(url+'.webp');map.colorSpace=THREE.SRGBColorSpace;
-            mesh.material=fieldWind.material(new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide,alphaTest:part==='petal'?.45:0}),'.12*position.y*position.y');
+            const shared=parts.length===2||part==='base';
+            mesh.material=bedMaterial(flowerMap(shared?'beds':file),shared||part==='petal');
             mesh.geometry=g;
         }).catch(()=>{});
         return mesh;
@@ -1120,13 +1044,27 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     light?.applyTerrain(yardMaterial);
     const yardMesh=new THREE.Mesh(new THREE.BufferGeometry(),yardMaterial);
     yardMesh.frustumCulled=false;scene.add(yardMesh);
+    // Бордюры клумб (31.12.2026): объёмные камни, столбики, доски и плетень с фото-текстурами
+    // вместо рисованной картинки на плоской стенке.
+    const [stoneMesh,timberMesh]=['rock','path-planks'].map(file=>{
+        const map=new THREE.TextureLoader().load('models/'+file+'.webp');
+        map.colorSpace=THREE.SRGBColorSpace;map.wrapS=map.wrapT=THREE.RepeatWrapping;
+        const material=new THREE.MeshLambertMaterial({map,vertexColors:true});
+        globalThis.WorldWeather?.patchSnow?.(material);
+        material.color.setScalar(file==='rock'?3:1.55);   // фото скалы и досок тёмные, садовый камень светлее
+        light?.applyTerrain(material);
+        const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);
+        mesh.frustumCulled=false;mesh.visible=false;mesh.name='bed-edge-'+file;scene.add(mesh);return mesh;
+    });
     // Дорожки (14.12.2026): вместо рисованной картинки — фото-текстуры Poly Haven (CC0) в мировых
     // координатах, без повтора по клеткам. Земляная и гравийная дорожки — вообще не плитка:
     // их рисует шейдер земли (ground-paint.js) с неровным краем, как натоптанную тропу.
     const pavers=Object.fromEntries([['boardPath','path-planks',1.6],['path','path-flagstone',1.8],['brickPath','path-bricks',1.4]].map(([id,file,size])=>{
         const t=new THREE.TextureLoader().load('models/'+file+'.webp');
         t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;
-        const material=new THREE.MeshLambertMaterial({map:t,side:THREE.DoubleSide});
+        const material=new THREE.MeshLambertMaterial({map:t,side:THREE.DoubleSide,vertexColors:true});
+        // Рельеф камней и досок — только на компьютере: планшету дорога каждая картинка.
+        if(typeof decorReliefFile==='function'&&!decorDetail().mobile){material.normalMap=decorReliefFile(THREE,file);material.normalScale.set(1.2,1.2);}
         light?.applyTerrain(material);
         const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);mesh.frustumCulled=false;mesh.name='paver-'+id;mesh.visible=false;scene.add(mesh);
         return [id,{mesh,size}];
@@ -1141,16 +1079,25 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             texture=new THREE.TextureLoader().load('models/'+file);
             texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
         }
-        // Floors take a paint tint through vertex colours; decor floors load their picture on first use.
-        const material=new THREE.MeshLambertMaterial({map:texture,vertexColors:Object.hasOwn(floorMaterials,layer)});
+        // Floors take a paint tint through vertex colours, outer walls their damp foot; decor floors load their picture on first use.
+        const isFloor=Object.hasOwn(floorMaterials,layer),options={map:texture,vertexColors:true};
+        const material=isFloor?floorMaterial(THREE,layer,options):new THREE.MeshLambertMaterial(options);
         if(decorId)material.userData.decorFloor=decorId;
         // relief (17.12.2026): bricks, stone and laminate get a normal map; marble stays smooth
-        else if(texture&&!layer.startsWith('marble')){material.normalMap=decorReliefFile(THREE,Object.hasOwn(floorMaterials,layer)?layer:'foundation-'+layer);material.normalScale.set(1.5,1.5);}
+        else if(texture&&!layer.startsWith('marble')){material.normalMap=decorReliefFile(THREE,foundationMaterials[layer]?.relief||(Object.hasOwn(floorMaterials,layer)?layer:'foundation-'+layer));material.normalScale.set(1.5,1.5);}
         light?.applyTerrain(material);
         const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);
         mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
         return mesh;
     });
+    // A picture that is still on its way is black to the video card: a freshly chosen floor was
+    // a black hole for a second on a slow network. Until it arrives, the finish glows pale grey.
+    function untilLoaded(material){
+        const ready=()=>['map','normalMap','aoMap'].every(k=>{const i=material[k]?.image;return !material[k]||i&&i.width>0&&i.complete!==false;});
+        if(ready())return;
+        material.emissive.setRGB(.36,.34,.31);let tries=0;
+        const look=()=>{if(ready()||++tries>150)material.emissive.setRGB(0,0,0);else setTimeout(look,200).unref?.();};look();
+    }
     const wallMeshes=new Map();
     for(const finish of Object.keys(foundationMaterials)){
         const material=foundationMeshes[foundationLayers.indexOf(finish)].material;
@@ -1160,7 +1107,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     function coverMesh(id){
         const key='cover:'+id;
         if(!wallMeshes.has(key)){
-            const material=new THREE.MeshLambertMaterial({map:decorTexture(THREE,id,'wall'),...decorSurface(THREE,id,'wall'),vertexColors:true});
+            const material=new THREE.MeshLambertMaterial({map:decorTexture(THREE,id,'wall'),...decorSurface(THREE,id,'wall'),vertexColors:true,color:decorLight(THREE,id)});untilLoaded(material);
             light?.applyTerrain(material);
             const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);mesh.name='wall-'+key;mesh.visible=false;scene.add(mesh);
             mesh.userData.sections=[];mesh.userData.faces=[];wallMeshes.set(key,mesh);
@@ -1168,6 +1115,18 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         return key;
     }
     let slice=null,transition=null;
+    // Skirting, cornice and ceiling (interior-trim.js): one mesh for all rooms.
+    const trimMaterial=interiorTrimMaterial(THREE);light?.applyTerrain(trimMaterial);
+    const trimMesh=new THREE.Mesh(new THREE.BufferGeometry(),trimMaterial);
+    trimMesh.name='wall-trim';trimMesh.visible=false;trimMesh.receiveShadow=true;trimMesh.userData.skipSunCast=true;trimMesh.raycast=()=>{};scene.add(trimMesh);
+    function rebuildTrim(){
+        const g=geometryBuilder();
+        layInteriorTrim(THREE,g,earth,{hiddenCell:c=>slice?.hidden.has(c),hidden:key=>slice?.walls.has(key),
+            low:key=>globalThis.loweredWalls?.has(key),hole:key=>globalThis.wallOpenings?.get(key),
+            appearing:c=>transition?.lower.hidden.has(c)});
+        trimMesh.geometry.dispose();trimMesh.geometry=g.finish();
+        trimMesh.visible=trimMesh.geometry.index.count>0;syncFade(trimMesh);
+    }
     const shaftMeshes=new Map();
     const fade=floorFade();
     // Walls and slabs are batched by finish. Split only those draws
@@ -1226,6 +1185,63 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             stairGaps.push({x,z,dx,dz,low,high});
         }
     }
+    // ---- Outside of the house (31.12.2026) ----
+    // The outline of every house, walked cell edge by cell edge, so bricks turn the corner
+    // instead of being cut there. Sides of a cell: 0 west, 1 south, 2 east, 3 north, each
+    // walked in the direction of layFoundation's corners. `turns` counts outer corners less
+    // inner ones: a face standing `out` metres off the slab is 2*out longer after each.
+    const sideNormal=[[-1,0],[0,1],[1,0],[0,-1]];
+    let outlineRevision=-1;
+    const outline=new Map();
+    // The slab at a cell. An opening for stairs has none in the save, but the lower floor is
+    // drawn on under the flight, so for the outside it is part of the lower storey.
+    function slabAt(x,z){
+        const cell=earth.foundationAt(x,z);if(cell)return cell;
+        scanStoreys();
+        for(const g of stairGaps)if(g.x===x&&g.z===z)return g.low;
+        return null;
+    }
+    // A balcony stands on posts: the wall and plinth behind it are still outside.
+    function solidAt(x,z){const cell=slabAt(x,z);return cell?.balcony?null:cell;}
+    function scanOutline(){
+        if(outlineRevision===earth.revision)return;
+        outlineRevision=earth.revision;outline.clear();
+        const slab=(x,z)=>!!solidAt(x,z),edges=[];
+        for(const c of earth.landscape.values())if(c.type==='foundation'&&!c.balcony)
+            for(let i=0;i<4;i++){
+                if(slab(c.x+sideNormal[i][0],c.z+sideNormal[i][1]))continue;
+                const [tx,tz]=sideNormal[(i+1)%4];
+                // start at an outer corner where there is one
+                edges[slab(c.x-tx,c.z-tz)?'push':'unshift']([c.x,c.z,i]);
+            }
+        for(let [x,z,i] of edges){
+            const loop={length:0,turns:0};
+            while(!outline.has(x+','+z+','+i)){
+                outline.set(x+','+z+','+i,{s:loop.length,turns:loop.turns,loop});loop.length++;
+                const [tx,tz]=sideNormal[(i+1)%4],[nx,nz]=sideNormal[i];
+                if(!slab(x+tx,z+tz)){i=(i+1)%4;loop.turns++;}
+                else if(slab(x+tx+nx,z+tz+nz)){x+=tx+nx;z+=tz+nz;i=(i+3)%4;loop.turns--;}
+                else{x+=tx;z+=tz;}
+            }
+        }
+    }
+    // Texture coordinate of a point on an outer face: metres round the house times the
+    // material's scale, stretched by a hair so the last corner meets the first one.
+    function outlineU(x,z,i,px,pz,out,scale){
+        scanOutline();
+        const e=outline.get(x+','+z+','+i);if(!e)return null;
+        const [tx,tz]=sideNormal[(i+1)%4],along=(px-x)*tx+(pz-z)*tz+.5;
+        const whole=(e.loop.length+2*out*e.loop.turns)*scale;
+        return (e.s+2*out*e.turns+along)*scale*Math.max(1,Math.round(whole))/whole;
+    }
+    // Rain and earth on the outside, kept in vertex colours: nothing extra for the video card.
+    // Grid points of a wall and of its corner neighbour share one value, so no seam shows.
+    const shadeSteps=48;
+    function weathered(color,damp,x,z,k=1){
+        k*=.93+.07*hash(Math.floor(x+.7),Math.floor(z+.7),31);
+        const part=(shift,loss)=>{const v=Math.round(k*(1-loss*damp)*shadeSteps)/shadeSteps;return Math.round((color>>shift&255)*Math.min(1,v))<<shift;};
+        return part(16,.24)|part(8,.27)|part(0,.33);
+    }
     // The finish of the room on this edge of a slab, else the default whitewashed brick.
     function storeyFinish(cell,key){
         const w=earth.walls.get(key);
@@ -1240,7 +1256,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     // from the ground to the upper ceiling. Close them with a wall that is only drawn:
     // the staircase, railings and the existing walls keep their collisions.
     function stairShafts(builder){
-        const out=[];
+        const out=[],open=new Set(stairGaps.map(g=>g.x+','+g.z));
         for(const g of stairGaps){
             // with the upper storey cut away, only the lower storey's part stays
             const visible=slice?.hidden.has(g.high)?g.low:g.high;
@@ -1248,7 +1264,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             // the two sides along the stair, each with the outside beyond it
             for(const s of [-1,1]){
                 const ox=g.dz?s:0,oz=g.dx?s:0;
-                if(earth.foundationAt(g.x+ox,g.z+oz))continue;
+                // a wide opening is several cells side by side: no wall between them
+                if(earth.foundationAt(g.x+ox,g.z+oz)||open.has((g.x+ox)+','+(g.z+oz)))continue;
                 const axis=ox?'z':'x',wx=g.x+Number(ox>0),wz=g.z+Number(oz>0);
                 const key=wallKey(wx,wz,axis);
                 if(earth.walls.has(key))continue;
@@ -1269,14 +1286,13 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const builder=key=>{if(!wallGeometry.has(key))wallGeometry.set(key,geometryBuilder());return wallGeometry.get(key);};
         for(const w of earth.walls.values()){
             if(slice?.walls.has(wallKey(w.x,w.z,w.axis)))continue;
-            const keys=[w.material,...Object.values(w.cover||{}).filter(c=>decorWalls[c?.id]).map(c=>coverMesh(c.id))];
-            const before=new Map(keys.map(k=>[k,builder(k).quads||0]));
+            const before=new Map([...wallGeometry].map(([k,g])=>[k,g.quads||0]));
             const fading=transition?.lower.walls.has(wallKey(w.x,w.z,w.axis));
-            for(const key of keys)builder(key).fading=fading;
-            layWall(builder(w.material),w,id=>builder(coverMesh(id)));
+            const part=key=>{const g=builder(key);g.fading=fading;return g;};
+            layWall(part(w.material),w,id=>part(coverMesh(id)),part);
             wallMeshes.get(w.material).userData.sections.push(w);
             // Every quad is two triangles; remember which wall section owns each one.
-            for(const [k,q0] of before)for(let q=q0;q<(builder(k).quads||0);q++)wallMeshes.get(k).userData.faces.push(w,w);
+            for(const k of wallGeometry.keys())for(let q=before.get(k)||0;q<(builder(k).quads||0);q++)wallMeshes.get(k).userData.faces.push(w,w);
         }
         // Stair shafts: own meshes, so picking a wall never returns a drawn-only section.
         const shaftGeometry=new Map();
@@ -1297,6 +1313,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             const builder=wallGeometry.get(id);mesh.visible=!!builder;
             mesh.geometry.dispose();mesh.geometry=builder?builder.finish():new THREE.BufferGeometry();syncFade(mesh);
         }
+        rebuildTrim();
     }
     function pickWall(ray,maxDistance){
         const hit=ray.intersectObjects([...wallMeshes.values()].filter(mesh=>mesh.visible),false)[0];
@@ -1305,18 +1322,20 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const wall=hit.object.userData.faces[hit.faceIndex]||hit.object.userData.sections[Math.floor(hit.faceIndex/10)];
         return wallBounds(wall);
     }
-    function layWall(g,w,coverBuilder){
+    function layWall(g,w,coverBuilder,wallBuilder){
         const b=wallBounds(w),base=w.deck,height=w.ceiling??wallHeight,top=base+height,scale=foundationMaterials[w.material].scale;
         let x0=b.x-b.width/2,x1=b.x+b.width/2,z0=b.z-b.depth/2,z1=b.z+b.depth/2;
         const has=(x,z,axis)=>{
             const key=wallKey(x,z,axis),other=earth.walls.get(key);
             return other&&!slice?.walls.has(key)&&Math.abs(other.deck-base)<.01;
         };
-        // At a corner the horizontal run owns the square where the two caps meet.
+        // At a corner the horizontal run owns the square where the two caps meet. The end of
+        // that square is part of the crossing wall's face, so it wears that wall's finish.
+        const ends=[null,null],crossing=i=>earth.walls.get(wallKey(i,has(i,w.z,'z')?w.z:w.z-1,'z'));
         if(w.axis==='x'){
             const joins=i=>has(i,w.z,'z')||has(i,w.z-1,'z');
-            if(joins(w.x)&&!has(w.x-1,w.z,'x'))x0-=wallWidth/2;
-            if(joins(w.x+1)&&!has(w.x+1,w.z,'x'))x1+=wallWidth/2;
+            if(joins(w.x)&&!has(w.x-1,w.z,'x')){x0-=wallWidth/2;ends[0]=crossing(w.x);}
+            if(joins(w.x+1)&&!has(w.x+1,w.z,'x')){x1+=wallWidth/2;ends[1]=crossing(w.x+1);}
         }else{
             const joins=j=>has(w.x,j,'x')||has(w.x-1,j,'x');
             if(joins(w.z))z0+=wallWidth/2;
@@ -1325,11 +1344,24 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const rim=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]];
         // A door or window cuts its opening out of the section: what stays is the
         // part under the sill and the lintel above, each a closed block.
-        const hole=w.gate?{bottom:0,top:height-.24}:globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
         // A lowered wall (cutaway view) is a low kerb so the room behind it can be seen.
         // A doorway stays open in it: no kerb across the entrance (17.12.2026).
-        const low=w.shaft?w.low:globalThis.loweredWalls?.has(wallKey(w.x,w.z,w.axis));
-        const spans=low?(w.gate||hole&&hole.bottom<.3?[]:[[0,.42]]):hole?[[0,hole.bottom],[hole.top,height]].filter(([a,b])=>b-a>.01):[[0,height]];
+        const solid=s=>{
+            const key=wallKey(s.x,s.z,s.axis),height=s.ceiling??wallHeight,low=s.shaft?s.low:globalThis.loweredWalls?.has(key);
+            const hole=s.gate?{bottom:0,top:height-.24}:globalThis.wallOpenings?.get(key);
+            return low?(s.gate||hole&&hole.bottom<.3?[]:[[0,.42]]):hole?[[0,hole.bottom],[hole.top,height]].filter(([a,b])=>b-a>.01):[[0,height]];
+        };
+        const spans=solid(w);
+        // Where the next section of the same straight wall is solid, the end of this one cannot be
+        // seen: both ends used to shimmer through the joint as a thin dark dashed line on every
+        // metre (31.12.2026). Only the part beside an opening or above a lowered wall is drawn.
+        const beside=(x,z)=>!w.shaft&&has(x,z,w.axis)?solid(earth.walls.get(wallKey(x,z,w.axis))):[];
+        const covered=w.axis==='x'?{0:beside(w.x-1,w.z),2:beside(w.x+1,w.z)}:{1:beside(w.x,w.z+1),3:beside(w.x,w.z-1)};
+        const open=(i,a,b)=>{
+            let parts=[[a,b]];
+            for(const [c,d] of covered[i]||[])parts=parts.flatMap(([p,q])=>[[p,Math.min(q,c)],[Math.max(p,d),q]].filter(([m,n])=>n-m>.01));
+            return parts;
+        };
         for(const [s0,s1] of spans){
             const lo=base+s0,hi=base+s1;
             g.quad(...rim.map(([x,z])=>g.point(V(x,hi,z),0xffffff,x*scale,z*scale)));
@@ -1337,14 +1369,24 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             for(let i=0;i<4;i++){
                 const [ax,az]=rim[i],[bx,bz]=rim[(i+1)%4];
                 // The two long faces may carry paint or wallpaper: '+' looks toward larger x or z.
-                const side=w.axis==='x'?(i===1?'+':i===3?'-':null):(i===2?'+':i===0?'-':null);
-                const cover=side&&w.cover?.[side],info=cover&&decorWalls[cover.id];
-                const gg=info&&coverBuilder?coverBuilder(cover.id):g,k=info?1/info.size:scale,tint=info?(cover.tint||0xffffff):0xffffff;
-                const u=(ax===bx?az:ax)*k,v=(ax===bx?bz:bx)*k;
-                gg.quad(gg.point(V(ax,hi,az),tint,u,s1*k),
-                       gg.point(V(ax,lo,az),tint,u,s0*k),
-                       gg.point(V(bx,lo,bz),tint,v,s0*k),
-                       gg.point(V(bx,hi,bz),tint,v,s1*k));
+                const end=w.axis==='x'?(i===0?ends[0]:i===2?ends[1]:null):null,of=end||w;
+                const side=end?(i===0?'-':'+'):w.axis==='x'?(i===1?'+':i===3?'-':null):(i===2?'+':i===0?'-':null);
+                const cover=side&&of.cover?.[side],info=cover&&decorWalls[cover.id],papered=info&&coverBuilder;
+                const gg=papered?coverBuilder(cover.id):end&&wallBuilder?wallBuilder(of.material):g;
+                const k=info?1/info.size:foundationMaterials[of.material].scale,tint=info?(cover.tint||0xffffff):0xffffff;
+                // The slab this face belongs to; open air in front of it makes it an outer face.
+                const alongX=of.axis==='x',cx=of.x-Number(!alongX&&side==='+'),cz=of.z-Number(alongX&&side==='+');
+                const facing=alongX?(side==='+'?1:3):(side==='+'?2:0),[nx,nz]=sideNormal[facing];
+                const outer=side&&!w.shaft&&earth.foundationAt(cx,cz)&&!slabAt(cx+nx,cz+nz);
+                const wide=(x,z)=>outer?outlineU(cx,cz,facing,x,z,wallWidth/2,k):(ax===bx?z:x)*k;
+                // Walls reach just below the floor, so the sloping plinth ledge leaves no slit.
+                for(const [e0,e1] of open(i,s0,s1)){
+                    const foot=e0>0?e0:-.035,rows=[foot,...(outer?[.6,height-.3].filter(h=>h>foot+.05&&h<e1-.05):[]),e1];
+                    const ink=(x,z,h)=>outer?weathered(tint,Math.max(0,1-Math.max(0,h)/.6)*.3,x,z,1-.1*Math.max(0,(h-height+.3)/.3)):tint;
+                    const at=(x,z,h)=>gg.point(V(x,base+h,z),ink(x,z,h),wide(x,z),h*k);
+                    for(let row=1;row<rows.length;row++)
+                        gg.quad(at(ax,az,rows[row]),at(ax,az,rows[row-1]),at(bx,bz,rows[row-1]),at(bx,bz,rows[row]));
+                }
             }
         }
     }
@@ -1358,9 +1400,55 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             layFoundation(layers,{type:'foundation',x:g.x,z:g.z,deck:g.low.deck,ceiling:g.low.ceiling,floor,finish,balcony,stairwell:true});
         }
     }
+    // Half a metre of plinth on an open side of the house. It stands a little proud of the
+    // wall above and ends in a sloping concrete ledge that throws the rain off, so the wall
+    // no longer hangs over its own foundation. Corners are mitred: no two faces share a plane.
+    const plinthOut=.105,ledgeOut=.135;
+    function layPlinth(stone,ledge,cell,side,part,topA,topB,finish){
+        const {x,z}=cell,[nx,nz]=sideNormal[side],[tx,tz]=sideNormal[(side+1)%4],k=foundationMaterials[finish].scale;
+        const slab=(a,b)=>{const f=solidAt(a,b);return f&&!slice?.hidden.has(f)?f:null;};
+        const ahead=part?1:-1,next=slab(x+tx*ahead,z+tz*ahead);
+        const beside=next&&slab(x+tx*ahead+nx,z+tz*ahead+nz),lower=f=>f&&f.deck<cell.deck-.01;
+        const corner=!next?1:beside&&!lower(beside)?-1:0;
+        // a: the point where this half starts, b: where it ends, `out` metres off the slab
+        const spot=(end,out)=>{
+            const t=(end+part)/2-.5+(end===part?ahead*corner*out:0);
+            return [x+nx*(.5+out)+tx*t,z+nz*(.5+out)+tz*t];
+        };
+        const put=(end,out,h,color)=>{
+            const [px,pz]=spot(end,out);
+            return stone.point(V(px,h,pz),color,outlineU(x,z,side,px,pz,out,k)??(tx?px:pz)*k,h*k);
+        };
+        const face=[0,1].map(end=>{
+            const [px,pz]=spot(end,plinthOut),top=(end?topB:topA)-.05,soil=Math.min(ground(px,pz),top);
+            const damp=h=>weathered(0xffffff,1-Math.max(0,h-soil)/.3,px,pz);
+            const mid=Math.min(top,soil+.3);
+            return [put(end,plinthOut,top,damp(top)),put(end,plinthOut,mid,damp(mid)),put(end,plinthOut,soil-.08,damp(soil)),top-mid,px,pz,top,soil];
+        });
+        const [a,b]=face;
+        if(a[3]>.02||b[3]>.02)stone.quad(a[0],a[1],b[1],b[0]);
+        stone.quad(a[1],a[2],b[2],b[1]);
+        // Beside a lower floor of the same house the end of the plinth stays in view: close it.
+        if(lower(next)||lower(beside)){
+            const [ex,ez]=spot(part,0),f=face[part],u=(tx?ez:ex)*k,v=(tx?f[5]:f[4])*k,tone=weathered(0xffffff,.4,ex,ez);
+            const p=(px,pz,h,q)=>stone.point(V(px,h,pz),tone,q,h*k);
+            const near=[p(f[4],f[5],f[6],v),p(f[4],f[5],f[7]-.08,v)],far=[p(ex,ez,f[6],u),p(ex,ez,f[7]-.08,u)];
+            if(part)stone.quad(near[0],near[1],far[1],far[0]);else stone.quad(far[0],far[1],near[1],near[0]);
+        }
+        // The ledge: slope, front edge, and a bevel back to the stone. Its narrow strip of the
+        // slab picture lies between two tile joints.
+        const rim=(end,out,drop,row,color)=>{
+            const [px,pz]=spot(end,out),h=(end?topB:topA)-drop;
+            return ledge.point(V(px,h,pz),weathered(color,0,px,pz),(tx?px:pz)*.5,.12+row*.1);
+        };
+        const strip=(o0,d0,c0,o1,d1,c1,row)=>ledge.quad(rim(0,o0,d0,row+1,c0),rim(0,o1,d1,row,c1),rim(1,o1,d1,row,c1),rim(1,o0,d0,row+1,c0));
+        strip(0,0,0xd9d6cf,ledgeOut,.03,0xe6e3dc,0);
+        strip(ledgeOut,.03,0xe6e3dc,ledgeOut,.062,0xc9c5bc,1);
+        strip(ledgeOut,.062,0x8f8a80,plinthOut-.004,.075,0x7d786e,2);
+    }
     function layFoundation(layers,cell){
         scanStoreys();
-        const {sand}=layers,hasFloor=Object.hasOwn(floorMaterials,cell.floor);
+        const hasFloor=Object.hasOwn(floorMaterials,cell.floor);
         const slab=hasFloor?layers[cell.floor]:layers.slab,finish=foundationFinish(cell),wall=layers[finish];
         const appearing=transition?.lower.hidden.has(cell);
         slab.fading=appearing;
@@ -1387,13 +1475,14 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         for(let side=0;side<4;side++){
             const [ax,az]=corners[side],[bx,bz]=corners[(side+1)%4];
             const dx=bz-az,dz=ax-bx;
-            const neighbour=earth.foundationAt(x-dx,z-dz);
+            const neighbour=slabAt(x-dx,z-dz);
             // Cutting away an upper slab removes its top and the room above it.
             // Keep the face supporting that room, up to the lower ceiling. Its
             // normal faces the lower floor, so it never obscures a reverse view.
             if(neighbour&&slice?.hidden.has(neighbour)&&slice.cells.has(cell)){
                 const key=dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x');
-                if(slice.walls.has(key)){
+                // the landing at the head of the stairs has no wall of its own, yet the room below still ends here
+                if(slice.walls.has(key)||neighbour.deck-deck>=1.25){
                     // this is the lower room's wall under the upper floor: build it as a wall
                     const material=storeyFinish(neighbour,key),g=layers[material],k=foundationMaterials[material].scale;
                     const top=Math.min(deck+(cell.ceiling??wallHeight),neighbour.deck);
@@ -1402,22 +1491,27 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     g.quad(point(bx,bz,top),point(bx,bz,deck),point(ax,az,deck),point(ax,az,top));
                 }
             }
-            if(neighbour&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01)continue;
+            // Under a balcony the house keeps its plinth: only posts stand there.
+            const under=neighbour?.balcony&&!cell.balcony&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01;
+            if(neighbour&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01&&!under)continue;
             // The face shared with the lower room was already visible
             // before the upper floor appeared. Keep it opaque throughout.
             const shared=appearing&&transition.lower.cells.has(neighbour)&&
-                transition.lower.walls.has(dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x'));
-            wall.fading=sand.fading=appearing&&!shared;
+                (transition.lower.walls.has(dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x'))||deck-neighbour.deck>=1.25);
+            wall.fading=layers.slab.fading=appearing&&!shared;
             const base=storeyBases.get(cell),edge=dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x');
             const storeyMaterial=base==null?null:storeyFinish(cell,edge),storey=storeyMaterial&&layers[storeyMaterial];
             if(storey)storey.fading=wall.fading;
+            const open=!cell.balcony&&(!neighbour||under);   // открытый воздух: здесь цоколь с полочкой
             for(let part=0;part<2;part++){
                 const u=ax+(bx-ax)*part/2,v=az+(bz-az)*part/2;
                 const w=u+(bx-ax)/2,t=v+(bz-az)/2;
-                const bottom=neighbour&&!slice?.hidden.has(neighbour)?neighbour.deck:-Infinity;
+                const bottom=neighbour&&!under&&!slice?.hidden.has(neighbour)?neighbour.deck:-Infinity;
+                // The plinth finds the ground under its own outer face.
+                if(open&&!storey){layPlinth(wall,layers.slab,cell,side,part,deck,deck,finish);continue;}
                 const y=Math.max(bottom,ground(u,v)),h=Math.max(bottom,ground(w,t));
                 const band=(mesh,topA,topB,baseA,baseB,own)=>{
-                    const scale=own??(mesh===wall?foundationMaterials[finish].scale:.5);
+                    const scale=own??foundationMaterials[finish].scale;
                     // A storey wall is flush with the walls above it (half a wall out from the
                     // edge) and reaches the corners, so it never shares a plane with a wall end.
                     const out=own?wallWidth/2:0,ex=(bx-ax)*out,ez=(bz-az)*out;
@@ -1426,20 +1520,31 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     mesh.quad(point(u+sx,topA,v+sz),point(u+sx,baseA,v+sz),point(w+fx,baseB,t+fz),point(w+fx,topB,t+fz));
                 };
                 if(cell.balcony){band(wall,deck,deck,deck-.16,deck-.16);continue;}
-                let seamA=Math.min(deck-.025,y+.105),seamB=Math.min(deck-.025,h+.105);
                 if(storey){
                     // Next to a lower slab of the house this side is a room wall from its floor.
                     // Outside, the plinth stays stone up to the lower floor, the rest is wall.
                     const indoor=bottom>-Infinity;
-                    const stoneA=indoor?y:Math.min(deck,Math.max(seamA,base)),stoneB=indoor?h:Math.min(deck,Math.max(seamB,base));
+                    const stoneA=indoor?y:Math.min(deck,Math.max(y+.105,base)),stoneB=indoor?h:Math.min(deck,Math.max(h+.105,base));
                     if(deck-Math.max(stoneA,stoneB)>.5){
-                        band(storey,deck,deck,stoneA,stoneB,foundationMaterials[storeyMaterial].scale);
+                        const lap=indoor?0:.035;
+                        band(storey,deck,deck,stoneA-lap,stoneB-lap,foundationMaterials[storeyMaterial].scale);
                         if(indoor)continue;
-                        band(wall,stoneA,stoneB,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
+                        // Поясок между этажами: прикрывает стык кладки, как у настоящего дома.
+                        const lip=wallWidth/2+.035,ex=(bx-ax)*lip,ez=(bz-az)*lip,high=deck+.03,low=deck-.11;
+                        const p0=[u-dx*lip-(part?0:ex),v-dz*lip-(part?0:ez)],p1=[w-dx*lip+(part?ex:0),t-dz*lip+(part?ez:0)];
+                        const at=([px,pz],py,inset=0)=>layers.slab.point(V(px+dx*inset,py,pz+dz*inset),0xffffff,(dx?pz:px)*.5,py*.5+inset*.5);
+                        const lipFade=layers.slab.fading;layers.slab.fading=wall.fading;
+                        layers.slab.quad(at(p0,high),at(p0,low),at(p1,low),at(p1,high));
+                        layers.slab.quad(at(p0,high,.06),at(p0,high),at(p1,high),at(p1,high,.06));
+                        layers.slab.quad(at(p0,low),at(p0,low,.06),at(p1,low,.06),at(p1,low));
+                        layers.slab.fading=lipFade;
+                        if(open)layPlinth(wall,layers.slab,cell,side,part,stoneA,stoneB,finish);
+                        else band(wall,stoneA,stoneB,y-.04,h-.04);
                         continue;
                     }
                 }
-                band(wall,deck,deck,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
+                if(open)layPlinth(wall,layers.slab,cell,side,part,deck,deck,finish);
+                else band(wall,deck,deck,y-.04,h-.04);
             }
         }
     }
@@ -1449,6 +1554,12 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         if(!hit||hit.distance>maxDistance)return null;
         // Nudge side hits inside their cell so demolition selects the block we see.
         const p=hit.point.clone().addScaledVector(hit.face.normal,-.0001);
+        // The plinth and its ledge stand outside the cell they belong to.
+        if(!earth.foundationAt(p.x,p.z)){
+            const d=ledgeOut+.01;
+            const inside=[[d,0],[-d,0],[0,d],[0,-d],[d,d],[d,-d],[-d,d],[-d,-d]].find(([a,b])=>earth.foundationAt(p.x+a,p.z+b));
+            if(inside){p.x+=inside[0];p.z+=inside[1];}
+        }
         return slice?.hidden.has(earth.foundationAt(p.x,p.z))?null:p;
     }
     function yardPoint(g,x,z,h,col,row,u,v){
@@ -1467,28 +1578,88 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         }
     }
     // Плитка/доски/кирпич: та же сетка 4×4, что у старой плитки, но UV — по миру (без шва между клетками).
+    // У открытого края есть бок, уходящий в землю: дорожка выглядит уложенной, а не наклеенной.
+    const paverLift={boardPath:.045,path:.03,brickPath:.034};
+    let runs=null,runsRevision;
     function layPaver(g,c,size){
-        const turn=cottageShapes.runsNorth(c,earth.landscape);
-        const vertex=(u,v)=>{const x=c.x+u-.5,z=c.z+v-.5;return g.point(V(x,ground(x,z)+.024,z),0xffffff,(turn?z:x)/size,(turn?x:z)/size);};
+        if(runsRevision!==earth.revision||!runs){runs=cottageShapes.deckRuns(earth.landscape);runsRevision=earth.revision;}
+        const boards=c.material==='boardPath',turn=boards&&runs.get(c.x+','+c.z),lift=paverLift[c.material];
+        const place=(u,v)=>{
+            const x=c.x+u-.5,z=c.z+v-.5;if(c.material!=='path')return [x,z];
+            const [dx,dz]=cottageShapes.raggedEdge(x,z,earth.landscape);return [x+dx,z+dz];
+        };
+        const map=(x,z,skirt=0)=>[(turn?z:x)/size+(boards?0:skirt),(turn?x:z)/size+(boards?0:skirt)];
+        const vertex=(u,v)=>{const [x,z]=place(u,v);return g.point(V(x,ground(x,z)+lift,z),0xffffff,...map(x,z));};
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){
             const u=i/4,v=j/4,h=.25;
             const a=vertex(u,v),b=vertex(u+h,v),e=vertex(u+h,v+h),f=vertex(u,v+h),mid=vertex(u+h/2,v+h/2);
             g.tri(mid,b,a);g.tri(mid,e,b);g.tri(mid,f,e);g.tri(mid,a,f);
         }
-    }
-    function layBorder(g,c,dx,dz,col){
-        const height=[.24,.21,.20,.185,.16][col],width=[.12,.065,.068,.14,.13][col];
-        function at(u,across,h,row,v){
-            const x=c.x+dx*(.45+across)+dz*(u-.5),z=c.z+dz*(.45+across)-dx*(u-.5);
-            return yardPoint(g,x,z,h,col,row,u,v);
+        for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+            const next=earth.landscape.get((c.x+dx)+','+(c.z+dz));
+            if(next?.type==='path'&&pavers[next.material])continue;
+            const rim=t=>place(dx?(dx+1)/2:t,dz?(dz+1)/2:t);
+            // Низ чуть шире верха: у края мягкий скос, а не чёрная черта.
+            const at=(t,low)=>{let [x,z]=rim(t);if(low){x+=dx*.035;z+=dz*.035;}
+                return g.point(V(x,ground(x,z)+(low?-.03:lift),z),low?0x9a9186:0xe2dcd2,...map(x,z,low?.05:0));};
+            for(let i=0;i<4;i++)g.quad(at(i/4,0),at((i+1)/4,0),at((i+1)/4,1),at(i/4,1));
         }
-        for(let i=0;i<4;i++){
-            const a=i/4,b=(i+1)/4,half=width/2;
-            for(const side of [-half,half]){
-                g.quad(at(a,side,0,1,1),at(b,side,0,1,1),at(b,side,height,1,0),at(a,side,height,1,0));
+    }
+    // Край клетки: u вдоль бордюра 0…1, across поперёк, h над землёй.
+    function edgePoint(g,c,dx,dz,u,across,h,color,s,t){
+        const x=c.x+dx*(.45+across)+dz*(u-.5),z=c.z+dz*(.45+across)-dx*(u-.5);
+        return g.point(V(x,ground(x,z)+h,z),color,s,t);
+    }
+    // Призма из колец [высота, размах]: основания, бока и крышка. at(угол,размах) даёт [u, across].
+    function prism(g,c,dx,dz,sides,rings,at,tone,uv){
+        let last;
+        rings.forEach(([h,k],j)=>{
+            const row=Array.from({length:sides},(_,i)=>{const [u,across]=at(i/sides*2*Math.PI,k,i);return edgePoint(g,c,dx,dz,u,across,h,tone(j),...uv(u,across,h,i));});
+            if(last)for(let i=0;i<sides;i++){const n=(i+1)%sides;g.quad(last[i],last[n],row[n],row[i]);}
+            last=row;
+        });
+        for(let i=1;i<sides-1;i++)g.tri(last[0],last[i],last[i+1]);
+    }
+    function layBorder(stone,timber,c,dx,dz,kind){
+        const salt=9+dx*3+dz,rand=(i,k)=>hash(c.x*7+i,c.z*5+k,salt);
+        if(kind==='edge'||kind==='cutEdge'){
+            const cutStone=kind==='cutEdge',n=3;
+            for(let i=0;i<n;i++){
+                const r=rand(i,1),h=cutStone?.125:.10+.075*r,half=(cutStone?.158:.150+.018*r),deep=cutStone?.062:.062+.018*rand(i,2);
+                const mid=(i+.5)/n,grey=cutStone?[0xb9ad9a,0xcabfac,0xe6dccb,0xf2e9da]:r>.6?[0x9c9284,0xb5ab9c,0xd8cfc0,0xe9e1d3]:[0x928f8a,0xaaa7a1,0xccc9c2,0xdedbd3];
+                prism(stone,c,dx,dz,8,cutStone?[[-.03,1],[h*.9,1],[h,.9]]:[[-.03,.95],[h*.45,1.04],[h*.84,.88],[h,.56]],(a,k,j)=>{
+                    const bump=cutStone?1:.88+.22*hash(c.x*7+i*8+j,c.z,salt+3),q=Math.cos(a+.3927),w=Math.sin(a+.3927),e=cutStone?.32:.55;
+                    return [mid+Math.sign(q)*Math.pow(Math.abs(q),e)*half*k*bump,-Math.sign(w)*Math.pow(Math.abs(w),e)*deep*k*bump];
+                },j=>grey[Math.min(j,3)],(u,across,h)=>[(u+c.x*dz-c.z*dx)*1.1+i*.37,(h-across)*1.3+r]);
             }
-            g.quad(at(a,-half,height*.94,2,0),at(b,-half,height*.94,2,0),
-                   at(b,half,height*.94,2,1),at(a,half,height*.94,2,1));
+        }else if(kind==='logEdge'){
+            for(let i=0;i<8;i++){
+                const r=rand(i,1),h=.17+.07*r,R=.058,turn=r*6;
+                prism(timber,c,dx,dz,low?6:8,[[-.03,1],[h-.012,1],[h,.84]],(a,k)=>[(i+.5)/8+Math.cos(a)*R*k,-Math.sin(a)*R*k],
+                    j=>[0x9a8570,0xe0c4a0,0xffe2ba][j],(u,across,h,j)=>[h*.9+r,j*.021+turn]);
+            }
+        }else if(kind==='boardEdge'){
+            const bar=(u,wide,across,deep,y,h,seed,tones)=>prism(timber,c,dx,dz,4,[[y,1],[y+h-.008,1],[y+h,.93]],
+                (a,k)=>[u+Math.sign(Math.cos(a+.785))*wide/2*(k<1?1-.007/wide:1),-Math.sign(Math.sin(a+.785))*deep/2*k],j=>tones[j],
+                wide>h?(u,q,h)=>[u*.62+seed,seed*3+(h-y+q)*.8]:(u,q,h)=>[h*.62+seed,seed*3+(u+q)*.8]);
+            bar(.5,1,0,.036,-.02,.095,rand(1,1),[0xa8917a,0xe2c8aa,0xf6dcbc]);
+            bar(.5,1,0,.036,.079,.09,rand(2,1),[0xa8917a,0xe2c8aa,0xf6dcbc]);
+            for(const u of [.12,.88])bar(u,.055,.0,.082,-.02,.215,rand(u*50,3),[0x8d765f,0xc7ab8c,0xe6c9a6]);
+        }else{
+            // Плетень: колышки и прутья, которые обходят их то спереди, то сзади.
+            for(let i=0;i<4;i++)prism(timber,c,dx,dz,5,[[-.03,1],[.215+.02*rand(i,1),.9]],(a,k)=>[(i+.5)/4+Math.cos(a)*.017*k,-Math.sin(a)*.017*k],
+                j=>[0x7d654c,0xd2b38d][j],(u,q,h,j)=>[h+i*.3,j*.02]);
+            // Прут — желобок из двух граней: снизу его не видно.
+            const n=low?8:10;
+            for(let k=0;k<6;k++){
+                const y=.016+k*.031,tone=[0xb08e68,0xc9a67c,0x9c7a56][Math.floor(rand(k,5)*3)];let last;
+                for(let i=0;i<=n;i++){
+                    const u=i/n,bend=Math.cos(u*4*Math.PI-Math.PI/2)*(k%2?-1:1)*.019;
+                    const row=[[.018,-.013,0x6b543d],[0,.017,tone],[-.018,-.013,0x6b543d]].map(([q,h,color],j)=>edgePoint(timber,c,dx,dz,u,bend+q,y+h,color,u*.7+k*.3,k*.13+j*.03));
+                    if(last)for(let j=0;j<2;j++)timber.quad(last[j],row[j],row[j+1],last[j+1]);
+                    last=row;
+                }
+            }
         }
     }
     function surface(g,polygon,color,height){
@@ -1502,24 +1673,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             for(let i=1;i<ids.length-1;i++)g.tri(ids[0],ids[i+1],ids[i]);
         }
     }
-    function border(g,cell,dx,dz){
-        const bx=cell.x+dx*.45,bz=cell.z+dz*.45;
-        for(let i=0;i<3;i++){
-            const t=(i-1)/3, cx=bx+dz*t,cz=bz+dx*t;
-            const stone=hash(cell.x+i,cell.z,9+dx*3+dz), h=.10+.052*stone;
-            const corners=[];
-            for(const [a,b] of [[-.155,-.035],[-.129,-.064],[.108,-.063],[.155,-.034],[.151,.038],[.123,.061],[-.114,.064],[-.157,.039]]){
-                const jitter=(hash(cell.x+i,cell.z+Math.sign(b),a>0?2:19)-.5)*.025;
-                const x=cx+dz*a+dx*(b+jitter),z=cz+dx*a+dz*(b+jitter),y=ground(x,z);
-                corners.push([V(x,y+.018,z),V(cx+(x-cx)*.90,y+h,cz+(z-cz)*.90)]);
-            }
-            const side=stone>.49?0x918572:0x877d6c,top=stone>.49?0xb2a695:0xa69c85;
-            const lo=corners.map(p=>g.point(p[0],side,p[0].x*2,p[0].z*2)),hi=corners.map(p=>g.point(p[1],top,p[1].x*2,p[1].z*2));
-            for(let j=0;j<lo.length;j++)g.quad(lo[j],lo[(j+1)%lo.length],hi[(j+1)%lo.length],hi[j]);
-            for(let j=1;j<hi.length-1;j++)g.tri(hi[0],hi[j],hi[j+1]);
-        }
-    }
-    const all=[tw,canopy,...Object.values(flowers),...Object.values(mounds),...Object.values(flowerModels).flat()];
+    const all=[tw,canopy,...Object.values(flowerModels).flat()];
     function instance(mesh,x,z,angle,size){
         pose.position.set(x,ground(x,z),z);pose.rotation.set(0,angle,0);pose.scale.setScalar(size);
         pose.updateMatrix();
@@ -1560,10 +1714,10 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         if(visibleSignature===signature&&revision===earth.revision)return;
         visibleSignature=signature;
         for(const mesh of all)mesh.count=0;
-        const grit=geometryBuilder(),yard=geometryBuilder(),paverGeo={};
+        const grit=geometryBuilder(),yard=geometryBuilder(),stone=geometryBuilder(),timber=geometryBuilder(),paverGeo={};
         const foundation=Object.fromEntries(foundationLayers.map(layer=>[layer,geometryBuilder()]));
         for(const [c,detail] of selected){
-            if(c.type==='foundation'){if(!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
+            if(c.type==='foundation'){if(revision!==earth.revision&&!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
                 instance(tw,c.x,c.z,turn,.91+.28*s);if(!globalThis.WorldWeather?.winter)instance(canopy,c.x,c.z,turn,.91+.28*s);
@@ -1583,28 +1737,19 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     surface(grit,stone.top,stone.color,stone.height);
                 }
             }else if(c.type==='flowers'){
-                surface(grit,square,0x604c38,.021);
-                for(const [dx,dz] of edges(c,earth.landscape)){
-                    const col=borderMaterials.indexOf(c.border);
-                    if(col>=0)layBorder(yard,c,dx,dz,col);
-                    else border(grit,c,dx,dz);
-                }
-                if(globalThis.WorldWeather?.winter)continue;
-                if(flowerModels[c.flowers]){
-                    if(detail)for(const mesh of flowerModels[c.flowers])instance(mesh,c.x,c.z,turn,.93+.12*s);
-                    continue;
-                }
-                const name=flowers[c.flowers]?c.flowers:'meadow';
-                if(detail&&!bankPlantType(c.flowers)){
-                    instance(flowers[name],c.x,c.z,turn,.93+.12*s);
-                    instance(mounds[name],c.x,c.z,turn,.96+.09*s);
-                }
+                // Землю под цветами рисует шейдер земли (ground-paint.js), здесь только бордюр и растения.
+                for(const [dx,dz] of edges(c,earth.landscape))layBorder(stone,timber,c,dx,dz,borderMaterials.includes(c.border)?c.border:'edge');
+                if(detail&&!bankPlantType(c.flowers))
+                    for(const mesh of flowerModels[c.flowers]||flowerModels.meadow)instance(mesh,c.x,c.z,turn,.95+.12*s);
             }
         }
         if(revision!==earth.revision)rebuildWalls();
-        layStairFloors(foundation);
-        applyFoundation(foundation);
+        // A step past garden plants changes none of the house: keep its slabs as they are.
+        if(revision!==earth.revision){layStairFloors(foundation);applyFoundation(foundation);}
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
+        for(const [mesh,g] of [[stoneMesh,stone],[timberMesh,timber]]){
+            mesh.geometry.dispose();mesh.geometry=g.finish();mesh.visible=mesh.geometry.index.count>0;
+        }
         for(const [id,{mesh}] of Object.entries(pavers)){
             mesh.geometry.dispose();mesh.geometry=(paverGeo[id]||geometryBuilder()).finish();mesh.visible=mesh.geometry.index.count>0;
         }
@@ -1623,7 +1768,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
             const material=Array.isArray(mesh.material)?mesh.material[0]:mesh.material;
             const lazy=material.userData.decorFloor;
-            if(lazy&&!material.map&&mesh.geometry.index?.count){material.map=decorTexture(THREE,lazy,'floor');Object.assign(material,decorSurface(THREE,lazy,'floor'));material.needsUpdate=true;}
+            if(lazy&&!material.map&&mesh.geometry.index?.count){material.map=decorTexture(THREE,lazy,'floor');Object.assign(material,decorSurface(THREE,lazy,'floor'));material.needsUpdate=true;untilLoaded(material);}
             syncFade(mesh);
             mesh.visible=mesh.geometry.index.count>0;
         });
@@ -1646,6 +1791,16 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     return {wallMaterial(id){
         const m=wallMeshes.get(id).material;
         return Array.isArray(m)?m[0]:m;
+    },wallFace(w,side){
+        // Finish of one side of a wall ('+' looks toward larger x or z): gables and parapets (roof.js) continue it.
+        const cover=w.cover?.[side],info=cover&&decorWalls[cover.id],m=wallMeshes.get(info?coverMesh(cover.id):w.material)?.material;
+        if(!m)return null;
+        const k=info?1/info.size:foundationMaterials[w.material].scale,alongX=w.axis==='x';
+        const cx=w.x-Number(!alongX&&side==='+'),cz=w.z-Number(alongX&&side==='+'),facing=alongX?(side==='+'?1:3):(side==='+'?2:0),[nx,nz]=sideNormal[facing];
+        const outer=!w.shaft&&earth.foundationAt(cx,cz)&&!slabAt(cx+nx,cz+nz);
+        return {material:Array.isArray(m)?m[0]:m,scale:k,tint:info&&cover.tint||0xffffff,
+            wide:outer?(x,z)=>outlineU(cx,cz,facing,x,z,wallWidth/2,k):null,   // same bricks as in the wall below
+            top:outer?.965*.9:1};   // and the same shade as at the top of it (see layWall)
     },pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;

@@ -134,7 +134,7 @@ def validate(state, viewport, device, args, name):
             grass = state['grass']
             if (grass['hash'], grass['count']) != (before['grass']['hash'], before['grass']['count']):
                 errors.append('Changed grass layout')
-            if grass['uploads'] and grass['bytes'] > grass['count'] * 21 * 4:
+            if grass['uploads'] and grass['bytes'] > grass['count'] * 23 * 4:
                 errors.append('Uploaded inactive grass instances')
             if not 0 < state['waterTriangles'] <= before['waterTriangles']:
                 errors.append('Unexpected water coverage')
@@ -281,7 +281,7 @@ def main():
         Thread(target=server.serve_forever, daemon=True).start()
         origin = f'http://127.0.0.1:{server.server_port}'
         try:
-            browser = pw.chromium.launch(executable_path=shutil.which('chromium'),
+            browser = pw.chromium.launch(executable_path=shutil.which('chromium') or shutil.which('google-chrome'),
                                          args=['--enable-unsafe-swiftshader', '--disable-background-networking'])
             for device in args.device:
                 capture(browser, args, origin, script, device)

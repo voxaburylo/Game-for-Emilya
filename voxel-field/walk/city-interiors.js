@@ -45,9 +45,27 @@ function cityRoomLook(o){
     return {...base,goods:[['produce','produce'],['dry','sweets']],signs:['signVeg','signDry'],back:['dairy','drinks']};
 }
 
+// Пол и стены комнаты с мягкими тенями в углах: сетка с цветом в вершинах, без новых вызовов рисования.
+// Линии сетки чаще у стен, где тень меняется быстро.
+function cityRoomLines(from,to,edges,step=1.2){
+    const list=[from,to];
+    for(const [e,dir] of edges)for(const d of [.08,.2,.4,.75,1.2]){const v=e+dir*d;if(v>from+.02&&v<to-.02)list.push(v);}
+    list.sort((a,b)=>a-b);
+    const out=[list[0]];
+    for(const v of list.slice(1)){
+        const last=out[out.length-1];if(v-last<.02)continue;
+        const n=Math.ceil((v-last)/step);for(let i=1;i<=n;i++)out.push(last+(v-last)*i/n);
+    }
+    return out;
+}
+// Насколько темнее возле стены: d — расстояние до угла в метрах.
+function cityCornerShade(d,deep,wide){return 1-deep*Math.exp(-Math.max(0,d)/wide);}
+
 function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}){
     const gold=0xc9a05a,cream=0xfff3dc,iron=0x352b27,walnut=0x5b3521;
     const tau=Math.PI*2,cache=new Map();
+    // Rounder than the batch's own cylinder: things seen from an arm's length.
+    const disc=new THREE.CylinderGeometry(1,1,1,28),cone=new THREE.CylinderGeometry(.62,1,1,20,1,true),handle=new THREE.TorusGeometry(1,.26,mobile?3:4,mobile?5:8,Math.PI*1.25);
     function material(key,make){
         if(!cache.has(key)){
             const m=make();cache.set(key,m);shared.add(m);
@@ -74,6 +92,78 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
         planks:()=>({map:tex('decor/oak_wood_planks.jpg')}),
         tile:()=>({map:tex('city/inside/wall-tile.webp')})
     };
+    // Отражение комнаты в глянцевом полу и на лаке: светлый потолок с лампами и окна по бокам.
+    // Маленькая картинка 6×32×32, одна на все комнаты.
+    let mirrored=null;
+    function roomSky(){
+        if(mirrored)return mirrored;
+        const n=32,faces=[];
+        for(let f=0;f<6;f++){
+            const data=new Uint8Array(n*n*4);
+            for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+                const u=(x+.5)/n*2-1,up=1-(y+.5)/n*2,i=(y*n+x)*4;let v;
+                if(f===2)v=Math.abs(Math.abs(u)-.42)<.1&&Math.abs(up)<.8?255:120;       // потолок с лампами
+                else if(f===3)v=46;                                                      // пол
+                else{const win=(f<2||f===4)&&up>-.12&&up<.42&&Math.abs(Math.abs(u)-.45)<.24;v=win?215:70+40*(up+1)/2;}
+                data.set([v,v*.985,v*.95,255],i);
+            }
+            const t=new THREE.DataTexture(data,n,n);t.needsUpdate=true;faces.push(t);
+        }
+        mirrored=new THREE.CubeTexture(faces);mirrored.colorSpace=THREE.SRGBColorSpace;
+        mirrored.generateMipmaps=true;mirrored.minFilter=THREE.LinearMipmapLinearFilter;mirrored.magFilter=THREE.LinearFilter;mirrored.needsUpdate=true;
+        return mirrored;
+    }
+    // One program for every floor, wall and wooden board: photo × baked shade + grazing reflection.
+    function glossy(options,shine){
+        // Планшет и телефон на пределе: там отражения нет, остаются свет, тени в углах и фото.
+        if(mobile)return new THREE.MeshLambertMaterial({...options,vertexColors:true});
+        const m=new THREE.MeshLambertMaterial({...options,vertexColors:true,envMap:roomSky(),combine:THREE.AddOperation,reflectivity:shine});
+        m.onBeforeCompile=shader=>{
+            shader.fragmentShader=shader.fragmentShader.replace('#include <envmap_fragment>',
+                THREE.ShaderChunk.envmap_fragment.replace('outgoingLight += envColor.xyz * specularStrength * reflectivity;',
+                    'outgoingLight += envColor.xyz * reflectivity * ( .12 + .88 * pow( 1. - saturate( dot( -cameraToFrag, worldNormal ) ), 3. ) );'));
+        };
+        m.customProgramCacheKey=()=>'city-room';
+        return m;
+    }
+    const finish=(name,color=0xffffff,shine=.03)=>material('finish-'+name+color,()=>glossy({...surfaces[name](),color},shine));
+    // Vertices of a flat sheet with baked shade: at(u,v) → point, shade(u,v) → brightness.
+    function sheets(size){
+        const pos=[],nor=[],uv=[],col=[],idx=[];
+        return {
+            add(us,vs,at,normal,shade){
+                const base=pos.length/3;
+                for(const v of vs)for(const u of us){pos.push(...at(u,v));nor.push(...normal);uv.push(u/size,v/size);const k=shade(u,v);k.length?col.push(...k):col.push(k,k,k);}
+                for(let j=0;j<vs.length-1;j++)for(let i=0;i<us.length-1;i++){const a=base+j*us.length+i,b=a+us.length;idx.push(a,a+1,b+1,a,b+1,b);}
+            },
+            mesh(mat,parent){
+                if(!idx.length)return null;
+                const g=new THREE.BufferGeometry();
+                for(const [name,list,k] of [['position',pos,3],['normal',nor,3],['uv',uv,2],['color',col,3]])g.setAttribute(name,new THREE.Float32BufferAttribute(list,k));
+                g.setIndex(idx);g.computeBoundingSphere();
+                const m=new THREE.Mesh(g,mat);m.receiveShadow=true;m.matrixAutoUpdate=false;parent.add(m);return m;
+            }
+        };
+    }
+    // The floor: dark where it meets the walls, a little lighter in the middle under the lamps.
+    const floors={
+        shop:['decor/granite_tile_03.jpg',1.9,0xe4e9ee,3.3,.34],post:['decor/granite_tile_03.jpg',1.9,0xe4e9ee,3.1,.3],pets:['decor/granite_tile_03.jpg',1.9,0xfff3e0,2.9,.26],
+        hospital:['city/inside/linoleum.webp',2.1,0xe2effa,1.42,.36],police:['city/inside/linoleum.webp',2.1,0xffffff,1,.2],
+        barber:['decor/floor_tiles_06.jpg',1.9,0xffffff,1.5,.34],candy:['decor/interior_tiles.jpg',1.7,0xffffff,1.25,.3],bakery:['decor/floor_tiles_08.jpg',2.1,0xffffff,1.15,.14],
+        office:['decor/laminate_floor_03.jpg',2.1,0xffffff,1,.17],toys:['decor/laminate_floor_03.jpg',2.1,0xffffff,1,.17],
+        cafe:['decor/herringbone_parquet.jpg',2.1,0xffffff,1,.17],culture:['decor/herringbone_parquet.jpg',2.1,0xffffff,1,.17],florist:['decor/herringbone_parquet.jpg',2.1,0xffffff,1,.15]
+    };
+    function floor(o,parent){
+        const [url,size,tone,lift,shine]=floors[o.s]||['city/inside/floor-tile.webp',2.1,0xffffff,1.1,.2];
+        const X=o.w/2,Z=o.d/2,x=X-.24,z=Z-.24,m=sheets(size);
+        m.add(cityRoomLines(-X,X,[[-x,1],[x,-1]]),cityRoomLines(-Z,Z,[[-z,1],[z,-1]]),(u,v)=>[u,0,-v],[0,1,0],(u,v)=>
+            cityCornerShade(x-Math.abs(u),.34,.26)*cityCornerShade(v>0?z-v:z+v,v>0?.34:.12,.26)*(.95+.08*Math.cos(u/X*1.5)*Math.cos(v/Z*1.5)));
+        return m.mesh(material('floor-'+url+tone,()=>glossy({map:tex(url),color:new THREE.Color(tone).multiplyScalar(lift)},shine)),parent);
+    }
+    // Wooden parts of the furniture take the photo of oak instead of one flat colour.
+    const timber=new Set([0xb98a5c,0xa87a4e,0xc79a6a,0xd2a877,0xb98a56,0x6b4a30,0x5b3521,0x7a5638,0xc9a271,0xbd935f,0xc39a68,0x4b3a2e,0xd09d6a,0xb4865a,0x5b3425,0x6b4630,0x4a3024,0x8a5a3a,0x744830,0x9a6b43,0xb98a58,0x5b3f2b,0x3a2720,0x55372a,0x5a4030,0x4a3527]);
+    const grain={has:c=>timber.has(c),size:1.5,tone:[1.75,2.55,3.55],get material(){return material('grain',()=>glossy({map:tex('decor/oak_wood_planks.jpg')},.12));}};
+    const roomBatch=()=>details.batch(grain);
     const surface=(name,color=0xffffff)=>material(name+color,()=>new THREE.MeshLambertMaterial({...surfaces[name](),color}));
     const glassy=()=>material('glass',()=>new THREE.MeshPhongMaterial({color:0xcfe4ea,transparent:true,opacity:.16,
         shininess:80,depthWrite:false,side:THREE.DoubleSide}));
@@ -312,13 +402,35 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
     }
 
     // ---------- walls ----------
+    // Rugs under the tables and in the middle of the office: photo of woven wool, a darker hem.
+    const rugs={
+        cafe:o=>o.w>=7.6&&o.d>=6?[-1,1].map(k=>[k*o.w*.295,.85,2.5,3,0x9a6a58]):[],
+        office:o=>o.w>=9&&o.d>=8?[[0,.75,3.2,3.4,0x74808a]]:[],
+        florist:()=>[[0,.95,2.7,2.3,0x93859a]],toys:()=>[[0,1.05,3.2,2.6,0x7490a8]]
+    };
+    function carpets(o,parent){
+        const m=sheets(.9);
+        for(const [x,z,w,d,color] of rugs[o.s]?.(o)||[]){
+            // A dark hem, a cream stripe, then the field.
+            const tone=new THREE.Color(color).toArray(),bands=[0,.1,.101,.22,.221,.29,.291];
+            const lines=l=>[...bands.map(e=>e-l/2),...bands.map(e=>l/2-e).reverse()];
+            m.add(lines(w),lines(d),(u,v)=>[x+u,.006,z-v],[0,1,0],(u,v)=>{
+                const e=Math.min(w/2-Math.abs(u),d/2-Math.abs(v));
+                return e<.1005?tone.map(c=>c*.45):e>.2205&&e<.2905?[.62,.55,.44]:tone;
+            });
+        }
+        m.mesh(material('rug',()=>glossy({map:tex('decor/wool_boucle.jpg'),color:new THREE.Color(1,1,1).multiplyScalar(1.7)},0)),parent);
+    }
+
     function wallLights(parent,b,positions,kind){
         if(!positions.length)return;
         const glow=merger(),warm=kind==='warm';
         for(const [x,y] of positions){
             if(warm){
-                b.box(dark,x,y,.03,.1,.16,.05);b.can(dark,x,y,.11,.06,.2,.06);
-                b.can(0xffedc4,x,y+.1,.11,.052,.012,.052);b.can(0xffedc4,x,y-.1,.11,.052,.012,.052);
+                // A brass arm with a linen shade.
+                b.add(disc,gold,x,y-.09,.022,.055,.03,.055,0,Math.PI/2);b.box(gold,x,y-.09,.075,.018,.018,.11);b.add(disc,gold,x,y-.05,.13,.011,.1,.011);
+                b.add(cone,0xffe9bf,x,y+.04,.13,.105,.17,.105);b.add(disc,0xfffbe8,x,y+.05,.13,.062,.1,.062);
+                for(const [h,r] of [[-.045,.106],[.125,.067]])b.add(disc,0xb98d4a,x,y+h,.13,r,.008,r);
                 glow.add(new THREE.PlaneGeometry(.95,1.5),x,y,.03);
             }else{
                 b.box(0xd4d7d8,x,y,.035,1.02,.09,.06);b.box(0xfffdf2,x,y-.012,.07,.98,.05,.03);
@@ -349,20 +461,25 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
         b.box(0xc9cdce,x,y,.035,w+.05,h+.05,.022);st.print(name,x,y,.05,w,h);
     }
     function clock(b,x,y){
-        b.can(dark,x,y,.05,.2,.05,.2,0,Math.PI/2);b.can(white,x,y,.075,.178,.012,.178,0,Math.PI/2);
+        b.add(disc,dark,x,y,.05,.2,.05,.2,0,Math.PI/2);b.add(disc,white,x,y,.075,.178,.012,.178,0,Math.PI/2);
         for(let i=0;i<12;i++){const a=i*tau/12;b.box(dark,x+Math.sin(a)*.15,y+Math.cos(a)*.15,.084,.012,.03,.006,0,0,-a);}
         b.box(dark,x-.035,y+.03,.09,.015,.1,.006,0,0,.9);b.box(dark,x+.05,y+.035,.09,.01,.14,.006,0,0,-.95);
     }
     function lining(holder,look,span,cut,windows){
-        const low=merger(),top=merger(),bottom=.87,head=2.58;
-        const sheet=(m,x0,x1,y0,y1,size)=>{if(x1-x0>.01&&y1-y0>.01)m.box(x1-x0,y1-y0,.02,(x0+x1)/2,(y0+y1)/2,.012,0,size);};
-        const size=look.low==='planks'?1.6:look.low==='tile'?1.27:2;
-        sheet(low,-span/2,span/2,0,bottom,size);
-        let edge=-span/2;
-        for(const {u,width} of [...windows].sort((a,b)=>a.u-b.u)){sheet(top,edge,u-width/2,bottom,head,2);edge=u+width/2;}
-        sheet(top,edge,span/2,bottom,head,2);sheet(top,-span/2,span/2,head,cut,2);
-        low.mesh(surface(look.low==='plain'?'plaster':look.low,look.lowColor),holder).receiveShadow=true;
-        top.mesh(surface('plaster',look.top),holder).receiveShadow=true;
+        const bottom=.87,head=2.58,size=look.low==='planks'?1.6:look.low==='tile'?1.27:2;
+        const low=sheets(size),top=sheets(2),X=span/2;
+        // Darker by the floor and in the corners of the room, as walls are.
+        const shade=(u,y)=>cityCornerShade(X-Math.abs(u),.24,.32)*cityCornerShade(y,.26,.22)*(.96+.05*Math.min(1,y/cut));
+        const sheet=(m,x0,x1,y0,y1)=>{
+            if(x1-x0<=.01||y1-y0<=.01)return;
+            m.add(cityRoomLines(x0,x1,[[-X,1],[X,-1]],1.6),cityRoomLines(y0,y1,[[0,1]],1.6),(u,y)=>[u,y,.022],[0,0,1],shade);
+        };
+        sheet(low,-X,X,0,bottom);
+        let edge=-X;
+        for(const {u,width} of [...windows].sort((a,b)=>a.u-b.u)){sheet(top,edge,u-width/2,bottom,head);edge=u+width/2;}
+        sheet(top,edge,X,bottom,head);sheet(top,-X,X,head,cut);
+        low.mesh(finish(look.low==='plain'?'plaster':look.low,look.lowColor,look.low==='tile'?.22:look.low==='planks'?.1:.04),holder);
+        top.mesh(finish('plaster',look.top,.02),holder);
     }
     function wall(o,layout,part,look){
         const holder=new THREE.Group(),b=details.batch(),st=goods.stock(),{nx,side}=part,s=o.s;
@@ -412,7 +529,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
         }else if(wide){
             b.box(0xcfd3d4,0,2.75,.05,1.5,1.14,.04);st.print(s==='police'?'notices':'plan',0,2.75,.075,1.4,1.05);
         }
-        if(wide)clock(b,s==='police'||s==='office'?1.2:s==='post'?1.85:o.w*.34,2.86);
+        if(wide)clock(b,s==='police'||s==='office'||s==='cafe'?1.25:s==='post'?1.85:o.w*.34,2.86);
         const row=layout.paintings.map(p=>p.x);
         if(s==='cafe')for(const [i,p] of layout.paintings.entries()){
             // Two quiet pictures in thin frames beside the counter.
@@ -496,7 +613,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
                 }
                 st.tags(cx,y+.01,z+D/2+.031,L-.1,0,j*4);
             }
-            if(cafe)for(let i=0;i<3;i++)b.can(white,x-.203,top+.02+i*.036,z,.1,.034,.1);
+            if(cafe)for(let i=0;i<7;i++)b.add(disc,i%2?0xe2e2dc:white,x-.203,top+.007+i*.012,z,.1+.008*(i%2),.011,.1+.008*(i%2));
         }
     }
     function mat(b,o,look){
@@ -516,8 +633,8 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
                     else for(let j=0;j<(mobile?2:4);j++)st.put('bun',x+(j%2?.08:-.08),y+.055,z+(j>1?.09:-.07),{s:1.5,ry:j});
                 }else if(k%3===0){
                     // Cups in rows, two high.
-                    for(let j=0;j<8;j++)b.can([white,0x487377,0xb8604a][k%2?j%2:2*(j%2)],x+(j%4-1.5)*.098,y+.045+(j>3?.088:0),z+.06,.042,.085,.042);
-                    for(let j=0;j<4;j++)b.can(white,x+(j-1.5)*.098,y+.04,z-.06,.042,.08,.042);
+                    for(let j=0;j<8;j++)mug(b,[white,0x487377,0xb8604a][k%2?j%2:2*(j%2)],x+(j%4-1.5)*.104,y+(j>3?.082:0),z+.06,.042,j*1.3);
+                    for(let j=0;j<4;j++)mug(b,white,x+(j-1.5)*.104,y,z-.06,.042,j);
                 }else if(k%3===1)for(let j=0;j<6;j++)st.pack(j%3?'coffee':'tea',x+(j%3-1)*.135,y,z+(j>2?-.05:.08),.12,j%3?.2:.13,.08);
                 else{st.put(level>.6?'jug':'pot',x-.09,y,z+.03,{s:.8,ry:.5});st.bottle('kvass',x+.12,y,z+.02,.045,.26);st.bottle('lemonade',x+.12,y,z-.08,.045,.26);}
             }
@@ -570,22 +687,41 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
             u+=w+.025;i++;
         }
     }
+    // A mug: slightly wider at the rim, coffee or shadow inside, a handle.
+    const mugShape=new THREE.LatheGeometry([[0,0],[.78,0],[.86,.1],[1,1.9],[.9,1.9],[.82,.3],[0,.25]].map(p=>new THREE.Vector2(...p)),mobile?8:14);
+    function mug(b,color,x,y,z,r,ry=0,full=false){
+        b.add(mugShape,color,x,y,z,r,r,r);
+        b.add(handle,color,x+Math.cos(ry)*r*.95,y+r,z-Math.sin(ry)*r*.95,r*.5,r*.6,r*.7,ry,0,-Math.PI*.625);
+        if(full)b.add(disc,0x4a2a16,x,y+r*1.55,z,r*.84,.003,r*.84);
+    }
+    // A two-group espresso machine: chrome body with rounded shoulders, red sides, portafilters, steam wands.
     function coffeeMachine(b,x,z){
-        const steel=0xb9b6a6;
-        b.box(iron,x,1.04,z,1,.08,.52);
-        b.box(steel,x,1.28,z-.175,.94,.49,.13);
+        const chrome=0xc9ced1,shade=0x8d9498,red=0x9a2a25,y0=.995,W=.84,D=.5;
+        for(const k of [-1,1])for(const v of [-1,1])b.add(disc,rubber,x+k*(W/2-.07),y0+.025,z+v*(D/2-.07),.026,.05,.026);
+        b.box(shade,x,y0+.09,z,W,.08,D);                                       // drip tray
+        for(let i=0;i<17;i++)b.box(dark,x+(i-8)*.045,y0+.132,z+.09,.02,.006,.27);
+        b.box(chrome,x,y0+.27,z-.16,W,.3,.16);                                   // back with the boiler
+        const side=new THREE.Shape();side.moveTo(-D/2,0);side.lineTo(D/2-.12,0);side.quadraticCurveTo(D/2-.2,.16,D/2-.06,.3);side.quadraticCurveTo(D/2+.02,.34,D/2-.04,.43);side.quadraticCurveTo(D/2-.07,.48,D/2-.15,.48);side.lineTo(-D/2+.06,.48);side.quadraticCurveTo(-D/2,.48,-D/2,.42);side.closePath();
+        const slab=new THREE.ExtrudeGeometry(side,{depth:.034,bevelEnabled:true,bevelThickness:.006,bevelSize:.006,bevelSegments:2,curveSegments:6});
+        for(const k of [-1,1])b.add(slab,red,x+k*(W/2+.012)-.017,y0+.05,z,1,1,1,-Math.PI/2);
+        slab.dispose();
+        const hood=new THREE.Shape();hood.moveTo(-D/2+.02,0);hood.lineTo(D/2-.09,0);hood.quadraticCurveTo(D/2,.03,D/2-.05,.12);hood.quadraticCurveTo(D/2-.07,.16,D/2-.15,.16);hood.lineTo(-D/2+.02,.16);hood.closePath();
+        const top=new THREE.ExtrudeGeometry(hood,{depth:W-.01,bevelEnabled:false,curveSegments:8});
+        b.add(top,chrome,x+W/2-.005,y0+.37,z,1,1,1,-Math.PI/2);top.dispose();
+        b.box(red,x,y0+.445,z+D/2-.032,W*.62,.05,.02);
+        b.add(disc,white,x,y0+.445,z+D/2-.02,.034,.012,.034,0,Math.PI/2);b.box(dark,x+.006,y0+.452,z+D/2-.012,.005,.03,.003,0,0,.7);
         for(const k of [-1,1]){
-            b.box(0x922c26,x+k*.433,1.31,z,.102,.51,.49);
-            b.can(iron,x+k*.165,1.465,z+.081,.079,.11,.078);
-            b.box(walnut,x+k*.165,1.45,z+.204,.053,.048,.21);
-            b.can(cream,x+k*.165,1.155,z+.072,.087,.15,.087);
-            b.can(0x4a2411,x+k*.165,1.231,z+.072,.073,.006,.073);
+            const u=x+k*.2,v=z+.07;
+            b.add(disc,shade,u,y0+.35,v,.05,.06,.05);b.add(disc,chrome,u,y0+.31,v,.044,.04,.044);
+            b.add(disc,shade,u,y0+.297,v+.1,.012,.1,.012,0,Math.PI/2);b.add(disc,walnut,u,y0+.292,v+.19,.018,.11,.016,0,Math.PI/2);
+            b.box(shade,u,y0+.278,v,.05,.02,.014);
+            mug(b,white,u,y0+.136,v,.036,k>0?.4:2.7,true);
+            const s=x+k*.355;b.add(disc,chrome,s,y0+.27,z+.17,.007,.24,.007,0,.16);b.add(disc,dark,s,y0+.4,z+.225,.026,.03,.026,0,Math.PI/2);
         }
-        b.box(0x892127,x,1.616,z,1.013,.22,.541);
-        b.box(steel,x,1.727,z,1.026,.033,.55);
-        b.can(cream,x,1.61,z+.283,.082,.032,.082,0,Math.PI/2);
-        b.box(iron,x+.012,1.623,z+.306,.058,.012,.012,0,0,.86);
-        for(const offset of [-.36,-.28,.28,.36])b.bud(gold,x+offset,1.62,z+.28,.033,.032,.024);
+        // Cups warm on the rail on top.
+        for(const v of [-1,1])b.box(chrome,x,y0+.575,z-.03+v*.17,W-.06,.012,.012);
+        for(const k of [-1,1])b.box(chrome,x+k*(W/2-.03),y0+.575,z-.03,.012,.012,.35);
+        for(let i=0;i<(mobile?6:12);i++)mug(b,i%5===3?0x487377:white,x+(i%6-2.5)*.115,y0+.535,z-.1+(i>5?.15:0),.04,i*1.9);
     }
     function board(parent,a,s){
         const special=a.x>0&&s==='bakery';
@@ -630,10 +766,10 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
     }
 
     function furnish(o,plan,inside,sides){
-        const layout=cityInteriorPlan(o,plan),look=cityRoomLook(o),s=o.s,b=details.batch(),st=goods.stock(),g=merger();
+        const layout=cityInteriorPlan(o,plan),look=cityRoomLook(o),s=o.s,b=roomBatch(),st=goods.stock(),g=merger();
         const walls=sides.map(part=>wall(o,layout,part,look));
         const counter=plan.props[0],X=o.w/2;
-        mat(b,o,look);
+        mat(b,o,look);carpets(o,inside);
         till(b,st,g,counter,o,look,inside);
         globalThis.BizRooms?.furnish(THREE,{o,plan,inside,b,st,g,look,mobile,shared,tex,merger,glass:glassy,surface,
             wares:globalThis.BizRooms?.store(THREE,{tex,shared,mobile,gltf}),
@@ -679,7 +815,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
             else if(i===0&&s==='office')cooler(b,x,z,Math.PI/2);
             else floorPlant(b,st,x,z,colors[s]||white);
         }
-        if(typeof cityRoomContacts==='function')cityRoomContacts(THREE,inside,[...plan.props,...plan.pots.map(p=>({...p,w:.5,d:.5}))],shared);
+        if(typeof cityRoomContacts==='function')cityRoomContacts(THREE,inside,[...plan.props,...plan.pots.map(p=>({...p,w:.5,d:.5}))],shared,rugs[s]?.012:.004);
         b.finish(inside);st.finish(inside);
         g.mesh(glassy(),inside);
         return walls;
@@ -736,7 +872,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
             }
             b.finish(holder);st.finish(holder);
         }
-        const b=details.batch(),st=goods.stock(),{chair,scale,couch,desk}=plan.clinic;
+        const b=roomBatch(),st=goods.stock(),{chair,scale,couch,desk}=plan.clinic;
         st.put('wheelchair',chair.x,0,chair.z,{s:.92,ry:-Math.PI/2-.3});
         // Scale with a height rod for a check-up.
         b.box(white,scale.x,.05,scale.z,.42,.1,.5);b.box(rubber,scale.x,.105,scale.z+.03,.34,.01,.36);
@@ -760,5 +896,5 @@ function createCityInteriors(THREE,{details,tex,merger,shared,mobile,goods,gltf}
         const look=cityRoomLook(o),cut=Math.min(o.h,CITY_ROOM_CUT)-.01,Z=o.d/2-.24,m=merger();
         m.box(o.w-.48,cut-2.6,.02,0,(cut+2.6)/2,Z-.012,0,2).mesh(surface('plaster',look.top),parent);
     }
-    return {furnish,front,clinic,lining};
+    return {furnish,front,clinic,lining,floor,batch:roomBatch};
 }

@@ -6,6 +6,7 @@ window.captureView = ([x, z, heading, tilt, zoom, detail]) => {
     garden.resumeWalk();
     reset();
     resident.position.set(x, floor(x, z), z);
+    globalThis.walkZones?.start(resident.position);   // the territory of this view, without its loading screen
     resident.rotation.y = heading;
     yaw = heading;
     pitch = tilt;

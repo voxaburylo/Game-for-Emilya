@@ -22,7 +22,12 @@ html body #life-hud #life-menu>div.kid-grid>#litter-bag[data-art][data-full=true
 /* 20.12 (F3): плитки «Предметы» — снимки самих вещей из игры фотостудией A1
    (tools/icon-studio/shoot.py flowers garden). Каждый цветок — своя клумба, «Вскопать» —
    вскопанная грядка из мира, «Собрать» — корзинка, которую игра ставит над спелой грядкой. */
-html body :is([data-art^="flower-"],[data-art="garden-dug"],[data-art="garden-basket"]){--grid:cover;--col:50%;--row:50%}
+html body :is([data-art^="flower-"],[data-art="yard-edge"],[data-art="yard-cutEdge"],[data-art="yard-logEdge"],[data-art="yard-boardEdge"],[data-art="yard-wovenEdge"],[data-art="garden-dug"],[data-art="garden-basket"]){--grid:cover;--col:50%;--row:50%}
+html body [data-art="yard-edge"]{--sheet:url(../walk/icons/borders/edge.webp)}
+html body [data-art="yard-cutEdge"]{--sheet:url(../walk/icons/borders/cutEdge.webp)}
+html body [data-art="yard-logEdge"]{--sheet:url(../walk/icons/borders/logEdge.webp)}
+html body [data-art="yard-boardEdge"]{--sheet:url(../walk/icons/borders/boardEdge.webp)}
+html body [data-art="yard-wovenEdge"]{--sheet:url(../walk/icons/borders/wovenEdge.webp)}
 html body [data-art="flower-meadow"]{--sheet:url(../walk/icons/flowers/meadow.webp)}
 html body [data-art="flower-rose"]{--sheet:url(../walk/icons/flowers/rose.webp)}
 html body [data-art="flower-lavender"]{--sheet:url(../walk/icons/flowers/lavender.webp)}

@@ -36,14 +36,14 @@ test('Ранкова імла розсіюється, стрибок годин�
 test('У приміщенні опади зникають, на вулиці відновлюються без заміни геометрії',()=>{
     for(const kind of ['rain','snow']){
         const {weather,scene}=create(kind);
-        const field=scene.children.find(o=>kind==='rain'?o.isLineSegments:o.isPoints);
+        const field=scene.children.find(o=>kind==='rain'?o.name==='weather-rain':o.isPoints);
         assert.ok(field.visible);
         const g=field.geometry;
         weather.update(.02,{indoors:true});
         assert.equal(field.visible,false);
         weather.update(.02);
         assert.ok(field.visible&&field.geometry===g);
-        assert.equal(g.attributes.position.count,kind==='rain'?2800:1300);
+        assert.equal(g.attributes.position.count,kind==='rain'?8000:2600);
         assert.match(field.material.vertexShader,kind==='rain'?/drop\).*wxEnd/:/s\*s/);
     }
     const game=fs.readFileSync(require.resolve('../walk/walk.js'),'utf8');
@@ -82,4 +82,36 @@ test('Мокрий лак, сніг на даху і кола в калюжах 
         assert.equal(water.uniforms.wxPhase,W.surface.wxPhase);
         assert.doesNotMatch(water.fragmentShader,/sampler/);
     }
+});
+
+test('Фото хмар, заходу й ночі: шар видно лише тоді, коли він потрібен',()=>{
+    const layers=(kind,minute)=>{
+        const u=create(kind,minute).scene.getObjectByName('weather-sky').material.uniforms;
+        return ['duskA','nightA','cloudA'].map(k=>+(u[k].value>.5)).join('');
+    };
+    assert.equal(layers('clear',720),'000');
+    assert.equal(layers('clear',1195),'100');
+    assert.equal(layers('clear',1380),'010');
+    assert.equal(layers('rain',720),'001');
+    // Телефон у ясний день другий шар неба не малює зовсім.
+    assert.equal(create('clear',720).scene.getObjectByName('weather-sky').visible,false);
+});
+test('Дощ, сніг і туман наближають серпанок, далекі гори в ньому зникають',()=>{
+    const ratio=kind=>{
+        const {haze,fog}=create(kind,720).weather.state;
+        return 44*(1-.68*haze-.16*fog)/(63*(1-.24*haze-.16*fog));
+    };
+    assert.ok(ratio('clear')>.68);
+    for(const kind of ['rain','snow','fog'])assert.ok(ratio(kind)<.6,kind);   // межа far-hills.js
+    const game=fs.readFileSync(require.resolve('../walk/walk.js'),'utf8');
+    assert.match(game,/fogNear\*\(1-\.68\*haze-\.16\*thick\)/);
+});
+test('Ранкові тумани бувають не щодня і розходяться до обіду',()=>{
+    const {W}=create('');
+    let foggy=0;
+    for(let d=0;d<300;d++){
+        if((W.at(d*1440+400,9).fog||0)>.3)foggy++;
+        assert.equal(W.at(d*1440+720,9).fog,0);
+    }
+    assert.ok(foggy>40&&foggy<160,String(foggy));
 });
