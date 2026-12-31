@@ -224,7 +224,8 @@ img{-webkit-user-drag:none}
 #house-plans .hp-go.hp-off{background:#d9d4c7;color:#7b6a55;box-shadow:none}#house-plans .hp-go.hp-off .hp-mark{color:#c8372b}
 #house-plans .hp-logs-go{background:#f3e3cc}
 #house-plans .hp-need{background:#fff1ef;color:#b3261e}
-#house-plans .hp-cancel{background:#fbe9e6;color:#b3261e;margin-left:auto}#house-plans .hp-cancel.hp-sure{background:#c8372b;color:#fff}
+#house-plans .hp-cancel{background:#fbe9e6;color:#b3261e;margin-left:auto}
+@media(max-width:480px){#house-plans .hp-row{gap:6px}#house-plans .hp-tile{min-width:0;flex:1 1 60px;padding:6px 4px}#house-plans .hp-go{min-width:88px;flex-grow:2}}#house-plans .hp-cancel.hp-sure{background:#c8372b;color:#fff}
 #house-plans .hp-small{display:block;margin-top:6px;font-size:11px;color:#5b6d63}
 @media (prefers-reduced-motion:reduce){#house-plans .hp-step.now{animation:none}}
 /* «Засыпать» на втором шаге: сетка клеток вместо слов — одна, несколько, все (T4 №7). */

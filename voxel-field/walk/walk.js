@@ -299,6 +299,26 @@ function swipeTurn(dx,twist=0){
 
 // Keep the steering axes fixed for a continuous walk. Otherwise a sideways
 // stick would steer in circles as the camera turned toward the character.
+// Дом целиком между верхними кнопками и нижним меню: на сколько отъехать и на сколько поднять картинку.
+// Точка, вокруг которой крутится камера, остаётся в середине дома: по ней игра узнаёт, какой дом строят.
+function fitBuildView(THREE,camera,{box,focus,yaw,pitch,top,bottom,side,w,h,min=1.3,max=3.4}){
+    const shot=new THREE.PerspectiveCamera(camera.fov,w/h,.1,500),p=new THREE.Vector3();
+    let zoom=min,lift=0;
+    for(;;zoom=Math.min(max,zoom*1.05)){
+        const d=9*zoom,flat=d*Math.cos(pitch);
+        shot.position.set(focus.x-Math.sin(yaw)*flat,focus.y+1.35+d*Math.sin(pitch),focus.z-Math.cos(yaw)*flat);
+        shot.lookAt(focus.x,focus.y+.6,focus.z);shot.updateMatrixWorld();
+        let x0=Infinity,x1=-Infinity,y0=Infinity,y1=-Infinity,behind=false;
+        for(let i=0;i<8;i++){
+            p.set(i&1?box.max.x:box.min.x,i&2?box.max.y:box.min.y,i&4?box.max.z:box.min.z).project(shot);
+            const x=(p.x+1)/2*w,y=(1-p.y)/2*h;behind||=p.z>1;
+            x0=Math.min(x0,x);x1=Math.max(x1,x);y0=Math.min(y0,y);y1=Math.max(y1,y);
+        }
+        lift=(y0+y1)/2-(top+h-bottom)/2;
+        if(zoom>=max||!behind&&y1-y0<=h-top-bottom&&x0>=side&&x1<=w-side)break;
+    }
+    return {zoom,lift:clamp(lift,-h*.4,h*.4)};
+}
 function walkingCamera(prefs){
     let basis=null,delay=0;
     function hold(turn=0){if(basis!==null)basis+=turn;delay=1.1;}
@@ -2219,7 +2239,31 @@ ${bedLight('terrainPoint.y')}
     // поворот камеры стройки — шагами по 90°, всегда вдоль сторон участка (T3 №17)
     const squareYaw=y=>Math.round(y/(Math.PI/2))*(Math.PI/2);
     function setCamAngle(i){camAngle=(i+camAngles.length)%camAngles.length;pitchGoal=camAngles[camAngle][1];paintCamPanel();}
-    function camHome(){const site=buildSite(resident.position);focusGoal=site.center;buildZoom=site.zoom;}
+    function camHome(){const site=buildSite(resident.position);focusGoal=site.center;buildZoom=site.zoom;frameHouse(site);}
+    // Кадр по дому: стены (или крыша) не прячутся под верхними кнопками. Пользователь подвинул
+    // или приблизил сам — кадр больше не поправляем.
+    let framed=null,frameLift=0,ownView=false;
+    function moveView(){framed=null;ownView=true;}
+    function frameHouse(site){ownView=false;framed=site?.box?{box:site.box,focus:site.center.clone(),min:1.3,key:'',level:site.level,revision:earth.revision}:null;if(!framed)frameLift=0;}
+    function keepFrame(){
+        if(!framed)return;
+        // Дом вырос (сдвинули стену, пристроили комнату) — кадр растёт вместе с ним.
+        // (этажи пересчитываются в этом же кадре позже, поэтому смотрим на следующем).
+        if(framed.revision!==earth.revision){framed.revision=earth.revision;framed.stale=framed.level;}
+        else if(framed.stale){
+            framed.stale=false;
+            const level=levels.focus||levels.nearby?.[0],site=level&&houseBox(level,buildPick==='roof');
+            if(site&&!site.box.equals(framed.box)){focusGoal=site.center;frameHouse(site);}
+        }
+        const cover=keptCover,turn=yawGoal??yaw,tilt=pitchGoal??pitch,w=hostSize.w,h=Math.max(1,hostSize.h);
+        const key=[Math.round(cover/8),turn.toFixed(2),tilt.toFixed(2),w,h].join();
+        if(key===framed.key)return;framed.key=key;
+        const r=camPanel.getBoundingClientRect(),row=r.width>innerWidth*.6;
+        const fit=fitBuildView(THREE,camera,{box:framed.box,focus:framed.focus,yaw:turn,pitch:tilt,w,h,
+            top:row?r.bottom+4:Math.min(74,h*.14),bottom:cover+8,side:row||h<460?8:Math.min(132,w*.13),min:framed.min});
+        buildZoom=fit.zoom;frameLift=fit.lift-coverShift();
+    }
+    const coverShift=()=>Math.min(keptCover*.5,innerHeight*.22);
     camPanel.onclick=e=>{
         const k=e.target.closest('button')?.dataset.cam;if(!k)return;
         if(k==='left'||k==='right')yawGoal=squareYaw((yawGoal??yaw)+Math.PI/2*(k==='left'?-1:1));
@@ -2261,13 +2305,18 @@ ${bedLight('terrainPoint.y')}
         // Пока палец тянет рамку или вещь, картинка не двигается.
         if(freeCam&&!look){
             const bm=document.getElementById('bm'),open=bm&&!bm.hidden&&!bm.classList.contains('bm-leaving');
+            const opened=open&&menuOpenFor<=.15&&menuOpenFor+dt>.15;
             menuOpenFor=open?menuOpenFor+dt:0;
             if(!open||menuOpenFor>.15)keptCover=bottomCover();
-        }else if(!freeCam)keptCover=menuOpenFor=0;
-        const want=freeCam?Math.min(keptCover*.5,innerHeight*.22):0;
+            // Меню открылось и закрыло половину экрана: дом встаёт в оставшееся окно, если камеру не двигали.
+            const level=opened&&!ownView&&(levels.focus||levels.nearby?.[0]);
+            if(level){const site=houseBox(level,buildPick==='roof');focusGoal=site.center;frameHouse(site);}
+            keepFrame();
+        }else if(!freeCam){keptCover=menuOpenFor=frameLift=0;framed=null;ownView=false;}
+        const want=freeCam?coverShift()+frameLift:0;
         viewShift+=(want-viewShift)*(-Math.expm1(-dt*7));if(Math.abs(want-viewShift)<.5)viewShift=want;
         const w=hostSize.w,h=Math.max(1,hostSize.h);
-        if(viewShift>.5)camera.setViewOffset(w,h,0,Math.round(viewShift),w,h);
+        if(Math.abs(viewShift)>.5)camera.setViewOffset(w,h,0,Math.round(viewShift),w,h);
         else if(camera.view?.enabled)camera.clearViewOffset();
         if(!freeCam){if(camPan||camAngle!==1){camPan=false;camAngle=1;paintCamPanel();}yawGoal=null;pitchGoal=null;focusGoal=null;return;}
         if(yawGoal!==null){const k=-Math.expm1(-dt*8);yaw+=(yawGoal-yaw)*k;if(Math.abs(yawGoal-yaw)<.002){yaw=yawGoal;yawGoal=null;}}
@@ -2281,7 +2330,7 @@ ${bedLight('terrainPoint.y')}
             const fw=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
             const rt=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
             if(fw||rt){
-                focusGoal=null;const v=dt*(5+4*buildZoom)*(keys.has('ShiftLeft')||keys.has('ShiftRight')?2:1),sy=Math.sin(yaw),cy=Math.cos(yaw);
+                moveView();focusGoal=null;const v=dt*(5+4*buildZoom)*(keys.has('ShiftLeft')||keys.has('ShiftRight')?2:1),sy=Math.sin(yaw),cy=Math.cos(yaw);
                 camFocus.x=clamp(camFocus.x+(sy*fw-cy*rt)*v,-field.limit,field.limit);
                 camFocus.z=clamp(camFocus.z+(cy*fw+sy*rt)*v,-field.limit,field.limit);
                 camFocus.y=buildFocusHeight();
@@ -2329,14 +2378,21 @@ ${bedLight('terrainPoint.y')}
         else{
             buildPick=Number(v);
             const f=levels.choose(buildPick);
-            if(f&&freeCam)focusGoal=new THREE.Vector3(f.x,f.y,f.z);
+            if(f&&freeCam){const site=houseBox(f);focusGoal=site.center;frameHouse(site);}
         }
         levelKey='';
     };
     // Раздел «Крыша» в окне стройки: показать дом целиком с крышей (как вторая кнопка этажей «Крыша»).
     globalThis.buildRoofView=on=>{
-        if(on&&buildPick!=='roof'){levels.choose(buildPick);buildPick='roof';levelKey='';}
-        else if(!on&&buildPick==='roof'){buildPick=Math.max(0,levels.nearby?.findIndex(f=>!f.cellar)??0);levels.choose(buildPick);levelKey='';}
+        const level=levels.focus||levels.nearby?.[0];
+        if(on&&buildPick!=='roof'){
+            levels.choose(buildPick);buildPick='roof';levelKey='';
+            if(level&&roofs.hasFor(level.home)){const site=houseBox(level,true);focusGoal=site.center;frameHouse(site);}
+        }
+        else if(!on&&buildPick==='roof'){
+            buildPick=Math.max(0,levels.nearby?.findIndex(f=>!f.cellar)??0);levels.choose(buildPick);levelKey='';
+            if(level&&framed){const site=houseBox(level);focusGoal=site.center;frameHouse(site);}
+        }
     };
     // Второй этаж построен: сразу показываем его, а не нижнюю комнату со срезанным верхом.
     globalThis.showStorey=({x0,x1,z0,z1,stair})=>{
@@ -2878,10 +2934,23 @@ ${bedLight('terrainPoint.y')}
             minX=Math.min(minX,c.x);maxX=Math.max(maxX,c.x);
             minZ=Math.min(minZ,c.z);maxZ=Math.max(maxZ,c.z);
         }
-        const {x,z}=level,size=Math.max(maxX-minX,maxZ-minZ);
+        const size=Math.max(maxX-minX,maxZ-minZ);
         // На телефоне экран узкий: отъезжаем так, чтобы дом с краями поместился и по ширине (22.12.2026).
         const wide=(size+3)/(18*Math.tan(camera.fov*Math.PI/360)*Math.max(.3,camera.aspect));
-        return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(Math.max((size+4)/7,wide),1.3,3.4)};
+        return {...houseBox(level),zoom:clamp(Math.max((size+4)/7,wide),1.3,3.4)};
+    }
+    // Дом от пола до верха стен, для раздела «Крыша» — вместе с крышей.
+    function houseBox(level,roof=false){
+        const box=new THREE.Box3(),at=new THREE.Vector3();
+        const walled=f=>{for(const w of earth.walls.values())if(Math.abs(w.deck-f.y)<.6&&f.cells.has(earth.foundationAt(w.x,w.z)))return true;return false;};
+        for(const f of level.floors)if(roof||f.y<=level.y+.01){const high=walled(f);for(const c of f.cells){
+            box.expandByPoint(at.set(c.x-.5,c.deck,c.z-.5));
+            box.expandByPoint(at.set(c.x+.5,c.deck+(high?c.ceiling??3:.2),c.z+.5));   // пока стен нет, места над фундаментом не оставляем
+        }}
+        if(roof)box.union(roofs.boundsFor(level.home));
+        // Середина дома, если там есть пол (у дома буквой «Г» её может не быть)
+        const mid=box.getCenter(at),inside=level.home.has(earth.foundationAt(mid.x,mid.z)),x=inside?mid.x:level.x,z=inside?mid.z:level.z;
+        return {center:new THREE.Vector3(x,level.y,z),box,level:true};
     }
     // Выделение на огороде (посев, полив, сбор): камера над огородом, а не над домом.
     function gardenSite(p){
@@ -2904,6 +2973,7 @@ ${bedLight('terrainPoint.y')}
     }
     function adjustZoom(factor,e){
         if(freeCam){
+            moveView();
             const was=buildZoom;buildZoom=clamp(buildZoom*factor,.45,cityDev.active?9:3.4);
             // колесо мыши: приближаем к тому месту, на которое смотрит курсор
             const k=buildZoom/was,pt=e&&e.clientX!==undefined&&k!==1?fieldPoint(e):null;
@@ -2977,7 +3047,7 @@ ${bedLight('terrainPoint.y')}
         const x=(itemSpot.x+1)/2*innerWidth,y=(1-itemSpot.y)/2*innerHeight,r=camPanel.getBoundingClientRect();
         const under=!camPanel.hidden&&x>r.left-50&&x<r.right+50&&y>r.top-30&&y<r.bottom+50;
         if(itemSpot.z<1&&!under&&x>60&&x<innerWidth-60&&y>150&&y<innerHeight-130)return;
-        focusGoal=new THREE.Vector3(p.x,camFocus.y,p.z);
+        moveView();focusGoal=new THREE.Vector3(p.x,camFocus.y,p.z);
     }
     // Тянем вещь к краю экрана — камера едет туда же (на телефоне комната не влезает целиком).
     function followHeldItem(dt){
@@ -2986,7 +3056,7 @@ ${bedLight('terrainPoint.y')}
         const dx=push(look.x,44,innerWidth-44),dy=push(look.y,96,innerHeight-90);
         if(!dx&&!dy)return;
         const v=Math.min(dt,.05)*6;
-        focusGoal=null;panBy(clamp(dx,-44,44)*v,clamp(dy,-44,44)*v);
+        moveView();focusGoal=null;panBy(clamp(dx,-44,44)*v,clamp(dy,-44,44)*v);
         look.edge=true;
     }
     function turnView(dx,dy,twist=0){
@@ -3001,6 +3071,7 @@ ${bedLight('terrainPoint.y')}
         if(!look)return;
         if(look.cam){
             const dx=e.clientX-look.x,dy=e.clientY-look.y;look.x=e.clientX;look.y=e.clientY;
+            moveView();
             if(look.cam==='orbit'){yawGoal=null;pitchGoal=null;yaw+=dx*.006;pitch=clamp(pitch+dy*.004,.3,1.45);}
             else panBy(dx,dy);
             return;
@@ -3031,7 +3102,7 @@ ${bedLight('terrainPoint.y')}
         // У тапа есть радиус допуска. При начале свайпа учитываем путь от места нажатия.
         if(!freeCam&&!look.moved&&Math.hypot(dx,dy)<7)return;
         look.moved+=Math.hypot(dx,dy);
-        if(freeCam)panBy(dx,dy);
+        if(freeCam){moveView();panBy(dx,dy);}
         else turnView(dx,dy);
         look.x=e.clientX;look.y=e.clientY;
     }
@@ -3181,7 +3252,7 @@ ${bedLight('terrainPoint.y')}
     let pinchTwist=0;
     const sceneTouched=bindScenePointers(canvas,{down:lookDown,move:lookMove,up:lookUp,cancel:lookCancel},(dx,dy,twist,zoom)=>{
         if(freeCam){
-            focusGoal=null;yawGoal=null;
+            moveView();focusGoal=null;yawGoal=null;
             // Щипок почти всегда чуть крутит пальцы. Поворачиваем только при явном повороте, а потом
             // встаём вдоль участка: под углом «квадрат» пальцем выходит узкой полосой (T3 №17).
             pinchTwist+=twist;const turning=Math.abs(pinchTwist)>.2;
@@ -3203,10 +3274,11 @@ ${bedLight('terrainPoint.y')}
     // Точка мира → точка экрана: подсказка-рука (kid-guide.js) встаёт прямо над фундаментом.
     // Второй этаж предлагаем за домом: тогда он не заслоняет комнату и видно лестницу.
     globalThis.buildAhead=()=>({x:camFocus.x+Math.sin(yaw)*8,z:camFocus.z+Math.cos(yaw)*8});
-    globalThis.buildFrame=(x0,x1,z0,z1)=>{
+    globalThis.buildFrame=(x0,x1,z0,z1,high=6)=>{
         if(!freeCam)return;
-        const x=(x0+x1)/2,z=(z0+z1)/2,size=Math.max(x1-x0,z1-z0),wide=(size+3)/(18*Math.tan(camera.fov*Math.PI/360)*Math.max(.3,camera.aspect));
-        focusGoal=new THREE.Vector3(x,floor(x,z)+1,z);buildZoom=Math.max(buildZoom,clamp(Math.max((size+5)/7,wide),1.3,3.4));
+        const x=(x0+x1)/2,z=(z0+z1)/2,y=floor(x,z);
+        focusGoal=new THREE.Vector3(x,y,z);
+        frameHouse({center:focusGoal,box:new THREE.Box3(new THREE.Vector3(x0-.5,y,z0-.5),new THREE.Vector3(x1+.5,y+high,z1+.5))});
     };
     globalThis.buildScreen=(x,y,z)=>{
         const v=new THREE.Vector3(x,y,z).project(camera),r=canvas.getBoundingClientRect();
@@ -3921,7 +3993,7 @@ ${bedLight('terrainPoint.y')}
             freeCam=editing;
             if(freeCam){
                 // Entering construction: fly to the building site and look down on it.
-                walkPitch=pitch;const site=cityDev.active?{center:new THREE.Vector3(cityDev.focus().x,floor(cityDev.focus().x,cityDev.focus().z),cityDev.focus().z),zoom:4.2}:farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:gardenSite(p)||buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=cityDev.active?1.12:.95;camAngle=1;pitchGoal=null;focusGoal=null;paintCamPanel();
+                walkPitch=pitch;const site=cityDev.active?{center:new THREE.Vector3(cityDev.focus().x,floor(cityDev.focus().x,cityDev.focus().z),cityDev.focus().z),zoom:4.2}:farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:gardenSite(p)||buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;frameHouse(site);pitch=cityDev.active?1.12:.95;camAngle=1;pitchGoal=null;focusGoal=null;paintCamPanel();
                 // T3 №17: стройку смотрим вдоль сторон участка, а не наискосок — тогда «квадрат» пальцем по экрану
                 // и на земле выходит почти квадратом (под 45° он превращался в узкую полосу 2×5 м).
                 yawGoal=squareYaw(yaw);

@@ -144,7 +144,7 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
         furniture??=scene.getObjectByName('furniture');
         let used=0,changed=false;
         for(const obj of furniture?.children||[]){
-            if(!obj.visible)continue;
+            if(!obj.visible||obj.userData.inWall)continue;   // дверь и окно стоят в стене; открытая створка давала чёрное пятно на полу
             if(castShadows&&!obj.userData.shadowsSet){
                 obj.userData.shadowsSet=true;
                 obj.traverse(o=>{if(o.isMesh&&!(o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});

@@ -942,6 +942,8 @@ function createRoofs(THREE,scene,earth,env={}){
         swatch,model,styles:Object.keys(styles),get colors(){return Object.fromEntries(Object.entries(colors).map(([k,v])=>[k,v[0]]));},
         get shown(){return shown;},get ready(){return !!(style==='flat'?sets.bitumen:textures())?.ready;},get any(){return group.children.length>0;},
         coveredAt(x,z){return shown&&covered.has(earth.foundationAt(x,z));},
+        // Габарит крыши дома: камера стройки показывает дом вместе с коньком
+        boundsFor(home){const box=new THREE.Box3();for(const roof of group.children)if(home.has(supports.get(roof)))box.expandByObject(roof);return box;},
         hasFor(home){return group.children.some(roof=>home.has(supports.get(roof)));},
         closePanel(){if(!panel.hidden)panel.hidden=true;},
         // окно «Тип и цвет крыши» открывается из окна стройки
