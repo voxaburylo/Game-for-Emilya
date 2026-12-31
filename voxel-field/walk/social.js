@@ -341,7 +341,7 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
     const entry=button('',()=>{menu.open=false;company();});
     entry.id='menu-company';entry.setAttribute('aria-haspopup','dialog');
     // 21.12 (T8): не «в гости» — так на карте называется поход к другу. Здесь горожане приходят к тебе.
-    function companyLabel(on){entry.replaceChildren(WalkPanels.picture('chat'),on?'Гости у меня':'Позвать к себе');}
+    function companyLabel(on){entry.replaceChildren(WalkPanels.picture('wave'),on?'Гости у меня':'Позвать к себе');}
     companyLabel(false);
     // «Позвать к себе» живёт в телефоне, рядом с «Горожанами».
     (document.getElementById('phone-people')||menu.querySelector('.life-card')).append(entry);

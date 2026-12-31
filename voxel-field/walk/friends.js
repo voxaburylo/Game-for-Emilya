@@ -447,7 +447,7 @@ body:has(#voice-bar:not([hidden])) #hud-activity{margin-top:70px}
             ...(out.length?section('Ждут ответа',out,''):[]),
             ...section('Сейчас в игре',near,'Других игроков сейчас нет.'),
             ...(bl.length?section('Заблокированы',bl,''):[]),
-            el('p',{className:'note'},'🔒 Не говори свой адрес, школу и телефон. Обижают — нажми 🚫 или ⚠️ и расскажи взрослому.'),
+            el('p',{className:'note'},'🔒 Не говори свой адрес, школу и телефон. Обижают — нажми ⋯ и 🚫, расскажи взрослому.'),
             ...(globalThis.Safety?[grownUps(btn('Выключить друзей и звонки',async()=>{if(!await globalThis.Safety.askAdult())return;globalThis.Safety.revoke();if(call)hangUp();paint(true);},'','Взрослый выключает друзей и звонки'),globalThis.Safety.links())]:[]));
     }
     setInterval(()=>{if(panel.open)paint();},3000);

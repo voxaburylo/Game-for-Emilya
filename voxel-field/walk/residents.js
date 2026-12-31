@@ -160,7 +160,11 @@ const ResidentChoice=(()=>{
         if(!document.getElementById('choose-start-css')){const st=document.createElement('style');st.id='choose-start-css';st.textContent=
             'html body dialog.resident-choice{max-height:calc(100dvh - 12px);overflow:auto;overscroll-behavior:contain}'+
             'html body dialog.resident-choice .choose-start{position:sticky;bottom:0;z-index:2;box-shadow:0 -6px 14px #fbf6ea}'+
-            '@media (max-height:520px){html body dialog.resident-choice{padding:10px 14px!important}html body dialog.resident-choice h1{display:none}}';
+            '@media (max-height:520px){html body dialog.resident-choice{padding:10px 14px!important}html body dialog.resident-choice h1{display:none}'+
+            // Телефон лёжа: две кнопки рядом, героям остаётся вся высота.
+            'html body dialog.resident-choice:not(.account-box) form:has(>button[type=button]:not([hidden])){display:grid;grid-template-columns:1fr 1fr;column-gap:12px}'+
+            'html body dialog.resident-choice:not(.account-box) form>:not(button){grid-column:1/-1}html body dialog.resident-choice:not(.account-box) form>button{max-width:none!important;margin:6px 0 0!important}'+
+            'html body .resident-choice fieldset.many{max-height:max(150px,calc(100dvh - 228px))}}';
             document.head.append(st);}
         dialog.addEventListener('cancel',event=>event.preventDefault());
         return new Promise(resolve=>{form.onsubmit=event=>{

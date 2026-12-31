@@ -19,6 +19,18 @@
 // На каждом участке есть площадка под дом: земля там плавно выровнена (shapeHomePlots),
 // но не идеально ровно — остаются лёгкие холмики. Там же игрок появляется в игре.
 
+// Гость встаёт рядом с тем, кто уже стоит на этом месте, а не внутри него: иначе друзья
+// сливаются в одну фигуру и не видят друг друга. Сначала пробует место перед другом (yaw), чтобы и он сразу увидел гостя.
+function besidePeople(x,z,people,ok=()=>true){
+    const near=p=>Math.hypot(p.x-x,p.z-z),who=people.filter(p=>near(p)<1.6).sort((a,b)=>near(a)-near(b))[0];
+    if(!who)return null;
+    for(const r of [2.2,3.2])for(let i=0;i<8;i++){
+        const a=(who.yaw||0)+.5+Math.PI/4*(i%2?-(i+1)/2:i/2),px=who.x+Math.sin(a)*r,pz=who.z+Math.cos(a)*r;
+        if(ok(px,pz)&&!people.some(p=>Math.hypot(p.x-px,p.z-pz)<1.4))return {x:px,z:pz,face:Math.atan2(who.x-px,who.z-pz)};
+    }
+    return null;
+}
+
 const homePlotRules=Object.freeze({
     maxPlots:4,
     pad:6,          // половина стороны площадки под дом, м (площадка 12 × 12 м)
@@ -472,7 +484,7 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
 @media (max-width:560px),(max-height:460px){#home-pick .hp-friends span{display:none}}
 @media (max-height:460px){#home-pick .hp-tags button small{display:none}#home-pick .hp-tags button{padding:3px 8px!important;font-size:11px!important}#home-pick .hp-places button small{display:none}#home-pick .hp-row-places{margin-top:4px}#home-pick .hp-top p{display:none}#home-pick .hp-top{padding:6px 10px}#home-pick .hp-top h2{font-size:15px}
  #home-pick .hp-bottom{flex-direction:row;align-items:center;padding:8px 10px;width:min(640px,96vw)}#home-pick .hp-bottom p{font-size:12px;flex:1}#home-pick small.hp-note{display:none}}
-#home-pick small.hp-note{color:#6b776d;font-size:12px}`;
+#home-pick small.hp-note{order:9;color:#6b776d;font-size:12px}`;
     document.head.append(css);
     const box=document.createElement('div');box.id='home-pick';box.hidden=true;
     box.innerHTML=`<div class="hp-top"><h2>🏡 Где ты будешь жить?</h2><p>Выбери место: долину у реки или любой район. Потом нажми на свободный участок. Первый участок — бесплатно.</p>

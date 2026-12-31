@@ -44,3 +44,25 @@ test('Повторная сверка списка не объявляет ст�
     assert.match(f,/allowed\(\)&&!before\.has\(other\)\)askedToast/);
     assert.equal(f.match(/\.\.\.guard\(/g).length,2);
 });
+
+test('стрелка на выборе участка не ложится на кнопки районов и видна целиком у «Поселиться»',()=>{
+    const src=require('fs').readFileSync(require('path').join(__dirname,'../walk/kid-guide.js'),'utf8');
+    assert.match(src,/closest\('\.hp-tags'\)\?\$\('#home-pick \.hp-top'\)\.getBoundingClientRect\(\)\.bottom/);
+    assert.doesNotMatch(src,/#build-review,\.hp-bottom/);
+});
+
+test('гость встаёт рядом с другом, а не внутри него',()=>{
+    const src=require('fs').readFileSync(require('path').join(__dirname,'../walk/homestead.js'),'utf8');
+    const beside=new Function(src.match(/function besidePeople[\s\S]*?\n}\n/)[0]+'return besidePeople;')();
+    assert.equal(beside(0,0,[]),null);
+    assert.equal(beside(0,0,[{x:5,z:0}]),null);
+    const s=beside(10,20,[{x:10,z:20}]);
+    assert.ok(Math.hypot(s.x-10,s.z-20)>=2);
+    // смотрит на друга
+    assert.ok(Math.abs(s.x+Math.sin(s.face)*2.2-10)<.01&&Math.abs(s.z+Math.cos(s.face)*2.2-20)<.01);
+    // занятые и закрытые места пропускает; некуда встать — остаётся как было
+    const t=beside(0,0,[{x:0,z:0},{x:0,z:2.2}]);assert.ok(Math.hypot(t.x,t.z-2.2)>=1.4);
+    assert.equal(beside(0,0,[{x:0,z:0}],()=>false),null);
+    const walk=require('fs').readFileSync(require('path').join(__dirname,'../walk/walk.js'),'utf8');
+    assert.match(walk,/friendSide\(x,z,net\.people\|\|\[\]\)/);
+});

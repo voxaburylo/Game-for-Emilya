@@ -68,6 +68,8 @@ html body :is(#kitchen-card .kc-x,#pet-panel button[aria-label^="Закр"]){dis
 [data-art="kid-work"]{--sheet:url(toys/tools.webp);--grid:contain;--col:50%;--row:50%}
 html body #menu-professions[data-art]{--sheet:url(toys/backpack.webp);--grid:contain;--col:50%;--row:50%}
 @media(max-height:460px) and (min-width:610px){html body #life-hud #life-menu:not(.preferences)>.kid-grid{width:min(430px,var(--hud-width));grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* У гостя семь плиток: лёжа они помещаются в два ряда. */
+@media(max-height:460px) and (min-width:610px){html body #life-hud #life-menu:not(.preferences)>.kid-grid:has(>#sign-in:not([hidden])){width:min(550px,var(--hud-width));grid-template-columns:repeat(4,minmax(0,1fr))}}
 /* Телефон → «Люди» */
 #phone-people{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 html body #sale-phone #phone-people button{
