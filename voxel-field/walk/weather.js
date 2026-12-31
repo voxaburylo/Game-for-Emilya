@@ -330,7 +330,9 @@ const WorldWeather=(()=>{
                         float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
                         vec3 sheen=vec3(.5,.64,.78);
                         ${roof?`vec3 dir=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
-                        sheen=textureCube(wxSkyMap,vec3(-dir.x,abs(dir.y),dir.z)).rgb;`:''}
+                        sheen=textureCube(wxSkyMap,vec3(-dir.x,abs(dir.y),dir.z)).rgb;
+                        // Rain falls from a grey sky: a blue reflection turned red roofs purple.
+                        sheen=mix(vec3(dot(sheen,vec3(.21,.72,.07))),sheen,.2);`:''}
                         outgoingLight=mix(outgoingLight*(1.-.12*wxShine),sheen*wxSun,(.065+.42*rim*rim)*wxShine);
                     }
                     #include <opaque_fragment>`);

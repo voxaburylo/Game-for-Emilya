@@ -64,7 +64,9 @@
         g.cell=top.data.byteLength/(top.width*top.height)>=2?1:4;   // unpacked to plain pixels, or to blocks
         // Мелкие уровни (до 64 точек, несколько КБ) остаются: их хватает вещи за дымкой (far-memory.js).
         if(!g.tail){
-            const from=g.mips.findIndex(m=>Math.max(m.width,m.height)<=TAIL);
+            let from=g.mips.findIndex(m=>Math.max(m.width,m.height)<=TAIL);
+            // Desktop cards refuse a block-compressed picture whose size is not a multiple of 4 (560 -> 35).
+            while(from>0&&(g.mips[from].width%4||g.mips[from].height%4))from--;
             if(!from){const m=g.mips[g.mips.length-1];g.base={data:m.data.slice(),width:m.width,height:m.height};}
             if(from>0){
                 g.tail=g.mips.slice(from).map(m=>({data:m.data.slice(),width:m.width,height:m.height}));
