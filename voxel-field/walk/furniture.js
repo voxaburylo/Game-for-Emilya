@@ -480,7 +480,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
                 const b=new THREE.Box3().setFromObject(obj),c=b.getCenter(new THREE.Vector3());
                 obj.position.sub(c.setY(b.min.y));
             }
-            wrap.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+            wrap.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;
+                for(const m of [o.material].flat())globalThis.homeShine?.(m);}});   // хром и зеркала не чёрные
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
             sizes.set(id,size);wrap.userData.size=size;return wrap;
         })();

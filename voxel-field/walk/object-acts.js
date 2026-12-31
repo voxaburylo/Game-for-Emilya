@@ -336,8 +336,8 @@ function poseTaskHands(person,act){
         }
         if(act.stream){
             act.stream.visible=w>.1;
-            act.stream.scale.y=.16*w;
-            act.stream.position.copy(point(0,1.045-.08*w,-.05));
+            act.stream.scale.y=.45*w;                       // от излива до дна мойки (furniture-extra.js)
+            act.stream.position.copy(point(0,1.045-.225*w,-.05));
         }
         return;
     }

@@ -3,7 +3,7 @@
 Из корня репозитория:
     python3 voxel-field/tools/icon-studio/shoot.py                 # всё
     python3 voxel-field/tools/icon-studio/shoot.py furniture roofs # только эти группы
-    python3 voxel-field/tools/icon-studio/shoot.py album --id fir-tree  # одну вещь группы
+    python3 voxel-field/tools/icon-studio/shoot.py album --id fir-tree  # одну вещь группы (или несколько через запятую)
     python3 voxel-field/tools/icon-studio/shoot.py --sheet DIR     # ещё листы «все снимки» и «было/стало» в DIR
 
 Что делает: открывает настоящую игру в Chrome без окна (без сети и без базы), подключает
@@ -260,7 +260,7 @@ with sync_playwright() as pw:
             index.setdefault(group, {})
             n = ev('()=>{const have='+json.dumps(list(index.get(group,{})))+'; __L=__L.filter(x=>!have.includes(x.id));return __L.length}')
         elif '--id' in args:   # переснять одну вещь группы, остальные снимки не трогать
-            n = ev('(id)=>{__L=__L.filter(x=>x.id===id);return __L.length}', args[args.index('--id') + 1])
+            n = ev('(ids)=>{__L=__L.filter(x=>ids.includes(x.id));return __L.length}', args[args.index('--id') + 1].split(','))
         else:
             index[group] = {}
         for i in range(n):
