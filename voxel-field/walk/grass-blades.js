@@ -6,28 +6,34 @@
 // the hitch every couple of metres). New chunks are made a few per frame, nearest
 // first. Towards the edge of the circle the grass thins out and shrinks away in the
 // shader, sways in the wind and bends away from the resident's feet.
+// Beyond a few metres the same tufts are drawn by a second mesh with a third of the
+// triangles: the spare blades have already shrunk away in the shader and the others
+// have widened, so the change is not seen and the meadow reaches further for less.
 function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pressed=null,wear=null,rootCover=null}){
-    const R=mobile?6.5:10,step=mobile?.2:.16,blades=mobile?16:24,snap=2;
+    const R=mobile?8.5:13.5,nearR=mobile?2.6:4.4,step=mobile?.2:.16,blades=mobile?16:24,snap=2;
     const N=24,chunk=N*step;                          // cells per chunk side, chunk size in metres
     const guard=snap*Math.SQRT1_2+.02;
-    const thinFrom=R*.35,thinTo=R,thinFloor=.3;      // full density near the feet, 30% at the edge
+    const thinFrom=nearR*(mobile?.9:.75),thinTo=R,thinFloor=.17; // full density near the feet, 17% at the edge
     const keepAt=d=>{const t=Math.min(1,Math.max(0,(d-thinFrom)/(thinTo-thinFrom)));return 1-(1-thinFloor)*t*t*(3-2*t);};
     const budget=budgetMs===undefined?(mobile?1.5:2.5):budgetMs;
     // Сохраняем прежнее число треугольников. У высоких листьев есть
     // гибкая середина, а между ними растут короткие прямые травинки.
-    const pos=[],uv=[],idx=[],nrm=[];
+    // side: half-width vector of the blade at this vertex, which edge it is on,
+    // and whether the blade is a spare one that only grows close to the resident.
+    const pos=[],uv=[],idx=[],farIdx=[],nrm=[],side=[];
     let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
-    const curved=mobile?3:5;
+    const curved=mobile?3:5,farBlades=curved+(mobile?3:4);
     for(let b=0;b<blades-2*curved;b++){
         const tall=b<curved,a=b*2.39996+rnd()*.55,lx=Math.cos(a),lz=Math.sin(a);
         const r=Math.sqrt(rnd())*.091,ox=lx*r,oz=lz*r;
-        const h=tall?.19+rnd()*.115:.075+rnd()*.11,w=tall?.013+rnd()*.006:.009+rnd()*.006;
+        const h=tall?.19+rnd()*.115:.075+rnd()*.11,w=tall?.0115+rnd()*.005:.0085+rnd()*.005,spare=b<farBlades?0:1;
         const face=a+1+rnd(),lean=.051+rnd()*(tall?.156:.089),tone=rnd();
         const base=pos.length/3;
         function pair(t,spread,lift,width){
             const dx=Math.cos(face+t*.56)*width,dz=Math.sin(face+t*.56)*width;
             const x=ox+lx*spread,z=oz+lz*spread;
             pos.push(x-dx,lift,z-dz,x+dx,lift,z+dz);uv.push(tone,t,tone,t);
+            side.push(-dx,-dz,-1,spare,dx,dz,1,spare);
             // A rounded blade: the edges face slightly sideways (as in SimonDev's
             // Quick_Grass, MIT). The upward part keeps it matching the ground light.
             const ux=dx/width,uz=dz/width,fx=-uz*.5,fz=ux*.5;
@@ -39,38 +45,69 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
             idx.push(base,base+1,base+2,base+2,base+1,base+3);
         }
         const tip=pos.length/3;
-        pos.push(ox+lx*lean,h,oz+lz*lean);uv.push(tone,1);
+        pos.push(ox+lx*lean,h,oz+lz*lean);uv.push(tone,1);side.push(0,0,0,spare);
         nrm.push(-Math.sin(face+.56)*.5,1,Math.cos(face+.56)*.5);
         idx.push(tip-2,tip-1,tip);
+        if(!spare)farIdx.push(base,base+1,tip);
     }
     const tuft=new THREE.BufferGeometry();
     tuft.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
     tuft.setAttribute('normal',new THREE.Float32BufferAttribute(nrm,3));
     tuft.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    tuft.setAttribute('bladeSide',new THREE.Float32BufferAttribute(side,4));
     tuft.setIndex(idx);
+    const farTuft=new THREE.BufferGeometry();
+    for(const name of ['position','normal','uv','bladeSide'])farTuft.setAttribute(name,tuft.getAttribute(name));
+    farTuft.setIndex(farIdx);
     const material=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
     const centre={value:new THREE.Vector3()},thin={value:new THREE.Vector3(thinFrom,thinTo,thinFloor)};
-    material.customProgramCacheKey=()=>'meadow31';
+    const farGrass={value:new THREE.Vector2(nearR,R)};
+    material.customProgramCacheKey=()=>'meadow32';
     material.onBeforeCompile=shader=>compileMeadow(shader,false);
+    // Mean colour of the painted ground (meadowMean in walk.js).
+    const autumnGround=globalThis.WorldWeather?.autumn?'.21,.22,.07':'.157,.245,.066';
     function compileMeadow(shader,bloom){
         fieldWind.shaderAir(shader);
         globalThis.WorldWeather?.patchGrass(shader);   // трава мокнет от дождя и белеет от снега
-        Object.assign(shader.uniforms,{walker,grassCentre:centre,grassThin:thin});
-        const shape=bloom?'attribute vec3 bloomShape,earPosition;\n':'';
-        shader.vertexShader=shape+`uniform vec3 walker,grassCentre,grassThin;attribute vec2 grassReach;varying vec2 bladeUv,bladeVary,meadowPatch;
-            float meadowHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
-            float meadowNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-                return mix(mix(meadowHash(i),meadowHash(i+vec2(1.,0.)),f.x),mix(meadowHash(i+vec2(0.,1.)),meadowHash(i+1.),f.x),f.y);}
+        Object.assign(shader.uniforms,{walker,grassCentre:centre,grassThin:thin,farGrass});
+        const shape=bloom?'attribute vec3 bloomShape,earPosition;\n'
+            :'uniform vec2 farGrass;attribute vec4 bladeSide;varying vec3 bladeLow,bladeHigh;\n';
+        shader.vertexShader=shape+`uniform vec3 walker,grassCentre,grassThin;attribute ${bloom?'vec2':'vec4'} grassReach;varying vec2 bladeUv;
             `+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
             bladeUv=uv;
+            ${bloom?'':`
             // Every blade of every tuft gets its own height and shade, so the
             // shared tuft shape never repeats. Patches of colour span metres.
+            // One colour per blade: worked out here, not again for every pixel.
             vec2 bladeRoot=instanceMatrix[3].xz;
-            meadowPatch=vec2(meadowNoise(bladeRoot*.45),meadowNoise(bladeRoot*.11+vec2(7.3,1.9)));
-            ${bloom?'bladeVary=vec2(.5);':`
+            vec2 meadowPatch=grassReach.zw;
             float bladeSeed=fract(sin(dot(bladeRoot,vec2(12.9898,78.233))+uv.x*91.7)*43758.5453);
-            bladeVary=vec2(bladeSeed,fract(bladeSeed*13.7+uv.x*5.3));
-            transformed.y*=.7+.6*bladeSeed;`}
+            float bladeAge=fract(bladeSeed*13.7+uv.x*5.3);
+            transformed.y*=.7+.6*bladeSeed;
+            float reach=length(bladeRoot-grassCentre.xz);
+            // Fine blades close to the eye, broader ones where a pixel is wider
+            // than a blade and fewer of them have to cover the same ground.
+            float spread=smoothstep(farGrass.x*.55,farGrass.x,reach);
+            float broad=mix(.72,1.,smoothstep(1.5,6.,distance(cameraPosition,instanceMatrix[3].xyz)))
+                *(1.+.45*spread+.55*smoothstep(farGrass.x,farGrass.y,reach));
+            transformed.xz+=bladeSide.xy*(broad-1.);
+            transformed*=1.-bladeSide.w*spread;
+            bladeUv.x=bladeSide.z;
+            // Olive and fresh greens in patches, some blades turning yellow,
+            // a few dry straws. Each blade is a little lighter or darker.
+            // Sparse phone grass stands on visible bright lawn: dark roots would look like dirt.
+            bladeLow=vec3(${mobile?'.082,.150,.036':'.044,.080,.019'});
+            bladeHigh=mix(vec3(${mobile?'.160,.300,.058':'.128,.232,.045'}),vec3(${mobile?'.225,.355,.076':'.198,.302,.064'}),meadowPatch.x);
+            bladeHigh=mix(bladeHigh,vec3(.36,.36,.12),uv.x*uv.x*(.15+.6*meadowPatch.y));
+            float straw=step(.94-.09*meadowPatch.y,bladeAge);
+            bladeHigh=mix(bladeHigh,vec3(.47,.39,.21),straw);
+            bladeLow=mix(bladeLow,vec3(.12,.09,.045),straw);
+            ${globalThis.WorldWeather?.autumn?'bladeHigh=mix(bladeHigh,vec3(.56,.32,.08),.48);bladeLow*=vec3(1.6,.86,.74);':''}
+            float bladeShade=.70+.60*bladeSeed;
+            bladeLow*=bladeShade;bladeHigh*=bladeShade;
+            // At the rim the last blades take the colour of the lawn under them.
+            float melt=.75*smoothstep(farGrass.x,farGrass.y*.92,reach);
+            bladeLow=mix(bladeLow,vec3(${autumnGround}),melt);bladeHigh=mix(bladeHigh,vec3(${autumnGround})*1.12,melt);`}
             ${bloom?`
             // x is the head radius multiplier, y the cup depth, z the height.
             // All head vertices lean with the stem, including the pollen disc.
@@ -102,7 +139,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
             transformed.z+=dot(offset,normalize(instanceMatrix[2].xz));
             transformed.y-=(.067*push+.015*dot(wind,wind))*bend;
             transformed*=fade;`);
-        shader.fragmentShader='varying vec2 bladeUv,bladeVary,meadowPatch;\n'+shader.fragmentShader
+        shader.fragmentShader=(bloom?'':'varying vec3 bladeLow,bladeHigh;\n')+'varying vec2 bladeUv;\n'+shader.fragmentShader
             // Wrapped light, sunlight shining through the blade when it is behind
             // it, and a faint sheen (after SimonDev's Quick_Grass, MIT licence).
             .replace('#include <lights_lambert_pars_fragment>',THREE.ShaderChunk.lights_lambert_pars_fragment.replace(
@@ -112,9 +149,9 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 `reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );
                 float bladeLit=smoothstep(.12,1.,bladeUv.y);
                 float through=saturate((dot(geometryViewDir,-directLight.direction)+.35)/1.35);
-                reflectedLight.directDiffuse+=directLight.color*through*through*.5*bladeLit*BRDF_Lambert(material.diffuseColor*vec3(.85,1.25,.45));
+                reflectedLight.directDiffuse+=directLight.color*through*through*${bloom?'.5':'.42'}*bladeLit*BRDF_Lambert(material.diffuseColor*${bloom?'vec3(.85,1.25,.45)':'vec3(1.05,1.18,.42)'});
                 vec3 halfDir=normalize(directLight.direction+geometryViewDir);
-                reflectedLight.directDiffuse+=directLight.color*material.diffuseColor*pow(saturate(dot(geometryNormal,halfDir)),12.)*.9*bladeLit;
+                reflectedLight.directDiffuse+=directLight.color*${bloom?'material.diffuseColor*pow(saturate(dot(geometryNormal,halfDir)),12.)*.9':'(material.diffuseColor*.35+.012)*pow(saturate(dot(geometryNormal,halfDir)),12.)'}*bladeLit;
                 }`))
             // Back faces transmit sunlight. Flipping the upward normal made half the blades black,
             // so only the sideways part of the normal turns with the face.
@@ -128,27 +165,27 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 if(bladeUv.x<.5)diffuseColor.rgb=mix(vec3(.027,.093,.021),vec3(.18,.35,.052),bladeUv.y);
                 else if(bladeUv.x<1.5)diffuseColor.rgb=vec3(.96,.37,.026);
                 else diffuseColor.rgb*=mix(.52,1.16,bladeUv.x-2.);`:`
-                vec3 bladeBase=vec3(.036,.088,.021);
-                // Deep and fresh greens in patches, some blades turning yellow,
-                // a few dry straws. Each blade is a little lighter or darker.
-                vec3 lushTip=mix(vec3(.085,.25,.05),vec3(.15,.35,.07),meadowPatch.x);
-                vec3 bladeTip=mix(lushTip,vec3(.40,.45,.12),bladeUv.x*bladeUv.x*(.2+.6*meadowPatch.y));
-                float straw=step(.955-.06*meadowPatch.y,bladeVary.y);
-                bladeTip=mix(bladeTip,vec3(.46,.39,.2),straw);
-                bladeBase=mix(bladeBase,vec3(.13,.1,.05),straw);
-                ${globalThis.WorldWeather?.autumn?'bladeTip=mix(bladeTip,vec3(.56,.32,.08),.48);bladeBase*=vec3(1.6,.86,.74);':''}
-                diffuseColor.rgb*=mix(bladeBase,bladeTip,pow(smoothstep(.0,.94,bladeUv.y),1.35))*(.72+.56*bladeVary.x);`}`);
+                // Two halves folded along a pale midrib, dark at the crowded roots.
+                float rib=1.+.13*bladeUv.x+.16*(1.-smoothstep(.0,.3,abs(bladeUv.x)))*(1.-bladeUv.y);
+                diffuseColor.rgb*=mix(bladeLow,bladeHigh,pow(smoothstep(.0,.9,bladeUv.y),1.25))*rib;`}`);
     }
-    const cells=Math.ceil((R+guard)/step),capacity=Math.ceil(Math.PI*(cells+1)*(cells+1));
-    const reaches=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
-    reaches.setUsage(THREE.DynamicDrawUsage);
-    tuft.setAttribute('grassReach',reaches);
-    const mesh=new THREE.InstancedMesh(tuft,material,capacity);
-    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3);
-    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    const streams=[mesh.instanceMatrix,mesh.instanceColor,reaches];
-    mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.count=0;mesh.visible=false;scene.add(mesh);
+    // Room for every tuft of the full circle near the feet, and for the thinned ring around it.
+    const nearCells=Math.ceil((nearR+2*guard)/step);
+    let ring=0;for(let d=nearR;d<R+guard;d+=step)ring+=2*Math.PI*d/step*Math.min(1,keepAt(d-guard)*1.06);
+    const layer=(geometry,capacity)=>{
+        const reaches=new THREE.InstancedBufferAttribute(new Float32Array(capacity*4),4);
+        reaches.setUsage(THREE.DynamicDrawUsage);
+        geometry.setAttribute('grassReach',reaches);
+        const mesh=new THREE.InstancedMesh(geometry,material,capacity);
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3);
+        mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+        mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.count=0;mesh.visible=false;scene.add(mesh);
+        return {mesh,capacity,reaches,n:0,streams:[mesh.instanceMatrix,mesh.instanceColor,reaches]};
+    };
+    const close=layer(tuft,Math.ceil(Math.PI*(nearCells+1)*(nearCells+1))),distant=layer(farTuft,Math.ceil(ring)+400);
+    const mesh=close.mesh,far=distant.mesh;
+    far.userData.skipSunCast=true;
     // Цветки используют ветер, примятие и дальность той же травинки.
     // Цвет задаётся отдельно для лепестков, сердцевины и стебля.
     const flowers=meadowFlowers(THREE,mobile,compileMeadow);
@@ -181,8 +218,8 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         const dropZ=Math.max(0,own-cellCover(i,j+Math.sign(dz)))*dz*dz;
         return own-3.6*Math.max(dropX,dropZ);
     }
-    // ---- chunks: per tuft 16 matrix numbers, 3 colour, reach, rank ----
-    const STRIDE=21,chunks=new Map();
+    // ---- chunks: per tuft 16 matrix numbers, 3 colour, reach, rank, 2 colour patches ----
+    const STRIDE=23,chunks=new Map();
     const place=new THREE.Object3D(),tint=new THREE.Color();
     // Petal colour in linear space, radius, cup depth, stem height.
     const species=[
@@ -193,9 +230,13 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         [.62,.32,.91, .87,.028,1.02],
         [.74,.48,.137, 1.04,-1,1.18]  // ripening ear
     ];
-    function build(ci,cj){
+    // Far chunks only get the tufts that can be seen from there (rank up to `to`);
+    // the rest join when the resident comes closer.
+    function build(ci,cj,from,to){
         const out=[];
         for(let j=cj*N;j<cj*N+N;j++)for(let i=ci*N;i<ci*N+N;i++){
+            const rank=hash(i,j,9);
+            if(rank<=from||rank>to)continue;
             const x=(i+hash(i,j,1))*step,z=(j+hash(i,j,2))*step;
             let cover=density(x,z);
             const pick=hash(i,j,3);
@@ -223,7 +264,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
             const s=.8+hash(i,j,4)*.4;
             place.position.set(x,y-.015,z);place.rotation.set(0,hash(i,j,5)*6.283,0);
             place.scale.set(s*width,s*height*(.75+hash(i,j,6)*.6),s*width);place.updateMatrix();
-            tint.setRGB(.64+.96*dry,.95+.13*dry,1.04-.44*dry).multiplyScalar(.86+hash(i,j,7)*.26);
+            tint.setRGB(.80+.56*dry,.93+.13*dry,.86-.10*dry).multiplyScalar(.86+hash(i,j,7)*.26);
             // Shear the blades about their roots. The compressed edge retains
             // short, dark stalks; flowers do not stand upright in the tread.
             if(damage>.025){
@@ -232,10 +273,17 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 m[5]*=1-.94*flatten;
                 tint.multiplyScalar(1-.36*flatten);
             }
-            out.push(...place.matrix.elements,tint.r,tint.g,tint.b,R*(.72+.28*hash(i,j,8)),hash(i,j,9));
+            out.push(...place.matrix.elements,tint.r,tint.g,tint.b,R*(.72+.28*hash(i,j,8)),rank,vnoise(x*.45,z*.45,14),vnoise(x*.11,z*.11,15));
         }
-        return {data:new Float32Array(out),stale:false};
+        return out;
     }
+    function grow(ch,w,to){
+        if(!ch||ch.stale)return {data:new Float32Array(build(w.ci,w.cj,-1,to)),rank:to,stale:false};
+        const more=build(w.ci,w.cj,ch.rank,to),data=new Float32Array(ch.data.length+more.length);
+        data.set(ch.data);data.set(more,ch.data.length);
+        return {data,rank:to,stale:false};
+    }
+    const sparse=.45,rankFor=d=>keepAt(d-guard)>sparse?1:sparse;
     const ck=(ci,cj)=>ci*100003+cj;
     let lastKey='',sx=0,sz=0,dirty=false,waited=0;
     function wanted(){
@@ -250,14 +298,15 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     }
     let need=[];
     function assemble(){
-        const m=mesh.instanceMatrix.array,c=mesh.instanceColor.array,r=reaches.array,reach2=(R+guard)**2,near2=(thinFrom+guard)**2;
-        let n=0,buds=0;
+        const reach2=(R+guard)**2,near2=(thinFrom+guard)**2,close2=(nearR+guard)**2;
+        close.n=distant.n=0;
+        let buds=0;
         const stems=flowers.instanceMatrix.array,petals=flowers.instanceColor.array;
         const {grassReach:limits,bloomShape}=flowers.geometry.attributes;
         for(const {ci,cj} of need){
             const ch=chunks.get(ck(ci,cj));if(!ch)continue;
             const a=ch.data;
-            for(let o=0;o<a.length&&n<capacity;o+=STRIDE){
+            for(let o=0;o<a.length;o+=STRIDE){
                 const dx=a[o+12]-sx,dz=a[o+14]-sz,d2=dx*dx+dz*dz;
                 const reach=a[o+19]+guard;
                 if(d2>reach*reach||d2>reach2)continue;
@@ -265,9 +314,12 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 const rank=a[o+20];
                 if(rank>thinFloor&&d2>near2&&rank>keepAt(Math.sqrt(d2)-guard))continue;
                 if(pressed?.(a[o+12],a[o+14]))continue;
-                const at=n*16;for(let k=0;k<16;k++)m[at+k]=a[o+k];
-                c[n*3]=a[o+16];c[n*3+1]=a[o+17];c[n*3+2]=a[o+18];
-                r[n*2]=a[o+19];r[n*2+1]=rank;n++;
+                const to=d2>close2?distant:close,n=to.n;
+                if(n>=to.capacity)continue;
+                const [m,c,r]=to.streams,at=n*16;
+                for(let k=0;k<16;k++)m.array[at+k]=a[o+k];
+                c.array[n*3]=a[o+16];c.array[n*3+1]=a[o+17];c.array[n*3+2]=a[o+18];
+                for(let k=0;k<4;k++)r.array[n*4+k]=a[o+19+k];to.n++;
                 if(globalThis.WorldWeather?.autumn||rank>.21||a[o+4]||buds>=flowers.instanceMatrix.count)continue;
                 const x=a[o+12],z=a[o+14];
                 // Break up the old regular bands with a third, slower wave.
@@ -286,10 +338,9 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 buds++;
             }
         }
-        mesh.count=n;mesh.visible=n>0;
         flowers.count=buds;flowers.visible=buds>0;
         upload([flowers.instanceMatrix,flowers.instanceColor,limits,bloomShape],buds);
-        upload(streams,n);
+        for(const l of [close,distant]){l.mesh.count=l.n;l.mesh.visible=l.n>0;upload(l.streams,l.n);}
     }
     function upload(attributes,n){
         // Each layout replaces the active prefix, even if several run before
@@ -316,14 +367,15 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         const t0=performance.now();let pending=false,urgent=false;
         for(const w of need){
             const k=ck(w.ci,w.cj),ch=chunks.get(k);
-            if(ch&&!ch.stale)continue;
+            const to=rankFor(w.d);
+            if(ch&&!ch.stale&&ch.rank>=to)continue;
             if(w.d>chunk*.75&&performance.now()-t0>budget){pending=true;break;}
-            chunks.set(k,build(w.ci,w.cj));dirty=true;
-            if(w.d<R*.5)urgent=true;
+            chunks.set(k,grow(ch,w,Math.max(to,ch?.rank||0)));dirty=true;
+            if(w.d<nearR)urgent=true;
         }
         if(dirty&&(urgent||!pending||++waited>20)){dirty=false;waited=0;assemble();}
     }
-    return {update:layout,mesh,flowers,forget(bounds){
+    return {update:layout,mesh,far,flowers,forget(bounds){
         // The land changed (planted, built, dug): re-measure, but keep showing the old grass meanwhile.
         allowCache.clear();
         for(const [k,ch] of chunks){

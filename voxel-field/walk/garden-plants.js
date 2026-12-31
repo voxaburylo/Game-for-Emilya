@@ -286,9 +286,16 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
             const x=Math.cos(a)*r,z=Math.sin(a)*r;
             const tall=.10+.135*hash(i,5,3);
             leaf(g,x,0,z,a,tall,.034+.077*hash(i,9,4),.010+.006*hash(i,11,5),
-                0x385831, i%3===0?0x849847:0x799345, i%4===0?0xa4af62:0x8ba558);
+                0x46602f, i%3===0?0x849847:0x799345, i%4===0?0xa4af62:0x8ba558);
         }
-        return g.finish();
+        // Lit like the lawn they stand on. With true normals the thin blades
+        // that face away from the sun turned into black sticks on a bright bank.
+        const geometry=g.finish(),n=geometry.getAttribute('normal');
+        for(let i=0;i<n.count;i++){
+            normal.set(n.getX(i)*.3,1,n.getZ(i)*.3).normalize();
+            n.setXYZ(i,normal.x,normal.y,normal.z);
+        }
+        return geometry;
     }
 
     // Ring sections form carrot shoulders, stems and individual grains.
@@ -396,6 +403,8 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
                 shader.uniforms.gardenEye=center;
                 shader.vertexShader='uniform vec2 gardenEye;\n'+shader.vertexShader.replace('#include <project_vertex>',
                     'transformed*=1.-smoothstep('+String(reach-2)+'.0,'+String(reach)+'.0,length(instanceMatrix[3].xz-gardenEye));\n#include <project_vertex>');
+                shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+                    '#include <normal_fragment_begin>\nnormal*=faceDirection;');
             }
         };
         material.customProgramCacheKey=()=>grass?'meadow-blades':cane?'garden-canes':'garden-crops';

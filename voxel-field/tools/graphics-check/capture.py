@@ -134,7 +134,7 @@ def validate(state, viewport, device, args, name):
             grass = state['grass']
             if (grass['hash'], grass['count']) != (before['grass']['hash'], before['grass']['count']):
                 errors.append('Changed grass layout')
-            if grass['uploads'] and grass['bytes'] > grass['count'] * 21 * 4:
+            if grass['uploads'] and grass['bytes'] > grass['count'] * 23 * 4:
                 errors.append('Uploaded inactive grass instances')
             if not 0 < state['waterTriangles'] <= before['waterTriangles']:
                 errors.append('Unexpected water coverage')
