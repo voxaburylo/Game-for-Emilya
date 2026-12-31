@@ -100,6 +100,7 @@ test('Побитый трактор едет заметно, а не ползё�
     const source=read('garage');
     const power=vm.runInNewContext('hp=>'+/tr\.power=([^;]+);/.exec(source)[1]);
     assert.equal(power(100),1);assert.ok(power(0)>=.75&&power(20)>=power(0));
-    const low=/@media \(max-height:500px\)\{[^]*?padding:6px 2px (\d+)px/.exec(source);
+    const lying=source.slice(source.indexOf('/* Телефон лёжа: все разделы'));
+    const low=/\.gu-body\{[^}]*padding:\d+px 2px (\d+)px/.exec(lying);
     assert.ok(low&&+low[1]>=20,'цена под карточкой не обрезается');
 });

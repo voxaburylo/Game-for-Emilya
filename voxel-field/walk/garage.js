@@ -971,6 +971,8 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
  border:3px solid #fff;background:#d8892b;box-shadow:0 6px 18px #0005;display:grid;place-items:center;padding:0;animation:garage-pulse 1.6s infinite}
 #garage-key svg{width:44px;height:44px}
 @keyframes garage-pulse{50%{transform:scale(1.08)}}
+/* Телефон лёжа: ключ не закрывает саму машину, встаёт в ряд между рулём и педалями. */
+@media (max-height:500px){#garage-key{left:236px;margin-left:0;bottom:calc(14px + env(safe-area-inset-bottom));width:66px;height:66px}}
 #garage-hp{position:fixed;z-index:90;left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 64px);display:flex;gap:6px;align-items:center;
  background:#14271ddb;border-radius:14px;padding:6px 9px;pointer-events:none}
 #garage-hp svg{width:24px;height:24px}#garage-hp i{display:block;width:84px;height:12px;border-radius:7px;background:#ffffff33;overflow:hidden}
@@ -1035,13 +1037,16 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
  #garage-ui .gu-tabs button{width:auto;height:auto;aspect-ratio:1;border-radius:11px}#garage-ui .gu-tabs button svg{width:30px;height:30px}}
 /* Телефон лёжа: все разделы видны, но мельче, и окно не выше 3/4 экрана — машину видно. */
 @media (max-height:500px){#garage-ui{padding:6px 10px max(6px,env(safe-area-inset-bottom))}
- #garage-ui .gu-top{flex-wrap:nowrap}#garage-ui .gu-tabs{gap:4px;min-width:0}
- #garage-ui .gu-tabs button{width:42px;height:42px;border-radius:11px}#garage-ui .gu-tabs button svg{width:28px;height:28px}
+ #garage-ui{width:auto;max-width:none;left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));transform:none}
+ #garage-ui .gu-top{flex-wrap:nowrap;gap:8px}#garage-ui .gu-tabs{gap:4px;min-width:0;flex-wrap:nowrap}
+ #garage-ui .gu-tabs button{flex:1 1 0;min-width:0;max-width:44px;width:auto;height:42px;border-radius:11px}#garage-ui .gu-tabs button svg{width:28px;height:28px}
  #garage-ui .gu-close{flex:none;width:46px;height:46px}
- #garage-ui .gu-body{max-height:calc(74dvh - 104px);min-height:0;padding:6px 2px 24px}
- #garage-ui .gu-stats{margin:0 0 -14px}
- /* Ключ не закрывает саму машину: встаёт в ряд между рулём и педалями. */
- #garage-key{left:236px;margin-left:0;bottom:calc(14px + env(safe-area-inset-bottom));width:66px;height:66px}}
+ #garage-ui .gu-body{max-height:calc(70dvh - 60px);min-height:0;padding:4px 2px 20px;gap:4px 8px}
+ #garage-ui .gu-body:has(.gu-pic){gap:20px 8px}#garage-ui .gu-stats{margin-bottom:-14px}
+ #garage-ui .gu-big .gu-pic{width:84px;height:59px}#garage-ui .gu-big.gu-sm .gu-pic{width:66px;height:46px}
+ #garage-ui .gu-try{flex-basis:auto;gap:12px;margin:0}#garage-ui .gu-try button{width:66px;height:42px;padding:0}#garage-ui .gu-try button>svg{width:28px;height:28px}#garage-ui .gu-body:has(.gu-try) .gu-stats{flex:1 1 calc(100% - 176px);justify-content:flex-start;margin-bottom:0}
+ #garage-ui .style-menu{max-width:none!important;margin-bottom:-12px}#garage-ui .style-menu button{height:38px}#garage-ui .style-menu img{height:36px!important}
+ #garage-ui .gu-big:not(:has(.gu-pic)){height:64px!important;padding:0 8px}#garage-ui .gu-springs{flex-basis:auto}}
 body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){visibility:hidden!important}
 `;
     document.head.append(css);
