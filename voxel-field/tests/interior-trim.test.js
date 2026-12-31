@@ -54,7 +54,7 @@ test('Стена из секций: на стыках нет торцов, на 
     const src=read('cottage-garden.js'),to=src.indexOf('    // Under a staircase between storeys');
     const {ctx,earth}=setup();earth.walls.clear();
     for(let x=0;x<4;x++)earth.walls.set('x:'+x+',0',{x,z:0,axis:'x',deck:1,material:'m'});
-    Object.assign(ctx,{earth,slice:null,foundationMaterials:{m:{scale:1}},scanStoreys(){},stairGaps:[],V:(x,y,z)=>new THREE.Vector3(x,y,z),wallOpenings:new Map(),
+    Object.assign(ctx,{earth,slice:null,foundationMaterials:{m:{scale:1}},scanStoreys(){},stairGaps:[],hash:()=>.5,V:(x,y,z)=>new THREE.Vector3(x,y,z),wallOpenings:new Map(),
         wallBounds:w=>({x:w.x,z:w.z-.5,width:1,depth:.16})});
     vm.runInContext(src.slice(src.indexOf('    const sideNormal='),to)+';globalThis.layWall=layWall;',ctx);
     const ends=()=>{const out=[],p=[];const g={point:v=>p.push(v)-1,quad(...q){const v=q.map(i=>p[i]);if(v.every(a=>a.x===v[0].x))out.push([v[0].x,Math.min(...v.map(a=>a.y)),Math.max(...v.map(a=>a.y))]);}};
