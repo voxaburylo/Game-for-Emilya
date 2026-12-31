@@ -2,7 +2,7 @@
 // Крокодил в реке (walk/crocodile.js): кусает только героя в воде, на берегу безопасно.
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const {crocodileBrain,crocodileTune}=require('../walk/crocodile.js');
+const {crocodileBrain,crocodileTune,crocodileRig,crocodilePoseGLSL}=require('../walk/crocodile.js');
 // Прямая река вдоль Z: середина x=0, ширина 16 м, у берега мелко, в середине 2 м.
 const depth=(x,z)=>2-Math.abs(x)*.25;
 function seeded(n=7){return()=>((n=(n*16807)%2147483647)/2147483647);}
@@ -89,4 +89,50 @@ test('Пасть не достаёт через сухую полосу, даж�
     const r=encounter({water:x=>x>=1.2&&x<=2?-.3:2,hero:()=>({x:3.1,z:0})});
     assert.equal(r.wind,null);
     assert.deepEqual(r.events,[]);
+});
+
+// Поза тела (crocodileRig) по движению «мозга».
+function swim(rig,speed,seconds,extra={},hz=30){
+    const c={state:'cruise',x:0,z:0,dir:0,turn:0,rise:0,jaw:0,lunge:0,...extra};
+    for(let i=0;i<seconds*hz;i++){c.x+=speed/hz;rig.update(1/hz,c,null,null);}
+    return {...rig.pose};
+}
+test('Волна тела бежит от головы к хвосту и толкает вперёд, а не назад',()=>{
+    // Голова в +X: в sin(k·x + фаза) при растущей фазе гребень идёт в −X, к хвосту.
+    const k=Number(crocodilePoseGLSL.match(/sin\((\d+\.\d+)\*x\+crocPhase\)/)?.[1]);
+    assert.ok(k>0,'волна задана через фазу');
+    const rig=crocodileRig(),a=swim(rig,.7,2).phase,b=swim(rig,.7,2).phase;
+    assert.ok(b>a,'фаза растёт при движении вперёд');
+});
+test('Хвост работает в темпе скорости, лапы прижимаются на быстром ходу',()=>{
+    for(const hz of [15,30,60]){
+        const rate=v=>{const r=crocodileRig();const a=swim(r,v,3,{},hz).phase;return (swim(r,v,2,{},hz).phase-a)/2;};
+        assert.ok(rate(3.65)>rate(.7)*3,'быстрее плывёт — чаще машет');
+        assert.ok(swim(crocodileRig(),3,3,{},hz).tuck>.9);
+        assert.ok(swim(crocodileRig(),0,3,{},hz).tuck<.15,'на месте лапы расправлены');
+    }
+});
+test('В повороте тело гнётся дугой, голова следит за героем только спереди',()=>{
+    const rig=crocodileRig(),c={state:'stalk',x:0,z:0,dir:0,turn:.8,rise:0,jaw:0,lunge:0};
+    for(let i=0;i<60;i++)rig.update(1/30,c,{x:4,z:3},null);
+    assert.ok(rig.pose.turn>.5&&rig.pose.look>.3);
+    for(let i=0;i<90;i++)rig.update(1/30,c,{x:-5,z:.5},null);
+    assert.ok(Math.abs(rig.pose.look)<.02);
+});
+test('Поза не дёргается на смене состояний и пасть совпадает с укусом',()=>{
+    for(const hz of [15,30,60]){
+        const b=crocodileBrain({depth,rand:()=>.5}),c=b.state,rig=crocodileRig();
+        Object.assign(c,{state:'cruise',dir:0,timer:90});
+        const limit={pitch:2.6,roll:1.2,look:3.5,nod:6,tuck:7,turn:9},seen=new Set();
+        let last=null;
+        for(let i=0;i<hz*12;i++){
+            const p={x:4.3,z:0},e=b.update(1/hz,p,depth(p.x,p.z)),r=rig.update(1/hz,c,p,e);
+            seen.add(c.state);
+            for(const k in r)assert.ok(Number.isFinite(r[k]),k);
+            assert.equal(r.jaw,c.jaw);
+            if(last)for(const k in limit)assert.ok(Math.abs(r[k]-last[k])*hz<limit[k],k+' '+c.state+' '+(r[k]-last[k])*hz);
+            last={...r};
+        }
+        for(const k of ['stalk','lunge','flee','dive'])assert.ok(seen.has(k),k);
+    }
 });

@@ -6,7 +6,8 @@
 // герой отлетает к берегу, у него «Укус» (лечит врач или скорая, clinic.js).
 // Модель та же, что в рыбалке (fishing/fish-crocodile.glb, CGreature, Sketchfab).
 // Скелета у модели нет, поэтому плавание и пасть сделаны в шейдере вершин:
-// хвост машет волной, верхняя и нижняя челюсть поворачиваются вокруг шарнира.
+// волна бежит от головы к хвосту, лапы прижимаются, челюсти ходят вокруг шарнира.
+// Позу по скорости и состоянию считает crocodileRig.
 
 const crocodileTune={
     length:3.6,        // м, длина крокодила
@@ -24,37 +25,116 @@ const crocodileTune={
     cruise:.7,stalk:3.65,flee:2.6, // м/с
 };
 
-// Поза пасти и хвоста. Голова модели в +X, длина 1, по центру.
-// jaw: 0 закрыта, 1 широко открыта. Шарнир челюсти около x=.36, y=0.
+// Поза всего тела. Голова модели в +X, длина 1, по центру; +Z — правый бок.
+// crocJaw: 0 закрыта, 1 широко открыта. Шарнир челюсти около x=.36, y=0.
+// crocPhase, crocAmp — волна плавания: бежит от головы к хвосту и толкает вперёд.
+// crocTurn — изгиб дугой в сторону поворота, crocLook/crocNod — голова вбок и вверх.
+// crocTuck — лапы прижаты вдоль тела (как у живого при быстром плавании), crocPaddle — гребок.
 const crocodilePoseGLSL=`
-uniform float crocTime,crocJaw,crocSwim,crocTurn;
-void crocPose(inout vec3 p,inout vec3 n){
+uniform float crocPhase,crocAmp,crocJaw,crocTurn,crocLook,crocNod,crocSag,crocTuck,crocPaddle;
+void crocSpin(inout vec2 p,inout vec2 n,inout vec2 t,vec2 h,float a){
+    float c=cos(a),s=sin(a);mat2 m=mat2(c,s,-s,c);
+    p=h+m*(p-h);n=m*n;t=m*t;
+}
+float crocNeck(float x){float s=max(0.,x-.24);return s<.12?s*s/.24:s-.06;}
+// Смещение хребта: x — вбок, y — вверх.
+vec2 crocSpine(float x){
+    float k=.5-x,b=x-.08;
+    float side=crocAmp*(.010+.105*k*k)*sin(6.6*x+crocPhase)+crocTurn*.30*b*b+crocLook*crocNeck(x);
+    float tail=max(0.,.02-x);
+    return vec2(side,crocNod*crocNeck(x)-crocSag*tail*tail);
+}
+void crocPose(inout vec3 p,inout vec3 n,inout vec3 t){
     // В GLB позиция нормализована в [-1,1], узел имеет масштаб 0.5.
-    // Шарнир и волна заданы в долях полной длины, до modelMatrix.
+    // Шарниры и волна заданы в долях полной длины, до modelMatrix.
     p*=.5;
     float head=smoothstep(.345,.395,p.x);
-    float side=1.-smoothstep(.06,.09,abs(p.z));
+    float jawSide=1.-smoothstep(.06,.09,abs(p.z));
     float up=smoothstep(-.012,.012,p.y);
-    float a=mix(mix(.24,-.22,crocJaw)*side,mix(-.24,.29,crocJaw),up)*head;
-    vec2 h=vec2(.36,0.);vec2 q=p.xy-h;float c=cos(a),s=sin(a);
-    p.xy=h+vec2(c*q.x-s*q.y,s*q.x+c*q.y);
-    n.xy=vec2(c*n.x-s*n.y,s*n.x+c*n.y);
-    float along=clamp(.28-p.x,0.,1.3);
-    float wave=sin(p.x*6.5-crocTime*3.2);
-    float dz=crocSwim*along*along*.08*wave+crocTurn*along*along*.22;
-    p.z+=dz;
+    float a=mix(mix(.24,-.22,crocJaw)*jawSide,mix(-.24,.29,crocJaw),up)*head;
+    crocSpin(p.xy,n.xy,t.xy,vec2(.36,0.),a);
+    // Лапы: сначала кисть относительно локтя, потом вся лапа от плеча назад.
+    float side=p.z<0.?-1.:1.,front=step(.15,p.x),q=abs(p.z)+.8*max(0.,-p.y-.02);
+    float zone=mix(smoothstep(-.035,.0,p.x)*(1.-smoothstep(.095,.11,p.x)),smoothstep(.185,.205,p.x)*(1.-smoothstep(.33,.345,p.x)),front);
+    float leg=smoothstep(.070,.104,q)*smoothstep(.052,.074,abs(p.z))*zone;
+    // Бок над задней ступнёй остаётся на месте, иначе кожа тянется за лапой.
+    leg*=1.-(1.-front)*smoothstep(.045,.070,p.x)*smoothstep(-.046,-.026,p.y);
+    if(leg>0.){
+        float stroke=crocPaddle*sin(crocPhase+side*1.5708+front*3.1416);
+        float hand=leg*mix(smoothstep(.030,.062,p.x),smoothstep(.235,.272,p.x),front);
+        crocSpin(p.xy,n.xy,t.xy,mix(vec2(.030,-.050),vec2(.235,-.040),front),-hand*(mix(.85,1.15,front)*crocTuck+.35*max(0.,stroke)));
+        crocSpin(p.xy,n.xy,t.xy,mix(vec2(.030,-.012),vec2(.215,-.015),front),-leg*(mix(1.05,1.35,front)*crocTuck+.45*stroke));
+        p.z-=side*leg*.022*crocTuck;
+    }
+    // Изгиб хребта: сечение поворачивается вместе с ним, тело не сплющивается.
+    vec2 o=crocSpine(p.x),d=(crocSpine(p.x+.004)-crocSpine(p.x-.004))/.008;
+    float x0=p.x;
+    crocSpin(p.xy,n.xy,t.xy,vec2(x0,0.),atan(d.y));
+    crocSpin(p.xz,n.xz,t.xz,vec2(x0,0.),atan(d.x));
+    p.zy+=o;
     p*=2.;
 }`;
+
+// Движение тела: по скорости и состоянию «мозга» плавно считает позу для шейдера.
+// Чистая логика без three.js, поэтому проверяется тестом.
+function crocodileRig(tune=crocodileTune){
+    const r={phase:0,amp:.3,jaw:0,turn:0,look:0,nod:0,sag:.3,tuck:.5,paddle:.3,pitch:0,roll:0,speed:0,shake:0,time:0};
+    let x,z,rise,state;
+    const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+    const bump=(t,a,b)=>t<=a||t>=b?0:Math.sin((t-a)/(b-a)*Math.PI)**2;
+    function update(dt,c,hero,event){
+        if(!(dt>0))return r;
+        r.time+=dt;
+        const ease=(k,v,to)=>v+(to-v)*(1-Math.exp(-dt*k));
+        const fresh=x===undefined||(state==='away')!==(c.state==='away')||Math.hypot(c.x-x,c.z-z)>dt*14+.2;
+        const ux=Math.cos(c.dir),uz=Math.sin(c.dir);
+        const v=fresh?r.speed:((c.x-x)*ux+(c.z-z)*uz)/dt,sink=fresh?0:(c.rise-rise)*.42/dt;
+        x=c.x;z=c.z;rise=c.rise;state=c.state;
+        r.speed=ease(10,r.speed,v);
+        const go=Math.abs(r.speed),f=c.state==='lunge'?c.lunge/tune.snap:-1;
+        // Волна привязана к скорости: хвост не молотит на месте и не скользит на бегу.
+        r.phase+=clamp(3.05*r.speed+(go<.4?.9:0),-6,15)*dt;
+        const coil=bump(f,-.02,.5),push=bump(f,.3,1.15);
+        r.amp=ease(f>=0?14:3,r.amp,f>=0?.7+.75*push:clamp(.35+go*.32,.35,1.15));
+        r.turn=ease(8,r.turn,clamp(c.turn,-1,1)*.9);
+        // Смотрит на героя, если тот не позади.
+        let look=0;
+        if(hero&&f<0&&(c.state==='cruise'||c.state==='stalk')){
+            const a=Math.atan2(hero.z-c.z,hero.x-c.x)-c.dir,d=Math.atan2(Math.sin(a),Math.cos(a));
+            const far=Math.hypot(hero.z-c.z,hero.x-c.x);
+            if(far<14&&Math.abs(d)<2)look=clamp(d,-.42,.42)*(c.state==='stalk'?1:.7);
+        }
+        if(event)r.shake=event==='bite'?.26:.08;
+        r.shake*=Math.exp(-dt*3.6);
+        r.look=ease(f>=0?12:2.6,r.look,look);
+        r.swing=r.shake*Math.sin(r.time*19);
+        // Замах: голова вниз и тело поджато, затем рывок вверх, пасть вперёд.
+        const nod=f>=0?-.16*coil+.36*bump(f,.34,1.4):c.state==='stalk'?.10:c.state==='dive'?-.16:.04+.03*Math.sin(r.time*.6);
+        r.nod=ease(f>=0?16:3,r.nod,nod);
+        r.sag=ease(3,r.sag,f>=0?0:clamp(.55-go*.4,0,.55));
+        const tuck=f>=0?(f<.3?.35:.8):c.state==='dive'?.85:clamp((go-.2)/.6,.08,1);
+        r.tuck=ease(f>=0?9:3.5,r.tuck,tuck);
+        r.paddle=ease(3,r.paddle,f>=0?0:(1-r.tuck)*.75);
+        // Нос идёт туда, куда движется тело: вниз при нырке, вверх при всплытии.
+        const pitch=f>=0?Math.max(0,c.rise)*.42-.05*coil:clamp(Math.atan2(sink,Math.max(.9,go))*.8,-.26,.2);
+        r.pitch=ease(f>=0?14:4,r.pitch,pitch);
+        r.roll=ease(4,r.roll,f>=0?0:-r.turn*.14+Math.sin(r.time*.5)*.02);
+        // Пасть повторяет «мозг» точно: по ней видно, когда отскочить.
+        r.jaw=c.jaw;
+        return r;
+    }
+    return {update,pose:r};
+}
 
 function crocodilePosable(mesh,u){
     mesh.material=mesh.material.clone();
     mesh.material.onBeforeCompile=sh=>{
         Object.assign(sh.uniforms,u);
         sh.vertexShader=crocodilePoseGLSL+'\n'+sh.vertexShader
-            .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nvec3 crocP=position;crocPose(crocP,objectNormal);')
+            .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nvec3 crocP=position,crocT=vec3(1.,0.,0.);\n#ifdef USE_TANGENT\ncrocT=objectTangent;\n#endif\ncrocPose(crocP,objectNormal,crocT);\n#ifdef USE_TANGENT\nobjectTangent=crocT;\n#endif')
             .replace('#include <begin_vertex>','vec3 transformed=crocP;');
     };
-    mesh.material.customProgramCacheKey=()=>'crocodile-pose';
+    mesh.material.customProgramCacheKey=()=>'crocodile-pose-2';
     mesh.frustumCulled=false;
 }
 
@@ -216,17 +296,68 @@ function crocodileBrain({depth,rand=Math.random,tune=crocodileTune}){
     return {update,state:c,ahead,findSpot};
 }
 
+// Капли воды при броске: летят дугой и гаснут на поверхности.
+function crocodileDrops(scene){
+    const N=64,mesh=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,1),
+        new THREE.MeshStandardMaterial({color:0xe6f3f5,roughness:.12,transparent:true,opacity:.72,depthWrite:false}),N);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.visible=false;mesh.frustumCulled=false;mesh.renderOrder=3;scene.add(mesh);
+    const list=Array.from({length:N},()=>({on:false})),o=new THREE.Object3D(),dir=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+    let next=0;
+    return {
+        burst(x,y,z,yaw,n,push=0){
+            for(let i=0;i<n;i++){
+                const side=i%2?1:-1,a=yaw+side*(.5+Math.random()*1.3),v=.5+Math.random()*1.5;
+                Object.assign(list[next++%N],{on:true,x:x+Math.cos(a)*.18,y:y+.02,z:z+Math.sin(a)*.18,
+                    vx:Math.cos(a)*v+Math.cos(yaw)*push,vz:Math.sin(a)*v+Math.sin(yaw)*push,vy:1.3+Math.random()*2,size:.005+Math.random()**2*.011});
+            }
+            mesh.visible=true;
+        },
+        update(dt,water){
+            if(!mesh.visible)return;
+            let n=0;
+            for(const d of list){
+                if(!d.on)continue;
+                d.x+=d.vx*dt;d.z+=d.vz*dt;d.y+=d.vy*dt-4.9*dt*dt;d.vy-=9.8*dt;
+                if(d.vy<0&&d.y<water(d.x,d.z)){d.on=false;continue;}
+                o.position.set(d.x,d.y,d.z);
+                const v=dir.set(d.vx,d.vy,d.vz).length();
+                o.quaternion.setFromUnitVectors(up,dir.divideScalar(v||1));
+                o.scale.set(d.size,d.size*(1+v*.35),d.size);o.updateMatrix();
+                mesh.setMatrixAt(n++,o.matrix);
+            }
+            mesh.count=n;mesh.visible=n>0;mesh.instanceMatrix.needsUpdate=true;
+        }
+    };
+}
+
 // Подключение к миру. depth(x,z) — глубина воды (м), water(x,z) — высота поверхности.
 function createCrocodile({scene,depth,water,onBite,onSurge,sound}){
     const brain=crocodileBrain({depth});
-    const u={crocTime:{value:0},crocJaw:{value:0},crocSwim:{value:1},crocTurn:{value:0}};
+    const rig=crocodileRig(),u={};
+    for(const k of ['Phase','Amp','Jaw','Turn','Look','Nod','Sag','Tuck','Paddle'])u['croc'+k]={value:0};
     const root=new THREE.Group(),pose=new THREE.Group();
     root.add(pose);root.visible=false;root.rotation.order='YXZ';scene.add(root);
     const L=crocodileTune.length;
-    let ready=false,loading=null,time=0,splashT=-9;
+    let ready=false,loading=null,time=0,splashT=-9,lastF=-1;
     // Пена и круги на воде у морды при броске.
-    const foam=new THREE.Mesh(new THREE.RingGeometry(.3,.55,32),new THREE.MeshBasicMaterial({color:0xf4f8f4,transparent:true,opacity:0,depthWrite:false}));
+    const foam=new THREE.Mesh(new THREE.PlaneGeometry(1.3,1.3),new THREE.ShaderMaterial({
+        transparent:true,depthWrite:false,uniforms:{fade:{value:0}},
+        vertexShader:'varying vec2 at;void main(){at=position.xy/.65;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+        // Рваное кольцо пены: мягкие края, разрывы растут, пока пена тает.
+        fragmentShader:`varying vec2 at;uniform float fade;
+            float h(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5);}
+            float n(vec2 p){vec2 i=floor(p),f=fract(p);f*=f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1.,0.)),f.x),mix(h(i+vec2(0.,1.)),h(i+1.),f.x),f.y);}
+            void main(){
+                float r=length(at)+(n(at*5.)-.5)*.22,k=n(at*9.)*.6+n(at*21.)*.4;
+                float ring=smoothstep(.36,.62,r)*(1.-smoothstep(.70,.96,r))+.35*(1.-smoothstep(.0,.6,r));
+                float a=ring*smoothstep(1.-fade*.85,1.25-fade*.85,k+.25)*fade*.85;
+                gl_FragColor=vec4(.92,.96,.95,a);
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+            }`}));
     foam.rotation.x=-Math.PI/2;foam.renderOrder=3;scene.add(foam);
+    const drops=crocodileDrops(scene);
     function load(){
         loading??=new THREE.GLTFLoader().loadAsync('fishing/fish-crocodile.glb').then(({scene:g})=>{
             g.updateMatrixWorld(true);
@@ -237,7 +368,7 @@ function createCrocodile({scene,depth,water,onBite,onSurge,sound}){
         }).catch(e=>{console.warn("croc load",e);loading=null;});
     }
     function update(dt,p,heroDepth){
-        time+=dt;u.crocTime.value=time;
+        time+=dt;
         const c=brain.state;
         if(c.state==='away'&&c.timer<6)load();// заранее грузим модель
         // При медленной загрузке модель не может укусить невидимой.
@@ -251,11 +382,16 @@ function createCrocodile({scene,depth,water,onBite,onSurge,sound}){
             // rise: 0 — спина у поверхности, <0 — глубже, >0 — над водой (бросок)
             root.position.set(c.x,y-.064*L*.45+c.rise*.42,c.z);
             root.rotation.set(0,Math.atan2(-Math.sin(c.dir),Math.cos(c.dir)),0);
-            pose.rotation.z=c.state==='lunge'?Math.max(0,c.rise)*.31:Math.sin(time*.7)*.015;
-            pose.rotation.x=c.state==='lunge'?0:Math.sin(time*.5)*.02;
-            u.crocJaw.value=c.jaw;
-            u.crocSwim.value=c.state==='lunge'?.4:c.state==='stalk'||c.state==='flee'?1.4:1;
-            u.crocTurn.value=Math.max(-1,Math.min(1,-c.turn));
+            const r=rig.update(dt,c,p,ev);
+            pose.rotation.z=r.pitch;pose.rotation.x=r.roll;
+            u.crocPhase.value=r.phase;u.crocAmp.value=r.amp;u.crocJaw.value=r.jaw;u.crocTurn.value=r.turn;
+            u.crocLook.value=r.look+r.swing;u.crocNod.value=r.nod;u.crocSag.value=r.sag;
+            u.crocTuck.value=r.tuck;u.crocPaddle.value=r.paddle;
+            // Брызги: морда вырывается из воды, потом падает обратно.
+            const f=c.state==='lunge'?c.lunge/crocodileTune.snap:-1;
+            if(f>=.42&&lastF<.42){const h=brain.ahead(.8);drops.burst(h.x,water(h.x,h.z),h.z,c.dir,24,2.2);}
+            if(f>=1&&lastF<1){const h=brain.ahead(.95);drops.burst(h.x,water(h.x,h.z),h.z,c.dir,34);}
+            lastF=f;
         }
         if(ev){
             const h=brain.ahead(.95);
@@ -263,9 +399,10 @@ function createCrocodile({scene,depth,water,onBite,onSurge,sound}){
             sound?.(ev);
             if(ev==='bite')onBite?.({x:h.x,z:h.z,dir:c.dir});
         }
+        drops.update(dt,water);
         const k=(time-splashT)/1.4;
         foam.visible=k>=0&&k<1;
-        if(foam.visible){foam.scale.setScalar(1+k*3.5);foam.material.opacity=(1-k)*.75;}
+        if(foam.visible){foam.scale.setScalar(1+k*3.5);foam.material.uniforms.fade.value=1-k;}
     }
     return {update,brain,get visible(){return root.visible;},get state(){return brain.state;},root,
         // Для проверки: позвать крокодила прямо сейчас.
@@ -291,4 +428,4 @@ function crocodileFlash(){
     return ()=>{el.style.transition='none';el.style.opacity='1';requestAnimationFrame(()=>requestAnimationFrame(()=>{el.style.transition='opacity 1.2s ease-out';el.style.opacity='0';}));};
 }
 
-if(typeof module!=='undefined')module.exports={crocodileBrain,crocodileTune};
+if(typeof module!=='undefined')module.exports={crocodileBrain,crocodileRig,crocodilePoseGLSL,crocodileTune};
