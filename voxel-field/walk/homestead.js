@@ -20,13 +20,14 @@
 // но не идеально ровно — остаются лёгкие холмики. Там же игрок появляется в игре.
 
 // Гость встаёт рядом с тем, кто уже стоит на этом месте, а не внутри него: иначе друзья
-// сливаются в одну фигуру и не видят друг друга. Сначала пробует место перед другом (yaw), чтобы и он сразу увидел гостя.
+// сливаются в одну фигуру и не видят друг друга. Сначала пробует место перед другом (житель смотрит в сторону yaw+π),
+// чтобы и он сразу увидел гостя. look — направление от гостя к другу.
 function besidePeople(x,z,people,ok=()=>true){
     const near=p=>Math.hypot(p.x-x,p.z-z),who=people.filter(p=>near(p)<1.6).sort((a,b)=>near(a)-near(b))[0];
     if(!who)return null;
     for(const r of [2.2,3.2])for(let i=0;i<8;i++){
-        const a=(who.yaw||0)+.5+Math.PI/4*(i%2?-(i+1)/2:i/2),px=who.x+Math.sin(a)*r,pz=who.z+Math.cos(a)*r;
-        if(ok(px,pz)&&!people.some(p=>Math.hypot(p.x-px,p.z-pz)<1.4))return {x:px,z:pz,face:Math.atan2(who.x-px,who.z-pz)};
+        const a=(who.yaw||0)+Math.PI+.5+Math.PI/4*(i%2?-(i+1)/2:i/2),px=who.x+Math.sin(a)*r,pz=who.z+Math.cos(a)*r;
+        if(ok(px,pz)&&!people.some(p=>Math.hypot(p.x-px,p.z-pz)<1.4))return {x:px,z:pz,look:Math.atan2(who.x-px,who.z-pz)};
     }
     return null;
 }

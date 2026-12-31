@@ -59,7 +59,7 @@ test('гость встаёт рядом с другом, а не внутри �
     const s=beside(10,20,[{x:10,z:20}]);
     assert.ok(Math.hypot(s.x-10,s.z-20)>=2);
     // смотрит на друга
-    assert.ok(Math.abs(s.x+Math.sin(s.face)*2.2-10)<.01&&Math.abs(s.z+Math.cos(s.face)*2.2-20)<.01);
+    assert.ok(Math.abs(s.x+Math.sin(s.look)*2.2-10)<.01&&Math.abs(s.z+Math.cos(s.look)*2.2-20)<.01);
     // занятые и закрытые места пропускает; некуда встать — остаётся как было
     const t=beside(0,0,[{x:0,z:0},{x:0,z:2.2}]);assert.ok(Math.hypot(t.x,t.z-2.2)>=1.4);
     assert.equal(beside(0,0,[{x:0,z:0}],()=>false),null);

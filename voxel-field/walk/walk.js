@@ -2502,7 +2502,7 @@ ${bedLight('terrainPoint.y')}
             const side=friendSide(x,z,net.people||[]);if(side){x=side.x;z=side.z;}
             resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
             // Друг перед глазами: гость смотрит на него, камера чуть сбоку, чтобы спина его не закрывала.
-            if(side){resident.rotation.y=side.face;yaw=side.face+Math.PI+.5;pitch=.36;followCamera.pause();}
+            if(side){resident.rotation.y=side.look+Math.PI;yaw=side.look+.35;pitch=.36;followCamera.pause();}
             if(camp&&Math.hypot(x+150,z+90)<3){
                 const [sx,sz]=pine.places.start;
                 yaw=Math.atan2(sx-x,sz-z);pitch=.32;camp.entry();
