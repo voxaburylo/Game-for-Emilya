@@ -42,7 +42,9 @@ function graphicsLimits(renderer){
     // 4 GB or less get the adaptive mode instead (Chrome rounds deviceMemory).
     const enhanced=renderer.capabilities.isWebGL2&&maxSide>=4096&&
         !(navigator.deviceMemory<=4)&&!(navigator.hardwareConcurrency<=2);
-    return {maxSide,enhanced};
+    // Планшет с 8 ГБ и 8 ядрами: после разделения игры на территории (31.12) у него бывает
+    // запас, и «Авто» может тратить его на чёткость (renderQuality soft).
+    return {maxSide,enhanced,roomy:enhanced&&navigator.deviceMemory>=8&&navigator.hardwareConcurrency>=8};
 }
 
 // Scenes with fixed quality (editor and quarry) use the original density
@@ -67,7 +69,7 @@ function fixedSceneResize(renderer,camera,host,maxPixels=Infinity){
 
 // All ratios refer to 3D pixels per CSS pixel. Actual canvas dimensions are
 // bounded by both axes of the GPU, panel density and a total pixel budget.
-function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},memory=null){
+function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false,roomy=false}={},memory=null){
     let mode,scale=1,ceiling=1,floor=1,previousDpr,previousPixels,portrait;
     let seconds,frames,fast,slow,overloaded,recovered,warmup,worst,second,minimum;
     let restoreTo,trialFrom,stableLimit,trialAge,startup,proven=0,stable;
@@ -85,6 +87,8 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},m
     // «Ультра» на компьютере: ступени резкости выше точек экрана, до 3840×2160. Кадр 4K
     // браузер ужимает под экран: края и листва ровнее, мелкий рисунок чётче. Ступеней
     // не больше трёх, потому что каждая пересоздаёт буферы кадра.
+    // Чёткость планшета выше soft — только пока кадров почти 60: не вышло, сразу назад.
+    let soft=Infinity,overSoft=0;
     let rungs=null,rungFast=0,rungSlow=0,rungAge=0,rungCap=Infinity;
     function superSteps(native,long,short){
         const top=Math.min(floor*2,maxSide/long,3840/long,2160/short);
@@ -139,7 +143,7 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},m
         const dense=phone&&dpr>=2.5;
         const high=enhanced&&dense?Math.min(budget(2600000),1080/short):
             Math.min(budget(mobile?1650000:4400000),2);
-        let initial;
+        let initial;soft=Infinity;
         if(mode==='ultra'){
             ceiling=mobile?budget(3300000):native;
             initial=floor=Math.min(high,ceiling);
@@ -158,6 +162,7 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},m
             ceiling=Math.min(budget(cap),enhanced?2:1.5);
             floor=Math.min(ceiling*.85,phone&&enhanced&&dpr>=2?1.25:.9);
             initial=Math.min(ceiling,mobile?(enhanced?1.75:1.25):budget(3686400));
+            if(mobile&&roomy&&!phone){soft=ceiling;ceiling=Math.min(budget(2600000),2);}
         }
         // On a 30 Hz display the fast path (>40 Hz) may never run. Probe
         // back to the startup budget, not all the way to the maximum.
@@ -219,6 +224,12 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},m
         // Keep a limit on total elapsed time too, including the worst frame.
         const steady=typical<1/29&&seconds/frames<1/28;
         stable=steady?stable+1:0;
+        if(scale>=soft-1e-6){
+            fast=seconds/frames<1/54?fast:0;
+            if(scale>soft+1e-6&&typical>1/48){
+                if(++overSoft>=2){scale=fastCap=soft;capAge=0;upFrom=null;upMiss=overSoft=fast=slow=0;clearWindow();return;}
+            }else overSoft=0;
+        }
         // On dense phones only retry a higher 30 Hz target after it has
         // actually held for several windows in this session.
         if(mode==='auto'&&stable>=4&&scale>restoreTo){

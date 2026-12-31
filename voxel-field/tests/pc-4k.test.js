@@ -78,3 +78,17 @@ test('окно меняет размер: ступень остаётся, пр�
     play(q,60);
     assert.equal(q.ratio,1.5);
 });
+
+test('мощный планшет в «Авто»: выше прежней чёткости только при 60 кадрах, иначе сразу назад',()=>{
+    const old=renderQuality(2.1,true,capable);old.configure('auto',866,1347);play(old,120);
+    const make=(limits=capable)=>{const q=renderQuality(2.1,true,limits);q.configure('auto',866,1347);return q;};
+    const roomy={...capable,roomy:true};
+    const free=make(roomy);play(free,180);
+    assert.ok(free.ratio>old.ratio*1.2,free.ratio+' > '+old.ratio);
+    // 43 кадра в секунду, как 30.12 возле дома: чёткость прежняя.
+    const busy=make(roomy);for(let i=0;i<43*120;i++)busy.sample(1/43);
+    assert.ok(Math.abs(busy.ratio-old.ratio)<1e-6);
+    // Вошёл в тяжёлое место с высокой чёткостью: за 4 секунды прежняя.
+    for(let i=0;i<40*4;i++)free.sample(1/40);
+    assert.ok(Math.abs(free.ratio-old.ratio)<1e-6);
+});
