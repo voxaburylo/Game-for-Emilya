@@ -73,7 +73,7 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
     // Вернуть кнопке обычный вид (например, для короткого сообщения словами).
     function clear(el){
         if(!el.classList.contains('world-pin'))return;
-        el.classList.remove('world-pin','soft','help','race','room','pin-crowd');el._pinKey=null;el._pinAt=null;el.style.left=el.style.top='';
+        el.classList.remove('world-pin','soft','help','race','room','pin-crowd');el._pinKey=null;el._pinAt=null;el._pinX=el._pinY=null;el.style.left=el.style.top='';
         tracked.delete(el);
     }
     // Кого оставить: ближние к жителю на экране, не больше MAX, без наложений. Чистая функция для тестов.
@@ -115,21 +115,39 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
     function clearOf(items,boxes,r=24){
         return items.map((_,i)=>i).filter(i=>!covers(boxes,items[i].x,items[i].y,r));
     }
-    let v=null;
+    // Читать места кнопок с экрана дорого: браузер каждый раз пересчитывает страницу (в центре города
+    // 3–4 мс на кадр). Значки двигаем каждый кадр, а кого спрятать, решаем раз в PASS мс
+    // или сразу, если значок появился, исчез или вышел за край экрана.
+    const PASS=120;
+    let v=null,passAt=-1e9,passKey='';
+    function place(el,x,y){
+        x=Math.round(x*10)/10;y=Math.round(y*10)/10;
+        if(el._pinX!==x){el._pinX=x;el.style.left=x+'px';}
+        if(el._pinY!==y){el._pinY=y;el.style.top=y+'px';}
+    }
     function update(camera,hero,size){
         if(typeof document==='undefined')return;
         const W=size?.w??innerWidth,H=size?.h??innerHeight;
         if(!v&&globalThis.THREE)v=new THREE.Vector3();
+        const now=performance.now();let key='',each=false,index=0;
         for(const el of tracked){
             if(!el.isConnected){tracked.delete(el);continue;}
-            const at=el._pinAt;if(!at||el.hidden||!v)continue;
+            const at=el._pinAt,lead=el.classList.contains('main')||el.classList.contains('room');index++;
+            if(at&&el.hidden)continue;
+            if(!at&&lead)each=true;                    // такой значок ставит сам хозяин: проверяем каждый кадр
+            key+=index+(at?'':'-')+(el.hidden?'h':'');
+            if(!at||!v)continue;
             v.set(at.x,at.y,at.z).project(camera);
             const off=v.z<-1||v.z>1||Math.abs(v.x)>1.05||Math.abs(v.y)>1.05;
-            el.style.left=Math.max(32,Math.min(W-32,(1+v.x)*W/2))+'px';
-            el.style.top=Math.max(40,Math.min(H-32,(1-v.y)*H/2))+'px';
-            el._pinOff=off;el.classList.toggle('pin-crowd',off);
+            const x=Math.max(32,Math.min(W-32,(1+v.x)*W/2)),y=Math.max(40,Math.min(H-32,(1-v.y)*H/2));
+            // Главные значки и значки комнаты сразу ставим под верхнюю кнопку, чтобы они не прыгали между проверками.
+            place(el,x,lead&&!off?below(hud,x,y,H):y);
+            if(off){key+='o';el.classList.add('pin-crowd');}
+            el._pinOff=off;
         }
         // Не больше трёх значков рядом: и наши, и значки трактора, и плоды над грядками.
+        if(!each&&key===passKey&&now-passAt<PASS)return;
+        passAt=now;passKey=key;
         const all=[...document.querySelectorAll('.world-pin,.tractor-pin:not(.loader-exit),.harvest-pin')];
         if(!all.length)return;
         const items=[],els=[],boxes=hudBoxes();
@@ -142,7 +160,7 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
             // Главный значок (гонки) и значки комнаты не прячем, а опускаем под верхнюю кнопку, на которую они налезли.
             if(main||room){
                 const under=below(boxes,x,y,H);
-                if(under!==y){y=under;el.style.top=y+'px';}
+                if(under!==y){y=under;el._pinY=null;el.style.top=y+'px';}
             }
             if(!main&&covers(boxes,x,y)){el.classList.add('pin-crowd');continue;}
             items.push({x,y,main,room});els.push(el);

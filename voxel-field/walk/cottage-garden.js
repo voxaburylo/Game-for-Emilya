@@ -263,9 +263,9 @@ function bankPlantPatch(world,earth,ground,chunks=null){
     }
     let cx=Infinity,cz=Infinity,rev=-1,wildRev=-1,reach=0,visible=[],chunkCount=0;
     return function nearby(x,z,radius){
-        if(rev===earth.revision&&wildRev===earth.wildRevision&&radius===reach&&Math.hypot(x-cx,z-cz)<1&&chunkCount===(chunks?.size||0))return visible;
+        if(rev===(earth.landRevision??earth.revision)&&wildRev===earth.wildRevision&&radius===reach&&Math.hypot(x-cx,z-cz)<1&&chunkCount===(chunks?.size||0))return visible;
         chunkCount=chunks?.size||0;wildRev=earth.wildRevision;
-        cx=x;cz=z;rev=earth.revision;reach=radius;
+        cx=x;cz=z;rev=(earth.landRevision??earth.revision);reach=radius;
         const around=p=>Math.hypot(x-p.x,z-p.z)<radius;
         // Дикие розетки не должны «переезжать» на дно карьера или верх отвала.
         const available=p=>around(p)&&!earth.bedAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z)&&
@@ -428,7 +428,7 @@ function trailScatter(THREE,scene,mobile,world,field,ground,earth){
     let previous='';
     return (x,z)=>{
         const cx=Math.round(x),cz=Math.round(z);
-        const key=[cx,cz,earth.revision,earth.terrainRevision,earth.wildRevision,cityPlan.revision].join('/');
+        const key=[cx,cz,(earth.landRevision??earth.revision),earth.terrainRevision,earth.wildRevision,cityPlan.revision].join('/');
         if(previous===key)return;
         previous=key;chips.count=twigs.count=0;
         function row(k,id,alongZ,centre,slope){
@@ -1144,8 +1144,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     let storeyRevision=-1;
     const storeyBases=new Map(),stairGaps=[];
     function scanStoreys(){
-        if(storeyRevision===earth.revision)return;
-        storeyRevision=earth.revision;storeyBases.clear();stairGaps.length=0;
+        if(storeyRevision===(earth.landRevision??earth.revision))return;
+        storeyRevision=(earth.landRevision??earth.revision);storeyBases.clear();stairGaps.length=0;
         const cells=new Map();
         for(const c of earth.landscape.values())if(c.type==='foundation')cells.set(c.x+','+c.z,c);
         const seen=new Set();
@@ -1204,8 +1204,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     // A balcony stands on posts: the wall and plinth behind it are still outside.
     function solidAt(x,z){const cell=slabAt(x,z);return cell?.balcony?null:cell;}
     function scanOutline(){
-        if(outlineRevision===earth.revision)return;
-        outlineRevision=earth.revision;outline.clear();
+        if(outlineRevision===(earth.landRevision??earth.revision))return;
+        outlineRevision=(earth.landRevision??earth.revision);outline.clear();
         const slab=(x,z)=>!!solidAt(x,z),edges=[];
         for(const c of earth.landscape.values())if(c.type==='foundation'&&!c.balcony)
             for(let i=0;i<4;i++){
@@ -1582,7 +1582,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     const paverLift={boardPath:.045,path:.03,brickPath:.034};
     let runs=null,runsRevision;
     function layPaver(g,c,size){
-        if(runsRevision!==earth.revision||!runs){runs=cottageShapes.deckRuns(earth.landscape);runsRevision=earth.revision;}
+        if(runsRevision!==(earth.landRevision??earth.revision)||!runs){runs=cottageShapes.deckRuns(earth.landscape);runsRevision=(earth.landRevision??earth.revision);}
         const boards=c.material==='boardPath',turn=boards&&runs.get(c.x+','+c.z),lift=paverLift[c.material];
         const place=(u,v)=>{
             const x=c.x+u-.5,z=c.z+v-.5;if(c.material!=='path')return [x,z];
@@ -1711,13 +1711,13 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         }
         // Crossing a camera-update boundary usually keeps the whole same garden visible.
         const signature=selected.map(([c,detail])=>c.x+','+c.z+'/'+Number(detail)).sort().join(';');
-        if(visibleSignature===signature&&revision===earth.revision)return;
+        if(visibleSignature===signature&&revision===(earth.landRevision??earth.revision))return;
         visibleSignature=signature;
         for(const mesh of all)mesh.count=0;
         const grit=geometryBuilder(),yard=geometryBuilder(),stone=geometryBuilder(),timber=geometryBuilder(),paverGeo={};
         const foundation=Object.fromEntries(foundationLayers.map(layer=>[layer,geometryBuilder()]));
         for(const [c,detail] of selected){
-            if(c.type==='foundation'){if(revision!==earth.revision&&!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
+            if(c.type==='foundation'){if(revision!==(earth.landRevision??earth.revision)&&!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
                 instance(tw,c.x,c.z,turn,.91+.28*s);if(!globalThis.WorldWeather?.winter)instance(canopy,c.x,c.z,turn,.91+.28*s);
@@ -1743,9 +1743,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     for(const mesh of flowerModels[c.flowers]||flowerModels.meadow)instance(mesh,c.x,c.z,turn,.95+.12*s);
             }
         }
-        if(revision!==earth.revision)rebuildWalls();
+        if(revision!==(earth.landRevision??earth.revision))rebuildWalls();
         // A step past garden plants changes none of the house: keep its slabs as they are.
-        if(revision!==earth.revision){layStairFloors(foundation);applyFoundation(foundation);}
+        if(revision!==(earth.landRevision??earth.revision)){layStairFloors(foundation);applyFoundation(foundation);}
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
         for(const [mesh,g] of [[stoneMesh,stone],[timberMesh,timber]]){
             mesh.geometry.dispose();mesh.geometry=g.finish();mesh.visible=mesh.geometry.index.count>0;
@@ -1802,8 +1802,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             wide:outer?(x,z)=>outlineU(cx,cz,facing,x,z,wallWidth/2,k):null,   // same bricks as in the wall below
             top:outer?.965*.9:1};   // and the same shade as at the top of it (see layWall)
     },pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
-        if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
-            rebuild(x,z);revision=earth.revision;gx=x;gz=z;
+        if(revision!==(earth.landRevision??earth.revision) || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
+            rebuild(x,z);revision=(earth.landRevision??earth.revision);gx=x;gz=z;
         }
     }};
 }

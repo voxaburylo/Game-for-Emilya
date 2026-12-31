@@ -149,14 +149,18 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         return {graded,ruts};
     }
     let signature='',terrain,edit,bedCount,pathCount;
+    // Клетки прошлого полного размытия (before) и те же байты по четыре сразу — для быстрого сравнения.
+    const before=new Uint8Array(cells.length),stamped=new Uint32Array(cells.buffer),packed=new Uint32Array(before.buffer);
+    let blurredTerrain;
     function update(){
-        const next=earth.revision+':'+earth.terrainRevision+':'+earth.beds.size+':'+earth.landscape.size;
+        const next=(earth.landRevision??earth.revision)+':'+earth.terrainRevision+':'+earth.beds.size+':'+earth.landscape.size;
         updateWater(next!==signature);
-        if(next===signature)return;
+        if(next===signature){edit=earth.revision;return;}   // монеты и еда землю не меняют
         const local=bedCount===earth.beds.size&&pathCount===earth.landscape.size&&earth.machineBoundsSince?.(terrain,edit);
         terrain=earth.terrainRevision;edit=earth.revision;
         bedCount=earth.beds.size;pathCount=earth.landscape.size;
         signature=next;
+        const sameRuts=blurredTerrain===terrain;
         const patch=local&&earth.cols&&earth.rows&&earth.rutDepth&&soilPatch(local);
         if(!patch){
             cells.fill(0);
@@ -188,9 +192,21 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             }else if(c.type==='flowers')stamp(c.x,c.z,3,.08);
         }
         const out=mask.image.data;
-        if(local)blurSoil(out,local);
+        if(local){blurSoil(out,local);blurredTerrain=undefined;}
         else{
-            blurChannel(0,1,out);blurChannel(1,2,out);blurChannel(2,1,out);blurChannel(3,1,out);
+            // Размываем только те слои, где клетки правда стали другими: построили стену — тропинки те же.
+            const redo=[0,1,2,3];
+            if(blurredTerrain!==undefined){
+                const moved=[false,!sameRuts,false,false];
+                for(let k=0;k<stamped.length;k++)if(stamped[k]!==packed[k]){
+                    for(let c=0;c<4;c++)if(cells[4*k+c]!==before[4*k+c])moved[c]=true;
+                    if(moved[0]&&moved[1]&&moved[2]&&moved[3])break;
+                }
+                redo.splice(0,4,...[0,1,2,3].filter(c=>moved[c]));
+            }
+            for(const c of redo)blurChannel(c,c===1?2:1,out);
+            before.set(cells);blurredTerrain=terrain;
+            if(!redo.length)return;
         }
         // Колея (из версии ChatGPT): узкие полосы земли в маске 25 см, без голых квадратов по метру.
         for(const [key,depth] of patch?.ruts||earth.rutDepth||[]){

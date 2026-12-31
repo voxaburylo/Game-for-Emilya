@@ -92,7 +92,7 @@ function createOddJobs(city,earth,{message,react,trail=null,aim=null}){
 
     function update(p,guiding=false){
         here=p;
-        if(!job){ring.visible=arrow.visible=false;if(!guiding&&trail?.target)trail.hide();return;}
+        if(!job){ring.visible=arrow.visible=false;return;}   // чужие стрелки (задания, стройка) не прячем
         const d=doors[job.left[0]];
         // Город перестроили (режим разработчика): старое задание больше не подходит.
         if(!d||job.left.some(i=>!doors[i])){job=null;save();render();ring.visible=arrow.visible=false;trail?.hide();return;}

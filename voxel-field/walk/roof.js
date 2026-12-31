@@ -99,7 +99,7 @@ function cottageLevels(earth){
         return cell&&p.y>=cell.deck-.4&&p.y<cell.deck+(cell.ceiling??wallHeight)+.2?byCell.get(cell):null;
     }
     function update(p,editing=false,disabled=false,resident=p){
-        const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
+        const key=(earth.landRevision??earth.revision)+'/'+earth.walls.size+'/'+earth.landscape.size;
         if(key!==signature){signature=key;rebuild();}
         if(disabled||!editing){
             manual=null;
@@ -402,8 +402,8 @@ function createRoofs(THREE,scene,earth,env={}){
     const drafts=new THREE.Group();drafts.name='blueprints';scene.add(drafts);
     let cube,glass,wire,edges,lastPlans=[],draftRevision=-1;
     function renderDrafts(){
-        if(!earth.projects||draftRevision===earth.revision)return;
-        draftRevision=earth.revision;
+        if(!earth.projects||draftRevision===(earth.landRevision??earth.revision))return;
+        draftRevision=(earth.landRevision??earth.revision);
         const plans=[...earth.projects.values()];
         if(plans.length===lastPlans.length&&plans.every((p,i)=>p===lastPlans[i]))return;
         lastPlans=plans;drafts.clear();
@@ -959,7 +959,7 @@ function createRoofs(THREE,scene,earth,env={}){
             if(colors[c]){color=c;shown=true;}save();signature='';paint();},
         update(home=null){
             renderDrafts();
-            const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
+            const key=(earth.landRevision??earth.revision)+'/'+earth.walls.size+'/'+earth.landscape.size;
             const changed=key!==signature;
             if(changed){signature=key;rebuild();}
             group.visible=shown;
@@ -1055,8 +1055,8 @@ function createGarageDoors(THREE,scene,earth){
         },dispose(){scene.remove(root);panels.dispose();}};
     }
     function sync(){
-        if(revision===earth.revision)return;
-        revision=earth.revision;byWall.clear();
+        if(revision===(earth.landRevision??earth.revision))return;
+        revision=(earth.landRevision??earth.revision);byWall.clear();
         const live=new Set();
         for(const w of earth.walls.values()){
             if(!w.gate||w.axis!=='x')continue;

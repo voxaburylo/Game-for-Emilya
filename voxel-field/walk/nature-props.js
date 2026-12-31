@@ -220,7 +220,7 @@ function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,ap
     function update(x,z){
         if(!ready)return;
         const cx=Math.round(x/cell),cz=Math.round(z/cell);
-        const key=[cx,cz,earth.revision,earth.terrainRevision,earth.wildRevision,typeof cityPlan!=='undefined'?cityPlan.revision:0].join('/');
+        const key=[cx,cz,(earth.landRevision??earth.revision),earth.terrainRevision,earth.wildRevision,typeof cityPlan!=='undefined'?cityPlan.revision:0].join('/');
         if(key===previous)return;
         previous=key;
         for(const m of pools.values())m.count=0;

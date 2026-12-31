@@ -1736,7 +1736,7 @@ body.furn-drag canvas{cursor:grabbing}
         if(!save()&&!before[0]){
             // Память устройства полна: вещь пропала бы при следующем входе. Не продаём её.
             root.remove(item.obj);releaseSteps(item);closeWall(item);placed=placed.filter(o=>o!==item);save();
-            if(item.gift)globalThis.WalkGifts?.add(item.id);else if(price)earth.pay(-price);
+            if(item.gift)globalThis.WalkGifts?.add(item.id);else if(price)earth.pay(-price,true);
             finish();message('Покупка не сохранилась.');return;
         }
         remember([item,...riders.map(r=>r.o)].map((o,i)=>[before[i],record(o)]),price);clearHero([item]);
@@ -1789,7 +1789,7 @@ body.furn-drag canvas{cursor:grabbing}
                 if(s.gift)globalThis.WalkGifts?.add(s.id);
                 for(const {o} of riders){o.y=floorAt(o.x,o.z);pose(o);}   // лампа со стола опускается на пол
                 save();
-                if(back)earth.pay(-back);
+                if(back)earth.pay(-back,true);
                 remember([[was,null],...riders.map(r=>[r.was,record(r.o)])],-back);
                 showBar('none',back?'Продано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;
             };
@@ -2093,7 +2093,7 @@ body.furn-drag canvas{cursor:grabbing}
         const back=items.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0);
         placed=placed.filter(o=>!items.includes(o));
         for(const o of items){root.remove(o.obj);if(o.gift)globalThis.WalkGifts?.add(o.id);}
-        if(save()&&back)earth.pay(-back);
+        if(save()&&back)earth.pay(-back,true);
     }
     // Вещи на этих стенах продаются вместе со стеной: сколько монет вернуть и как снять (и вернуть при отмене).
     function hungOn(keys){
@@ -2379,18 +2379,18 @@ body.furn-drag canvas{cursor:grabbing}
     // Опора обеих ног запрашивается много раз в одном кадре. При добавлении
     // меняется длина массива, при удалении и загрузке меняется сам массив.
     let stepSource,stepCount=-1,stairs=[];
-    let lastTerrain=earth.terrainRevision,lastTiles=earth.landscape?.size,lastBuild=earth.revision;
+    let lastTerrain=earth.terrainRevision,lastTiles=earth.landscape?.size,lastBuild=(earth.landRevision??earth.revision);
     function steps(){
         if(stepSource!==placed||stepCount!==placed.length){
             stepSource=placed;stepCount=placed.length;
             stairs=placed.filter(o=>o.size&&(kindOf(o.id)==='steps'||stairIds.includes(o.id)));
         }
         const revision=earth.terrainRevision,tiles=earth.landscape?.size;
-        if(revision!==lastTerrain||tiles!==lastTiles||earth.revision!==lastBuild){
+        if(revision!==lastTerrain||tiles!==lastTiles||(earth.landRevision??earth.revision)!==lastBuild){
             const terrainChanged=revision!==lastTerrain||tiles!==lastTiles;
             const area=terrainChanged&&tiles===lastTiles&&placed.length&&earth.machineBoundsSince?.(lastTerrain);
             if(terrainChanged)settleAll(area||null);   // копнули рядом — вещь опускается вместе с землёй
-            lastTerrain=revision;lastTiles=tiles;lastBuild=earth.revision;
+            lastTerrain=revision;lastTiles=tiles;lastBuild=(earth.landRevision??earth.revision);
             for(const o of stairs){
                 if(o===dragging?.item)continue;
                 if(stepMaterials[o.id]){
@@ -2435,8 +2435,8 @@ body.furn-drag canvas{cursor:grabbing}
             // Cancel a move before updating visibility so its original is restored on the right floor.
             if(changed&&ghost&&((ghost.from&&hiddenByLevel(ghost.from))||(ghost.obj&&hiddenByLevel(ghost))))exit();
             const low=globalThis.loweredWalls;
-            if(looseAt!==earth.revision||looseList!==placed){
-                looseAt=earth.revision;looseList=placed;
+            if(looseAt!==(earth.landRevision??earth.revision)||looseList!==placed){
+                looseAt=(earth.landRevision??earth.revision);looseList=placed;
                 for(const o of placed)if(kindOf(o.id)==='wallHang'&&looseItem(o)){o.loose=true;o.obj.visible=false;}
                     else if(o.loose){o.loose=false;o.obj.visible=true;}
             }

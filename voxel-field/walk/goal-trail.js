@@ -107,7 +107,9 @@ function createGoalTrail(THREE,scene,ground,{count=14,collision=null}={}){
     let target=null;
     const colour=new THREE.Color();
     function show(t,{picture:src='../ui/toys/mail.webp',count:left=0}={}){
-        target=t?{x:t.x,z:t.z,y:t.y}:null;way=null;
+        // Та же цель каждый кадр (стройка города): найденный путь остаётся.
+        if(!t||!target||target.x!==t.x||target.z!==t.z)way=null;
+        target=t?{x:t.x,z:t.z,y:t.y}:null;
         if(!target)return hide();
         const redraw=badge!==left;badge=left;
         if(redraw&&src===picture)paint();
@@ -115,11 +117,13 @@ function createGoalTrail(THREE,scene,ground,{count=14,collision=null}={}){
     }
     // Обход считаем редко: новая цель, сошёл с пути, прошёл большую часть — и не чаще раза в 0,6 с.
     let way=null,wayTime=-1e9;
+    // Житель стоит на месте — путь тот же: в городе поиск занимает 20–30 мс, раз в 0,6 с это заметный рывок.
     function route(p,time){
         if(!collision?.route)return GoalTrail.points(p,target,{count});
         const cut=way&&GoalTrail.rest(p,way.from,way.path);
         const left=cut?cut.path.reduce((s,b,i)=>s+Math.hypot(b.x-(i?cut.path[i-1].x:p.x),b.z-(i?cut.path[i-1].z:p.z)),0):0;
-        if(!way||time-wayTime>600&&(cut.off>1.8||!way.whole&&left<14)){
+        const still=way&&Math.hypot(p.x-way.from.x,p.z-way.from.z)<.5;
+        if(!way||time-wayTime>(still?5000:600)&&(cut.off>1.8||!way.whole&&left<14)){
             const goal=GoalTrail.near(p,target,collision.free);
             way={from:{x:p.x,z:p.z},path:collision.route(p.x,p.z,goal.x,goal.z),whole:goal.x===target.x&&goal.z===target.z};
             wayTime=time;

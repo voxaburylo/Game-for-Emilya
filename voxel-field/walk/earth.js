@@ -180,6 +180,10 @@ function forestEarth(world,{district=false,job=null}={}){
     family.tools={spade:false,rod:false,axe:false};
     const felled=new Set(),forest=new Map(),piles=new Map();
     let settling=null;
+    // Монеты, еда, ягоды и рыба меняют числа на экране, но не землю и не дом. Счётчик landRevision их
+    // не замечает: раньше из-за каждой ягоды заново строились дом, трава и карта тропинок (рывок до 80 мс).
+    let purseEdits=0;
+    const goodsChanged=()=>{purseEdits++;revision++;};
     function buyTool(id){
         if(!Object.hasOwn(handTools,id)||family.tools[id]||family.coins<handTools[id].price)return false;
         family.coins-=handTools[id].price;family.tools[id]=true;
@@ -298,14 +302,14 @@ function forestEarth(world,{district=false,job=null}={}){
     }
     refreshCatches();
     globalThis.addEventListener?.('storage',e=>{
-        if(e.key===null||e.key.startsWith(catchPrefix)){refreshCatches();revision++;}
+        if(e.key===null||e.key.startsWith(catchPrefix)){refreshCatches();goodsChanged();}
     });
     function recordCatch(id){
         if(!family.tools.rod||!Object.hasOwn(fishStock,id))return false;
         const token=globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random();
         try{localStorage.setItem(catchPrefix+token,JSON.stringify({item:id,quantity:1,owner:ResidentChoice.selected}));}
         catch{return false;}
-        catches[id]++;revision++;return true;
+        catches[id]++;goodsChanged();return true;
     }
     // Покупка у другого игрока (лавки land.js): вещь просто появляется в рюкзаке.
     function receive(id,n=1){
@@ -320,20 +324,20 @@ function forestEarth(world,{district=false,job=null}={}){
         }else if(Object.hasOwn(family.cooked,id))family.cooked[id]+=n;
         else if(Object.hasOwn(family.harvest,id))family.harvest[id]+=n;
         else return false;
-        save();revision++;return true;
+        save();goodsChanged();return true;
     }
     function gather(id,n){
         if(!Object.hasOwn(wildGoods,id)||!(n>0))return false;
         family.harvest[id]+=n;
         if(!save()){family.harvest[id]-=n;return false;}
-        revision++;return true;
+        goodsChanged();return true;
     }
     // Отдать урожай, ягоды или яйца без монет (обмен на рынке, market.js).
     function give(id,n){
         if(!Object.hasOwn(family.harvest,id)||!Number.isSafeInteger(n)||n<1||family.harvest[id]<n)return false;
         family.harvest[id]-=n;
         if(!save()){family.harvest[id]+=n;return false;}
-        revision++;return true;
+        goodsChanged();return true;
     }
     function quantity(id){
         if(Object.hasOwn(handTools,id))return Number(family.tools[id]);
@@ -360,7 +364,7 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         apply(1);
         if(!save()){apply(-1);return false;}
-        revision++;
+        goodsChanged();
         globalThis.Skills?.addXp('cooking',6);
         if(portions>1)globalThis.Skills?.cheer('🍀 Двойная порция!');
         return true;
@@ -447,7 +451,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(!save()){family.depot=depot;put(before);family.coins=coins;return false;}
         globalThis.Economy?.sold(id,count);
         globalThis.Skills?.addXp('trade',(log?1:2)*count);
-        revision++;return true;
+        goodsChanged();return true;
     }
     function deliver(id,hero,expected,count=1){
         const q=quote(id);
@@ -472,7 +476,7 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         needs(hero).elapsed=0;
         saveNeeds(hero);
-        revision++;return true;
+        goodsChanged();return true;
     }
     const cols=2*(world.width-1)+1,rows=2*(world.depth-1)+1;
     const left=world.x-.5,top=world.z-.5,delta=new Float32Array(cols*rows);
@@ -748,11 +752,14 @@ function forestEarth(world,{district=false,job=null}={}){
     function payBuild(amount){return buildShort(amount)>0?false:pay(amount);}
     // Сколько монет можно потратить на стройку: без последних 30 ₵ на инструменты.
     function buildPurse(){return Math.max(0,family.coins-buildKeep());}
-    function pay(amount){
+    function pay(amount,land=amount>0){
         if(!Number.isSafeInteger(amount)||family.coins<amount||!Number.isSafeInteger(family.coins-amount))return false;
         family.coins-=amount;
         if(!save()){family.coins+=amount;return false;}
-        revision++;return true;
+        // Покупка может сразу поставить что-то на землю (курятник, забор), заработок — нет.
+        // Продажа мебели из дома тоже меняет дом: furniture.js передаёт land=true.
+        if(land)revision++;else goodsChanged();
+        return true;
     }
     function level(){return 1+Math.floor(family.xp/50);}
     function recordTask(key,xp){
@@ -2979,7 +2986,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {roomAt:roomCells,pit,spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildPurse,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;return save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,fitLand,planRoom,balconyFits,buildRoom,planRemoveRoom,planUpstairs,buildUpstairs,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,saleTotal,sellMany,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,underground,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {roomAt:roomCells,pit,spendLogs,valleyTrees:()=>world.plants,give,dailyPay,earnDaily,buildingChecks,rememberParts,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,canDig,buildShort,buildPurse,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;return save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,snapRoom,fitLand,planRoom,balconyFits,buildRoom,planRemoveRoom,planUpstairs,buildUpstairs,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,sellPrice,saleTotal,sellMany,useFood:(id,action,hero)=>useFood(id,action,hero,action==='sell'?sellPrice(id):undefined),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,underground,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,unfit,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;},get landRevision(){return revision-purseEdits;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

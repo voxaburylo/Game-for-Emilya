@@ -1931,7 +1931,7 @@ ${bedLight('terrainPoint.y')}
     grassBlades.mesh.userData.skipSunCast=true;
     light.applyTerrain(grassBlades.mesh.material);
     light.applyTerrain(grassBlades.flowers.material);
-    let grassRevision=-1,grassTerrain=-1,grassWild=-1;
+    let grassLand=-1,grassRevision=-1,grassTerrain=-1,grassWild=-1;
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
     for(let y=0;y<32;y++) for(let x=0;x<32;x++){
@@ -2676,7 +2676,7 @@ ${bedLight('terrainPoint.y')}
     });
     globalThis.questSpot=questSpot;
     // Стрелки сами появляются у новичка («Новый житель») и в городе («Зайди в магазин / в кафе»).
-    let questTarget=null,questSeen=-1e9,questAuto=null;
+    let buildLed=false,questTarget=null,questSeen=-1e9,questAuto=null;
     function questTrail(p){
         const now=performance.now();
         // Цель пересчитываем раз в секунду: грядка поспела, лошадь отошла.
@@ -3709,7 +3709,12 @@ ${bedLight('terrainPoint.y')}
             // Камера один раз повернётся вдоль дороги: стрелки должны быть впереди.
             if(wayTurn){wayTurn=false;const line=wayGuide.line(p);if(line)aimAt=WayGuide.ahead(p,line.slice(1),9);}
         }else if(guided)updateGuide(p);
-        else if(!oddJobs.active&&goalTrail&&!globalThis.CityBuild?.lead(goalTrail,p))questTrail(p);
+        else if(!oddJobs.active&&goalTrail){
+            // Прячем стрелки только один раз, когда стройка перестала вести. Раньше их прятали и показывали
+            // заново каждый кадр, и путь к заданию искался тоже каждый кадр (до 6 мс на планшете).
+            if(globalThis.CityBuild?.lead(goalTrail,p))buildLed=true;
+            else{if(buildLed){buildLed=false;goalTrail.hide();}questTrail(p);}
+        }
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
         quarryRooms.update(p,weather);
@@ -3854,7 +3859,7 @@ ${bedLight('terrainPoint.y')}
             poseGardenSpade(person,spade,phase);
         }
 
-        if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
+        if(landscapeRevision!==earth.landRevision){light.syncLandscape(earth.landscape);landscapeRevision=earth.landRevision;}
         cottage.update(p.x,p.z);updateBank(p.x,p.z);paint.update();updateShore();
         soilVisual.update(garden,spade,joints);updateTimber(work,dt);logs.update();
         light.syncShrubs(templates.get('wild_bush'));
@@ -4024,11 +4029,12 @@ ${bedLight('terrainPoint.y')}
         wilderness.update(pf.x,pf.z);
         perf?.part(4);
         light.focus(pf.x,pf.z,wilderness.chunks);
+        if(grassLand===earth.landRevision)grassRevision=earth.revision;   // только монеты или еда
         if(grassRevision!==earth.revision||grassTerrain!==earth.terrainRevision||grassWild!==earth.wildRevision){
             const local=grassWild===earth.wildRevision?earth.machineBoundsSince(grassTerrain,grassRevision):null;
             const justWild=grassRevision===earth.revision&&grassTerrain===earth.terrainRevision&&grassWild+1===earth.wildRevision;
             grassBlades.forget(justWild?earth.wildBounds:local);
-            grassRevision=earth.revision;grassTerrain=earth.terrainRevision;grassWild=earth.wildRevision;
+            grassLand=earth.landRevision;grassRevision=earth.revision;grassTerrain=earth.terrainRevision;grassWild=earth.wildRevision;
         }
         const yardEdit=furniture.takeYardChange();
         if(yardEdit){grassBlades.forget(yardEdit);plants.refresh();}

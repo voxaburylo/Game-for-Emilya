@@ -804,7 +804,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             }
         }
     }
-    let builtRevision=earth.revision;
+    let builtRevision=(earth.landRevision??earth.revision);
     // Relief brush of the developer mode (city-editor.js). While painting only the ground's
     // vertices move; when the stroke ends (or another player's relief arrives) the chunks are
     // built again, one a frame: water in new hollows, trees and grass on the new slopes.
@@ -861,8 +861,8 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     function update(x,z){
         syncRuts();remakeOne();
         // Построили или снесли фундамент — спрятать/вернуть траву и цветы рядом.
-        if(builtRevision!==earth.revision){
-            builtRevision=earth.revision;
+        if(builtRevision!==(earth.landRevision??earth.revision)){
+            builtRevision=(earth.landRevision??earth.revision);
             for(const c of stream.active.values())if(c.near)for(const mesh of c.models)if(mesh.userData.plants)syncCover(mesh,null);
         }
         playerX=x;playerZ=z;stream.update(x,z);

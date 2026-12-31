@@ -172,7 +172,7 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
 
     let scan=0,blobTime=0;
     function update(dt){
-        if(earth.revision!==revision||earth.walls.size!==wallCount){revision=earth.revision;wallCount=earth.walls.size;rebuild();}
+        if((earth.landRevision??earth.revision)!==revision||earth.walls.size!==wallCount){revision=(earth.landRevision??earth.revision);wallCount=earth.walls.size;rebuild();}
         scan-=dt;
         if(scan<=0){
             scan=1;
