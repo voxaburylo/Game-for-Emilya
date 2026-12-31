@@ -19,7 +19,7 @@ import threading, functools, sys, shutil, base64, json, os
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'sets', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild', 'park', 'album']
+GROUPS = ['furniture', 'sets', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'borders', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild', 'park', 'album']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -138,6 +138,28 @@ async (group)=>{
           const pb=new T.Box3().setFromObject(out),pc=pb.getCenter(new T.Vector3()),ps=pb.getSize(new T.Vector3());
           const bed=new T.Mesh(new T.BoxGeometry(ps.x*.9,.05,ps.z*.9),soil);bed.position.set(pc.x,-.01,pc.z);bed.receiveShadow=true;
           base.add(bed,out);base.userData.view='plant';return base;
+      }});
+  }
+  if(group==='borders'){
+      // Бордюры клумб: клетка роз с каждым бордюром. Сетки камня и дерева берём прямо из мира.
+      const soilMap=new T.TextureLoader().load('models/ground-soil.webp');soilMap.colorSpace=T.SRGBColorSpace;
+      const soil=new T.MeshLambertMaterial({map:soilMap,color:0xc4b096});
+      const names={edge:'Камень',cutEdge:'Тёсаный камень',logEdge:'Бревенчатый',boardEdge:'Дощатый',wovenEdge:'Плетёный'};
+      for(const [id,name] of Object.entries(names))L.push({id,name,old:'walk/models/yard-'+id+'.webp',make:async()=>{
+          const r=g.resident.position,x0=Math.round(r.x)+3,z0=Math.round(r.z)+3,saved=[...g.earth.landscape];
+          g.earth.landscape.clear();
+          g.earth.landscape.set(x0+','+z0,{x:x0,z:z0,type:'flowers',flowers:'meadow',edged:true,border:id,paid:true});g.earth.touch();
+          const out=new T.Group();
+          for(let k=0;k<60;k++){g.step(1/30);await new Promise(r=>setTimeout(r,50));if(k>1&&sc.getObjectByName('bed-meadow-leaf').geometry.index)break;}
+          for(const n of ['bed-edge-rock','bed-edge-path-planks']){const o=sc.getObjectByName(n);if(!o.visible)continue;
+              const m=new T.Mesh(o.geometry.clone(),o.material);m.castShadow=m.receiveShadow=true;out.add(m);}
+          const box=new T.Box3().setFromObject(out),y=box.max.y;
+          for(const n of ['bed-meadow-leaf','bed-meadow-petal']){const o=sc.getObjectByName(n),m=new T.InstancedMesh(o.geometry,o.material,1),e=new T.Matrix4();
+              o.getMatrixAt(0,e);m.setMatrixAt(0,e.multiply(new T.Matrix4().makeScale(.8,.72,.8)));out.add(m);}
+          g.earth.landscape.clear();for(const [k,c] of saved)g.earth.landscape.set(k,c);g.earth.touch();
+          out.position.set(-x0,-box.min.y,-z0);
+          const base=new T.Group(),bed=new T.Mesh(new T.BoxGeometry(.9,.06,.9),soil);bed.position.y=.03;base.add(bed,out);
+          base.userData.view='plant';return base;
       }});
   }
   if(group==='garden'){

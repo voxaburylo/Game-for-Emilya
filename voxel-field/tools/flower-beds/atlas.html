@@ -1,0 +1,135 @@
+<!-- Рисует общую картинку клумб (розы, лаванда, ромашки). Открывает её make.py. Фото листьев и лепестков: Poly Haven, CC0. -->
+<body style="margin:0;background:#445"><script src="/walk/three.min.js"></script><script>
+'use strict';
+const T=THREE,Q=4;   // рисуем в 4 раза крупнее, потом уменьшаем
+const pic=url=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(Error(url));i.src=url;});
+const rnd=(()=>{let s=7;return()=>((s=Math.imul(s,1664525)+1013904223>>>0)/4294967296);})();
+// Вырезать предмет из фото: чёрный фон у Poly Haven — это пустота. poly — грубый контур в долях картинки.
+function cut(img,poly,{key=true,disk=false,tint=null,angle=0,flip=false}={}){
+    const S=2,W=img.width,H=img.height,xs=poly.map(p=>p[0]*W),ys=poly.map(p=>p[1]*H);
+    const x0=Math.min(...xs),y0=Math.min(...ys),w=Math.max(...xs)-x0,h=Math.max(...ys)-y0;
+    const c=document.createElement('canvas');c.width=w*S;c.height=h*S;const x=c.getContext('2d',{willReadFrequently:true});
+    x.scale(S,S);x.beginPath();poly.forEach((p,i)=>x[i?'lineTo':'moveTo'](p[0]*W-x0,p[1]*H-y0));x.clip();x.drawImage(img,-x0,-y0);
+    const d=x.getImageData(0,0,c.width,c.height),a=d.data;
+    for(let i=0;i<a.length;i+=4){
+        const m=Math.max(a[i],a[i+1],a[i+2]);
+        if(key)if(!disk||Math.hypot((i/4%c.width)/c.width-.5,Math.floor(i/4/c.width)/c.height-.5)>.27)a[i+3]=Math.min(a[i+3],Math.max(0,Math.min(255,(m-34)*9)));
+        if(tint){const q=tint(a[i],a[i+1],a[i+2],(i/4%c.width)/c.width-.5,Math.floor(i/4/c.width)/c.height-.5);if(disk&&Math.hypot((i/4%c.width)/c.width-.5,Math.floor(i/4/c.width)/c.height-.5)>.5)a[i+3]=0;a[i]=q[0];a[i+1]=q[1];a[i+2]=q[2];}
+    }
+    x.putImageData(d,0,0);
+    if(!angle)return c;
+    const r=document.createElement('canvas'),n=Math.ceil(Math.hypot(c.width,c.height));r.width=r.height=n;
+    const y=r.getContext('2d');y.translate(n/2,n/2);y.rotate(angle);y.drawImage(c,-c.width/2,-c.height/2);
+    const e=y.getImageData(0,0,n,n).data;let l=n,t=n,R=0,B=0;
+    for(let j=0;j<n;j++)for(let i=0;i<n;i++)if(e[(j*n+i)*4+3]>40){l=Math.min(l,i);R=Math.max(R,i);t=Math.min(t,j);B=Math.max(B,j);}
+    const o=document.createElement('canvas');o.width=R-l+1;o.height=B-t+1;o.getContext('2d').drawImage(r,-l,-t);return o;
+}
+const box=(x,y,w,h)=>[[x,y],[x+w,y],[x+w,y+h],[x,y+h]];
+const gain=(r,g,b)=>(R,G,B)=>[R*r,G*g,B*b];
+const renderer=new T.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
+// Снимок сверху: сцена в квадрате [-1,1]
+function topShot(scene){
+    renderer.setSize(128*Q,128*Q);renderer.setClearColor(0,0);
+    const cam=new T.OrthographicCamera(-1.03,1.03,1.03,-1.03,.1,20);cam.position.y=8;cam.up.set(0,0,-1);cam.lookAt(0,0,0);
+    scene.add(new T.HemisphereLight(0xffffff,0xd8c0b8,3.6));const s=new T.DirectionalLight(0xfff4e6,1.9);s.position.set(-1,2.2,-1);scene.add(s);
+    renderer.render(scene,cam);const c=document.createElement('canvas');c.width=c.height=128*Q;c.getContext('2d').drawImage(renderer.domElement,0,0);return c;
+}
+// Садовая роза: лепестки по спирали, внутри завёрнуты плотно, снаружи раскрыты.
+function rose(petal,color){
+    const map=new T.CanvasTexture(petal);map.colorSpace=T.SRGBColorSpace;const s=new T.Scene(),base=new T.Color(color);
+    // Внутри 26 узких лепестков спиралью, снаружи два венчика по 6–7 широких.
+    const petals=[];
+    for(let i=0;i<26;i++){const k=i/25;petals.push({a:i*2.39996,r0:.03+.36*k,reach:.05+.22*k,h:1.0-.34*k,low:0,span:1.35-.5*k,k:k*.55,curl:.04*k});}
+    for(const [n,r0,reach,h,low,k,turn] of [[6,.42,.30,.56,-.12,.75,.3],[7,.46,.47,.36,-.24,1,.8]])
+        for(let j=0;j<n;j++)petals.push({a:turn+j/n*6.283+(rnd()-.5)*.2,r0,reach:reach*(.95+.1*rnd()),h,low,span:.98,k,curl:.13});
+    petals.forEach((q,i)=>{
+        const p=[],c=[],uv=[],ix=[],n=14,m=12;
+        for(let v=0;v<=m;v++)for(let u=0;u<=n;u++){
+            const x=u/n*2-1,y=v/m,round=1-.24*Math.pow(Math.abs(x),2.4)*y;
+            const R=(q.r0*(.5+.5*y)+q.reach*y*y)*round+.012*Math.sin(x*6+i*2)*y,ang=q.a+x*q.span*(.5+.5*y)*.66;
+            p.push(Math.cos(ang)*R,q.low+q.h*y*round-q.curl*Math.pow(Math.max(0,y-.6)/.4,2),Math.sin(ang)*R);
+            // тень в глубине между лепестками и светлая кромка
+            const rim=Math.pow(y,9),shade=(.26+.74*Math.pow(y,1.7))*(.80+.20*q.k)*(1-.10*Math.abs(x))+.20*rim,z=base.clone().multiplyScalar(shade);
+            z.lerp(new T.Color(1,1,1),.16*rim);c.push(z.r,z.g,z.b);uv.push(.5+x*.26,.12+.8*(1-y));
+        }
+        for(let v=0;v<m;v++)for(let u=0;u<n;u++){const b=v*(n+1)+u;ix.push(b,b+1,b+n+1,b+1,b+n+2,b+n+1);}
+        const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(p,3));g.setAttribute('color',new T.Float32BufferAttribute(c,3));
+        g.setAttribute('uv',new T.Float32BufferAttribute(uv,2));g.setIndex(ix);g.computeVertexNormals();
+        s.add(new T.Mesh(g,new T.MeshLambertMaterial({map,vertexColors:true,side:T.DoubleSide})));
+    });
+    return topShot(s);
+}
+async function atlas(dir){
+    const ph=n=>pic(`${dir}/${n}/textures/${n}_diff_1k.jpg`);
+    const [nettle,ursinia,gazania,dandelion,ran]=await Promise.all([...['nettle_plant','flower_ursinia','flower_gazania','dandelion_01'].map(ph),pic('/walk/models/flowers/ranunculus-petal.webp')]);
+    const out=document.createElement('canvas');out.width=1024*Q/2;out.height=512*Q/2;const O=out.getContext('2d');O.scale(Q/2,Q/2);O.imageSmoothingQuality='high';
+    const put=(c,x,y,w,h,ang=0,alpha=1)=>{O.save();O.translate(x,y);O.rotate(ang);O.drawImage(c,-w/2,-h,w,h);O.restore();};
+    // 1. Ветка розы: черешок и листочки (фото зубчатого листа), 256×256 в (0,0)
+    const leaf=cut(nettle,box(.375,.62,.21,.225),{tint:gain(.86,1.0,.80)});
+    const leaf2=cut(nettle,box(.375,.62,.21,.225),{tint:gain(1.08,1.17,.86)});
+    const twig=(x,y,ang,len,s)=>{
+        O.save();O.translate(x,y);O.rotate(ang);
+        O.strokeStyle='#64713a';O.lineWidth=2.6;O.lineCap='round';O.beginPath();O.moveTo(0,0);O.lineTo(0,-len);O.stroke();
+        for(const [t,side] of [[.30,-1],[.30,1],[.66,-1],[.66,1]]){O.save();O.translate(0,-len*t);O.rotate(side*(1.12-.25*t));const q=s*(.80+.25*t);O.drawImage(rnd()>.4?leaf:leaf2,-q*.36,-q,q*.72,q);O.restore();}
+        O.drawImage(leaf2,-s*.42,-len-s*.86,s*.84,s*1.05);O.restore();};
+    twig(128,254,-.62,84,64);twig(128,254,.60,88,64);twig(128,252,-.13,150,76);twig(128,254,.30,40,58);twig(128,254,-.34,34,56);
+    // 2. Лаванда: два колоска по 64×256 в (256,0) и (320,0)
+    for(let v=0;v<2;v++){
+        const cx=256+32+64*v;O.strokeStyle='#8a9a72';O.lineWidth=3;O.beginPath();O.moveTo(cx,256);O.quadraticCurveTo(cx+(v?3:-3),150,cx,30);O.stroke();
+        const whorl=(y,w,n)=>{
+            for(let pass=0;pass<2;pass++)for(let i=0;i<n;i++){
+                const u=(i+.5)/n*2-1,x=cx+u*w*(.95+.1*rnd()),yy=y+Math.abs(u)*-3+rnd()*4;
+                O.save();O.translate(x,yy);O.rotate(u*.75+(rnd()-.5)*.3);
+                const l=8+rnd()*6,g=O.createLinearGradient(0,4,0,-l);const hue=258+rnd()*16,li=(pass?58:40)+rnd()*9;
+                g.addColorStop(0,'#5c6256');g.addColorStop(.34,`hsl(${hue} 28% ${li-15}%)`);g.addColorStop(1,`hsl(${hue} 33% ${li-3}%)`);O.fillStyle=g;
+                O.beginPath();O.ellipse(0,-l/2,2.9,l/2+2,0,0,7);O.fill();
+                if(pass&&rnd()>.42){O.fillStyle=`hsl(${hue+4} 40% ${li+9}%)`;for(const q of [-2.4,0,2.4]){O.beginPath();O.ellipse(q,-l-.5,1.9,2.6,q*.2,0,7);O.fill();}}
+                O.restore();}};
+        whorl(150+v*8,9,5);
+        for(let k=0;k<9;k++)whorl(124-k*11.6+rnd()*2,14.5-Math.pow(k/8,2)*8.5,Math.round(7-k*.4));
+        whorl(23,3.5,3);
+    }
+    // 3. Серебристые листья лаванды: 128×256 в (384,0)
+    for(let i=0;i<46;i++){
+        const x0=448+(rnd()-.5)*34,x1=448+(rnd()-.5)*112,h=90+rnd()*150,w=2.6+rnd()*2.2,li=48+rnd()*22+i*.2;
+        const g=O.createLinearGradient(0,256,0,256-h);g.addColorStop(0,`hsl(92 15% ${li*.55}%)`);g.addColorStop(1,`hsl(${88+rnd()*18} 17% ${li}%)`);
+        O.fillStyle=g;O.beginPath();O.moveTo(x0-w/2,256);O.quadraticCurveTo(x0-w,256-h*.6,x1,256-h);O.quadraticCurveTo(x0+w*1.2,256-h*.5,x0+w/2,256);O.fill();
+    }
+    // 4. Перистая зелень ромашек (фото листьев урсинии), 256×256 в (512,0)
+    const green=(R,G,B)=>{const l=(R+G+B)/3;return [l*1.0,l*1.42,l*.56];};
+    const f1=cut(ursinia,[[.03,.86],[.22,.845],[.245,.90],[.05,.985],[.02,.96]],{tint:green,angle:-1.25});
+    const f2=cut(ursinia,[[.59,.02],[.79,.015],[.80,.08],[.62,.145],[.585,.135]],{tint:green,angle:-1.13});
+    for(let i=0;i<58;i++){const a=(rnd()-.5)*1.5,h=60+rnd()*62,up=rnd()*112;put(rnd()>.5?f1:f2,640+a*(22+up*.62),256-up,h*.34,h,a+(rnd()-.5)*.6);}
+    for(let i=0;i<14;i++){const x=640+(rnd()-.5)*50,x1=640+(rnd()-.5)*200,h=120+rnd()*110;O.strokeStyle=`hsl(84 34% ${26+rnd()*16}%)`;O.lineWidth=2.2;O.beginPath();O.moveTo(x,256);O.quadraticCurveTo(x,180,x1,256-h);O.stroke();}
+    // 5. Полоска стебля 256×32 в (768,0) — фото стебля одуванчика; лепесток-подложка чашечки ниже
+    const g5=O.createLinearGradient(0,0,0,32);g5.addColorStop(0,'#34491f');g5.addColorStop(.5,'#617d38');g5.addColorStop(1,'#384e22');O.fillStyle=g5;O.fillRect(768,0,256,32);
+    // Нижний ряд: головки сверху, каждая 128×128, y=256
+    const petal=cut(ran,box(.155,.22,.125,.29),{key:false}),white=cut(ran,box(.495,.215,.125,.30),{key:false});
+    const heads=[rose(white,'#e0243f'),rose(white,'#ff9fb8'),rose(white,'#fffaf0'),rose(white,'#ff6f8c')];
+    heads.forEach((c,i)=>O.drawImage(c,128*i,256,128,128));
+    const disc=(tint)=>cut(gazania,box(.012,.655,.325,.325),{tint,disk:true});
+    const recolor=(petalColor,dark)=>(R,G,B,x,y)=>{   // оранжевый лепесток → белый/синий, тёмная серединка → жёлтая
+        const r=Math.hypot(x,y),l=Math.max(R,G*1.25)/255,mid=1-Math.min(1,Math.max(0,(r-.135)/.02));
+        const p=petalColor.map(c=>c*(.42+.62*Math.pow(l,.9))*(r<.27?.80+.20*(r-.135)/.135:1)),ll=Math.max(l,r<.27?.86:0);
+        const q=petalColor.map((c,i)=>c*(.38+.66*ll)*(.9+.1*Math.min(1,r/.3)));
+        const grain=.72+.5*((R+G)/510),m=[238*grain,176*grain,34*grain].map(v=>v*(1-.35*Math.min(1,Math.abs(r-.13)<.02?1:0)));
+        return q.map((v,i)=>Math.min(255,v*(1-mid)+m[i]*mid));};
+    O.drawImage(disc(recolor([252,250,240])),512,256,128,128);
+    O.drawImage(disc(recolor([116,128,226])),640,256,128,128);
+    O.drawImage(cut(dandelion,box(.575,.0,.20,.24),{}),768,256,128,128);
+    O.drawImage(disc(recolor([246,170,196])),896,256,128,128);
+    // Нижняя зелень луковичных, 256×128 каждая, y=384: тюльпан, нарцисс, лютик с анемоном.
+    const clump=(cx,n,wide,fan,hue,sat,li)=>{for(let i=0;i<n;i++){
+        const x0=cx+(rnd()-.5)*70,x1=x0+(rnd()-.5)*fan,h=62+rnd()*58,w=wide*(.75+.5*rnd()),L=li+rnd()*15+i/n*6,y=512;
+        const g=O.createLinearGradient(x0-w,0,x0+w,0);g.addColorStop(0,`hsl(${hue} ${sat}% ${L-6}%)`);g.addColorStop(.47,`hsl(${hue} ${sat}% ${L+3}%)`);g.addColorStop(.5,`hsl(${hue} ${sat}% ${L-9}%)`);g.addColorStop(.54,`hsl(${hue} ${sat}% ${L+6}%)`);g.addColorStop(1,`hsl(${hue} ${sat}% ${L}%)`);
+        O.fillStyle=g;O.beginPath();O.moveTo(x0-w*.35,y);O.bezierCurveTo(x0-w,y-h*.45,x1-w*.5,y-h*.8,x1,y-h);O.bezierCurveTo(x1+w*.3,y-h*.7,x0+w,y-h*.45,x0+w*.35,y);O.fill();
+        const s=O.createLinearGradient(0,y,0,y-h);s.addColorStop(0,'rgba(20,34,10,.45)');s.addColorStop(.7,'rgba(20,34,10,0)');O.fillStyle=s;O.fill();}};
+    clump(128,17,15,150,100,26,30);clump(384,46,3.8,170,96,34,31);
+    const fern=cut(ran,box(.735,.12,.19,.50),{key:false,angle:Math.PI}),fern2=cut(ran,box(.735,.12,.19,.50),{key:false,angle:Math.PI,tint:gain(.78,.86,.8)});
+    for(let i=0;i<30;i++){const a=(rnd()-.5)*2.3,h=62+rnd()*46;put(rnd()>.5?fern:fern2,640+a*12,516,h*.42,h,a);}
+    // уменьшить и вернуть
+    const res=document.createElement('canvas');res.width=1024;res.height=512;const X=res.getContext('2d');X.imageSmoothingQuality='high';X.drawImage(out,0,0,1024,512);
+    document.body.innerHTML='';document.body.append(res);return res.toDataURL('image/png');
+}
+window.ready=1;
+</script>

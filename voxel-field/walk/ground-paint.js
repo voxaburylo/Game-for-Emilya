@@ -338,7 +338,7 @@ ${lawnShader}
             // Garden and flower-bed soil, photographed: colour, plus its height map
             // to darken the gaps between crumbs.
             bedSoil*=.50+1.0*soilRelief.b;
-            float flowerSoil=smoothstep(.36,.62,paint.a+paintNoise*.32)*.85;
+            float flowerSoil=smoothstep(.36,.62,paint.a+paintNoise*.32)*.97;
             diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.62,flowerSoil);
             // Garden soil: one continuous surface across neighbouring beds, with
             // crumbs scattered onto the grass just outside its uneven border.

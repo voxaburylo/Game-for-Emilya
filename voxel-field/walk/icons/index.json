@@ -1951,5 +1951,32 @@
    "file": "icons/album/drake.webp",
    "lum": 0.599
   }
+ },
+ "borders": {
+  "edge": {
+   "name": "Камень",
+   "file": "icons/borders/edge.webp",
+   "lum": 0.605
+  },
+  "cutEdge": {
+   "name": "Тёсаный камень",
+   "file": "icons/borders/cutEdge.webp",
+   "lum": 0.609
+  },
+  "logEdge": {
+   "name": "Бревенчатый",
+   "file": "icons/borders/logEdge.webp",
+   "lum": 0.462
+  },
+  "boardEdge": {
+   "name": "Дощатый",
+   "file": "icons/borders/boardEdge.webp",
+   "lum": 0.498
+  },
+  "wovenEdge": {
+   "name": "Плетёный",
+   "file": "icons/borders/wovenEdge.webp",
+   "lum": 0.473
+  }
  }
 }
