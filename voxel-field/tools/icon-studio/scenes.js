@@ -84,6 +84,21 @@ window.iconScenes=(()=>{
         box(G,deckMat(),deckScale,1,.15,.35,.6,.12,d/2+.22);
         return G;
     }
+    // Второй этаж: слева комната в разрезе с настоящей лестницей игры, справа высокая комната, куда она ведёт.
+    async function upstairs(){
+        const G=new T.Group(),f=F('stone'),wm=W('white-brick'),fl=named('foundation-laminate-3'),d=2.6,a=3.4,b=2.4,y=.06+PL;
+        box(G,soil(),.5,a+b+.8,.06,d+1,0,.03,0);
+        const xa=-(a+b)/2+a/2,xb=(a+b)/2-b/2,j=xa+a/2,up=y+H;
+        box(G,f.m,f.s,a+b,PL,d,0,.06+PL/2,0);
+        box(G,fl,1,a,.02,d,xa,y+.01,0);
+        box(G,wm.m,wm.s,a,H,TW,xa,y+H/2,-d/2+TW/2);
+        box(G,wm.m,wm.s,b,H,d,xb,y+H/2,0);
+        box(G,fl,1,b,.04,d,xb,up+.02,0);
+        box(G,wm.m,wm.s,b,H,TW,xb,up+H/2,-d/2+TW/2);
+        box(G,wm.m,wm.s,TW,H,d-TW,xb+b/2-TW/2,up+H/2,TW/2);
+        const s=await furnitureShop.preview('stair_wood');s.rotation.y=Math.PI/2;s.position.set(j-1.6,y,.45);G.add(s);
+        return G;
+    }
     // Балкон: площадка на высоких столбах, перила с трёх сторон.
     function balcony(){
         const w=2.6,d=1.8,G=new T.Group(),f=F('stone'),y=2;
@@ -244,5 +259,5 @@ window.iconScenes=(()=>{
         x.lineCap='round';x.lineWidth=S*.045;x.beginPath();const k=r*.45;x.moveTo(cx-k,cy-k);x.lineTo(cx+k,cy+k);x.moveTo(cx+k,cy-k);x.lineTo(cx-k,cy+k);x.stroke();
         return c.toDataURL('image/webp',.88);
     }
-    return {foundation,room,garage,terrace,balcony,cellar,blueprint,projects,corner,levelLand,clearCell,edgeBed,fencedYard,interior,cross};
+    return {foundation,room,garage,terrace,balcony,upstairs,cellar,blueprint,projects,corner,levelLand,clearCell,edgeBed,fencedYard,interior,cross};
 })();

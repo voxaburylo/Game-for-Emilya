@@ -358,6 +358,7 @@ function createRoofs(THREE,scene,earth){
         if(caps){const m=new THREE.Mesh(caps,capMaterial());m.castShadow=true;g.add(m);}
     }
 
+    const storeyApart=(high,low)=>!!high&&!!low&&Math.abs(high.deck-low.deck-(low.ceiling??wallHeight))<.02;
     // Closed rooms: flood fill over foundation cells without crossing walls. A room that
     // reaches an edge of the foundation where no wall stands is open (a porch) and gets no roof.
     function closedCells(){
@@ -371,6 +372,8 @@ function createRoofs(THREE,scene,earth){
                 for(const [nx,nz,key] of step(c.x,c.z)){
                     if(earth.walls.has(key))continue;
                     const n=earth.foundationAt(nx,nz);
+                    // сосед ровно на этаж выше или ниже: там стена между этажами, а не дыра на улицу
+                    if(storeyApart(n,c)||storeyApart(c,n))continue;
                     if(!n||Math.abs(n.deck-c.deck)>.01){open=true;continue;}
                     const k=nx+','+nz;if(!seen.has(k)){seen.add(k);queue.push(n);}
                 }
@@ -379,6 +382,41 @@ function createRoofs(THREE,scene,earth){
             if(!open)out.push(...room);
         }
         return out;
+    }
+    // Над лестницей на второй этаж крыша верхней комнаты продолжается вперёд, как у мансарды:
+    // под ней идут стены, поэтому снаружи нет дыры, а внутри хватает высоты.
+    function stairHoods(cells){
+        const roofed=new Set(cells),out=[];
+        for(const c of cells)for(const [dx,dz] of [[0,1],[1,0],[0,-1],[-1,0]]){
+            const low=earth.foundationAt(c.x+dx,c.z+dz);
+            if(!roofed.has(low)||!storeyApart(c,low))continue;
+            if(earth.walls.has(dx?wallKey(c.x+Number(dx>0),c.z,'z'):wallKey(c.x,c.z+Number(dz>0),'x')))continue;
+            const over=[];
+            for(let n=1;n<=3;n++){
+                const l=earth.foundationAt(c.x+dx*n,c.z+dz*n);
+                if(!l||l.deck!==low.deck)break;
+                over.push({x:l.x,z:l.z,deck:c.deck,ceiling:c.ceiling,type:'foundation',base:c});
+            }
+            out.push({cells:over,dx,dz,c});
+        }
+        return out;
+    }
+    function hoodWalls({cells,dx,dz,c}){
+        let id='white-brick';
+        for(const w of earth.walls.values())if(Math.abs(w.deck-c.deck)<.01&&Math.abs(w.x-c.x)<=2&&Math.abs(w.z-c.z)<=2){id=w.material;break;}
+        const skin=scene.getObjectByName('wall-'+id)?.material,g=new THREE.Group();
+        if(!skin)return g;
+        const material=Array.isArray(skin)?skin[0]:skin,h=c.ceiling??wallHeight,n=cells.length,scale=foundationMaterials[id].scale,t=wallWidth;
+        const wall=(w,d,x,z)=>{
+            const geo=new THREE.BoxGeometry(w,h,d).translate(x,c.deck+h/2,z),p=geo.attributes.position,m=geo.attributes.normal,uv=geo.attributes.uv;
+            for(let i=0;i<p.count;i++)uv.setXY(i,(Math.abs(m.getX(i))>.5?p.getZ(i):p.getX(i))*scale,(Math.abs(m.getY(i))>.5?p.getZ(i):p.getY(i))*scale);
+            geo.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(p.count*3).fill(1),3));
+            const mesh=new THREE.Mesh(geo,material);mesh.castShadow=mesh.receiveShadow=true;g.add(mesh);
+        };
+        const cx=c.x+dx*(n+1)/2,cz=c.z+dz*(n+1)/2;
+        for(const s of [-1,1])wall(dx?n:t,dx?t:n,cx+(dx?0:s*.5),cz+(dx?s*.5:0));
+        wall(dx?t:1+t,dx?1+t:t,c.x+dx*(n+.5),c.z+dz*(n+.5));
+        return g;
     }
     // Greedy cover by rectangles: take a cell, grow along x, then along z while the whole row fits.
     function rectangles(cells){
@@ -523,11 +561,14 @@ function createRoofs(THREE,scene,earth){
         shelters=rectangles(cells);
         for(const r of shelters)r.top=r.deck+(earth.foundationAt(r.x0,r.z0)?.ceiling??wallHeight)+.15;
         covered.clear();for(const cell of cells)covered.add(cell);
-        const add=(roof,cell)=>{roof.position.y+=(cell.ceiling??wallHeight)-wallHeight;supports.set(roof,cell);group.add(roof);};
+        const add=(roof,cell)=>{roof.position.y+=(cell.ceiling??wallHeight)-wallHeight;supports.set(roof,cell.base??cell);group.add(roof);};
+        const hoods=stairHoods(cells),high=new Set(hoods.map(h=>h.c.deck));
+        const lists=hoods.length?[cells.filter(c=>!high.has(c.deck)),[...cells.filter(c=>high.has(c.deck)),...hoods.flatMap(h=>h.cells)]]:[cells];
+        for(const h of hoods){const g=hoodWalls(h);supports.set(g,h.c);group.add(g);}
         if(style==='gable'){
-            for(const r of shelters)add(roofFor(r),earth.foundationAt(r.x0,r.z0));
+            for(const list of lists)for(const r of rectangles(list))add(roofFor(r),list.find(c=>c.x===r.x0&&c.z===r.z0));
         }else{
-            for(const h of houses(cells))add(style==='hip'?hipRoof(h):flatRoof(h),h[0]);
+            for(const list of lists)for(const h of houses(list))add(style==='hip'?hipRoof(h):flatRoof(h),h[0]);
         }
     }
     // A button beside «Стены» opens a small panel: show or hide the roof, its kind and colour.

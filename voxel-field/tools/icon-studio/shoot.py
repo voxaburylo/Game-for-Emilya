@@ -215,7 +215,7 @@ async (group)=>{
   // B1: виды комнат — маленькие домики из настоящих фундамента, стен, пола и досок игры.
   const Z=iconScenes;
   if(group==='rooms')for(const [id,make,cross] of [['roomFoundation',()=>Z.foundation()],['room',()=>Z.room()],['blueprint',()=>Z.blueprint()],
-      ['terrace',()=>Z.terrace()],['garage',()=>Z.garage()],['cellar',()=>Z.cellar()],['balcony',()=>Z.balcony()],['projects',()=>Z.projects()],
+      ['terrace',()=>Z.terrace()],['garage',()=>Z.garage()],['cellar',()=>Z.cellar()],['balcony',()=>Z.balcony()],['upstairs',()=>Z.upstairs()],['projects',()=>Z.projects()],
       ['removeRoom',()=>Z.room(),1]])L.push({id,name:id,old:null,cross,make:async()=>make()});
   // B8: участок и снос — картинка результата.
   if(group==='sitework')for(const [id,make,cross] of [['level-land',()=>Z.levelLand()],['clear',()=>Z.clearCell()],['unedge',()=>Z.edgeBed(),1],

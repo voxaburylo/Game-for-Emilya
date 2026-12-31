@@ -1520,6 +1520,11 @@
    "name": "removeRoom",
    "file": "icons/rooms/removeRoom.webp",
    "lum": 0.598
+  },
+  "upstairs": {
+   "name": "upstairs",
+   "file": "icons/rooms/upstairs.webp",
+   "lum": 0.698
   }
  },
  "sitework": {

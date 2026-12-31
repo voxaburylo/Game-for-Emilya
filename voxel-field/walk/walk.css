@@ -106,6 +106,7 @@ body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
 #landscape-menu [data-art="room-terrace"]::before{background:url(icons/rooms/terrace.webp) center/cover;border-radius:5px}
 #landscape-menu [data-art="room-garage"]::before{background:url(icons/rooms/garage.webp) center/cover;border-radius:5px}
 #landscape-menu [data-art="room-cellar"]::before{background:url(icons/rooms/cellar.webp) center/cover;border-radius:5px}
+#landscape-menu [data-art="room-upstairs"]::before{background:url(icons/rooms/upstairs.webp) center/cover;border-radius:5px}
 #landscape-menu [data-art="room-balcony"]::before{background:url(icons/rooms/balcony.webp) center/cover;border-radius:5px}
 #landscape-menu [data-art="room-projects"]::before{background:url(icons/rooms/projects.webp) center/cover;border-radius:5px}
 #landscape-menu [data-art="room-remove"]::before{background:url(icons/rooms/removeRoom.webp) center/cover;border-radius:5px}

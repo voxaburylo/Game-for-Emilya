@@ -2097,9 +2097,29 @@ body.furn-drag canvas{cursor:grabbing}
     }
     // Перила, которые держатся только на этом полу, уходят вместе с ним, как картина со стеной.
     function railsOn(cells){
-        const was=placed.filter(o=>railingIds.includes(o.id)&&onCells(cells,[o])).map(record);
+        // и лестница, которая вела на этот пол
+        const own=new Set(cells.map(c=>c.x+','+c.z));
+        const leads=o=>{const reach=(o.run||0)/2+.3,x=Math.round(o.x+Math.sin(o.rot)*reach),z=Math.round(o.z+Math.cos(o.rot)*reach);
+            return own.has(x+','+z)&&Math.abs(earth.foundationAt(x,z)?.deck-o.y-(o.rise||wallHeight))<.05;};
+        const was=placed.filter(o=>railingIds.includes(o.id)&&onCells(cells,[o])||stairIds.includes(o.id)&&leads(o)).map(record);
         return was.length?{back:was.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0),
             hook:forward=>replay(was.map(o=>forward?[o,null]:[null,o]))}:null;
+    }
+    // Лестница на новый второй этаж: (x,z) — середина проёма, (dx,dz) — куда подниматься.
+    // Стены между этажами ещё стоят (joint), они уйдут вместе с постройкой. null — мешает вещь или дверь.
+    function stairTo({x,z,dx,dz,y,joint}){
+        const id='stair_wood',at=n=>earth.foundationAt(x-dx*(n+.5),z-dz*(n+.5)),h=at(0)?.ceiling??wallHeight;
+        // короткая лестница, если за обычной не останется места подойти
+        const steep=!at(4)||Math.abs(at(4).deck-y)>.01||indoorCount(h)*stairDepth>3.4,run=stairRun(h,steep),rot=Math.atan2(dx,dz);
+        const keep={id,x:x-dx*run/2,z:z-dz*run/2,y,rot,userRot:rot,paid:true,steep,run};
+        const item={...keep,size:new THREE.Vector3(stairWidth+.1,h+.95,run)};
+        const skip=new Set(joint),walls=[...earth.walls].filter(([k])=>!skip.has(k)).map(([,w])=>w);
+        const free=o=>clearsWalls(o,walls)&&!placed.some(p=>!p.wall&&occupied(o,p));
+        // перед первой ступенькой и у дверей должно остаться место пройти
+        if(!free(item)||!free({...item,x:x-dx*(run+.35),z:z-dz*(run+.35),size:new THREE.Vector3(.8,1.8,.6)}))return null;
+        const me=footprint(item);
+        if(placed.some(o=>o.wall&&o.id.startsWith('door')&&Math.abs(o.y-y)<1&&overlaps(me,{x:o.x,z:o.z,c:Math.cos(o.rot),s:Math.sin(o.rot),w:.5,d:.75})))return null;
+        return {cost:priceOf(id),item:keep,hook:forward=>replay([forward?[null,keep]:[keep,null]])};
     }
     // Сдвиг стены: двери, окна и картины едут с ней. Мебель, которую стена задевает, отъезжает
     // внутрь комнаты ровно настолько, чтобы встать к стене вплотную; если там занято — на ближайшее
@@ -2217,7 +2237,7 @@ body.furn-drag canvas{cursor:grabbing}
     // Also check the reverse order of construction, e.g. a wall added
     // after a railing, or extending a foundation into an existing flight.
     if(earth.buildingChecks)Object.assign(earth.buildingChecks,{
-        onCells:cells=>onCells(cells),hungOn,planShift,rimRails,railsOn,
+        onCells:cells=>onCells(cells),hungOn,planShift,rimRails,railsOn,stairTo,
         // Свою дверь или окно можно снести сразу вместе со стеной, не продавая отдельно.
         sellsDoor:key=>placed.some(o=>o.wall?.includes(key)&&mineAt(o)),
         blocksTile(x,z){
