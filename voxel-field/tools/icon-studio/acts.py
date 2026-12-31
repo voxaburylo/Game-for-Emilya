@@ -140,7 +140,9 @@ def main():
             if only and key not in only:
                 continue
             r = page.evaluate('actShot', spec)
-            page.wait_for_load_state('networkidle')
+            # networkidle после загрузки страницы отвечает сразу и новых картинок не ждёт:
+            # столешница и плитка выходили чёрными.
+            page.wait_for_timeout(4000)
             if r.get('url'):   # картинки вещи могли догрузиться — снимаем ещё раз
                 r = page.evaluate('actShot', spec)
             if r.get('err'):

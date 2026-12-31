@@ -144,8 +144,12 @@
         const ready=hasFoundation();
         // G2: фундамент готов, а стен на нём ещё нет — теперь мигают «Стены и пол».
         const bare=ready&&(globalThis.kidGuide?.bareFoundation?.()??false);
+        // Второй этаж открыт, когда есть комната с полом, куда влезет лестница. Мешает мебель или дверь — скажет картинка у пальца.
+        const at=globalThis.walkResident?.position||{x:0,z:0};
+        const shut=t=>t==='balcony'?ready&&!globalThis.walkEarth.balconyFits?.():
+            t==='upstairs'&&(!ready||/^Сначала построй|хотя бы/.test(globalThis.walkEarth.planUpstairs?.(at.x,at.z).reason||''));
         // T3 №13: «Снести» живёт только в разделе «Снос», «Гараж» — только в разделе «Гараж»
-        const extra=list.filter(i=>i!==base&&i!==walls&&!['removeRoom','garage'].includes(i.btn?.dataset.tool)).map(i=>i.btn?.dataset.tool==='balcony'&&ready&&!globalThis.walkEarth.balconyFits?.()?{...i,locked:true}:i);
+        const extra=list.filter(i=>i!==base&&i!==walls&&!['removeRoom','garage'].includes(i.btn?.dataset.tool)).map(i=>shut(i.btn?.dataset.tool)?{...i,locked:true}:i);
         return [{...base,blink:!ready},{arrow:true},{...walls,locked:!ready,unlock:base,blink:bare},...extra];
     }
     // T3 №3/№4: крыша — свой раздел с картинками формы (домики) и цвета (черепица), а не скрытое окно

@@ -35,12 +35,13 @@ test('Вблизи у каждой культуры есть объём, кор�
         assert.equal(list.length,1,id);
         const g=list[0].geometry,attr=g.attributes;
         assert.ok(!attr.cropRow,id+' всё ещё плоская карточка');
+        assert.ok(list[0].count>=1&&list[0].count<=7,id);
         g.computeBoundingBox();
         const box=g.boundingBox,d=box.getSize(new THREE.Vector3());
         const faces=g.index.count/3;
         t.diagnostic(id+' '+faces+' faces, '+d.toArray().map(v=>v.toFixed(2)).join(' × ')+' m');
         assert.ok(d.x>.10&&d.y>.10&&d.z>.10&&box.min.y<=.025&&box.max.y<1.38,id);
-        assert.ok(faces<=(id==='raspberry'?2600:1950),id);
+        assert.ok(faces<=(id==='raspberry'?2600:1950)&&faces*list[0].count<=(id==='strawberry'?4200:3300),id);
         for(const a of [attr.position,attr.normal,attr.color])assert.ok(a.array.every(Number.isFinite),id);
         assert.ok(g.index.array.every(i=>i<attr.position.count),id);
     }
@@ -74,11 +75,13 @@ test('Большие грядки делят геометрию, на диста
     const sum=list=>list.reduce((n,m)=>n+m.count,0);
     const near=draw(),n=scene.children.length;
     assert.equal(sum(near),80);
-    const rendered=near.filter(m=>!m.geometry.attributes.cropRow);
-    assert.equal(rendered.length,1);assert.ok(sum(rendered)>0&&sum(rendered)<=24);
+    // Рядом подробные растения, дальше — та же форма, но легче. Плоских картинок больше нет.
+    assert.equal(near.length,2);assert.ok(near.every(m=>!m.geometry.attributes.cropRow));
+    const faces=m=>m.geometry.index.count/3,[fine,light]=near.sort((a,b)=>faces(b)-faces(a));
+    assert.ok(fine.count>0&&fine.count<=24&&faces(light)<faces(fine)*.5);
     for(let i=0;i<3;i++){
         const far=draw(23);
-        assert.equal(far.length,1);assert.equal(sum(far),80);assert.ok(far[0].geometry.attributes.cropRow);
+        assert.equal(far.length,1);assert.equal(sum(far),80);assert.equal(far[0],light);
         assert.equal(sum(draw()),80);assert.equal(scene.children.length,n);
     }
     beds.clear();assert.equal(draw().length,0);
@@ -93,9 +96,9 @@ test('Восемь доступных атрибутов — те же плод�
             fragmentShader:THREE.ShaderLib.lambert.fragmentShader};
         mesh.material.onBeforeCompile(shader);
         assert.equal(!!mesh.geometry.attributes.uv,rich);
-        assert.equal(shader.vertexShader.includes('vCrop=uv'),rich);
+        assert.equal(shader.vertexShader.includes('vCrop=vec3(uv,bud.w)'),rich);
         assert.equal(shader.fragmentShader.includes('vCrop.y'),rich);
-        assert.equal(Object.keys(mesh.geometry.attributes).length+4,rich?9:8);
+        assert.equal(Object.keys(mesh.geometry.attributes).length+4,rich?10:8);
         assert.ok(mesh.geometry.attributes.ripeness);
         return mesh.geometry.attributes.position.array;
     };
@@ -120,7 +123,7 @@ test('Подсолнух вдалеке и в плотных рядах сохр
     const rows=draw(4,4);
     assert.equal(rows.length,2);
     assert.equal(near.count+far.count,90);
-    assert.ok(near.count<=20&&far.count>=70);
+    assert.ok(near.count<=24&&far.count>=66);
     for(const mesh of rows)assert.ok(mesh.count<=mesh.instanceMatrix.count&&mesh.count<=mesh.geometry.attributes.ripeness.count);
     assert.equal(draw(22).length,1);
     assert.equal(far.count,90);
@@ -143,4 +146,36 @@ test('Корені на схилі торкаються землі від схо
         if(low>.012||high<.01)errors.push([id,age,low.toFixed(3),high.toFixed(3)]);
     }
     assert.deepEqual(errors,[]);
+});
+
+test('Мелкие культуры растут рядами: растения стоят на своей грядке и не налезают на соседнюю',()=>{
+    const {add,draw}=garden(),m=new THREE.Matrix4();
+    for(const [id,least] of [['carrot',5],['lettuce',5],['wheat',5],['strawberry',3],['tomato',1]]){
+        const bed=add(id);bed.furrowAngle=.4;
+        const [mesh]=draw();assert.ok(mesh.count>=least,id);
+        const seen=[];
+        for(let i=0;i<mesh.count;i++){
+            mesh.getMatrixAt(i,m);const x=m.elements[12],z=m.elements[14];
+            assert.ok(Math.abs(x)<.5&&Math.abs(z)<.5,id);
+            assert.ok(seen.every(([a,b])=>Math.hypot(a-x,b-z)>.15),id+': два растения в одной точке');
+            seen.push([x,z]);
+        }
+        assert.ok(Math.hypot(...seen[0])<1e-6,'первое растение под рукой жителя');
+        draw(0,0,null);assert.equal(mesh.count,seen.length);
+    }
+});
+
+test('Плоды завязываются после цветов, а увядание хранится у каждого растения отдельно',()=>{
+    const {add,draw}=garden();
+    for(const id of ['tomato','pepper','eggplant','cucumber','pumpkin','watermelon','zucchini','corn','strawberry','peas']){
+        add(id);const {bud}=draw()[0].geometry.attributes,kinds=new Set();
+        for(let i=0;i<bud.count;i++)kinds.add(bud.getW(i));
+        assert.ok(kinds.has(0)&&kinds.has(1)&&kinds.has(2),id+': нет разметки плодов и цветов');
+    }
+    const dry=add('tomato',0,0,.7),ok=add('tomato',1,0,.7);dry.health=.1;
+    const [mesh]=draw(),ripe=mesh.geometry.attributes.ripeness;
+    assert.equal(mesh.count,2);
+    assert.ok(ripe.getY(0)>.5);assert.equal(ripe.getY(1),0);
+    dry.health=1;draw();assert.equal(ripe.getY(0),0);
+    assert.ok(ok);
 });

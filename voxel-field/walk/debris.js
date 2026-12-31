@@ -41,7 +41,7 @@ function splitParts(THREE,geometry){
     list=big.length?big:list;
     return list.map(({tris,box})=>{
         const out=new THREE.BufferGeometry(),center=box.getCenter(new THREE.Vector3()),size=box.getSize(d).clone();
-        for(const name of ['position','normal','uv']){
+        for(const name of ['position','normal','uv','color']){
             const a=g.attributes[name];if(!a)continue;
             const arr=new Float32Array(tris.length*3*a.itemSize);let o=0;
             for(const t of tris)for(let j=0;j<3;j++)for(let q=0;q<a.itemSize;q++)arr[o++]=a.array[(t+j)*a.itemSize+q];
@@ -70,6 +70,8 @@ function fenceFracture(THREE,parts){
             }
             uv.setXY(i,position.getX(i)+side*x/2+x,b+y);
         }
+        // Дерево забора красится цветом вершин: без него обломки были бы чёрными.
+        if(rail.geometry?.attributes.color)geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(position.count*3).fill(.95),3));
         geometry.computeVertexNormals();geometry.computeBoundingSphere();
         return {geometry,half:[x*.48,y,z],offset:side*x/2};
     });
@@ -159,6 +161,8 @@ function createDebris(THREE,scene,ground,afterStep){
             const v=Math.abs(normal.getY(i))>.5?z:y;
             uv.setXY(i,u*scale+variant*.27,v*scale+.19);
         }
+        // Wall materials are lit through vertex colours; without them a piece would be black.
+        geo.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(position.count*3).fill(1),3));
         geo.computeVertexNormals();masonryShapes.set(key,geo);return geo;
     }
     function masonry(walls,dx,dz,speed,earth,materialOf){

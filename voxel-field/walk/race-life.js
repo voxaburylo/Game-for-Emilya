@@ -299,8 +299,9 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
         const me=autos.car||null,p=me||walker;
         if(!p)return;
         const far=Math.hypot(p.x-A.x,p.z-A.z);
-        const near=far<230,racing=!!raceTrack.active;
-        root.visible=near;
+        const near=far<230&&!raceTrack.away,racing=!!raceTrack.active;
+        root.visible=near;root.userData.zoneAway=!near;
+        for(const m of people)if(m.actor)m.actor.body.userData.zoneAway=!near;
         if(!near){for(const m of people)if(m.actor)m.actor.body.visible=false;return;}
         buildPit();
         dt=Math.min(dt,.1);

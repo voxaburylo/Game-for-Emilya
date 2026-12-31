@@ -26,8 +26,9 @@ function createCityDetails(THREE,{shared,mobile,sky}){
     const cube=new THREE.BoxGeometry(),bud=new THREE.IcosahedronGeometry(1,0);
     const can=new THREE.CylinderGeometry(1,1,1,10);
     const palette=new Map();
-    function batch(){
-        const position=[],color=[],index=[];
+    // wood: {has(colour),size,tone,material} — boxes of these colours get a photo of wood (rooms, city-interiors.js).
+    function batch(wood=null){
+        const position=[],color=[],index=[],timber=[];
         const matrix=new THREE.Matrix4(),rotation=new THREE.Quaternion(),angles=new THREE.Euler();
         const v=new THREE.Vector3(),scale=new THREE.Vector3();
         function tint(c){
@@ -67,7 +68,7 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             const base=position.length/3,points=shape.attributes.position,ink=tint(c),shade=shape.userData.shade;
             rotation.setFromEuler(angles.set(rx,ry,rz,'YXZ'));
             matrix.compose(v.set(x,y,z),rotation,scale.set(w,h,d));
-            const out=shape===cube&&clearance(c,x,y,z,[w,h,d]);
+            const out=shape===cube&&clearance(c,x,y,z,[w,h,d]),grain=out&&wood?.has(c)?[w,h,d]:null,start=index.length;
             for(let i=0;i<points.count;i++){
                 v.fromBufferAttribute(points,i);
                 if(out){
@@ -79,6 +80,7 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             }
             if(shape.index)for(const i of shape.index.array)index.push(i+base);
             else for(let i=0;i<points.count;i++)index.push(base+i);
+            if(grain)timber.push({base,start,size:grain,ink});
         }
         function face(c,...vertices){
             const base=position.length/3,ink=tint(c);
@@ -95,8 +97,29 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             g.setIndex(index);g.computeVertexNormals();g.computeBoundingSphere();
             return g;
         }
+        // Take the wooden boxes out into a mesh of their own: the grain runs along the longest side.
+        function planks(parent){
+            const g=new THREE.BufferGeometry(),pos=[],uv=[],col=[],idx=[],[R,G,B]=wood.tone;
+            for(const [k,{base,size,ink}] of timber.entries()){
+                const long=size.indexOf(Math.max(...size)),at=k*24;
+                for(let i=0;i<24;i++){
+                    const p=[cube.attributes.position.getX(i),cube.attributes.position.getY(i),cube.attributes.position.getZ(i)],n=i>>3;   // faces come in pairs x, y, z
+                    const along=long===n?(n+1)%3:long,across=3-n-along;
+                    pos.push(...position.slice((base+i)*3,(base+i)*3+3));
+                    // Each board starts at its own place in the photo.
+                    uv.push(p[along]*size[along]/wood.size+k*.37,p[across]*size[across]/wood.size+k*.23);
+                    col.push(ink.r*R,ink.g*G,ink.b*B);
+                }
+                for(const i of cube.index.array)idx.push(at+i);
+            }
+            g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+            g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();g.computeBoundingSphere();
+            const m=new THREE.Mesh(g,wood.material);m.name='room-wood';m.receiveShadow=true;m.matrixAutoUpdate=false;parent.add(m);
+            for(const {start} of timber.reverse())index.splice(start,36);
+        }
         function finish(parent){
-            if(!position.length)return;
+            if(timber.length)planks(parent);
+            if(!index.length)return;
             const m=new THREE.Mesh(geometry(),paint);
             m.receiveShadow=true;m.matrixAutoUpdate=false;parent.add(m);
             return m;
@@ -128,14 +151,14 @@ function createCityDetails(THREE,{shared,mobile,sky}){
 
     function side(o,part,side,wall,glass,accent){
         const X=o.w/2,Z=o.d/2,n=part.nx,x=n*(X-.12),bottom=.87,top=2.58;
-        const windows=citySideWindows(o.d),b=batch();
+        const windows=citySideWindows(o.d),b=batch(),tile=o.wallSize||2;
         // The glass and the lintels sit inside a real opening in the masonry.
-        wall.box(.24,bottom,part.d,x,bottom/2,0,0,2);
-        wall.box(.24,o.h-top,part.d,x,(o.h+top)/2,0,0,2);
+        wall.box(.24,bottom,part.d,x,bottom/2,0,0,tile);
+        wall.box(.24,o.h-top,part.d,x,(o.h+top)/2,0,0,tile);
         let edge=-Z+.24;
         for(const {z,width:w} of windows){
             const left=z-w/2;
-            wall.box(.24,top-bottom,left-edge,x,(top+bottom)/2,(edge+left)/2,0,2);
+            wall.box(.24,top-bottom,left-edge,x,(top+bottom)/2,(edge+left)/2,0,tile);
             edge=z+w/2;
             glass.box(.012,top-bottom,w,x,1.725,z);
             for(const s of [-1,1])b.box(0xe6e4dd,x,1.73,z+s*w/2,.31,1.81,.105);
@@ -146,7 +169,7 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             b.box(0xf1f1ec,x,2.15,z,.088,.065,w);
             b.box(0xc9c6be,x,2.74,z,.34,.07,w+.31);
         }
-        wall.box(.24,top-bottom,Z-.24-edge,x,(top+bottom)/2,(edge+Z-.24)/2,0,2);
+        wall.box(.24,top-bottom,Z-.24-edge,x,(top+bottom)/2,(edge+Z-.24)/2,0,tile);
         b.box(0x77746d,x,.1,0,.275,.2,part.d+.035);
         b.box(0x77746d,n*(X-.24),.72,0,.082,.08,part.d-.02);
         b.finish(side);
@@ -183,10 +206,17 @@ function createCityDetails(THREE,{shared,mobile,sky}){
         if(!slopes[s]){
             const tall=s==='shop'?.55:.75,t=.18;
             for(const k of [-1,1]){
-                box(render,0,top+tall/2-.12,k*(Z+.15-t/2),w+.3,tall+.24,t);
-                box(render,k*(X+.15-t/2),top+tall/2-.12,0,t,tall+.24,d+.3-2*t);
+                if(!parent?.userData.wall){
+                    box(render,0,top+tall/2-.12,k*(Z+.15-t/2),w+.3,tall+.24,t);
+                    box(render,k*(X+.15-t/2),top+tall/2-.12,0,t,tall+.24,d+.3-2*t);
+                }
                 box(cap,0,top+tall+.02,k*(Z+.13-t/2),w+.36,.045,t+.12);
                 box(cap,k*(X+.13-t/2),top+tall+.02,0,t+.12,.045,d+.1);
+            }
+            // The parapet is laid of the same brick or plaster as the wall under it.
+            if(parent?.userData.wall){
+                const {parts,size}=parent.userData.wall,y=top+tall/2-.12,H=tall+.24;
+                for(const k of [-1,1])parts.box(w+.3,H,t,0,y,k*(Z+.15-t/2),0,size).box(t,H,d+.3-2*t,k*(X+.15-t/2),y,0,0,size);
             }
             details.roof?.kit(b,w-.5,d-.5,top,o.id||s,s==='office',null);
             if(s==='hospital'){
@@ -220,12 +250,14 @@ function createCityDetails(THREE,{shared,mobile,sky}){
         for(let j=0;j<3;j++)box(0x5a5e60,-X*.1,peak+1.42-j*.2,0,.9-j*.2,.02,.02,.5);
     }
 
-    function storefront(o,plan,front,roof,accent){
+    // cloth: a striped awning is stretched over the brackets (cafés and shops); the police, the post and
+    // the office have a short metal canopy over the door instead.
+    function storefront(o,plan,front,roof,accent,cloth=true){
         const X=o.w/2,Z=o.d/2,H=o.h,b=batch(),top=batch();
         const canopy=o.w-.48,pairs=Math.max(4,Math.round(canopy/1.15));
         for(const sign of [-1,1]){
             // Steel brackets of the awning and a plain lamp on the wall.
-            b.box(0x565b5e,sign*(X-.54),2.36,Z+.53,.04,.04,1.12,0,-.36);
+            if(cloth||o.s==='hospital')b.box(0x565b5e,sign*(X-.54),2.36,Z+.53,.04,.04,1.12,0,-.36);
             if(H>3.95){
                 b.box(0x3b3f42,sign*(X-.7),3.52,Z+.16,.16,.06,.34);
                 b.box(0xfff2d2,sign*(X-.7),3.485,Z+.18,.11,.012,.24);
@@ -243,6 +275,11 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             b.box(accent,0,2.71,Z+.61,canopy,.135,1.28);
             b.box(ivory,0,2.76,Z+1.25,canopy,.038,.044);
             for(const x of [-1.41,1.41])b.can(0xfff3cc,x,2.634,Z+.86,.115,.02,.115);
+        }else if(!cloth){
+            const wide=plan.gap*2+.9;
+            b.box(accent,0,2.7,Z+.5,wide,.09,1);
+            b.box(0xb9bfc1,0,2.7,Z+1.01,wide+.04,.12,.04);
+            for(const k of [-1,1])b.box(0x565b5e,k*(wide/2-.12),2.86,Z+.36,.035,.035,.84,0,.42);
         }else for(let k=0;k<pairs*2;k++){
             const x=-canopy/2+k*strip,c=k%2?ivory:accent;
             for(let j=0;j<5;j++){

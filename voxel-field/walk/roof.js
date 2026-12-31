@@ -206,7 +206,193 @@ function floorFade(){
     return {add,update,clear};
 }
 
-function createRoofs(THREE,scene,earth){
+// Shape of a roof (31.12.2026). Every rectangle of the house carries its own simple roof (two or
+// four slopes), and the house roof is the upper surface of all of them together. The parts that
+// lie under a neighbour are cut off exactly, so joined wings meet in clean valleys: nothing pokes
+// through, and there are far fewer triangles than in the old half-metre grid.
+// Slopes are planes y = base + pitch*(D - d·p), where d is the downhill side.
+// Pure numbers without THREE: points are [x,y,z]. See tests/roof-shape.test.js.
+function roofShape(cells,{gable=false,pitch=.85,overhang=.5,base=0}={}){
+    const E=1e-5,inside=new Set(cells.map(c=>c.x+','+c.z)),has=(x,z)=>inside.has(x+','+z);
+    // All largest rectangles that fit into the house.
+    function largest(){
+        const out=new Map(),clear=(x0,x1,z0,z1)=>{for(let x=x0;x<=x1;x++)for(let z=z0;z<=z1;z++)if(!has(x,z))return false;return true;};
+        for(const c of cells){
+            if(has(c.x,c.z-1))continue;   // the top row of a largest rectangle touches the outline somewhere
+            let a=c.x,b=c.x;while(has(a-1,c.z))a--;while(has(b+1,c.z))b++;
+            // go down from this cell, narrowing the strip whenever the outline does
+            for(let z=c.z;has(c.x,z);z++){
+                let l=c.x,r=c.x;while(l>a&&has(l-1,z))l--;while(r<b&&has(r+1,z))r++;a=l;b=r;
+                if(clear(a,b,z+1,z+1)||clear(a-1,a-1,c.z,z)||clear(b+1,b+1,c.z,z))continue;
+                out.set([a,b,c.z,z].join(),{x0:a,x1:b,z0:c.z,z1:z});
+            }
+        }
+        return [...out.values()];
+    }
+    const short=r=>Math.min(r.x1-r.x0,r.z1-r.z0),area=r=>(r.x1-r.x0+1)*(r.z1-r.z0+1);
+    let rects=largest().sort((a,b)=>short(b)-short(a)||area(b)-area(a)||a.x0-b.x0||a.z0-b.z0);
+    if(gable){
+        // Two slopes: the widest wings first, and only those that cover something new.
+        const left=new Set(inside);
+        rects=rects.filter(r=>{let fresh=false;for(let x=r.x0;x<=r.x1;x++)for(let z=r.z0;z<=r.z1;z++)fresh=left.delete(x+','+z)||fresh;return fresh;});
+    }
+    const prisms=[];
+    for(const r of rects){
+        const p={x0:r.x0-.5-overhang,x1:r.x1+.5+overhang,z0:r.z0-.5-overhang,z1:r.z1+.5+overhang,ends:[],r};
+        const slope=(dx,dz)=>({dx,dz,D:dx>0?p.x1:dx<0?-p.x0:dz>0?p.z1:-p.z0});
+        if(!gable)p.slopes=[slope(1,0),slope(-1,0),slope(0,1),slope(0,-1)];
+        else{
+            const alongX=p.alongX=r.x1-r.x0>=r.z1-r.z0;
+            p.slopes=alongX?[slope(0,1),slope(0,-1)]:[slope(1,0),slope(-1,0)];
+            // A wing that reaches across a bigger one ends at its ridge instead of showing a
+            // second little gable on the far wall.
+            const [u0,u1,v0,v1]=alongX?['x0','x1','z0','z1']:['z0','z1','x0','x1'];
+            const free={[u0]:true,[u1]:true};
+            for(const q of prisms){
+                if(q.alongX===alongX||q[v0]>p[v0]+E||q[v1]<p[v1]-E)continue;
+                const mid=(q[u0]+q[u1])/2;
+                if(free[u0]&&Math.abs(q[u0]-p[u0])<E&&p[u1]>q[u1]+E){p[u0]=mid;free[u0]=false;}
+                else if(free[u1]&&Math.abs(q[u1]-p[u1])<E&&p[u0]<q[u0]-E){p[u1]=mid;free[u1]=false;}
+            }
+            for(const [side,s] of [[u0,-1],[u1,1]])if(free[side])p.ends.push({dx:alongX?s:0,dz:alongX?0:s,at:p[side]-s*overhang});
+        }
+        prisms.push(p);
+    }
+    const plane=(s,x,z)=>base+pitch*(s.D-s.dx*x-s.dz*z);
+    function height(x,z){
+        let top=-Infinity;
+        for(const p of prisms){
+            if(x<p.x0-E||x>p.x1+E||z<p.z0-E||z>p.z1+E)continue;
+            let y=Infinity;for(const s of p.slopes)y=Math.min(y,plane(s,x,z));
+            top=Math.max(top,y);
+        }
+        return top;
+    }
+    // Everything under a prism satisfies all of these (value >= 0).
+    const bounds=p=>[q=>q[0]-p.x0,q=>p.x1-q[0],q=>q[2]-p.z0,q=>p.z1-q[2],...p.slopes.map(s=>Object.assign(q=>plane(s,q[0],q[2])-q[1],{slope:true}))];
+    const walls=prisms.map(bounds);
+    // Cut a convex polygon (or a segment) in two along f=0.
+    function split(points,f){
+        const d=points.map(f),closed=points.length>2,plus=[],minus=[];
+        for(let i=0;i<points.length;i++){
+            const a=points[i],da=d[i];
+            if(da>=-E)plus.push(a);if(da<=E)minus.push(a);
+            if(!closed&&i)break;
+            const j=(i+1)%points.length,b=points[j],db=d[j];
+            if(da>E&&db<-E||da<-E&&db>E){const t=da/(da-db),m=a.map((v,k)=>v+(b[k]-v)*t);plus.push(m);minus.push(m);}
+        }
+        const least=closed?3:2;
+        return [d.some(v=>v>E)&&plus.length>=least?plus:null,d.some(v=>v<-E)&&minus.length>=least?minus:null];
+    }
+    const same=(e,w)=>e.dx===w.dx&&e.dz===w.dz&&Math.abs(e.at-w.at)<E;
+    // The parts of a piece of roof i that no other prism covers.
+    function visible(i,points,wall=null){
+        let pieces=[points];
+        for(let j=0;j<prisms.length&&pieces.length;j++){
+            if(j===i)continue;
+            // a neighbour whose own wall ends here only hangs its eave over this one
+            if(wall&&(wall.dx>0?prisms[j].x1:wall.dx<0?-prisms[j].x0:wall.dz>0?prisms[j].z1:-prisms[j].z0)<(wall.dx+wall.dz)*wall.at+overhang+E&&
+                !prisms[j].ends.some(e=>same(e,wall)))continue;
+            const next=[];
+            for(let rest of pieces){
+                let meet=rest;for(const f of walls[j]){const [plus,minus]=split(meet,f);if(minus)meet=plus;if(!meet)break;}
+                if(!meet){next.push(rest);continue;}   // never meets the neighbour: stays whole
+                // two gables standing in one wall: the first of them covers the common part
+                let shared=!!wall&&prisms[j].ends.some(e=>same(e,wall));const out=[];
+                for(const f of walls[j]){
+                    const [plus,minus]=split(rest,f);
+                    if(!plus&&!minus){shared||=!!f.slope;continue;}   // lies in this very plane
+                    if(minus)out.push(minus);
+                    rest=plus;if(!rest)break;
+                }
+                // the same piece of the same plane belongs to the first of the two
+                if(rest&&shared&&j>i)next.push(rest,...out);
+                else next.push(...out);
+            }
+            pieces=next;
+        }
+        return pieces;
+    }
+    const slopes=[],edges=[],gables=[];
+    prisms.forEach((p,i)=>{
+        const at=(s,x,z)=>[x,plane(s,x,z),z];
+        const {x0,x1,z0,z1}=p,rect=[[x0,0,z0],[x0,0,z1],[x1,0,z1],[x1,0,z0]];
+        for(const s of p.slopes){
+            let poly=rect;
+            for(const o of p.slopes)if(o!==s&&poly)poly=split(poly,q=>plane(o,q[0],q[2])-plane(s,q[0],q[2]))[0];
+            if(!poly)continue;
+            poly=poly.map(q=>at(s,q[0],q[2]));
+            for(const points of visible(i,poly))slopes.push({slope:s,points});
+            // eave: the low edge
+            const eave=s.dx?[[s.dx*s.D,base,z0],[s.dx*s.D,base,z1]]:[[x0,base,s.dz*s.D],[x1,base,s.dz*s.D]];
+            for(const [a,b] of visible(i,eave))edges.push({kind:'eave',dx:s.dx,dz:s.dz,D:s.D,a,b});
+            // verges: the sloping edges over a gable
+            for(const e of p.ends){
+                const u=e.at+(e.dx+e.dz)*overhang;
+                const line=(s.dx?[[s.dx*s.D,u],[(x0+x1)/2,u]]:[[u,s.dz*s.D],[u,(z0+z1)/2]]).map(([x,z])=>at(s,x,z));
+                for(const [a,b] of visible(i,line))edges.push({kind:'verge',dx:e.dx,dz:e.dz,a,b});
+            }
+        }
+        for(const e of p.ends){
+            // The wall above the wall: from the top of the storey up to the tiles.
+            const low=base+pitch*overhang,a=e.dx?z0+overhang:x0+overhang,b=e.dx?z1-overhang:x1-overhang,m=(a+b)/2;
+            const poly=[[a,low-.1],[b,low-.1],[b,low],[m,low+(m-a)*pitch],[a,low]].map(([v,y])=>e.dx?[e.at,y,v]:[v,y,e.at]);
+            for(const points of visible(i,poly,e))gables.push({dx:e.dx,dz:e.dz,at:e.at,points});
+        }
+    });
+    // One eave per straight run.
+    const eaves=[],along=e=>e.dx?2:0;
+    for(const e of edges.filter(e=>e.kind==='eave')){
+        const k=along(e);if(e.a[k]>e.b[k])[e.a,e.b]=[e.b,e.a];
+        eaves.push(e);
+    }
+    eaves.sort((p,q)=>p.dx-q.dx||p.dz-q.dz||p.D-q.D||p.a[along(p)]-q.a[along(q)]);
+    for(let i=eaves.length-1;i>0;i--){
+        const p=eaves[i-1],q=eaves[i],k=along(p);
+        if(p.dx===q.dx&&p.dz===q.dz&&Math.abs(p.D-q.D)<E&&q.a[k]<=p.b[k]+1e-3){if(q.b[k]>p.b[k])p.b=q.b;eaves.splice(i,1);}
+    }
+    // Corners: 1 — the next eave turns away (outer corner), -1 — it comes towards us (inner), 0 — a gable end.
+    for(const e of eaves){
+        const k=along(e),turn=(p,s)=>{
+            for(const o of eaves){
+                if(o===e||along(o)===k)continue;
+                if([o.a,o.b].some(q=>Math.hypot(q[0]-p[0],q[2]-p[2])<1e-3))return (k?o.dz:o.dx)*s;
+            }
+            return 0;
+        };
+        e.turnA=turn(e.a,-1);e.turnB=turn(e.b,1);
+    }
+    // Ridges, hips and valleys: walk along every line where two planes cross and keep what is really on top.
+    const unique=new Map();for(const p of prisms)for(const s of p.slopes)unique.set([s.dx,s.dz,s.D.toFixed(3)].join(),s);
+    const planes=[...unique.values()],folds=[];
+    for(let i=0;i<planes.length;i++)for(let j=i+1;j<planes.length;j++){
+        const s=planes[i],o=planes[j],nx=s.dx-o.dx,nz=s.dz-o.dz,n2=nx*nx+nz*nz;
+        if(!n2)continue;
+        const c=(s.D-o.D)/n2,px=nx*c,pz=nz*c,len=Math.sqrt(n2),tx=-nz/len,tz=nx/len;
+        const cuts=[],cut=(a,b,d)=>{const k=a*tx+b*tz;if(Math.abs(k)>E)cuts.push((d-a*px-b*pz)/k);};
+        for(const p of prisms){cut(1,0,p.x0);cut(1,0,p.x1);cut(0,1,p.z0);cut(0,1,p.z1);}
+        for(const q of planes)cut(q.dx-s.dx,q.dz-s.dz,q.D-s.D);
+        cuts.sort((a,b)=>a-b);
+        let open=null;
+        const close=()=>{if(open&&open.t1-open.t0>.02){const at=t=>{const x=px+tx*t,z=pz+tz*t;return [x,plane(s,x,z),z];};folds.push({kind:open.kind,a:at(open.t0),b:at(open.t1),planes:[s,o]});}open=null;};
+        for(let k=1;k<cuts.length;k++){
+            const t0=cuts[k-1],t1=cuts[k];if(t1-t0<1e-4)continue;
+            const t=(t0+t1)/2,x=px+tx*t,z=pz+tz*t,y=plane(s,x,z),d=Math.min(.02,(t1-t0)/4),ux=nx/len*d,uz=nz/len*d;
+            let kind=null;
+            if(Math.abs(height(x,z)-y)<1e-4){
+                const p=height(x+ux,z+uz),m=height(x-ux,z-uz),near=(v,sx,sz,w)=>Math.abs(v-plane(w,sx,sz))<1e-4;
+                const swap=near(p,x+ux,z+uz,s)&&near(m,x-ux,z-uz,o)||near(p,x+ux,z+uz,o)&&near(m,x-ux,z-uz,s);
+                if(swap&&Math.abs(p+m-2*y)>1e-4)kind=p+m<2*y?'ridge':'valley';
+            }
+            if(open&&(open.kind!==kind||t0-open.t1>1e-3))close();
+            if(kind){if(open)open.t1=t1;else open={kind,t0,t1};}
+        }
+        close();
+    }
+    return {slopes,eaves,verges:edges.filter(e=>e.kind==='verge'),gables,folds,height,prisms};
+}
+
+function createRoofs(THREE,scene,earth,env={}){
     const group=new THREE.Group();group.name='roofs';scene.add(group);
     // Drawings have no collisions, shadows or picking surfaces.
     const drafts=new THREE.Group();drafts.name='blueprints';scene.add(drafts);
@@ -250,114 +436,258 @@ function createRoofs(THREE,scene,earth){
     // Roof styles and colours, kept on this device.
     const styles={hip:'Общая',gable:'Двускатная',flat:'Плоская'};
     // Colours: real Poly Haven tiles (clay or slate), tinted; caps and rounded edges in a plain matching colour.
-    const colors={red:['Красная',0xb0563a,'clay',0xffffff,0x9a4a30],brown:['Коричневая',0x7a5038,'clay',0x9c7c6c,0x6a4834],sand:['Песочная',0xc7a878,'clay',0xffe6bf,0xb98e62],
-        graphite:['Графит',0x4a4d52,'slate',0xffffff,0x55585d],green:['Зелёная',0x4f6b45,'slate',0x9cc29a,0x4c6844],blue:['Синяя',0x3f5a78,'slate',0x9db6de,0x3f5a78],
+    const colors={red:['Красная',0xb0563a,'clay',0xe2ecf4,0x7d4636],brown:['Коричневая',0x7a5038,'clay',0x9c7c6c,0x6a4834],sand:['Песочная',0xc7a878,'clay',0xffe6bf,0xb98e62],
+        graphite:['Графит',0x4a4d52,'slate',0xffffff,0x55585d],green:['Зелёная',0x4f6b45,'slate',0xb0c6ac,0x4c6844],blue:['Синяя',0x3f5a78,'slate',0xacbfdc,0x3f5a78],
         // 17.12.2026: more real roofs from Poly Haven, shown as photo swatches
         flatClay:['Плоская черепица',0xa4553a,'clay_roof_tiles_03',0xffffff,0x8e4630],wave:['Черепица волной',0xa86a4e,'roof_09',0xffffff,0x8f5a44],
         slates:['Сланец',0x6c7075,'roof_slates_03',0xffffff,0x5a5e63],shingle:['Гибкая черепица',0x3e4146,'grey_roof_01',0xffffff,0x3a3d42],
         sheet:['Профнастил',0x7a2a20,'box_profile_metal_sheet',0xffffff,0x6e261d],tin:['Жесть',0xa9b2b4,'corrugated_iron',0xffffff,0x9aa3a5],
         shakes:['Деревянная дранка',0x8f8270,'roof_slates_02',0xffffff,0x6e6456],reed:['Камыш',0xa89270,'reed_roof_04',0xffffff,0x8a7656]};
-    // tile sets: picture, metres per repeat, size of one ridge tile picture patch
-    const kinds={clay:['clay_roof_tiles_02',2.5,.09,.16],slate:['grey_roof_tiles_02',1.5,.15,.25],
-        clay_roof_tiles_03:['clay_roof_tiles_03',2.6,.1,.16],roof_09:['roof_09',4,.06,.1],roof_slates_03:['roof_slates_03',3,.08,.14],
-        grey_roof_01:['grey_roof_01',4,.06,.1],box_profile_metal_sheet:['box_profile_metal_sheet',2,.12,.2],corrugated_iron:['corrugated_iron',1.12,.2,.3],
-        roof_slates_02:['roof_slates_02',3,.08,.14],reed_roof_04:['reed_roof_04',2.5,.1,.16]};
+    // tile sets: picture, metres per repeat, the patch of the picture on one ridge tile, and what covers
+    // the ridges: round tiles, flat bent pieces ('flap'), a metal strip or a roll of reed
+    const kinds={clay:['clay_roof_tiles_02',2.5,.09,.16,'round',.68],slate:['grey_roof_tiles_02',1.5,.15,.1,'flap'],
+        clay_roof_tiles_03:['clay_roof_tiles_03',2.6,.1,.16,'round',.8],roof_09:['roof_09',3,.06,.1,'round'],roof_slates_03:['roof_slates_03',3,.08,.06,'flap'],
+        grey_roof_01:['grey_roof_01',8,.06,.03,'flap'],box_profile_metal_sheet:['box_profile_metal_sheet',2,.12,.2,'metal'],corrugated_iron:['corrugated_iron',1.12,.2,.3,'metal'],
+        roof_slates_02:['roof_slates_02',3,.08,.06,'flap'],reed_roof_04:['reed_roof_04',2.5,.1,.16,'roll']};
     let style='hip',color='red';
     try{const s=JSON.parse(localStorage.getItem('riverside.walk.roofStyle')||'{}');if(styles[s.style])style=s.style;if(colors[s.color])color=s.color;}catch{}
     const loader=new THREE.TextureLoader(),sets={};
     function tileSet(name,size){
-        const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/size,1/size);t.anisotropy=typeof decorDetail==='function'?decorDetail().anisotropy:8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
-        return {map:load('diff',true),normalMap:load('nor_gl'),roughnessMap:load('rough')};
+        const set={ready:false};let left=3;
+        const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg',()=>{if(!--left){set.ready=true;paintRoof();}});
+            t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/size,1/size);t.anisotropy=typeof decorDetail==='function'?decorDetail().anisotropy:8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
+        set.maps={map:load('diff',true),normalMap:load('nor_gl'),roughnessMap:load('rough')};
+        return set;
+    }
+    // A picture that has not arrived is drawn black. Until it comes the roof keeps the previous
+    // tiles, or at the very start one even colour (same shader, so nothing compiles twice).
+    const dot=(r,g,b,srgb)=>{const t=new THREE.DataTexture(new Uint8Array([r,g,b,255]),1,1);if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true;return t;};
+    const blank={map:dot(255,255,255,true),normalMap:dot(128,128,255),roughnessMap:dot(255,255,255)};
+    function dressIn(m,set,tint,calm,plain){
+        if(set.ready){
+            if(m.map!==set.maps.map){Object.assign(m,set.maps);m.needsUpdate=true;}
+        }else if(m.map&&m.map!==blank.map)return;
+        else{Object.assign(m,blank);tint=plain;calm=1;}
+        m.color.copy(tint);m.userData.calm.value=calm;
     }
     const textures=()=>{const id=colors[color][2];return sets[id]??=tileSet(kinds[id][0],kinds[id][1]);};
-    const tiles=new THREE.MeshStandardMaterial({roughness:1,side:THREE.DoubleSide});
-    const capMat=new THREE.MeshStandardMaterial({roughness:.75});
-    const fascia=new THREE.MeshStandardMaterial({color:0xefe9dd,roughness:.8,side:THREE.DoubleSide});
-    const soffit=new THREE.MeshStandardMaterial({color:0xd8cdbb,roughness:.9,side:THREE.DoubleSide});
-    const gable=new THREE.MeshStandardMaterial({color:0xe8e2d4,roughness:.9,side:THREE.DoubleSide});
-    const trim=new THREE.MeshStandardMaterial({color:0xf3efe6,roughness:.7});
-    for(const m of [tiles,capMat])globalThis.WorldWeather?.patchSurface?.(m);
+    // Tiles with a past: soft patches of lighter and darker tiles and a little dirt towards the
+    // eaves, so that a big slope does not look like one repeated picture.
+    function weathered(m){
+        const calm=m.userData.calm={value:1};   // how much of the picture's own colour is kept
+        m.onBeforeCompile=sh=>{
+            sh.uniforms.roofCalm=calm;
+            sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
+                uniform float roofCalm;
+                float roofHash(vec2 p){p=fract(p*vec2(.1031,.1097));p+=dot(p,p.yx+33.33);return fract((p.x+p.y)*p.x);}
+                float roofNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+                    return mix(mix(roofHash(i),roofHash(i+vec2(1.,0.)),f.x),mix(roofHash(i+vec2(0.,1.)),roofHash(i+vec2(1.,1.)),f.x),f.y);}`)
+                .replace('#include <map_fragment>',`#include <map_fragment>
+                #ifdef USE_MAP
+                float roofAge=roofNoise(vMapUv*vec2(2.3,1.4)+7.)*.62+roofNoise(vMapUv*vec2(7.,3.1)+19.)*.38;
+                float roofDirt=(1.-smoothstep(0.,.42,vMapUv.y))*smoothstep(.3,.75,roofAge);
+                diffuseColor.rgb=mix(vec3(dot(diffuseColor.rgb,vec3(.3,.59,.11))),diffuseColor.rgb,roofCalm);
+                diffuseColor.rgb*=(.84+.3*roofAge)*mix(vec3(1.),vec3(.7,.71,.64),roofDirt);
+                #endif`);
+        };
+        m.customProgramCacheKey=()=>'roof-age';
+        return m;
+    }
+    const tiles=weathered(new THREE.MeshStandardMaterial({roughness:1,side:THREE.DoubleSide}));
+    const felt=weathered(new THREE.MeshStandardMaterial({roughness:1}));
+    tiles.normalScale.set(1.4,1.4);
+    // Boards, gutters, pipes and flashing of one house are a single mesh coloured by vertex.
+    const trim=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.62,side:THREE.DoubleSide});
+    const gable=new THREE.MeshStandardMaterial({color:0xe8e2d4,roughness:.9});
+    for(const m of [tiles,felt])globalThis.WorldWeather?.patchSurface?.(m);
     function paintRoof(){
-        const [,swatch,,tint,cap]=colors[color],t=textures();
-        if(tiles.map!==t.map){Object.assign(tiles,t);tiles.needsUpdate=true;}
-        tiles.color.setHex(tint);capMat.color.setHex(cap);flatMat.color.setHex(swatch);
+        const [,swatch,,tint]=colors[color];
+        const plain=new THREE.Color(swatch);
+        if(style==='flat'){
+            // the felt keeps only a hint of the chosen colour, the metal coping shows it in full
+            dressIn(felt,sets.bitumen??=tileSet('bitumen',3.4),new THREE.Color(0xffffff).lerp(plain,.1).multiplyScalar(2.3),1,new THREE.Color(0x4c4844));
+        }else dressIn(tiles,textures(),new THREE.Color(tint),kinds[colors[color][2]][5]??1,plain);
     }
-    // Volume: a real roof is thick. Under every slope goes a soffit a little lower, the open
-    // edges (eaves and verges) get a fascia board, and every ridge and hip is covered with ridge tiles.
-    const thick=.12;
-    // Ridge and hip tiles: separate half-round tiles laid one over the next along the line.
-    const capTiles={};
-    function capMaterial(){
-        const id=colors[color][2];
-        if(!capTiles[id]){
-            const [name,,rx,ry]=kinds[id];
-            const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
-            capTiles[id]=new THREE.MeshStandardMaterial({map:load('diff',true),normalMap:load('nor_gl'),roughness:.9,side:THREE.DoubleSide});
+    const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+    // Collects quads; every face is turned to look along the given direction.
+    function builder(coloured){
+        const pos=[],nor=[],uv=[],col=[],tint=new THREE.Color();
+        const e1=V(),e2=V(),n=V();
+        function face(points,out,uvs,hex=0xffffff,shades=null){
+            e1.set(...points[1]).sub(n.set(...points[0]));e2.set(...points[2]).sub(n);
+            n.crossVectors(e1,e2);
+            if(n.lengthSq()<1e-12&&points[3]){e1.set(...points[2]).sub(e2.set(...points[0]));n.set(...points[3]).sub(e2);n.crossVectors(e1,n);}
+            if(n.lengthSq()<1e-12)return;
+            n.normalize();
+            const order=points.map((_,i)=>i);if(n.dot(out)<0){n.negate();order.reverse();}
+            tint.setHex(hex);
+            for(let i=1;i<order.length-1;i++)for(const k of [order[0],order[i],order[i+1]]){
+                pos.push(...points[k]);nor.push(n.x,n.y,n.z);uv.push(...(uvs?uvs[k]:[0,0]));const s=shades?shades[k]:1;col.push(tint.r*s,tint.g*s,tint.b*s);
+            }
         }
-        globalThis.WorldWeather?.patchSurface?.(capTiles[id]);
-        capTiles[id].color.setHex(colors[color][3]);return capTiles[id];
+        // smooth: a normal for every corner of the quad a,b,c,d
+        function round(points,normals,uvs,hex=0xffffff){
+            tint.setHex(hex);
+            for(const k of [0,1,2,0,2,3]){pos.push(...points[k]);const v=normals[k];nor.push(v.x,v.y,v.z);uv.push(...(uvs?uvs[k]:[0,0]));col.push(tint.r,tint.g,tint.b);}
+        }
+        function mesh(material){
+            if(!pos.length)return null;
+            const g=new THREE.BufferGeometry();
+            g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));
+            if(coloured)g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));else g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+            const m=new THREE.Mesh(g,material);m.receiveShadow=true;return m;
+        }
+        return {face,round,mesh};
     }
-    function ridgeTiles(list){
-        const out=[],up=new THREE.Vector3(0,1,0);
-        for(const [a,b] of list){
-            const dir=b.clone().sub(a),len=dir.length();if(len<1e-4)continue;dir.normalize();
-            const side=new THREE.Vector3().crossVectors(dir,up);if(side.lengthSq()<1e-6)continue;side.normalize();
-            const arch=new THREE.Vector3().crossVectors(side,dir).normalize();
-            const n=Math.max(1,Math.round(len/.3)),step=len/n;
+    // A profile [[outwards, up],...] drawn along an eave; at the corners it is mitred with the next one.
+    function sweep(b,e,profile,hex,uvAt=null,closed=false){
+        const k=e.dx?2:0,n=V(e.dx,0,e.dz);
+        const at=([o,h],p,s,turn)=>{const q=[p[0]+e.dx*o,p[1]+h,p[2]+e.dz*o];q[k]+=s*turn*o;return q;};
+        for(let i=0;i<profile.length-1;i++){
+            const p=profile[i],q=profile[i+1],a=at(p,e.a,-1,e.turnA),c=at(p,e.b,1,e.turnB),d=at(q,e.b,1,e.turnB),f=at(q,e.a,-1,e.turnA);
+            const out=V(n.x*(p[1]-q[1]),q[0]-p[0],n.z*(p[1]-q[1]));   // left of the direction of the profile
+            b.face([a,c,d,f],out,uvAt&&[uvAt(a,p),uvAt(c,p),uvAt(d,q),uvAt(f,q)],hex);
+        }
+        if(closed)for(const [p,turn,s] of [[e.a,e.turnA,-1],[e.b,e.turnB,1]])if(!turn)b.face(profile.slice(1).map(q=>at(q,p,s,0)),V(k?0:s,0,k?s:0),null,hex);
+    }
+    // A round pipe through the given points, which bend in one upright plane; u is square to it.
+    function pipe(b,points,r,hex,u){
+        const p=points.map(q=>V(...q)),side=6;
+        const rings=p.map((q,i)=>{
+            const d=V();if(i)d.add(q.clone().sub(p[i-1]).normalize());if(i<p.length-1)d.add(p[i+1].clone().sub(q).normalize());d.normalize();
+            const w=V().crossVectors(d,u);
+            return Array.from({length:side},(_,s)=>{const a=s/side*Math.PI*2,m=u.clone().multiplyScalar(Math.cos(a)).addScaledVector(w,Math.sin(a));return [q.clone().addScaledVector(m,r).toArray(),m];});
+        });
+        for(let i=1;i<rings.length;i++)for(let s=0;s<side;s++){
+            const t=(s+1)%side,a=rings[i-1][s],c=rings[i-1][t],d=rings[i][t],e=rings[i][s];
+            b.round([a[0],c[0],d[0],e[0]],[a[1],c[1],d[1],e[1]],null,hex);
+        }
+    }
+    // Wall above the storey (a gable or a parapet) in the finish of the wall it stands on.
+    function wallAbove(faces,cells,dx,dz,at,points,deck){
+        const k=dx?2:0,vs=points.map(p=>p[k]),out=V(dx,0,dz);
+        const cut=(poly,limit,s)=>{   // keep the part with s*(v-limit)>=0
+            const res=[];
+            for(let i=0;i<poly.length;i++){
+                const a=poly[i],b=poly[(i+1)%poly.length],da=s*(a[k]-limit),db=s*(b[k]-limit);
+                if(da>=0)res.push(a);if(da*db<0){const t=da/(da-db);res.push(a.map((v,i)=>v+(b[i]-v)*t));}
+            }
+            return res.length>2?res:null;
+        };
+        let last=null;
+        const faceAt=v=>{
+            const cx=dx?Math.round(at-dx*.5):v,cz=dx?v:Math.round(at-dz*.5);
+            const w=earth.walls.get(dx?wallKey(cx+(dx>0?1:0),cz,'z'):wallKey(cx,cz+(dz>0?1:0),'x'));
+            return w&&env.wallFace?.(w,dx+dz>0?'+':'-')||null;
+        };
+        const runs=[];
+        for(let v=Math.round(Math.min(...vs)+.01);v<=Math.round(Math.max(...vs)-.01);v++){
+            const f=faceAt(v)||last;last=f;
+            const r=runs[runs.length-1];
+            if(r&&r.f?.material===f?.material&&r.f?.tint===f?.tint)r.b=v+.5;else runs.push({f,a:v-.5,b:v+.5});
+        }
+        const first=runs.find(r=>r.f)?.f;
+        runs.forEach((r,i)=>{
+            const f=r.f||first,material=f?.material||gable,scale=f?.scale||1;
+            let poly=points;
+            if(i)poly=cut(poly,r.a,1);if(poly&&i<runs.length-1)poly=cut(poly,r.b,-1);
+            if(!poly)return;
+            if(!faces.has(material))faces.set(material,wallBuilder());
+            // the wall is a little darker right under the roof: start from that tone and let it fade upwards
+            const top=f?.top??1,shades=poly.map(p=>top+((f?.wide?.965:1)-top)*Math.min(1,Math.max(0,p[1]-deck-wallHeight)/.3));
+            faces.get(material).face(poly,out,poly.map(p=>[f?.wide?.(p[0],p[2])??p[k]*scale,(p[1]-deck)*scale]),f?.tint??0xffffff,shades);
+        });
+    }
+    function wallBuilder(){const b=builder(false),c=builder(true);   // walls need both a picture and a tint
+        return {face(p,o,u,h,s){b.face(p,o,u,h);c.face(p,o,null,h,s);},mesh(m){const a=b.mesh(m),t=c.mesh(m);if(a&&t){a.geometry.setAttribute('color',t.geometry.attributes.color);}return a;}};}
+    const slant=Math.hypot(1,pitch);   // metres along the slope per metre across
+    // Colours of the details follow the roof: warm roofs get brown gutters, cold ones graphite.
+    const warm=new Set(['clay','clay_roof_tiles_03','roof_09','roof_slates_02','reed_roof_04']);
+    function slopedRoof(house,kind){
+        const g=new THREE.Group(),id=colors[color][2],[,size,rx,ry,ridge]=kinds[id],capColor=colors[color][4];
+        const reed=ridge==='roll',thick=reed?.26:.13,lip=reed?.24:.035;
+        const deck=house[0].deck,base=deck+wallHeight+lift-overhang*pitch;
+        const shape=roofShape(house,{gable:kind==='gable',pitch,overhang,base});
+        const t=builder(false),d=builder(true),faces=new Map(),up=V(0,1,0),down=V(0,-1,0);
+        const gutter=warm.has(id)?0x4c382e:0x4d5257,wood=0xc9b595,board=0xf0ebe0;
+        const uvOf=(s,p)=>[s.dx?p[2]:p[0],(s.D-s.dx*p[0]-s.dz*p[2])*slant];
+        for(const {slope:s,points} of shape.slopes){
+            t.face(points,up,points.map(p=>uvOf(s,p)));
+            d.face(points.map(p=>[p[0],p[1]-thick,p[2]]),down,null,wood);
+        }
+        // the front of the lowest row of tiles
+        const lipUv=(p,k,h)=>[p[k],size*2+(reed?1.2:.02)+h];
+        for(const e of shape.eaves){
+            sweep(t,e,[[0,0],[0,-lip]],0,(p,[,h])=>lipUv(p,e.dx?2:0,h));
+            if(reed)continue;
+            sweep(d,e,[[-.03,-.05],[-.03,-thick-.05],[-.07,-thick-.05]],board);
+            // half-round gutter hanging in front of the fascia
+            const r=.062,arc=[];for(let i=0;i<=5;i++){const a=Math.PI*i/5;arc.push([.036+r*Math.cos(a),-.045-r*Math.sin(a)]);}
+            sweep(d,e,[[.036+r+.012,-.04],...arc],gutter,null,true);
+        }
+        for(const {dx,dz,a,b} of shape.verges){
+            const out=V(dx,0,dz),strip=(b0,o0,h0,o1,h1,dir,hex)=>b0.face([[a,o0,h0],[b,o0,h0],[b,o1,h1],[a,o1,h1]].map(([p,o,h])=>[p[0]+dx*o,p[1]+h,p[2]+dz*o]),dir,
+                b0===t?[[a,h0],[b,h0],[b,h1],[a,h1]].map(([p,h])=>[(dx?p[2]:p[0])*slant,size*2+(reed?1.2:.02)+h]):null,hex);
+            strip(t,0,.004,0,-lip,out);
+            if(reed)continue;
+            strip(d,-.025,-.05,-.025,-thick-.07,out,board);strip(d,-.025,-thick-.07,-.065,-thick-.07,down,board);strip(d,-.065,-thick-.07,-.065,-thick,out.clone().negate(),board);
+        }
+        for(const f of shape.folds){
+            const a=V(...f.a),b=V(...f.b),dir=b.clone().sub(a),len=dir.length();dir.normalize();
+            // the two slopes seen from the line: down for a ridge, up for a valley
+            const flaps=f.planes.map(s=>{const n=V(s.dx*pitch,1,s.dz*pitch).normalize(),w=V().crossVectors(dir,n).normalize();
+                const drop=-(s.dx*w.x+s.dz*w.z);if((f.kind==='ridge')===(drop>0))w.negate();return {n,w};});
+            const flat=(to,width,rise,hex,uvs)=>{for(const {n,w} of flaps){
+                const p=[a,b,b,a].map((q,i)=>q.clone().addScaledVector(up,rise).addScaledVector(w,i>1?width:0).addScaledVector(n,i>1?-rise*.6:0).toArray());
+                to.face(p,n,uvs,hex);}};
+            if(f.kind==='valley'){if(!reed)flat(d,.075,.022,gutter);continue;}
+            if(ridge==='metal'){flat(d,.17,.035,capColor);continue;}
+            // One ridge tile after another, each a little wider at its lower end and lying over the
+            // next; bent flat pieces for slate and shingles, a long round roll for reed.
+            const side=V().crossVectors(dir,up).normalize(),arch=V().crossVectors(side,dir).normalize();
+            const n=reed?1:Math.max(1,Math.round(len/(ridge==='flap'?.28:.33))),step=len/n,flap=ridge==='flap';
             for(let i=0;i<n;i++){
-                // each tile is a little wider at its lower end and overlaps the next one
-                const t=new THREE.CylinderGeometry(.092,.108,step*1.16,10,1,true,-Math.PI/2,Math.PI);
-                const centre=a.clone().addScaledVector(dir,(i+.5)*step).addScaledVector(arch,.035);
-                t.applyMatrix4(new THREE.Matrix4().makeBasis(side,dir,arch).setPosition(centre));
-                out.push(t.toNonIndexed());
+                const s0=i*step,s1=(i+1)*step+(reed||i===n-1?0:.05);
+                if(flap){for(const {n:nn,w} of flaps){
+                    const q=(s,o,h)=>a.clone().addScaledVector(dir,s).addScaledVector(w,o).addScaledVector(nn,h).addScaledVector(up,.01).toArray();
+                    const u=i*.37,uv=[[u,size],[u+step*.9,size],[u+step*.9,size+ry*size],[u,size+ry*size]];
+                    t.face([q(s0,0,.016),q(s1,0,.03),q(s1,.13,.022),q(s0,.13,.008)],nn,uv);
+                    t.face([q(s1,0,.03),q(s1,.13,.022),q(s1,.13,.002),q(s1,0,.002)],dir,uv);
+                }continue;}
+                const [r0,r1]=reed?[.17,.17]:[.093,.11],seg=reed?8:6,lift0=reed?-.03:.02,ring=[];
+                for(let k=0;k<=seg;k++){const x=-.6+(Math.PI+1.2)*k/seg,m=side.clone().multiplyScalar(Math.cos(x)).addScaledVector(arch,Math.sin(x));
+                    ring.push([[s0,r0],[s1,r1]].map(([s,r])=>a.clone().addScaledVector(dir,s).addScaledVector(arch,lift0).addScaledVector(m,r).toArray()).concat([m]));}
+                for(let k=0;k<seg;k++){const p=ring[k],q=ring[k+1],u0=(reed?.8:rx)*size*k/seg,u1=(reed?.8:rx)*size*(k+1)/seg,v0=size,v1=size+(reed?len:ry*size);
+                    t.round([p[0],p[1],q[1],q[0]],[p[2],p[2],q[2],q[2]],[[u0,v0],[u0,v1],[u1,v1],[u1,v0]]);}
             }
         }
-        return out.length?merge(out,true):null;
-    }
-    // Eaves and verges: a straight fascia board under the edge of the tiles.
-    function boards(list){
-        const pos=[];
-        for(const [a,b] of list){
-            const a2=a.clone(),b2=b.clone();a2.y-=thick+.04;b2.y-=thick+.04;
-            pos.push(a.x,a.y,a.z,b.x,b.y,b.z,b2.x,b2.y,b2.z, a.x,a.y,a.z,b2.x,b2.y,b2.z,a2.x,a2.y,a2.z);
+        for(const p of shape.gables){
+            // the outer face of the wall below
+            const o=wallWidth/2,points=p.points.map(q=>[q[0]+p.dx*o,q[1]-.05,q[2]+p.dz*o]);   // the tiles lie over its top edge
+            wallAbove(faces,house,p.dx,p.dz,p.at,points,deck);
         }
-        const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.computeVertexNormals();return geo;
+        if(!reed)for(const e of shape.eaves)downpipe(d,e,deck,gutter);
+        const roof=t.mesh(tiles);roof.castShadow=true;g.add(roof);
+        const details=d.mesh(trim);if(details)g.add(details);
+        for(const [m,b] of faces){const w=b.mesh(m);if(w)g.add(w);}
+        return g;
     }
-    function merge(list,withUv=false){
-        let n=0;for(const g of list)n+=g.attributes.position.count;
-        const pos=new Float32Array(n*3),nor=new Float32Array(n*3),uv=new Float32Array(n*2);let o=0;
-        for(const g of list){pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);if(withUv)uv.set(g.attributes.uv.array,o*2);o+=g.attributes.position.count;g.dispose();}
-        const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('normal',new THREE.BufferAttribute(nor,3));
-        if(withUv)geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));return geo;
-    }
-    function dress(geo,g){
-        const under=new THREE.Mesh(geo.clone().translate(0,-thick,0),soffit);under.receiveShadow=true;g.add(under);
-        const p=(geo.index?geo.toNonIndexed():geo).attributes.position;
-        const key=v=>v.x.toFixed(3)+','+v.y.toFixed(3)+','+v.z.toFixed(3),edges=new Map();
-        for(let i=0;i<p.count;i+=3){
-            const v=[0,1,2].map(k=>new THREE.Vector3().fromBufferAttribute(p,i+k));
-            const n=new THREE.Vector3().subVectors(v[1],v[0]).cross(new THREE.Vector3().subVectors(v[2],v[0]));
-            if(n.lengthSq()<1e-10)continue;n.normalize();if(n.y<0)n.negate();
-            for(let k=0;k<3;k++){
-                const a=v[k],b=v[(k+1)%3],ka=key(a),kb=key(b),ek=ka<kb?ka+'|'+kb:kb+'|'+ka;
-                let e=edges.get(ek);if(!e){e={a,b,tris:[]};edges.set(ek,e);}
-                e.tris.push({n,far:v[(k+2)%3],a});
-            }
-        }
-        const open=[],ridges=[];
-        for(const e of edges.values()){
-            if(e.tris.length===1)open.push([e.a,e.b]);
-            else if(e.tris.length===2){
-                const [t1,t2]=e.tris;if(t1.n.dot(t2.n)>.999)continue;
-                // a ridge or hip bulges up: the other slope's far corner lies under this slope
-                if(t1.n.dot(new THREE.Vector3().subVectors(t2.far,t1.a))<-1e-4)ridges.push([e.a,e.b]);
-            }
-        }
-        if(open.length)g.add(new THREE.Mesh(boards(open),fascia));
-        const caps=ridgeTiles(ridges);
-        if(caps){const m=new THREE.Mesh(caps,capMaterial());m.castShadow=true;g.add(m);}
+    // Rain pipe at the end of an eave: out of the gutter, back to the wall and down to the ground.
+    function downpipe(b,e,deck,hex){
+        const k=e.dx?2:0,len=e.b[k]-e.a[k];
+        if(len<2.4||e.turnA<0)return;
+        // every outer corner has two eaves: only one of them brings the pipe
+        if(e.turnA>0&&e.dx)return;
+        const v=e.a[k]+overhang-.02,wall=(e.dx?e.a[0]:e.a[2])-(e.dx+e.dz)*overhang,s=e.dx+e.dz;
+        const at=(o,y)=>e.dx?[wall+s*o,y,v]:[v,y,wall+s*o];
+        const outside=e.dx?earth.foundationAt(Math.round(wall+s*.5),Math.round(v+.5)):earth.foundationAt(Math.round(v+.5),Math.round(wall+s*.5));
+        if(outside)return;   // a porch or the next storey stands here
+        const foot=Math.max(deck-3,Math.min(deck-.12,(env.ground?.(...(e.dx?[wall+s*.2,v]:[v,wall+s*.2]))??deck-.2)+.16));
+        const y=e.a[1],close=wallWidth/2+.055;
+        pipe(b,[at(overhang+.036,y-.1),at(overhang+.03,y-.2),at(close,y-.46),at(close,foot+.1),at(close+.13,foot)],.036,hex,V(e.dz,0,e.dx));
     }
 
+    const storeyApart=(high,low)=>!!high&&!!low&&Math.abs(high.deck-low.deck-(low.ceiling??wallHeight))<.02;
     // Closed rooms: flood fill over foundation cells without crossing walls. A room that
     // reaches an edge of the foundation where no wall stands is open (a porch) and gets no roof.
     function closedCells(){
@@ -371,6 +701,8 @@ function createRoofs(THREE,scene,earth){
                 for(const [nx,nz,key] of step(c.x,c.z)){
                     if(earth.walls.has(key))continue;
                     const n=earth.foundationAt(nx,nz);
+                    // сосед ровно на этаж выше или ниже: там стена между этажами, а не дыра на улицу
+                    if(storeyApart(n,c)||storeyApart(c,n))continue;
                     if(!n||Math.abs(n.deck-c.deck)>.01){open=true;continue;}
                     const k=nx+','+nz;if(!seen.has(k)){seen.add(k);queue.push(n);}
                 }
@@ -379,6 +711,41 @@ function createRoofs(THREE,scene,earth){
             if(!open)out.push(...room);
         }
         return out;
+    }
+    // Над лестницей на второй этаж крыша верхней комнаты продолжается вперёд, как у мансарды:
+    // под ней идут стены, поэтому снаружи нет дыры, а внутри хватает высоты.
+    function stairHoods(cells){
+        const roofed=new Set(cells),out=[];
+        for(const c of cells)for(const [dx,dz] of [[0,1],[1,0],[0,-1],[-1,0]]){
+            const low=earth.foundationAt(c.x+dx,c.z+dz);
+            if(!roofed.has(low)||!storeyApart(c,low))continue;
+            if(earth.walls.has(dx?wallKey(c.x+Number(dx>0),c.z,'z'):wallKey(c.x,c.z+Number(dz>0),'x')))continue;
+            const over=[];
+            for(let n=1;n<=3;n++){
+                const l=earth.foundationAt(c.x+dx*n,c.z+dz*n);
+                if(!l||l.deck!==low.deck)break;
+                over.push({x:l.x,z:l.z,deck:c.deck,ceiling:c.ceiling,type:'foundation',base:c});
+            }
+            out.push({cells:over,dx,dz,c});
+        }
+        return out;
+    }
+    function hoodWalls({cells,dx,dz,c}){
+        let id='white-brick';
+        for(const w of earth.walls.values())if(Math.abs(w.deck-c.deck)<.01&&Math.abs(w.x-c.x)<=2&&Math.abs(w.z-c.z)<=2){id=w.material;break;}
+        const skin=scene.getObjectByName('wall-'+id)?.material,g=new THREE.Group();
+        if(!skin)return g;
+        const material=Array.isArray(skin)?skin[0]:skin,h=c.ceiling??wallHeight,n=cells.length,scale=foundationMaterials[id].scale,t=wallWidth;
+        const wall=(w,d,x,z)=>{
+            const geo=new THREE.BoxGeometry(w,h,d).translate(x,c.deck+h/2,z),p=geo.attributes.position,m=geo.attributes.normal,uv=geo.attributes.uv;
+            for(let i=0;i<p.count;i++)uv.setXY(i,(Math.abs(m.getX(i))>.5?p.getZ(i):p.getX(i))*scale,(Math.abs(m.getY(i))>.5?p.getZ(i):p.getY(i))*scale);
+            geo.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(p.count*3).fill(1),3));
+            const mesh=new THREE.Mesh(geo,material);mesh.castShadow=mesh.receiveShadow=true;g.add(mesh);
+        };
+        const cx=c.x+dx*(n+1)/2,cz=c.z+dz*(n+1)/2;
+        for(const s of [-1,1])wall(dx?n:t,dx?t:n,cx+(dx?0:s*.5),cz+(dx?s*.5:0));
+        wall(dx?t:1+t,dx?1+t:t,c.x+dx*(n+.5),c.z+dz*(n+.5));
+        return g;
     }
     // Greedy cover by rectangles: take a cell, grow along x, then along z while the whole row fits.
     function rectangles(cells){
@@ -394,33 +761,6 @@ function createRoofs(THREE,scene,earth){
             out.push({x0:c.x,x1,z0:c.z,z1,deck});
         }
         return out;
-    }
-    function quad(pos,uv,idx,a,b,c,d,ua,ub,uc,ud){
-        const i=pos.length/3;pos.push(...a,...b,...c,...d);uv.push(...ua,...ub,...uc,...ud);idx.push(i,i+1,i+2,i,i+2,i+3);
-    }
-    function roofFor(r){
-        const g=new THREE.Group();
-        const alongX=r.x1-r.x0>=r.z1-r.z0;
-        // work in local coordinates: u along the ridge, v across it
-        const u0=(alongX?r.x0:r.z0)-.5-overhang,u1=(alongX?r.x1:r.z1)+.5+overhang;
-        const v0=(alongX?r.z0:r.x0)-.5-overhang,v1=(alongX?r.z1:r.x1)+.5+overhang;
-        const vm=(v0+v1)/2,half=(v1-v0)/2,rise=(half-overhang)*pitch,base=r.deck+wallHeight+lift-overhang*pitch,top=base+half*pitch;
-        const P=(u,v,y)=>alongX?[u,y,v]:[v,y,u];
-        const pos=[],uv=[],idx=[],slope=Math.hypot(half,half*pitch);
-        quad(pos,uv,idx,P(u0,v0,base),P(u1,v0,base),P(u1,vm,top),P(u0,vm,top),[u0,0],[u1,0],[u1,slope],[u0,slope]);
-        quad(pos,uv,idx,P(u1,v1,base),P(u0,v1,base),P(u0,vm,top),P(u1,vm,top),[u1,0],[u0,0],[u0,slope],[u1,slope]);
-        const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-        geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();
-        const roof=new THREE.Mesh(geo,tiles);roof.castShadow=true;roof.receiveShadow=true;g.add(roof);dress(geo,g);
-        // the triangles at both ends, standing on the walls
-        const wallTop=r.deck+wallHeight+lift,ue=[(alongX?r.x0:r.z0)-.5,(alongX?r.x1:r.z1)+.5];
-        for(const u of ue){
-            const gp=[],gi=[];const a=P(u,v0+overhang,wallTop-lift),b=P(u,v1-overhang,wallTop-lift),c=P(u,vm,wallTop+rise);
-            gp.push(...a,...b,...c);gi.push(0,1,2);
-            const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.Float32BufferAttribute(gp,3));gg.setIndex(gi);gg.computeVertexNormals();
-            g.add(new THREE.Mesh(gg,gable));
-        }
-        return g;
     }
     // Houses: closed cells joined side by side at the same height.
     function houses(cells){
@@ -439,96 +779,75 @@ function createRoofs(THREE,scene,earth){
         }
         return out;
     }
-    // «Общая» roof, as in the Sims: one hipped roof over the whole house, whatever its shape.
-    // Every point of the roof is as high as it is far (in squares) from the nearest eave,
-    // so all sides slope in and the roofs of joined rooms meet in valleys and ridges.
-    function hipRoof(house){
-        const inside=new Set(house.map(c=>c.x+','+c.z)),deck=house[0].deck;
-        const has=(x,z)=>inside.has(x+','+z);
-        // distance from (px,pz) to the outside, measured as the largest square around it that
-        // fits inside the house; just outside the walls it goes negative (the eaves)
-        function depth(px,pz){
-            const fits=r=>{
-                for(let x=Math.ceil(px-r-.5+1e-6);x<=Math.floor(px+r+.5-1e-6);x++)
-                    for(let z=Math.ceil(pz-r-.5+1e-6);z<=Math.floor(pz+r+.5-1e-6);z++)if(!has(x,z))return false;
-                return true;
-            };
-            let near=false;
-            for(let x=Math.round(px-1);x<=Math.round(px+1);x++)for(let z=Math.round(pz-1);z<=Math.round(pz+1);z++)
-                if(has(x,z)&&Math.abs(x-px)<=.5+1e-6&&Math.abs(z-pz)<=.5+1e-6)near=true;
-            if(!near){
-                let best=Infinity;
-                for(const c of house)best=Math.min(best,Math.max(Math.abs(c.x-px),Math.abs(c.z-pz))-.5);
-                return best<=overhang+1e-6?-best:null;
-            }
-            let r=0;while(r<40&&fits(r+.25))r+=.25;
-            return r;
-        }
-        let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
-        for(const c of house){x0=Math.min(x0,c.x);x1=Math.max(x1,c.x);z0=Math.min(z0,c.z);z1=Math.max(z1,c.z);}
-        const step=.5,ox=x0-.5-overhang,oz=z0-.5-overhang,nx=Math.round((x1-x0+1+2*overhang)/step),nz=Math.round((z1-z0+1+2*overhang)/step);
-        const top=deck+wallHeight+lift,h=[];
-        for(let j=0;j<=nz;j++)for(let i=0;i<=nx;i++)h.push(depth(ox+i*step,oz+j*step));
-        const pos=[],uv=[],along=Math.sqrt(1+1/(pitch*pitch));
-        const vert=(i,j)=>{const x=ox+i*step,z=oz+j*step,y=top+h[j*(nx+1)+i]*pitch;return [x,y,z];};
-        function tri(a,b,c){
-            // tile rows follow the eaves: across = along the slope's level line, up = height along the slope
-            const n=new THREE.Vector3().crossVectors(new THREE.Vector3(...b).sub(new THREE.Vector3(...a)),new THREE.Vector3(...c).sub(new THREE.Vector3(...a)));
-            const facingX=Math.abs(n.x)>Math.abs(n.z);
-            for(const p of [a,b,c]){pos.push(...p);uv.push(facingX?p[2]:p[0],(p[1]-top)*along);}
-        }
-        for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
-            const ha=h[j*(nx+1)+i],hb=h[j*(nx+1)+i+1],hc=h[(j+1)*(nx+1)+i+1],hd=h[(j+1)*(nx+1)+i];
-            if(ha===null||hb===null||hc===null||hd===null)continue;
-            const a=vert(i,j),b=vert(i+1,j),c=vert(i+1,j+1),d=vert(i,j+1);
-            // split the square along the diagonal that matches the true height in its middle
-            const mid=depth(ox+(i+.5)*step,oz+(j+.5)*step)??-overhang-.25;
-            if(Math.abs((ha+hc)/2-mid)<=Math.abs((hb+hd)/2-mid)){tri(a,c,b);tri(a,d,c);}
-            else{tri(a,d,b);tri(b,d,c);}
-        }
-        const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-        geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.computeVertexNormals();
-        const g=new THREE.Group(),mesh=new THREE.Mesh(geo,tiles);mesh.castShadow=true;mesh.receiveShadow=true;g.add(mesh);dress(geo,g);return g;
-    }
-    // «Плоская»: one flat slab over the whole house with a low rim around its outside.
-    const flatMat=new THREE.MeshStandardMaterial({roughness:.95});
+    // «Плоская»: roofing felt behind a low parapet. The parapet carries on the wall below it and
+    // is covered with a metal coping in the chosen colour.
     function flatRoof(house){
-        const g=new THREE.Group(),top=house[0].deck+wallHeight+lift,inside=new Set(house.map(c=>c.x+','+c.z));
+        const g=new THREE.Group(),deck=house[0].deck,top=deck+wallHeight,inside=new Set(house.map(c=>c.x+','+c.z)),has=(x,z)=>inside.has(x+','+z);
+        const f=builder(false),d=builder(true),faces=new Map(),up=V(0,1,0),floor=top+.14,rim=top+.44,w=wallWidth/2,cap=colors[color][4];
         for(const r of rectangles(house)){
-            const w=r.x1-r.x0+1.3,d=r.z1-r.z0+1.3;
-            const slab=new THREE.Mesh(new THREE.BoxGeometry(w,.18,d),flatMat);slab.position.set((r.x0+r.x1)/2,top+.09,(r.z0+r.z1)/2);
-            slab.castShadow=slab.receiveShadow=true;g.add(slab);
+            const q=[[r.x0-.5,floor,r.z0-.5],[r.x0-.5,floor,r.z1+.5],[r.x1+.5,floor,r.z1+.5],[r.x1+.5,floor,r.z0-.5]];
+            f.face(q,up,q.map(p=>[p[0],p[2]+40]));
         }
-        const has=(x,z)=>inside.has(x+','+z);
         for(const c of house)for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
             if(has(c.x+dx,c.z+dz))continue;
-            // along the edge: at an outer corner the rim runs on to meet the next one,
-            // at an inner corner it stops where the other rim starts
-            const tx=dz?1:0,tz=dx?1:0,end=s=>!has(c.x+s*tx,c.z+s*tz)?.15:has(c.x+s*tx+dx,c.z+s*tz+dz)?-.03:0;
-            const e0=end(-1),e1=end(1),len=1+e0+e1,mid=(e1-e0)/2;
-            const rim=new THREE.Mesh(new THREE.BoxGeometry(tx?len:.12,.22,tz?len:.12),trim);
-            rim.position.set(c.x+dx*.59+tx*mid,top+.29,c.z+dz*.59+tz*mid);g.add(rim);
+            const tx=dz?1:0,tz=dx?1:0,same=s=>has(c.x+s*tx,c.z+s*tz)&&!has(c.x+s*tx+dx,c.z+s*tz+dz);
+            if(same(-1))continue;   // one run per straight wall
+            let n=1;while(has(c.x+n*tx,c.z+n*tz)&&!has(c.x+n*tx+dx,c.z+n*tz+dz))n++;
+            const turn=(s,i)=>has(c.x+i*tx+s*tx,c.z+i*tz+s*tz)?-1:1;
+            const x=c.x+dx*.5-tx*.5,z=c.z+dz*.5-tz*.5,turnA=turn(-1,0),turnB=turn(1,n-1);
+            const e={dx,dz,a:[x,rim,z],b:[x+tx*n,rim,z+tz*n],turnA,turnB};
+            sweep(d,e,[[w+.05,-.06],[w+.05,.012],[-w-.05,.03],[-w-.05,-.05]].reverse(),cap);
+            sweep(d,e,[[w+.05,-.06],[w,-.06]],cap);
+            sweep(d,e,[[-w,-.03],[-w,floor-rim]],0xcfc8ba);
+            // outer face
+            const k=dx?2:0,q=[[e.a,-turnA*w,0],[e.b,turnB*w,0],[e.b,turnB*w,1],[e.a,-turnA*w,1]].map(([p,o,h])=>{const v=[p[0]+dx*w,h?rim-.03:top-.005,p[2]+dz*w];v[k]+=o;return v;});
+            wallAbove(faces,house,dx,dz,dx?x:z,q,deck);
         }
+        const slab=f.mesh(felt);slab.castShadow=true;g.add(slab);
+        const m=d.mesh(trim);m.castShadow=true;g.add(m);
+        for(const [mat,b] of faces){const wall=b.mesh(mat);if(wall){wall.castShadow=true;g.add(wall);}}
         return g;
     }
-    globalThis.WorldWeather?.patchSurface?.(flatMat);
+    const makeRoof=(house,kind)=>kind==='flat'?flatRoof(house):slopedRoof(house,kind);
     let shelters=[];
     const supports=new WeakMap(),covered=new Set();
     let cutHouse=null;
     let signature='',shown=localStorage.getItem('riverside.walk.roof')!=='off';
+    // Everything that shapes the roof of one house. Digging, planting or building elsewhere
+    // changes the world too, but the roofs of untouched houses stay as they are.
+    function houseKey(house){
+        const own=new Set(house),out=[style,color];
+        for(const c of house){
+            out.push(c.x+','+c.z+','+c.deck.toFixed(3)+','+(c.ceiling??''));
+            for(const [dx,dz,side] of [[1,0,'+'],[-1,0,'-'],[0,1,'+'],[0,-1,'-']]){
+                const n=earth.foundationAt(c.x+dx,c.z+dz);if(own.has(n))continue;
+                const w=earth.walls.get(dx?wallKey(c.x+(dx>0?1:0),c.z,'z'):wallKey(c.x,c.z+(dz>0?1:0),'x')),cover=w?.cover?.[side];
+                out.push((n?'f':'')+(w?.material||'')+(cover?cover.id+(cover.tint||''):''));
+            }
+        }
+        return out.join('|');
+    }
+    const drop=roof=>{group.remove(roof);roof.traverse(o=>{if(o.isMesh)o.geometry.dispose();});};
+    let built=new Map(),hoodTurn=0;
     function rebuild(){
-        for(const c of [...group.children]){group.remove(c);c.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});}
         paintRoof();
         const cells=closedCells();
         shelters=rectangles(cells);
         for(const r of shelters)r.top=r.deck+(earth.foundationAt(r.x0,r.z0)?.ceiling??wallHeight)+.15;
         covered.clear();for(const cell of cells)covered.add(cell);
-        const add=(roof,cell)=>{roof.position.y+=(cell.ceiling??wallHeight)-wallHeight;supports.set(roof,cell);group.add(roof);};
-        if(style==='gable'){
-            for(const r of shelters)add(roofFor(r),earth.foundationAt(r.x0,r.z0));
-        }else{
-            for(const h of houses(cells))add(style==='hip'?hipRoof(h):flatRoof(h),h[0]);
+        const next=new Map(),hoods=stairHoods(cells),high=new Set(hoods.map(h=>h.c.deck));
+        // Над лестницей крыша верхней комнаты идёт дальше, поэтому этажи считаются отдельно.
+        const lists=hoods.length?[cells.filter(c=>!high.has(c.deck)),[...cells.filter(c=>high.has(c.deck)),...hoods.flatMap(h=>h.cells)]]:[cells];
+        for(const h of hoods){const g=hoodWalls(h);supports.set(g,h.c);next.set('hood '+ ++hoodTurn,g);}
+        for(const list of lists)for(const h of houses(list)){
+            const key=houseKey(h);
+            let roof=built.get(key);
+            if(!roof){roof=makeRoof(h,style);roof.position.y=(h[0].ceiling??wallHeight)-wallHeight;}
+            supports.set(roof,h[0].base??h[0]);next.set(key,roof);
         }
+        for(const [key,roof] of built)if(!next.has(key))drop(roof);
+        for(const roof of next.values())if(roof.parent!==group)group.add(roof);
+        built=next;
     }
     // A button beside «Стены» opens a small panel: show or hide the roof, its kind and colour.
     const button=document.createElement('button');button.id='roof-view';button.type='button';button.hidden=true;
@@ -591,7 +910,7 @@ function createRoofs(THREE,scene,earth){
     // Фотостудия значков (tools/icon-studio) снимает каждую крышу тем же материалом, что на доме.
     function swatch(id){
         const [,,set,tint]=colors[id],t=sets[set]??=tileSet(kinds[set][0],kinds[set][1]);
-        return new THREE.MeshStandardMaterial({...t,color:tint,roughness:1,side:THREE.DoubleSide});
+        const m=weathered(new THREE.MeshStandardMaterial({...t.maps,color:tint,roughness:1,side:THREE.DoubleSide}));m.normalScale.copy(tiles.normalScale);m.userData.calm.value=kinds[set][5]??1;return m;
     }
     // Домик для снимка формы крыши (B7): 3×2 клетки, стены как фронтоны, крыша — тем же кодом, что на доме.
     // kind: 'hip' | 'gable' | 'flat' | 'none' (без крыши — видно комнату сверху).
@@ -610,16 +929,14 @@ function createRoofs(THREE,scene,earth){
         const dark=new THREE.MeshStandardMaterial({color:0x5b4030,roughness:.8}),glass=new THREE.MeshStandardMaterial({color:0x9db7c9,roughness:.2});
         const door=new THREE.Mesh(new THREE.BoxGeometry(.8,1.9,.04),dark);door.position.set(.2,.95,1.5+wallWidth/2);g.add(door);
         const win=new THREE.Mesh(new THREE.BoxGeometry(.8,.7,.04),glass);win.position.set(1.7,1.5,1.5+wallWidth/2);g.add(win);
-        if(kind==='gable')for(const r of rectangles(cells))g.add(roofFor(r));
-        else if(kind==='hip')g.add(hipRoof(cells));
-        else if(kind==='flat')g.add(flatRoof(cells));
+        if(kind!=='none'){const kept=style;style=kind;paintRoof();g.add(makeRoof(cells,kind));style=kept;}
         g.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
         return g;
     }
     return {
         get shelters(){return shelters;},
         swatch,model,styles:Object.keys(styles),get colors(){return Object.fromEntries(Object.entries(colors).map(([k,v])=>[k,v[0]]));},
-        get shown(){return shown;},get any(){return group.children.length>0;},
+        get shown(){return shown;},get ready(){return !!(style==='flat'?sets.bitumen:textures())?.ready;},get any(){return group.children.length>0;},
         coveredAt(x,z){return shown&&covered.has(earth.foundationAt(x,z));},
         hasFor(home){return group.children.some(roof=>home.has(supports.get(roof)));},
         closePanel(){if(!panel.hidden)panel.hidden=true;},

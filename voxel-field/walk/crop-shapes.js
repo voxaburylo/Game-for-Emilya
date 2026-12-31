@@ -2,8 +2,9 @@
 const vegetableShape=(()=>{
 // Dimensions are metres. The same small indexed mesh is shared by all plants of
 // a species. Only the instance transform and degree of ripeness change over time.
-function vegetableShape(id,g,simpleSun=false){
-    const {vertex,tri,quad}=g,pi=Math.PI,tau=2*pi;
+// coarse: the same plant with far fewer triangles for beds over ten metres away.
+function vegetableShape(id,g,coarse=false){
+    const {vertex,tri,quad}=g,grow=g.grow||(()=>{}),pi=Math.PI,tau=2*pi;
     const cos=Math.cos,sin=Math.sin;
     function blend(c,d,t){
         const channel=n=>Math.round(((c>>n)&255)*(1-t)+((d>>n)&255)*t);
@@ -16,6 +17,7 @@ function vegetableShape(id,g,simpleSun=false){
         }
     }
     function tube(p,q,r0,r1,c0,c1=c0,sides=5){
+        if(coarse)sides=3;
         const x=q[0]-p[0],y=q[1]-p[1],z=q[2]-p[2],h=Math.hypot(x,z);
         const length=Math.hypot(h,y);
         if(length<.00001)return;
@@ -41,7 +43,7 @@ function vegetableShape(id,g,simpleSun=false){
         const dx=cos(a),dz=sin(a),bend=sin(a*5.37)*.087,profile=widths[shape];
         const start=vertex(...p,base,0,0);
         let prev;
-        for(let i=0;i<5;i++){
+        for(let i=coarse?2:0;i<(coarse?3:5);i++){
             const t=(i+1)/6,w=width*profile[i],y=p[1]+rise*t+arch*sin(pi*t);
             const row=[];
             for(const j of [-1,0,1]){
@@ -65,6 +67,7 @@ function vegetableShape(id,g,simpleSun=false){
         return (x,y,z,color)=>vertex(p[0]+a*(c*x+s*y)-b*z,p[1]+c*y-s*x,p[2]+b*(c*x+s*y)+a*z,color,0,surface);
     }
     function bulb(p,rx,ry,rz,dark,light,{sides=8,rings=5,tilt=0,yaw=0,lobes=0,depth=0,taper=0,stripe=null}={}){
+        if(coarse){sides=stripe!==null&&lobes>5?32:6;rings=4;}
         const v=turn(p,yaw,tilt,id==='sunflower'||id==='corn'?-1:-2),base=v(0,-ry,0,dark),tip=v(0,ry,0,light);
         let prev;
         for(let j=1;j<rings;j++){
@@ -93,19 +96,19 @@ function vegetableShape(id,g,simpleSun=false){
             quad(left,at(a-.75*b,1,.42,petal),at(a+.75*b,1,.42,petal),right);
         }
     }
-    const parts={vertex,quad,tri,tube,leaf,bulb,flower};
+    const parts={vertex,quad,tri,tube,leaf,bulb,flower,grow,coarse};
     // Extend a buried stem into the central furrow below the leaf rosette.
     tube([0,-.15,0],[0,.04,0],.014,.012,0x62361e,0x486428);
     if(['tomato','pepper','eggplant','peas'].includes(id))bushCrop(parts,id);
     else if(['pumpkin','cucumber','zucchini','watermelon'].includes(id))vineCrop(parts,id);
-    else if(id==='sunflower'||id==='corn')tallCrop(parts,id,simpleSun);
+    else if(id==='sunflower'||id==='corn')tallCrop(parts,id,coarse&&id==='sunflower');
     else if(id==='strawberry')strawberry(parts);
     else rosette(parts,id);
     return g.finish();
 }
 
 function bushCrop(g,id){
-    const {tube,leaf,bulb,flower,vertex,tri,quad}=g;
+    const {tube,leaf,bulb,flower,vertex,tri,quad,grow,coarse}=g;
     const root=[0,-.018,0],tau=2*Math.PI;
     const side=([x,y,z],a,d,h)=>[x+d*Math.cos(a),y+h,z+d*Math.sin(a)];
     const along=(p,q,t)=>p.map((x,i)=>x+t*(q[i]-x));
@@ -117,7 +120,7 @@ function bushCrop(g,id){
             // A pointed, curved shell with alternating raised peas and seams.
             const len=.153+.009*n;
             let last;
-            for(let j=0;j<=10;j++){
+            for(let j=0;j<=10;j+=coarse?5:1){
                 const t=j/10,w=Math.sin(Math.PI*t),b=.002+w**.47*(j%2?.033:.026);
                 const mid=side(p,a,.073*t+.032*w,-len*t);
                 const ring=[];
@@ -144,11 +147,11 @@ function bushCrop(g,id){
                 if(i===1||i===2||(i===3&&s>0)){
                     const tip=side(end,a,.024,.008);
                     tube(end,tip,.004,.003,cane,cane,3);
-                    pod(tip,a,2*i+s);
+                    grow(tip,1);pod(tip,a,2*i+s);grow();
                 }else if(i===4){
-                    flower(end,.033,0xffe3ed,0xae4e88,5,a,1);
+                    grow(end,2);flower(end,.033,0xffe3ed,0xae4e88,5,a,1);grow();
                     let curl=end;
-                    for(let k=1;k<=7;k++){
+                    for(let k=1;k<=(coarse?0:7);k++){
                         const point=side(end,a,.027*Math.sin(k*.78),.026*(1-Math.cos(k*.78)));
                         tube(curl,point,.003,.002,0x8db648,0xa3c457,3);
                         curl=point;
@@ -191,12 +194,14 @@ function bushCrop(g,id){
                     const green=k===1&&i===6;
                     const r=(k===0?.071:k===1?.057:.063)*(1-.024*i),h=.94*r;
                     tube(stem,tip,.004,.003,0x597b32,0x6b892b,3);
+                    grow(tip,1);
                     bulb(side(tip,0,0,-h),r,h,r,green?0x688324:0x871708,
                         green?0xc5ce54:k===1?0xff8926:0xf53b12,{sides:8,rings:5,lobes:4,depth:.068});
                     calyx(tip,yaw,r*.89,h*.36);
+                    grow();
                 }
             }
-            if(i>=6)flower(end,.024,0xffcd30,0xe88618,5,a,.85);
+            if(i>=6){grow(end,2);flower(end,.024,0xffcd30,0xe88618,5,a,.85);grow();}
             p=q;
         }
         return;
@@ -215,7 +220,7 @@ function bushCrop(g,id){
             const length=(egg?.211:.179)*(1-.066*j);
             const yaw=a+(j%2?1:-1)*(j===6?.32:1.12+.23*Math.cos(j+i));
             leaf(base,yaw,length,length*(egg?.47:.29),.021*j-.079,.06,
-                egg?0x482d40:0x224828,egg?0x45672d:0x387331,egg?0x89734c:0x6d9a43,egg?'lobed':'oval',(j%2?.4:-.42));
+                egg?0x2c4a2c:0x224828,egg?0x4a7238:0x387331,egg?0x86985c:0x6d9a43,egg?'lobed':'oval',(j%2?.4:-.42));
         }
         for(let j=0;j<2;j++){
             if(j&&i===1)continue;
@@ -226,16 +231,18 @@ function bushCrop(g,id){
             const centre=side(tip,yaw,h*Math.sin(tilt),-h*Math.cos(tilt));
             const dark=egg?0x240d35:j?(i?0x43701a:0xbf490b):0x93190c;
             const light=egg?0x813d92:j?(i?0x94bd2e:0xffb729):0xff4818;
+            grow(tip,1);
             bulb(centre,r,h,r,dark,light,{sides:egg?9:12,rings:6,yaw,tilt:-tilt,
                 taper:egg?-.37:.19,lobes:egg?0:4,depth:egg?0:.17});
             calyx(tip,yaw,r*(egg?.75:.61),h*(egg?.37:.19));
+            grow();
         }
-        flower(top,.033,egg?0xc692e2:0xfff9d9,0xfccd2c,5,a,.75);
+        grow(top,2);flower(top,.033,egg?0xc692e2:0xfff9d9,0xfccd2c,5,a,.75);grow();
     }
 }
 
 function vineCrop(g,id){
-    const {tube,leaf,bulb,flower,vertex,tri,quad}=g;
+    const {tube,leaf,bulb,flower,vertex,tri,quad,grow,coarse}=g;
     const pi=Math.PI,root=[0,-.02,0],stalk=0x52712b,tip=0x7d953b;
     const reach=(p,a,d,h)=>[p[0]+d*Math.cos(a),p[1]+h,p[2]+d*Math.sin(a)];
     function foliage(p,a,l,rise,roll){
@@ -245,6 +252,7 @@ function vineCrop(g,id){
             heart?'heart':'lobed',roll);
     }
     function curl(p,a){
+        if(coarse)return;
         const start=p;
         for(let i=1;i<=9;i++){
             const t=i*.86,w=.038-i*.0029;
@@ -254,6 +262,7 @@ function vineCrop(g,id){
     }
     // Five fluted petals widening from a deep orange throat.
     function trumpet(p,a,r){
+        grow(p,2);
         const throat=vertex(...p,0xb74b06);
         const mid=reach(p,a,.43*r,r*.75);
         const rim=(s,w,h,c)=>vertex(...reach(reach(mid,a+s,w*r,0),a,-.43*h*r,h*r),c);
@@ -264,6 +273,7 @@ function vineCrop(g,id){
             const b=rim(s+.32,.95,.26,0xffba22);
             tri(throat,u,v);quad(u,l,t,v);tri(t,b,v);
         }
+        grow();
     }
     if(id==='cucumber'){
         // The distant cucumber is trained on two rails. Keep that silhouette up close.
@@ -286,15 +296,16 @@ function vineCrop(g,id){
                 if(i%2===1){
                     const from=reach(p,pi*.5,.111,.009);
                     tube(p,from,.004,.003,stalk,tip,4);
-                    flower(from,.038,0xffc329,0xe3800b,5,1.5+side*.4,1);
+                    grow(from,2);flower(from,.038,0xffc329,0xe3800b,5,1.5+side*.4,1);grow();
                 }else if(i){
                     const a=pi*.5+side*.25;
                     const top=reach(p,a,.102,-.028),length=i===2?.246:.204;
                     tube(p,top,.008,.006,stalk,tip);
                     const down=reach(top,a,length*.19,-length*.98);
+                    grow(top,1);
                     bulb(reach(top,a,length*.095,-length*.49),.036,length/2,.037,
                         0x4b862a,0x234a16,{sides:10,rings:6,tilt:.19,yaw:a+pi,taper:.08,lobes:5,depth:.024,stripe:0x3d711e});
-                    flower(down,.011,0xcf9a39,0x815822,5,a,2.75);
+                    flower(down,.011,0xcf9a39,0x815822,5,a,2.75);grow();
                 }
             }
         }
@@ -321,9 +332,10 @@ function vineCrop(g,id){
             const l=a>4?.255:.309;
             const start=reach(root,a,.067,.138);
             tube(root,start,.023,.014,0x436121,tip);
+            grow(start,1);
             bulb(reach(start,a,.49*l,-.074*l),.059,l*.5,.057,0x1a4223,0x4d7f32,
                 {sides:12,rings:7,tilt:pi*.5+.15,yaw:a,lobes:6,depth:.042,taper:.24,stripe:0x35632a});
-            flower(reach(start,a,.988*l,-.149*l),.021,0xd6902d,0x986325,5,a,1.6);
+            flower(reach(start,a,.988*l,-.149*l),.021,0xd6902d,0x986325,5,a,1.6);grow();
         }
         return;
     }
@@ -348,20 +360,24 @@ function vineCrop(g,id){
             const q=reach(prev,b,.091,.108);
             tube(prev,q,.006,.004,stalk,tip,4);
             if(pumpkin)trumpet(q,b,.061);
-            else flower(q,.045,0xf4c034,0xe07b0a,5,b,.52);
+            else{grow(q,2);flower(q,.045,0xf4c034,0xe07b0a,5,b,.52);grow();}
         }
     }
     if(!pumpkin){
         const p=[0,.175,.164];
+        grow([-.03,.012,.11],1);
         bulb(p,.165,.208,.164,0x2c5222,0x67913a,
             {sides:32,rings:9,tilt:1.49,yaw:.32,lobes:8,depth:.015,stripe:0x1c4825});
         const n=[-.19,.159,.101];
         tube(root,[-.192,.075,.01],.011,.007,stalk,tip);
         tube([-.192,.075,.01],n,.007,.005,tip,stalk);
+        grow();
         return;
     }
 
     // Nine plump ribs enclosing the sunken stem socket. Darken the seams.
+    grow([0,.012,.12],1);
+    const ribs=coarse?2:1;
     let prev;
     for(const [h,r,skin,groove] of [
         [.026,.059,0x84330d,0x622810],[.034,.125,0xa53a04,0x87370d],
@@ -369,32 +385,33 @@ function vineCrop(g,id){
         [.246,.17,0xed790d,0xc64f04],[.298,.103,0xf18a13,0xcc5804],
         [.282,.036,0xb4530b,0x8b3f09]]){
         const ring=[];
-        for(let i=0;i<36;i++){
+        for(let i=0;i<36;i+=ribs){
             const a=i*pi/18+.13*h;
             const w=r*(i%4===0?.89:i%4===2?1:.974);
             ring.push(vertex(w*Math.cos(a),h,.171+w*Math.sin(a),i%4===0?groove:skin));
         }
-        if(prev)for(let i=0;i<36;i++){
-            const j=(i+1)%36;
+        if(prev)for(let i=0;i<ring.length;i++){
+            const j=(i+1)%ring.length;
             quad(prev[i],ring[i],ring[j],prev[j]);
         }
         else{
             const base=vertex(0,.031,.171,0x6d3511);
-            for(let i=0;i<36;i++)tri(base,ring[i],ring[(i+1)%36]);
+            for(let i=0;i<ring.length;i++)tri(base,ring[i],ring[(i+1)%ring.length]);
         }
         prev=ring;
     }
     const core=vertex(0,.263,.171,0x70330b);
-    for(let i=0;i<36;i++)tri(prev[i],core,prev[(i+1)%36]);
+    for(let i=0;i<prev.length;i++)tri(prev[i],core,prev[(i+1)%prev.length]);
     let node=[0,.269,.171];
     for(const q of [[.012,.353,.15],[-.018,.366,.08],[-.012,.307,-.062],root]){
         tube(node,q,node[1]<.28?.025:.011,.011,0x7a6325,0x67802d,7);
         node=q;
     }
+    grow();
 }
 
 function tallCrop(g,id,simpleSun){
-    const {tube,leaf,bulb,vertex,tri,quad}=g,pi=Math.PI;
+    const {tube,leaf,bulb,vertex,tri,quad,grow,coarse}=g,pi=Math.PI;
     const sun=id==='sunflower',h=sun?1.02:1.14;
     const axis=t=>[.049*t*t,t*h,.034*t*t];
     // At a distance keep the same axis, leaf positions and tilted flower.
@@ -432,20 +449,25 @@ function tallCrop(g,id,simpleSun){
         for(const k of [-1,1]){
             const p=axis(k<0?.39:.55),a=k<0?-.26:2.75;
             const c=[p[0]+.068*Math.cos(a),p[1]+.125,p[2]+.068*Math.sin(a)];
+            grow(p,1);
             bulb(c,.050,.152,.050,0x9a5a17,0xffde4e,{yaw:a,tilt:.48,sides:14,rings:8,lobes:7,depth:.051});
             for(const d of [-.8,0,.8])leaf(p,a+d,.092,.049,d?.231:.143,.023,0x39672a,0x89a83b,0xb5c559,'blade');
-            for(let i=-2;i<=2;i++){
+            for(let i=-2;i<=(coarse?-3:2);i++){
                 const tip=[c[0]+.063*Math.cos(a),c[1]+.127,c[2]+.063*Math.sin(a)];
                 tube(tip,[tip[0]+.033,tip[1]+.04+.018*Math.cos(i),tip[2]+.016*i],.004,.001,0xb37d29,0xe5bf48,3);
             }
+            grow();
         }
+        grow(axis(.89),2);
         for(let i=0;i<7;i++)tube(axis(.89),[.05+.081*Math.cos(i*2.4),1.21-.011*i,.038+.082*Math.sin(i*2.4)],
             .005,.002,0x989034,0xd5ae45,4);
+        grow();
         return;
     }
     // The seed disc leans towards the sun. Two offset rows of petals curve
     // forward from the darker base around a domed centre.
     const [x,y,z]=axis(1);
+    grow([x,y,z],5);
     const dot=(a,r,d,c)=>vertex(x+r*Math.cos(a),y+r*Math.sin(a)*.94+d*.34,z+d*.94-r*Math.sin(a)*.34,c);
     if(simpleSun){
         const centre=dot(0,0,.062,0x50220d),back=dot(0,0,-.05,0x3a5e1e);
@@ -479,7 +501,7 @@ function tallCrop(g,id,simpleSun){
 }
 
 function strawberry(g){
-    const {tube,leaf,bulb,flower,tri,vertex}=g;
+    const {tube,leaf,bulb,flower,tri,vertex,grow,coarse}=g;
     for(let i=0;i<9;i++){
         const a=i*2.4,r=.108+.045*Math.cos(i*3.7);
         const p=[r*Math.cos(a),.13+.067*Math.sin(i*2)+.4*r,r*Math.sin(a)];
@@ -489,26 +511,30 @@ function strawberry(g){
         const q=[.223*Math.cos(a+.67),.157+.051*Math.cos(i),.223*Math.sin(a+.67)];
         if(i%3===0)q[1]=.238;
         tube(p,q,.004,.003,0x62892a,0x76a536,4);
-        if(i%3===0){flower(q,.045,0xfff9e9,0xffbf0a,5,a,.55);continue;}
+        if(i%3===0){grow(q,2);flower(q,.045,0xfff9e9,0xffbf0a,5,a,.55);grow();continue;}
         const c=[q[0],q[1]-.048,q[2]];
+        grow(q,1);
         bulb(c,.046,.059,.046,0x7c0e19,0xef2c1d,{taper:.45,sides:9,rings:6});
         for(let k=0;k<5;k++){
             const s=1.2566*k;
             tri(vertex(...q,0x51772c),vertex(q[0]+.042*Math.cos(s),q[1]-.014,q[2]+.042*Math.sin(s),0x427027),
                 vertex(q[0]+.029*Math.cos(s+.68),q[1]+.002,q[2]+.029*Math.sin(s+.68),0x729b34));
         }
-        for(let k=0;k<12;k++){
+        for(let k=0;k<(coarse?0:12);k++){
             const s=k*2.4,t=(k-5.5)/9,r=.046*Math.sqrt(1-t*t)*(1+.45*t);
             const seed=(u,v)=>vertex(c[0]+r*Math.cos(s+u),c[1]+.059*t+v,c[2]+r*Math.sin(s+u),0xf9c668);
             tri(seed(-.071,.003),seed(.071,.003),seed(0,-.004));
         }
+        grow();
     }
 }
 
 function rosette(g,id){
-    const {leaf,tube,bulb}=g;
+    const {leaf,tube,bulb,grow,coarse}=g;
     if(id==='cabbage'){
+        grow([0,.05,0],4);
         bulb([0,.198,0],.182,.173,.183,0x335336,0xbdd88a,{sides:14,rings:9,lobes:5,depth:.037});
+        grow();
         for(let i=0;i<23;i++){
             const a=i*2.4,t=i/22;
             const reach=.345-.126*t;
@@ -517,13 +543,14 @@ function rosette(g,id){
         }
         // Curled overlapping leaves wrap the core. Roll each edge into the
         // neighbouring leaf so it reads as a head from above as well as below.
+        grow([0,.05,0],4);
         for(let i=0;i<12;i++){
             const a=i*2.4,reach=i<7?1.01:1.62;
             let last;
-            for(let j=0;j<=6;j++){
+            for(let j=0;j<=6;j+=coarse?3:1){
                 const t=j/6,b=t*reach-.49+.58*(i>=7);
                 const row=[];
-                for(let k=-2;k<=2;k++){
+                for(let k=-2;k<=2;k+=coarse?2:1){
                     const s=k/2,u=a+s*(.66-.39*t**4)+.34*t;
                     const r=.193+.008*Math.cos(i)+.009*Math.abs(s)+.009*Math.sin(i+j+k);
                     const v=b-.16*s*s*t;
@@ -531,22 +558,26 @@ function rosette(g,id){
                     row.push(g.vertex(r*Math.cos(v)*Math.cos(u),.198+r*Math.sin(v),
                         r*Math.cos(v)*Math.sin(u),color,s,t));
                 }
-                if(last)for(let k=0;k<4;k++)g.quad(last[k],row[k],row[k+1],last[k+1]);
+                if(last)for(let k=0;k<row.length-1;k++)g.quad(last[k],row[k],row[k+1],last[k+1]);
                 last=row;
             }
         }
+        grow();
         return;
     }
     const beet=id==='beet';
-    bulb([0,0,0],.097,.102,.09,beet?0x501133:0xb79077,beet?0xa82c51:0xfff6de,
+    grow([0,-.02,0],4);
+    bulb([0,0,0],.097,.102,.09,beet?0x3a0f22:0x9c7a68,beet?0x7d2643:0xe6d9c4,
         {sides:21,rings:7,lobes:beet?3:7,depth:beet?.05:.14});
+    grow([0,0,0],beet?3:0);
     for(let i=0;i<12;i++){
         const a=i*2.4,t=i/12;
         const p=[.064*Math.cos(a),.138+.041*t,.064*Math.sin(a)];
-        tube([0,.056,0],p,.012,.008,beet?0x791631:0x94bb4d,beet?0xba2543:0x668b4c,5);
-        leaf(p,a,.252-.167*t,beet?.082:.021,-.025+.253*t,beet?.062:.148,
-            beet?0x5f2436:0x355a31,beet?0x40632b:0x457842,beet?0xbc3050:0x82ad61,beet?'serrated':'blade',.39*Math.cos(i));
+        tube([0,.056,0],p,.012,.008,beet?0x6a1a2c:0x94bb4d,beet?0x94304a:0x668b4c,5);
+        leaf(p,a,.252-.167*t,beet?.094:.021,-.025+.253*t,beet?.062:.148,
+            beet?0x3a4a28:0x355a31,beet?0x3d6a2c:0x457842,beet?0x5d6a33:0x82ad61,beet?'serrated':'blade',.39*Math.cos(i));
     }
+    grow();
 }
 return vegetableShape;
 })();
@@ -554,9 +585,9 @@ return vegetableShape;
 // A single attribute distinguishes folded leaves (v >= 0), waxy fruit (-2)
 // and ordinary stems. Eight-attribute devices keep the same geometry unpatterned.
 function vegetableSurface(shader){
-    shader.vertexShader='varying vec2 vCrop;\n'+shader.vertexShader.replace(
-        '#include <color_vertex>','#include <color_vertex>\n vCrop=uv;');
-    shader.fragmentShader='varying vec2 vCrop;\n'+shader.fragmentShader.replace(
+    shader.vertexShader='varying vec3 vCrop;\n'+shader.vertexShader.replace(
+        '#include <color_vertex>','#include <color_vertex>\n vCrop=vec3(uv,bud.w);');
+    shader.fragmentShader='varying vec3 vCrop;\n'+shader.fragmentShader.replace(
         '#include <color_fragment>',`#include <color_fragment>
         float detail=1.-smoothstep(2.,5.4,vViewPosition.z);
         if(vCrop.y>=0. && detail>0.){
@@ -564,7 +595,9 @@ function vegetableSurface(shader){
             float vein=abs(fract(5.*vCrop.y-.87*flank+.5)-.5);
             float lines=(1.-smoothstep(.01,.106,vein))*(1.-flank);
             float mid=1.-smoothstep(.012,.079,flank);
-            diffuseColor.rgb*=1.+detail*(.42*lines+.57*mid-.14);
+            float beetVein=step(2.5,vCrop.z)*step(vCrop.z,3.5);   // red ribs of a beet leaf
+            diffuseColor.rgb*=1.+detail*(1.-beetVein)*(.42*lines+.57*mid-.14);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.012,.045),beetVein*detail*min(1.,.45*lines+.9*mid));
         }`).replace('#include <opaque_fragment>',`
         #if NUM_DIR_LIGHTS > 0
         if(vCrop.y < -1.5 && detail>0.){

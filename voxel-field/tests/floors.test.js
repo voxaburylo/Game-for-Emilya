@@ -9,7 +9,7 @@ function setup(style='hip'){
     const ctx=vm.createContext({
         document:{head:element(),body:element(),createElement:element,addEventListener(){},getElementById(){}},
         localStorage:{getItem:k=>k.endsWith('roofStyle')?JSON.stringify({style}):null},
-        loweredWalls:new Set(),wallHeight:2.6,wallKey:(x,z,axis)=>axis+':'+x+','+z,
+        loweredWalls:new Set(),wallHeight:2.6,wallWidth:.16,wallKey:(x,z,axis)=>axis+':'+x+','+z,
     });
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/roof.js'),'utf8'),ctx);
     const landscape=new Map(),walls=new Map();

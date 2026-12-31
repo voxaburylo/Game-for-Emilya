@@ -82,6 +82,20 @@ test('Картина продаётся вместе со снесённой с�
     const gone=earth.removeRoom(2,2);assert.equal(gone.reason,undefined);assert.equal(f.items.length,0);
     earth.replayBuild();await settle();assert.equal(f.items.length,1);assert.equal(earth.family.coins,coins);
 });
+test('Стена с дверью сносится сразу: дверь продаётся вместе с ней, отмена возвращает обе',async()=>{
+    const {ctx,earth,f,buy,press}=await room(4,4);
+    await buy('door_oak_panel');assert.equal(f.ghost.valid,true,f.ghost.reason);press('place');await settle();
+    const [key]=f.items[0].wall,coins=earth.family.coins,{x,z,axis}=earth.walls.get(key);
+    const at=axis==='x'?x:z,plan=earth.editWalls({x,z,axis,deck:9},at,'removeWall','review');
+    assert.equal(plan.reason,undefined);assert.deepEqual([...plan.sold],['door_oak_panel']);
+    const cut=earth.editWalls({x,z,axis,deck:9},at,'removeWall');
+    assert.equal(cut.reason,undefined);assert.equal(f.items.length,0);assert.equal(ctx.wallOpenings.has(key),false);
+    assert.equal(earth.family.coins,coins-plan.cost);assert.ok(-plan.cost>=12);
+    earth.replayBuild();await settle();
+    assert.equal(f.items.length,1);assert.equal(ctx.wallOpenings.has(key),true);assert.equal(earth.family.coins,coins);
+    const gone=earth.removeRoom(2,2);assert.equal(gone.reason,undefined);assert.equal(f.items.length,0);assert.equal(earth.walls.size,0);
+    earth.replayBuild();await settle();assert.equal(f.items.length,1);assert.equal(earth.walls.size,16);assert.equal(earth.family.coins,coins);
+});
 test('Вторая картина не встаёт на первую',async()=>{
     const {f,buy,press}=await room(4,4);
     await buy('fancy_picture_frame_01');press('place');await settle();
@@ -118,6 +132,7 @@ test('Обои: второй раз за то же не платим, «Отме
     const {ctx,earth}=await room(3,3);
     ctx.document.querySelector=()=>el();ctx.document.documentElement=el();
     const file=['decor-data','decor-textures','decor-floors'].filter(f=>fs.existsSync(path.join(WALK,f+'.js')));
+    ctx.Path2D=class{};
     for(const f of file)vm.runInContext(read(f+'.js'),ctx);
     vm.runInContext(read('decor.js'),ctx);
     vm.runInContext('globalThis.wallIds=Object.keys(decorWalls)',ctx);

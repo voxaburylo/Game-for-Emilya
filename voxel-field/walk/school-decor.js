@@ -50,6 +50,10 @@ function dressClassroom(THREE,scene,{W,D,H,rows,cols,mobile,tex}){
     st.put('stationery',tx+.45,y,tz,{s:.9});st.put('apple',tx-.5,y,tz+.1,{s:1});st.put('binder',tx-.15,y,tz+.08,{ry:.2});st.put('notepads',tx+.05,y,tz-.18,{s:.3});
     // Exercise books on the desks and school bags beside them.
     const bags=[0xc8433a,0x2f6ab0,0x3f8a54,0xd99a2a,0x8a4a9a];
+    const bag=new THREE.Shape();bag.moveTo(-.13,0);bag.lineTo(.13,0);bag.lineTo(.135,.26);bag.quadraticCurveTo(.13,.39,0,.395);bag.quadraticCurveTo(-.13,.39,-.135,.26);bag.closePath();
+    const bagBody=new THREE.ExtrudeGeometry(bag,{depth:.1,bevelEnabled:true,bevelThickness:.035,bevelSize:.018,bevelSegments:mobile?2:4,curveSegments:mobile?4:8});
+    bagBody.translate(0,0,-.05).rotateY(Math.PI/2);
+    const loop=new THREE.TorusGeometry(1,.16,5,12);
     let n=0;
     for(const z of rows)for(const x of cols){
         const k=n++;
@@ -57,7 +61,10 @@ function dressClassroom(THREE,scene,{W,D,H,rows,cols,mobile,tex}){
         b.box(0xe0a030,x+.24,.792,z+.02,.008,.008,.16,.3);
         if(k%2===0||!mobile){
             const c=bags[k%5],bx=x+.5,bz=z+.42;
-            b.add(ball,c,bx,.21,bz,.11,.22,.16);b.box(c,bx,.12,bz,.17,.2,.27);b.add(ball,c,bx+.09,.14,bz,.05,.11,.11);b.box(0x2c3034,bx,.015,bz,.18,.03,.28);b.can(0x2c3034,bx,.43,bz,.012,.05,.012);
+            // A school bag: rounded body, front pocket, zips, a loop on top.
+            b.add(bagBody,c,bx,.02,bz,1,1,1);b.add(bagBody,c,bx+.085,.03,bz,.62,.52,.78);
+            b.box(0x2c3034,bx,.012,bz,.17,.024,.27);b.box(0xe9e4d6,bx+.148,.115,bz,.006,.012,.15);b.box(0x2c3034,bx+.088,.3,bz,.006,.012,.2);
+            b.add(loop,0x2c3034,bx,.415,bz,.035,.035,.035,Math.PI/2);
         }
     }
     st.put('plant',W/2-.55,.3,-D/2+.55,{s:1.15});b.can(0xe8e0d2,W/2-.55,.2,-D/2+.55,.2,.4,.2);

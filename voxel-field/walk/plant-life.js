@@ -75,6 +75,8 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     function load(){try{trees=(JSON.parse(localStorage.getItem(storage)||'[]')||[]).filter(t=>orchardKinds[t?.kind]&&Number.isFinite(t.x)&&Number.isFinite(t.z));}catch{trees=[];}dirty=true;}
     const save=()=>{try{localStorage.setItem(storage,JSON.stringify(trees));}catch{}};
     const max=40;
+    // Плодов на кроне видно больше, чем попадает в рюкзак: у большого дерева до 36.
+    const shownFruit=36;
     // Дерево растёт по-настоящему: ez-tree (MIT, vendor/ez-tree.min.js) строит ствол, ветки и листья
     // для каждого возраста. Кора — Poly Haven bark_brown_02, листья — фото листа (garden/).
     globalThis.EzTreeBase??='garden/';
@@ -85,27 +87,35 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     template?.geometry.computeBoundingBox();
     const box=template?.geometry.boundingBox,full=box?box.max.y:9;
     // Плоды: по одной InstancedMesh на вид, зелёные плоды — тот же меш с цветом.
-    const fruitMeshes={},loader=new THREE.GLTFLoader();
+    const fruitMeshes={},looseMeshes={};
+    // Плод на дереве — несколько сантиметров: вместо 1300–2500 треугольников хватает пары сотен.
+    function lighter(geo){
+        if(typeof MeshoptSimplifier==='undefined'||!MeshoptSimplifier.supported||!geo.index)return;
+        MeshoptSimplifier.ready.then(()=>{
+            const at=geo.attributes.position,xyz=new Float32Array(at.count*3);
+            for(let i=0;i<at.count;i++)xyz.set([at.getX(i),at.getY(i),at.getZ(i)],i*3);
+            const [few]=MeshoptSimplifier.simplify(new Uint32Array(geo.index.array),xyz,3,660,.05);
+            if(few.length)geo.setIndex(new THREE.BufferAttribute(new Uint32Array(few),1));
+        }).catch(()=>{});
+    }
+    const loader=new THREE.GLTFLoader();
     for(const [kind,spec] of Object.entries(orchardKinds)){
         loader.load('market/'+spec.fruit+'.glb',g=>{
             let src=null;g.scene.traverse(o=>{if(o.isMesh&&!src)src=o;});if(!src)return;
             const geo=src.geometry.clone();geo.computeBoundingBox();const b=geo.boundingBox,s=.12/Math.max(b.max.y-b.min.y,1e-4);
             geo.translate(-(b.min.x+b.max.x)/2,-(b.min.y+b.max.y)/2,-(b.min.z+b.max.z)/2);geo.scale(s,s,s);
-            const m=new THREE.InstancedMesh(geo,src.material,max*spec.count);m.count=0;m.castShadow=true;m.frustumCulled=false;
-            m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(max*spec.count*3).fill(1),3);
+            const many=n=>{
+                const o=new THREE.InstancedMesh(geo,src.material,n);o.count=0;o.castShadow=true;o.frustumCulled=false;
+                o.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(n*3).fill(1),3);return o;
+            };
+            const m=many(max*shownFruit),loose=many(shownFruit*2);loose.castShadow=false;
+            lighter(geo);
             // Программу видеокарты для «пачки» плодов готовим до показа (иначе рывок).
             Promise.resolve(globalThis.prepareForScreen?.(m)).catch(()=>{}).then(()=>{
-                scene.add(m);fruitMeshes[kind]=m;dirty=true;
+                scene.add(m,loose);fruitMeshes[kind]=m;looseMeshes[kind]=loose;dirty=true;
             });
         },undefined,()=>{});
     }
-    // Цветы яблони: белые лепестки с розовой серединкой.
-    const blossomTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
-        for(let k=0;k<5;k++){const a=k/5*Math.PI*2;g.fillStyle='#fff6f8';g.beginPath();g.ellipse(32+Math.cos(a)*13,32+Math.sin(a)*13,11,8,a,0,Math.PI*2);g.fill();}
-        g.fillStyle='#f2b5c4';g.beginPath();g.arc(32,32,6,0,Math.PI*2);g.fill();g.fillStyle='#e8c040';g.beginPath();g.arc(32,32,3,0,Math.PI*2);g.fill();
-        const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;})();
-    const blossoms=new THREE.InstancedMesh(new THREE.PlaneGeometry(.09,.09),new THREE.MeshStandardMaterial({map:blossomTex,alphaTest:.4,side:THREE.DoubleSide,roughness:.8}),max*40);
-    blossoms.count=0;blossoms.frustumCulled=false;scene.add(blossoms);
     const now=()=>Date.now();
     const age=start=>globalThis.WorldWeather?.growingTime?.(start,now())??now()-start;
     const size=t=>{const k=Math.min(1,age(t.planted)/orchardKinds[t.kind].grow);return {k,scale:.08+.4*k};};
@@ -137,50 +147,148 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     let dirty=true,lastSecond=-1;
     load();
     // ---------- модели деревьев по возрасту (одна на вид, возраст и вариант) ----------
-    const looks={apple:{leaf:0xc4cc9a,bark:0x9a8b7c,angle:62,children:5},pear:{leaf:0xbccb8c,bark:0xa89888,angle:40,children:4}};
+    // Яблоня: короткий ствол и широкая круглая крона. Груша: выше и уже, ветки тянутся вверх.
+    // card — размер веточки с листьями в метрах (фото веточек: garden/leaf-*.webp).
+    const looks={
+        apple:{angle:58,children:6,start:.30,trunk:.62,limb:4.9,card:.62,wide:1.0},
+        pear:{angle:40,children:7,start:.24,trunk:.95,limb:3.4,card:.58,wide:1.0},
+    };
+    const pictures=new Map(),texLoader=new THREE.TextureLoader();
+    function picture(name,color=true,repeat){
+        let t=pictures.get(name);
+        if(!t){
+            t=texLoader.load('garden/'+name+'.webp');if(color)t.colorSpace=THREE.SRGBColorSpace;
+            if(repeat){t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...repeat);}
+            t.anisotropy=repeat?4:2;pictures.set(name,t);
+        }
+        return t;
+    }
+    const barkRepeat=[1,.12];
     const shapes=new Map();
-    // old — взрослое дерево: тот же скелет (то же зерно), но ствол толще, а листьев больше и они мельче.
+    // old — взрослое дерево: тот же скелет (то же зерно), но ствол толще, а крона гуще.
     function shape(kind,a,variant,old=false){
         const id=kind+':'+(old?'old':a)+':'+variant;
         if(shapes.has(id))return shapes.get(id);
         const look=looks[kind],{young}=orchardSizes[kind],tree=new EzTree.Tree();
         tree.options.copy(JSON.parse(JSON.stringify(EzTree.TreePreset['Oak Small'])));
-        const o=tree.options,f=.25+.75*a;
+        const o=tree.options;
         o.seed=1000+variant*77+(kind==='pear'?13:0);
-        o.leaves.type='aspen';o.leaves.tint=look.leaf;o.bark.tint=look.bark;o.bark.type='oak';
-        o.leaves.size=old?2:2.6+.6*a;o.leaves.count=old?26:a<.2?5:a<.6?9:14;o.leaves.alphaTest=.45;
+        o.bark.textured=false;o.leaves.type=kind;
+        o.leaves.size=1;o.leaves.sizeVariance=.3;o.leaves.start=.1;o.leaves.count=old?11:5;
         o.branch.levels=a<.3?1:a<.7?2:3;
-        for(const k of [0,1,2,3]){o.branch.length[k]*=f*(k===0?.75:1);o.branch.radius[k]*=f*(old&&k===0?1.25:1);}
-        o.branch.start[1]=.42;o.branch.angle[1]=look.angle;o.branch.children[0]=look.children;
+        o.branch.length[0]*=look.trunk;o.branch.length[1]*=look.limb/4.55*(.55+.45*a);
+        // Саженец — тонкий прямой прутик, со временем ствол толстеет и чуть изгибается.
+        const thick=.34+.66*a;
+        for(const k of [0,1,2,3])o.branch.radius[k]*=k?1:thick*(old?1.3:1);
+        o.branch.gnarliness[0]*=a*a;o.branch.sections={0:8,1:5,2:4,3:2};o.branch.segments={0:8,1:5,2:3,3:3};
+        o.branch.start[1]=a<.3?.38:look.start+.1*(1-a);o.branch.angle[1]=look.angle;o.branch.children[0]=a<.3?5:look.children;
+        o.branch.force.strength=.012;
         tree.generate();tree.updateMatrixWorld(true);
         const bb=new THREE.Box3().setFromObject(tree.branchesMesh),h=Math.max(.1,bb.max.y-bb.min.y);
-        const scale=(.7+(young-.7)*a)/h/1.15;
-        // Где висят плоды: середины листьев снаружи кроны, в нижней и средней части.
+        const tall=.7+(young-.7)*a,scale=tall/h/1.08;
+        const twigs=dress(tree,h,look.card*(old?.62:.42+.58*a)/scale,a<.3?.16:.24);
+        // Плоды висят снаружи кроны, поодиночке и парами.
         const spots=[];let top=h*scale;
-        const p=tree.leavesMesh.geometry?.attributes?.position;
-        if(p){
-            const pts=[];let ty=0;
-            for(let k=0;k<p.count;k+=4){let x=0,y=0,z=0;for(let q=0;q<4;q++){x+=p.getX(k+q)/4;y+=p.getY(k+q)/4;z+=p.getZ(k+q)/4;}pts.push([x*scale,y*scale,z*scale]);ty=Math.max(ty,y*scale);}
-            top=ty;
-            const want=pts.filter(q=>q[1]>ty*.35&&q[1]<ty*.85).sort((a,b)=>Math.hypot(b[0],b[2])-Math.hypot(a[0],a[2])).slice(0,Math.max(30,pts.length*.4|0));
-            const step=Math.max(1,Math.floor(want.length/24));
-            for(let k=0;k<want.length&&spots.length<24;k+=step){
-                const [x,y,z]=want[k],l=Math.hypot(x,z)||1;spots.push([x+x/l*.12,y-.08,z+z/l*.12]);
+        for(const q of twigs)top=Math.max(top,q.y*scale);
+        // Смотрим из середины кроны во все стороны (больше вбок и вниз, где видно с земли)
+        // и вешаем плод на самую дальнюю веточку — так он не прячется в листве.
+        const cy=twigs.reduce((a,q)=>a+q.my,0)/Math.max(1,twigs.length),reach=[];
+        for(let k=0;k<shownFruit&&twigs.length;k++){
+            const n=(k*11)%shownFruit,up=-.62+1.15*(n+.5)/shownFruit,a=n*2.39996+variant,c=Math.sqrt(1-up*up),d=[Math.cos(a)*c,up,Math.sin(a)*c];
+            let best=null,far=-Infinity;
+            for(const q of twigs){
+                const y=q.my-cy,l=Math.hypot(q.mx,y,q.mz),along=q.mx*d[0]+y*d[1]+q.mz*d[2],score=along-2.2*Math.sqrt(Math.max(0,l*l-along*along));
+                if(score>far){far=score;best=q;}
             }
+            const l=Math.hypot(best.mx,best.my-cy,best.mz)||1,push=best.card*.42;
+            reach.push([best.mx+best.mx/l*push,best.my+(best.my-cy)/l*push*.5-.02*h,best.mz+best.mz/l*push]);
+        }
+        for(const [k,[x,y,z]] of reach.entries()){
+            // Если две стороны выбрали одну веточку, плоды висят парой, а не один в другом.
+            const same=reach.slice(0,k).filter(p=>Math.hypot(p[0]-x,p[1]-y,p[2]-z)<.02*h).length;
+            const l=Math.hypot(x,z)||1,turn=same%2?1:-1,off=same?.026*h*Math.ceil(same/2)*turn:0;
+            spots.push([(x-z/l*off)*scale,(y-(same?.012*h:0))*scale,(z+x/l*off)*scale]);
         }
         const box=new THREE.Box3().setFromObject(tree.leavesMesh);
         const crown=.38*Math.max(box.max.x-box.min.x,box.max.z-box.min.z);
-        const v={tree,scale,spots,top,crown:crown*scale};shapes.set(id,v);
-        for(const m of [tree.branchesMesh,tree.leavesMesh])seeThrough(m.material,h,crown);
+        const bark=tree.branchesMesh.material;
+        bark.color.setHex(0xffffff);bark.shininess=6;bark.specular.setHex(0x1c1a17);
+        bark.map=picture('bark-'+kind,true,barkRepeat);bark.normalMap=picture('bark-'+kind+'-nor',false,barkRepeat);
+        const leaf=tree.leavesMesh.material;
+        leaf.vertexColors=true;
+        // Картинку листьев уже загрузил ez-tree: берём ту же, второй раз не качаем.
+        if(!pictures.has('leaf-'+kind))pictures.set('leaf-'+kind,leaf.map);
+        leaf.alphaTest=.42;leaf.shininess=12;leaf.specular.setHex(0x1b2114);
+        const v={tree,scale,spots,top,tall,kind,crown:crown*scale,leaves:{green:leaf},size:[h,crown]};shapes.set(id,v);
+        seeThrough(bark,h,crown);seeThrough(leaf,h,crown,true);
         return v;
+    }
+    // Приводит крону ez-tree к виду настоящей: веточки нужного размера, ветки не лежат на земле,
+    // свет ложится на всю крону как на шар (нормали наружу), внутри и снизу темнее.
+    // Возвращает веточки: основание x,y,z и середина карточки mx,my,mz.
+    function dress(tree,h,card,clear){
+        const leaf=tree.leavesMesh.geometry,wood=tree.branchesMesh.geometry,p=leaf.attributes.position,b=wood.attributes.position;
+        const lift=(x,y,z)=>{
+            const far=Math.min(1,Math.max(0,(Math.hypot(x,z)-.05*h)/(.10*h))),low=clear*h*far,soft=.10*h;
+            return y>=low+soft||!far?y:low+soft*Math.exp((y-low-soft)/soft);
+        };
+        for(let i=0;i<b.count;i++)b.setY(i,lift(b.getX(i),b.getY(i),b.getZ(i)));
+        wood.computeVertexNormals();
+        // Углы карточки ez-tree: 0 и 3 — верх, 1 и 2 — низ (там черешок).
+        const twigs=[];let far=0,low=Infinity,high=0;
+        for(let k=0;k<p.count;k+=4){
+            const mid=c=>(p['get'+c](k+1)+p['get'+c](k+2))/2,x=mid('X'),y=mid('Y'),z=mid('Z'),up=lift(x,y,z)-y;
+            for(let q=0;q<4;q++)p.setXYZ(k+q,x+(p.getX(k+q)-x)*card,y+up+(p.getY(k+q)-y)*card,z+(p.getZ(k+q)-z)*card);
+            const at=c=>(p['get'+c](k)+p['get'+c](k+1)+p['get'+c](k+2)+p['get'+c](k+3))/4;
+            twigs.push({y:y+up,x,z,card,mx:at('X'),my:at('Y'),mz:at('Z')});
+        }
+        for(const t of twigs){far=Math.max(far,Math.hypot(t.x,t.z));low=Math.min(low,t.y);high=Math.max(high,t.y);}
+        const cy=(low+high)/2,ry=Math.max(1e-3,(high-low)/2),r=Math.max(1e-3,far);
+        const n=new Float32Array(p.count*3),c=new Float32Array(p.count*3);
+        for(let i=0;i<p.count;i++){
+            const x=p.getX(i)/r,y=(p.getY(i)-cy)/ry,z=p.getZ(i)/r,l=Math.hypot(x,y+.25,z)||1;
+            n.set([x/l,(y+.25)/l,z/l],i*3);
+            const shade=Math.min(1.25,.50+.70*Math.min(1.1,Math.hypot(x,y,z))+.12*y);
+            c.set([shade,shade,shade*.97],i*3);
+        }
+        leaf.setAttribute('normal',new THREE.BufferAttribute(n,3));leaf.setAttribute('color',new THREE.BufferAttribute(c,3));
+        leaf.computeBoundingSphere();leaf.computeBoundingBox();wood.computeBoundingSphere();wood.computeBoundingBox();
+        return twigs;
+    }
+    // Один материал листвы на состояние: зелёная, осенняя, в цвету (фото веточки с цветами).
+    function foliage(s,state){
+        if(!s.leaves[state]){
+            const m=s.leaves[state]=s.leaves.green.clone();
+            if(state==='autumn')m.color.setRGB(1.75,1.02,.34);
+            else{m.map=picture('leaf-'+s.kind+'-bloom');m.color.setHex(0xffffff);}
+            seeThrough(m,...s.size,true);
+        }
+        return s.leaves[state];
     }
     // Большая крона между камерой и жителем целиком становится полупрозрачной —
     // то же правило, что у лесных деревьев (treeFade в walk.js).
-    function seeThrough(material,h,crown){
-        if(!sightTarget||!sightRoom)return;
-        const before=material.onBeforeCompile;
-        material.onBeforeCompile=(shader,renderer)=>{
-            before?.call(material,shader,renderer);
+    const air=typeof fieldWind==='object'?fieldWind:null;
+    function seeThrough(material,h,crown,leaves=false){
+        const sight=!!(sightTarget&&sightRoom);
+        material.onBeforeCompile=shader=>{
+            if(leaves){
+                // Ветер — общий с травой и грядками; лист освещён одинаково с обеих сторон;
+                // издалека мелкие листья не тают (мип-уровни прозрачности чуть усилены).
+                air?.shaderAir(shader);
+                shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+                    ${air?`{
+                        vec4 place=modelMatrix*vec4(transformed,1.);
+                        vec2 gust=airAt(place.xz)*(.02+.05*uv.y);
+                        float flutter=.018*uv.y*sin(fieldAir.z*9.+dot(place.xyz,vec3(2.7,3.1,2.3)));
+                        mvPosition=viewMatrix*(place+vec4(gust.x+flutter,flutter,gust.y-flutter,0.));
+                        gl_Position=projectionMatrix*mvPosition;
+                    }`:''}`);
+                shader.fragmentShader=shader.fragmentShader
+                    .replace('#include <normal_fragment_begin>','vec3 normal=normalize(vNormal);vec3 nonPerturbedNormal=normal;')
+                    .replace('#include <map_fragment>',`#include <map_fragment>
+                        {vec2 px=fwidth(vMapUv)*512.;diffuseColor.a*=1.+.28*max(0.,log2(max(px.x,px.y)));}`);
+            }
+            if(!sight)return;
             Object.assign(shader.uniforms,{sightTarget,sightRoom,crownShape:{value:new THREE.Vector3(h*.1,h,crown)}});
             shader.vertexShader='uniform vec3 sightTarget;uniform vec3 crownShape;varying float treeFade;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
                 {
@@ -195,11 +303,11 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             shader.fragmentShader='uniform float sightRoom;varying float treeFade;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`#include <alphatest_fragment>
                 if(treeFade>.01&&fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))))<treeFade*(.74+9.*sightRoom))discard;`);
         };
-        material.customProgramCacheKey=()=>'orchard-fade:'+before;
+        material.customProgramCacheKey=()=>'orchard-'+(leaves?'leaves':'bark')+(sight?'-fade':'');
     }
     const views=new Map();   // tree -> {group,key,shape,grow}
     function viewOf(t){
-        const {k}=size(t),a=k>=1?1:Math.max(.1,Math.floor(k*8)/8),variant=Math.floor(hash(t.x,t.z)*3);
+        const {k}=size(t),a=k>=1?1:Math.max(.1,Math.floor(k*8)/8),state=phase(t).name==='bloom'?'bloom':globalThis.WorldWeather?.autumn?'autumn':'green',variant=Math.floor(hash(t.x,t.z)*3);
         const big=maturity(t),old=big>=.3,key=t.kind+':'+(old?'old':a)+':'+variant;
         const {young,old:tall}=orchardSizes[t.kind];
         let v=views.get(t);
@@ -209,11 +317,7 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             for(const m of [s.tree.branchesMesh,s.tree.leavesMesh]){
                 const leaves=m===s.tree.leavesMesh;
                 if(leaves&&globalThis.WorldWeather?.winter)continue;
-                if(leaves&&globalThis.WorldWeather?.autumn&&!s.autumn){
-                    s.autumn=m.material.clone();s.autumn.color.setHex(0xffad4e);
-                    s.autumn.onBeforeCompile=m.material.onBeforeCompile;s.autumn.customProgramCacheKey=m.material.customProgramCacheKey;
-                }
-                const c=new THREE.Mesh(m.geometry,leaves&&s.autumn||m.material);
+                const c=new THREE.Mesh(m.geometry,m.material);if(leaves)c.name='leaves';
                 c.castShadow=true;c.receiveShadow=true;group.add(c);
             }
             group.position.set(t.x,ground(t.x,t.z)-.04,t.z);group.rotation.y=hash(t.x,t.z)*6.283;
@@ -221,7 +325,10 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             v={group,key,shape:s};views.set(t,v);
         }
         // Взрослеет плавно, без скачков: та же модель понемногу увеличивается.
-        v.grow=1+(tall/young-1)*big;v.group.scale.setScalar(v.shape.scale*v.grow);
+        // Саженец тоже тянется вверх каждую секунду, а не ступеньками.
+        v.grow=k<1?Math.max(1,(.7+(young-.7)*k)/v.shape.tall):1+(tall/young-1)*big;
+        const crown=v.group.getObjectByName('leaves');if(crown)crown.material=foliage(v.shape,state);
+        v.group.scale.setScalar(v.shape.scale*v.grow);
         return v;
     }
     const pose=new THREE.Object3D(),tint=new THREE.Color();
@@ -235,14 +342,26 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             return out;
         }
         const v=viewOf(t),ry=v.group.rotation.y,c=Math.cos(ry),s=Math.sin(ry),y0=v.group.position.y;
-        return v.shape.spots.slice(0,orchardKinds[t.kind].count).map(([x,y,z])=>[t.x+(x*c+z*s)*v.grow,y0+y*v.grow,t.z+(z*c-x*s)*v.grow]);
+        return v.shape.spots.slice(0,Math.round(14+(shownFruit-14)*maturity(t))).map(([x,y,z])=>[t.x+(x*c+z*s)*v.grow,y0+y*v.grow,t.z+(z*c-x*s)*v.grow]);
     }
     const falling=[];   // падающие плоды после встряски
+    // Все падающие плоды одного вида рисуются за один вызов, сколько бы их ни было.
+    function drawLoose(){
+        for(const m of Object.values(looseMeshes))m.count=0;
+        tint.setRGB(1.25,1.15,1);
+        for(const f of falling){
+            const m=looseMeshes[f.kind];if(!m||m.count>=m.instanceMatrix.count)continue;
+            pose.position.set(f.x,f.y,f.z);pose.rotation.set(f.roll,f.x*7,0);pose.scale.setScalar(f.size);pose.updateMatrix();
+            m.setMatrixAt(m.count,pose.matrix);m.setColorAt(m.count,tint);m.count++;
+        }
+        for(const m of Object.values(looseMeshes)){m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();}
+    }
+    // Плод крупного дерева чуть крупнее: 11 см у молодого, 14 см у взрослого.
+    const fruitSize=t=>(t.kind==='pear'?1.15:.95)+.25*maturity(t);
     function rebuild(){
         dirty=false;measureRoom();
         if(mesh)mesh.count=0;
         for(const m of Object.values(fruitMeshes))m.count=0;
-        blossoms.count=0;
         if(ez())for(const [t,v] of views)if(!trees.includes(t)){scene.remove(v.group);views.delete(t);}
         for(const t of trees){
             if(ez())viewOf(t);
@@ -253,16 +372,9 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             }
             if(t.dropping)continue;
             const ph=phase(t),fm=fruitMeshes[t.kind];
-            if(ph.name==='bloom'){
-                for(const [k,[x,y,z]] of spotsOf(t).entries())for(const d of [0,1,2]){
-                    if(blossoms.count>=blossoms.instanceMatrix.count)break;
-                    pose.position.set(x+(d-1)*.09,y+.05+d*.03,z+((k*7+d)%3-1)*.06);pose.rotation.set(k+d,k*2.3+d,0);pose.scale.setScalar(.7+.3*Math.min(1,(ph.c-.25)*8));pose.updateMatrix();
-                    blossoms.setMatrixAt(blossoms.count++,pose.matrix);
-                }
-            }
             if(fm&&(ph.name==='fruit'||ph.name==='ripe')){
-                const grow=ph.name==='ripe'?1:.3+.6*(ph.c-.5)/.5,red=ph.name==='ripe'?1:Math.max(0,(ph.c-.75)/.25)*.6;
-                tint.setRGB(.55+.45*red,.95+.05*red,.35+.65*red);
+                const grow=fruitSize(t)*(ph.name==='ripe'?1:.3+.6*(ph.c-.5)/.5),red=ph.name==='ripe'?1:Math.max(0,(ph.c-.75)/.25)*.6;
+                tint.setRGB(.55+.7*red,.95+.2*red,.35+.65*red);
                 const gone=ph.name==='ripe'?droppedOf(t):null;
                 for(const [i,[x,y,z]] of spotsOf(t).entries()){
                     if(gone?.has(i))continue;
@@ -273,9 +385,7 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
         }
         if(mesh){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();}
         for(const m of Object.values(fruitMeshes)){m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();}
-        blossoms.instanceMatrix.needsUpdate=true;
     }
-    let windAt=0;
     function update(dt){
         const s=Math.floor(Date.now()/1000);
         if(s!==lastSecond){lastSecond=s;if(trees.length)dirty=true;}
@@ -283,14 +393,13 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             for(let i=falling.length-1;i>=0;i--){
                 const f=falling[i];f.v-=9.8*dt;f.y+=f.v*dt;
                 if(f.y<=f.floor){f.y=f.floor;f.v=-f.v*.3;if(Math.abs(f.v)<.4){f.v=0;f.rest=(f.rest||0)+dt;}}
-                f.obj.position.y=f.y;f.obj.rotation.x+=dt*4*(f.v?1:0);
-                if(f.rest>1.2){f.obj.parent?.remove(f.obj);falling.splice(i,1);}
+                f.roll+=dt*4*(f.v?1:0);
+                if(f.rest>1.2)falling.splice(i,1);
             }
+            drawLoose();
         }
         if(kicks.size)sway(dt);
         if(dirty)rebuild();
-        // Ветер в листьях (ez-tree): одна модель на возраст, все деревья качаются вместе с ней.
-        windAt+=dt;for(const v of shapes.values())v.tree.update?.(windAt);
     }
     collision?.add((x0,z0,x1,z1,out)=>{for(const t of trees)if(size(t).k>.35&&t.x>x0-1&&t.x<x1+1&&t.z>z0-1&&t.z<z1+1){const half=.18+.12*maturity(t);out.push({x:t.x,z:t.z,hw:half,hd:half,rot:0,tag:'tree'});}});
     const at=(x,z)=>trees.find(t=>Math.hypot(t.x-x,t.z-z)<.6);
@@ -319,9 +428,8 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     // Один плод срывается с кроны и падает на землю.
     function dropFruit(t,i,spot){
         const fm=fruitMeshes[t.kind];if(!fm)return;
-        const floor=ground(t.x,t.z),[x,y,z]=spot;
-        const o=new THREE.Mesh(fm.geometry,fm.material);o.position.set(x,y,z);scene.add(o);
-        falling.push({obj:o,y,v:-Math.random()*.8,floor:floor+.04+Math.random()*.02});
+        const [x,y,z]=spot;
+        falling.push({kind:t.kind,x,y,z,roll:0,size:fruitSize(t),v:-Math.random()*.8,floor:ground(x,z)+.04+Math.random()*.02});
         if(!drops.has(t))drops.set(t,{set:new Set(),time:0});
         const d=drops.get(t);d.set.add(i);d.time=performance.now();dirty=true;
     }

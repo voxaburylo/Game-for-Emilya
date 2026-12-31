@@ -1,9 +1,9 @@
 'use strict';
-// Offline bake for the four packed valley trees. Only the existing normal
+// Offline bake for the oak and the birch (spruce and pine: forest-conifers.js). Only the existing normal
 // slots change. No vertex welding on load and no extra data per instance.
 const fs=require('node:fs'),path=require('node:path');
 const {Vector3}=require('../walk/three.min.js');
-const trees=['oak','birch','pine','spruce'];
+const trees=['oak','birch'];
 
 function readTree(buffer){
     const count=buffer.readUInt32LE(0),size=buffer.readUInt32LE(4);

@@ -1646,25 +1646,25 @@ function createResidentGait(actor,physics){
         }
     }
     // На лестнице с перилами ближняя к ним рука скользит по поручню чуть
-    // впереди тела. Перила у stair_wood и stair_white справа от подъёма
-    // (локальная +x), у stair_open с обеих сторон (furniture.js buildStair).
+    // впереди тела. Перила у всех лестниц с обеих сторон (furniture.js buildStair).
     const railHand=new THREE.Vector3(),railShoulder=new THREE.Vector3(),railPole=new THREE.Vector3();
     let railGrip=0,railSide=0;
     function holdRail(dt,tread,direction){
-        const o=tread?.item,open=o?.id==='stair_open';
+        const o=tread?.item;
         let want=0,best=null;
-        if(o&&(open||o.id==='stair_wood'||o.id==='stair_white')){
+        if(o&&(o.id==='stair_open'||o.id==='stair_wood'||o.id==='stair_white')){
             const c=Math.cos(o.rot||0),s=Math.sin(o.rot||0),n=tread.count,h=tread.rise*n,run=tread.depth*n;
             const offset=(o.treadWidth||.95)/2+.025;
             // Положение тела вдоль марша и рука чуть впереди по ходу.
             const lz=(body.position.x-o.x)*s+(body.position.z-o.z)*c+direction*(direction>0?.12:.2)*scale;
-            for(const sign of open?[-1,1]:[1]){
+            for(const sign of [-1,1]){
                 const x=o.x+sign*offset*c+lz*s,z=o.z-sign*offset*s+lz*c;
                 const y=o.y+h/2+h/(2*n)+.925+lz*h/run+.035;
                 for(const k of ['l','r']){
                     const a=j['upperarm'+k];if(!a||!j['lowerarm'+k]||!j['hand'+k])continue;
                     a.getWorldPosition(railShoulder);
-                    const d=Math.hypot(x-railShoulder.x,z-railShoulder.z);
+                    // Посередине марша обе руки одинаково близко: держимся той, что уже на поручне.
+                    const d=Math.hypot(x-railShoulder.x,z-railShoulder.z)-(k===railSide&&railGrip>.05?.12:0);
                     if(d<.62*scale&&(!best||d<best.d))best={d,k,x,y,z};
                 }
             }

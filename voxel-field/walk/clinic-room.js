@@ -59,14 +59,14 @@ function clinicSignMaterial(THREE,shared){
 
 // The regular furniture pool only covers home plots. Keep these soft shadows
 // local to the room so a hidden one never draws its furniture contacts.
-function cityRoomContacts(THREE,inside,spots,shared){
+function cityRoomContacts(THREE,inside,spots,shared,y=.004){
     const position=[],color=[],index=[];
     function spot(x,z,w,d){
         const base=position.length/3,n=16;
-        position.push(x,.004,z);color.push(0,0,0,.48);
+        position.push(x,y,z);color.push(0,0,0,.48);
         for(let i=0;i<n;i++){
             const a=i*2*Math.PI/n,dx=w*Math.cos(a),dz=d*Math.sin(a);
-            position.push(x+dx*.35,.004,z+dz*.35,x+dx*.68,.004,z+dz*.68);
+            position.push(x+dx*.35,y,z+dz*.35,x+dx*.68,y,z+dz*.68);
             color.push(0,0,0,.37,0,0,0,0);
             const j=base+1+i*2,k=base+1+((i+1)%n)*2;
             index.push(base,k,j,j,k,k+1,j,k+1,j+1);

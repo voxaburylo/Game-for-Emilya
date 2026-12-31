@@ -7,10 +7,10 @@ const THREE=require('../walk/three.min.js');
 const ctx=vm.createContext({performance});
 vm.runInContext(fs.readFileSync(path.join(WALK,'grass-blades.js'),'utf8'),ctx);
 
-for(const mobile of [true,false]){
-    test(`Обновление травы на ${mobile?'телефоне':'ПК'} передаёт только занятые экземпляры`,()=>{
+for(const mobile of [true,false])for(const layer of ['mesh','far']){
+    test(`Обновление травы (${layer==='far'?'дальней':'ближней'}) на ${mobile?'телефоне':'ПК'} передаёт только занятые экземпляры`,()=>{
         let density=.9;
-        const {mesh,update,forget}=ctx.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile,
+        const {[layer]:mesh,update,forget}=ctx.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile,
             ground:()=>0,allow:()=>density,walker:{value:new THREE.Vector3()},budgetMs:Infinity});
         const attrs=[mesh.instanceMatrix,mesh.instanceColor,mesh.geometry.getAttribute('grassReach')];
         const buffers=attrs.map(a=>a.array);

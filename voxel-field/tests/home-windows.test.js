@@ -31,8 +31,8 @@ test('свет там, где человек; без хозяев ждёт од�
 test('каждое окно каталога отмечает своё стекло',()=>{
     const code=fs.readFileSync(path.join(dir,'furniture.js'),'utf8');
     const part=name=>code.slice(code.indexOf('function '+name),code.indexOf('\n    }\n',code.indexOf('function '+name)));
-    for(const name of ['windowClassic','pictureWindow'])assert.match(part(name),/pane\(/);
-    for(const [,id,maker] of code.matchAll(/(win_\w+):\(\)=>(\w+)\(/g))assert.ok(['windowClassic','pictureWindow'].includes(maker),id);
+    assert.match(part('windowClassic'),/pane\(/);
+    for(const [,id,maker] of code.matchAll(/(win_\w+):\(\)=>(\w+)\(/g))assert.equal(maker,'windowClassic',id);
 });
 
 test('свет доходит до стекла: пришёл — горит, перешёл — переехал, лёг — погас, у стены виден силуэт',()=>{

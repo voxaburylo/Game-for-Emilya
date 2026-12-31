@@ -49,7 +49,7 @@ function createFurnitureBatch(THREE,scene,source,{prepare=null,programs=null,nam
         if(o.onBeforeRender!==P.onBeforeRender||o.onAfterRender!==P.onAfterRender||o.customDepthMaterial||o.customDistanceMaterial)return false;
         const m=o.material;
         if(!m||Array.isArray(m)||!m.isMaterial||m.transparent||m.visible===false||m.isShaderMaterial||
-            m.onBeforeCompile!==MP.onBeforeCompile||m.customProgramCacheKey!==MP.customProgramCacheKey)return false;
+            (m.onBeforeCompile!==MP.onBeforeCompile||m.customProgramCacheKey!==MP.customProgramCacheKey)&&!globalThis.homeShine?.is(m))return false;
         const g=o.geometry;
         if(!g?.isBufferGeometry||!g.attributes.position||g.morphAttributes&&Object.keys(g.morphAttributes).length)return false;
         return plain(o.matrixWorld.elements);

@@ -46,7 +46,7 @@ The coop, fence and gate are original game geometry with Poly Haven plank textur
 
 # Forest trees, bushes and grass
 
-The leaf clusters of the oak, birch, pine and spruce crowns are rendered from Poly Haven models `island_tree_02`, `pine_sapling_small` and `fir_sapling` (`forest-*.webp`); the trunks use the Poly Haven bark textures `jolcham_oak_bark_01`, `pine_bark`, `bark_brown_02` and a lightened `japanese_sycamore` for the birch. The bilberry bushes, ferns, grass, flowers and meadow plants (`wild-plants.webp`) are rendered from Poly Haven models `shrub_04`, `fern_02`, `grass_medium_01`, `grass_medium_02`, `periwinkle_plant`, `celandine_01` and `flower_heliophila`; the berries were added for the game. [Poly Haven models and textures, CC0 licence](https://polyhaven.com/models)
+The leaf clusters of the oak and birch crowns are rendered from the Poly Haven model `island_tree_02` (`forest-oak.webp`, `forest-birch.webp`); their trunks use the Poly Haven bark textures `jolcham_oak_bark_01` and a lightened `japanese_sycamore`. The boughs and bark of the spruce and the pine (`forest-spruce-bough.webp`, `forest-pine-bough.webp`) are composed from the scanned twigs and bark of the Poly Haven models `fir_tree_01` and `pine_tree_01`. Build scripts: `voxel-field/tools/forest-boughs.py`, `forest-conifers.js`, `forest-bush.js`. The bilberry bushes, ferns, grass, flowers and meadow plants (`wild-plants.webp`) are rendered from Poly Haven models `shrub_04`, `fern_02`, `grass_medium_01`, `grass_medium_02`, `periwinkle_plant`, `celandine_01` and `flower_heliophila`; the berries were added for the game. [Poly Haven models and textures, CC0 licence](https://polyhaven.com/models)
 
 # Market stalls and business plots
 
@@ -82,7 +82,8 @@ The litter and dump props are Poly Haven models converted to compact GLBs with 2
 - `pet-dog.glb`: "Animated Dog, Shiba Inu" by quander on Sketchfab, converted from FBX to a compact GLB with a 1024 px WebP texture. The model has no walk clip; the game builds a trot from its standing pose. [Source](https://sketchfab.com/3d-models/9abfce885a834399b2c3ccaed51cd474) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 - The food and water bowls use the Poly Haven model `wooden_bowl_01` (`furniture/extra/wooden_bowl_01.glb`); the pet bed is original game geometry with the Poly Haven fabric `wool_boucle`. [Poly Haven, CC0](https://polyhaven.com/models)
 - Waterside sedge and arrowhead (`models/reeds/`): "Underwater plant pack" by assetfactory, https://sketchfab.com/3d-models/underwater-plant-pack-a6edeb75ef784189b20c5fc058ede913 (Sketchfab Standard licence).
-- Flowerbed tulips, narcissus, anemone, ranunculus (`models/flowers/`): "Gardening flowers and tools pack" by assetfactory, Sketchfab (Sketchfab Standard licence).
+- Flowerbed tulips, narcissus, anemone, ranunculus (`models/flowers/`): "Gardening flowers and tools pack" by assetfactory, Sketchfab (Sketchfab Standard licence). Simplified and planted twice as densely by `tools/flower-beds`; the tulip petals are toned down.
+- Flowerbed roses, lavender, daisies and the greenery under the bulbs (`models/flowers/beds.webp`, `rose-*`, `lavender-*`, `meadow-*`, `*-base.mesh`): original geometry (`tools/flower-beds`) with leaf and petal photographs from the Poly Haven models `nettle_plant`, `flower_ursinia`, `flower_gazania` and `dandelion_01`, [CC0](https://polyhaven.com/license); rose petals and the fern-like leaves reuse the photo texture of the pack above.
 - Wild rocks (`wild_rock.mesh`, simplified, re-triangulated and UV remapped; `models/rock.webp`, `models/rock-normal.webp`): "Low poly Rock pack" by assetfactory, https://sketchfab.com/3d-models/low-poly-rock-pack-550e34b3fb1e45fa9e55322a069b5e90 (Sketchfab Standard licence).
 - Bicycle and kick scooter (`models/ride/`): "City commute transport pack" by assetfactory, https://sketchfab.com/3d-models/city-commute-transport-pack-9fae31484d5446bc9b4411a86fbafe76 (Sketchfab Standard licence). Simplified. The bicycle is repainted and extended with original game geometry (tyres, rims, mudguards, lamps, bell, cables, chain, kickstand) by `tools/build-bike.mjs`.
 
@@ -115,7 +116,7 @@ The tractor blade (`blade.js`) is original game geometry with Poly Haven texture
 
 The backhoe loader `jcb.glb` is "JCB Backhoe Loader 3CX Tractor" by Kyle Burton (chimeracreations) on Sketchfab, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) — https://sketchfab.com/3d-models/5b2d02e1c1c14deba0f9c8d75fff54b6. Changed for the game: split into body, loader arm with bucket and four wheels (so the bucket can lift and the wheels turn), simplified, textures reduced to WebP.
 
-The road asphalt (`walk/city/asphalt2.webp`, `walk/city/relief/asphalt2_nor.webp`) is Poly Haven "asphalt_02" (CC0), shrunk to 1K WebP.
+The road asphalt (`walk/city/asphalt2.webp`, `walk/city/relief/asphalt2_nor.webp`) is Poly Haven "asphalt_02" (CC0), shrunk to 1K WebP. The streets use `asphalt-street.webp`: the same photo with its thick repeating crack covered (`tools/street-asphalt.py`).
 
 # Wild birds and butterflies
 
@@ -138,7 +139,7 @@ When a tractor or loader drives through a fence, the broken planks and posts are
 
 # Garden paths
 
-The plank, flagstone and brick paths (`path-planks.webp`, `path-flagstone.webp`, `path-bricks.webp`) are the diffuse maps of `weathered_brown_planks`, `grassy_cobblestone` and `brick_floor` from Poly Haven, resized to 512 px WebP and laid in world coordinates. Earth and gravel paths are painted by the ground shader with `stony_dirt_path` and `gravel_floor_02`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
+The plank, flagstone and brick paths (`path-planks.webp`, `path-flagstone.webp`, `path-bricks.webp`) are the diffuse maps of `weathered_brown_planks`, `grassy_cobblestone` and `brick_floor` from Poly Haven, resized to 512 px WebP and laid in world coordinates; computers also load their normal maps (`decor/relief/path-*.webp`). Earth and gravel paths are painted by the ground shader with `stony_dirt_path` and `gravel_floor_02`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
 
 # Отделка дома: новые обои, полы и рельеф (17.12.2026)
 
@@ -239,3 +240,11 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license): models/wood-sh
 # Букеты для дома
 
 `furniture/bouquet_*/` (`tools/bouquets.mjs`): цветы из `models/flowers/` (assetfactory, Sketchfab Standard, см. выше) в вазе `ceramic_vase_04` (Poly Haven, CC0).
+
+## Газон вблизи (31.12.2026)
+
+`models/ground-lawn*.webp`, `ground-lawn.ktx2`: Poly Haven `withered_grass`, лицензия CC0 (https://polyhaven.com/license), перекрашено в зелёный (`tools/lawn-recolour.py`).
+
+## Отражение в реке (31.12.2026)
+
+`river-mirror.js`: расчёт зеркальной камеры из three.js r160 `Reflector.js` (MIT, © three.js authors).

@@ -9,6 +9,16 @@
 //    распаковывается на подходе (texture-release.js). Даже после телепорта вещь не чёрная.
 // Программы (шейдеры) не трогаем: их сборка и есть долгие замирания.
 // localStorage 'far-memory' = 'off' выключает.
+// Вещь больше не нужна совсем (место закрыли, модель при возвращении прочитается заново):
+// отдать видеокарте её сетки и картинки. Программы материалов не трогаем — пригодятся при входе.
+function freeModel(object){
+    object?.traverse(o=>{
+        if(!o.geometry)return;
+        if(o.isInstancedMesh)o.dispose();
+        o.geometry.dispose();
+        for(const m of [o.material].flat())if(m)for(const v of Object.values(m))if(v?.isTexture&&!v.isCubeTexture&&!v.isRenderTargetTexture)v.dispose();
+    });
+}
 function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>performance.now(),veil=()=>{}}={}){
     const release=THREE.TextureRelease;
     const slots=['map','normalMap','roughnessMap','metalnessMap','aoMap','emissiveMap','alphaMap','bumpMap','lightMap',
@@ -188,6 +198,7 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
             const fog=scene.fog?.far??camera.far;
             limit={fog:Math.min(fog,camera.far),sight:Math.max(camera.far,0)+EDGE};
             stack.push(scene);
+            gone=gone.filter(g=>g.rounds-->0);for(const g of gone)stack.push({zoneAway:g});
         }
         let n=0;
         scan(n,end);
@@ -199,6 +210,17 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
             if(!wait||last-arriving>2500)arriving=0;
             veil(!!arriving);
         }
+    }
+    // Место разобрали (город закрылся): вещей в сцене уже нет, а их картинки и общие сетки ещё на видеокарте.
+    // Осматриваем их ещё несколько кругов как далёкие; то, что нужно где-то рядом, останется.
+    let gone=[];
+    function leave(object){
+        const all=new Map();
+        object.traverse(o=>{
+            if(!o.geometry||!o.material)return;
+            for(const material of [o.material].flat())if(material)all.set(o.geometry.id+':'+material.id,{geometry:o.geometry,material,children:[],userData:{}});
+        });
+        if(all.size)gone.push({children:[...all.values()],userData:{},rounds:4});
     }
     function scan(n,end){
         while(stack.length){
@@ -235,5 +257,5 @@ function createFarMemory(THREE,renderer,scene,camera,{budget=1.2,now=()=>perform
     // Герой сменил территорию: осмотреть всё заново и вернуть здешнее первым.
     // До первого обхода (вход с аккаунтом) ещё нечего пересматривать.
     function arrive(){if(limit)moved=true;}
-    return {update,restore,arrive,get settled(){return !moved&&!arriving;},record:key=>records.get(key),stats:()=>({...stats,queue:queue.length,cycle}),stop(){stopped=true;}};
+    return {update,restore,arrive,leave,get settled(){return !moved&&!arriving;},record:key=>records.get(key),stats:()=>({...stats,queue:queue.length,cycle}),stop(){stopped=true;}};
 }

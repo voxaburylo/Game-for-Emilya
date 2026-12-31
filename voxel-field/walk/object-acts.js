@@ -336,8 +336,8 @@ function poseTaskHands(person,act){
         }
         if(act.stream){
             act.stream.visible=w>.1;
-            act.stream.scale.y=.16*w;
-            act.stream.position.copy(point(0,1.045-.08*w,-.05));
+            act.stream.scale.y=.45*w;                       // от излива до дна мойки (furniture-extra.js)
+            act.stream.position.copy(point(0,1.045-.225*w,-.05));
         }
         return;
     }
@@ -729,9 +729,14 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // Высота верха предмета в точке (x,z): луч сверху вниз.
     function topAt(item,x,z){
         item.obj.updateWorldMatrix(true,true);
-        down.set(new THREE.Vector3(x,(item.y||0)+3,z),new THREE.Vector3(0,-1,0));
-        const hit=down.intersectObject(item.obj,true)[0];
-        return hit?hit.point.y:(item.y||0)+Math.min(.5,item.size.y*.5);
+        // Луч мог попасть в щель между планками садового стула: пробуем чуть рядом.
+        for(const [a,b] of [[0,0],[.03,0],[-.03,0],[0,.03],[0,-.03]]){
+            down.set(new THREE.Vector3(x+a,(item.y||0)+3,z+b),new THREE.Vector3(0,-1,0));
+            const hit=down.intersectObject(item.obj,true)[0];
+            if(hit)return hit.point.y;
+        }
+        // Во дворе вещь стоит по земле, а не ровно на item.y (yard-ground.js).
+        return (item.obj.userData?.yard?item.obj.position.y:item.y||0)+Math.min(.5,item.size.y*.5);
     }
     function standIn(item,gap=.45){
         const f=front(item),d=localDepth(item)/2+gap;

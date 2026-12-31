@@ -5,7 +5,7 @@ const assert=require('node:assert/strict');
 const {Vector3,Triangle,Ray}=require('../walk/three.min.js');
 const {readTree,trees}=require('../tools/forest-normals');
 const {build}=require('../tools/forest-branches');
-const triangleBudget={oak:607,birch:769,pine:762,spruce:786};
+const triangleBudget={oak:607,birch:769};
 
 for(const tree of trees){
     const data=fs.readFileSync(path.join(__dirname,'../walk/forest_'+tree+'.mesh'));

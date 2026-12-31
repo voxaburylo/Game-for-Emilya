@@ -39,7 +39,7 @@ test('shelter uploads only local rectangles, indoor particles off, no light chan
         const old=W.surface.wxCap.value;
         wx.update(.1);
         assert.ok(Math.abs(old-W.surface.wxCap.value)<.1);
-        const rain=scene.children.find(o=>o.isLineSegments);
+        const rain=scene.getObjectByName('weather-rain');
         assert.ok(rain.visible);
         const u=rain.material.uniforms;
         assert.equal(u.coverCount.value,1);

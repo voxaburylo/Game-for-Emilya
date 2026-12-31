@@ -199,3 +199,25 @@ test('дымка уходит не позже 2,5 с, даже если карт
     await walk(0,10);assert.equal(seen.at(-1),true);
     await walk(0,50);assert.equal(seen.at(-1),false);
 });
+
+test('закрытое место: вещи убраны из сцены, видеокарта отдаёт их картинки, а нужную рядом оставляет',async()=>{
+    const {renderer,scene,far,walk}=setup(),own=picture(),common=picture();
+    const town=new THREE.Group();scene.add(town);
+    const house=thing(town,0,own);thing(town,0,common);thing(scene,2,common);
+    renderer.initTexture(own);renderer.initTexture(common);
+    let freed=0;house.geometry.addEventListener('dispose',()=>freed++);
+    await walk(0);
+    far.leave(town);scene.remove(town);
+    await walk(0,8);
+    assert.equal(renderer.properties.get(own).__webglTexture,undefined,'картинки дома в видеокарте нет');
+    assert.ok(freed>0,'сетки тоже');
+    assert.ok(renderer.properties.get(common).__webglTexture,'такая же картинка у соседней вещи цела');
+});
+
+test('freeModel отдаёт сетки и картинки, но не программы материалов',()=>{
+    const ctx=vm.createContext({});vm.runInContext(read('far-memory.js')+'\nglobalThis.free=freeModel;',ctx);
+    const t=picture(),m=thing(new THREE.Scene(),0,t),gone=[];
+    for(const [name,o] of Object.entries({geometry:m.geometry,texture:t,material:m.material}))o.addEventListener('dispose',()=>gone.push(name));
+    ctx.free(m);ctx.free(null);
+    assert.deepEqual(gone.sort(),['geometry','texture']);
+});

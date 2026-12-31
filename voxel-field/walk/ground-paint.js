@@ -15,14 +15,22 @@ function soilSurfaceAttribute(THREE,count){
 //
 // Channels of the mask: R garden bed, G trodden earth around paths,
 // B gravel spill around gravel paths, A dark earth around flower beds.
+// Газон (31.12): снимок густой травы Poly Haven withered_grass, перекрашенный в зелёный.
+// Прежний sparse_grass — это земля с соломой, вблизи он выглядел мутным пятном.
+// На компьютере картинка вдвое подробнее; на телефоне и планшете размер прежний.
+function lawnPictures(mobile){
+    return mobile?{grass:'models/ground-lawn.webp',relief:'models/ground-lawn-relief.webp'}:
+        {grass:'models/ground-lawn-2k.webp',relief:'models/ground-lawn-relief-1k.webp'};
+}
 function createGroundPaint(THREE,world,earth,texture,mobile){
     const res=4,W=world.width*res,H=world.depth*res;
     const x0=world.x-.5,z0=world.z-.5;
     const cells=new Uint8Array(W*H*4),swap=new Float32Array(W*H),blur=new Float32Array(W*H);
     const mask=new THREE.DataTexture(new Uint8Array(W*H*4),W,H);
     mask.magFilter=mask.minFilter=THREE.LinearFilter;mask.needsUpdate=true;
-    const maps={grass:'models/ground-grass.webp',soil:'models/ground-soil.webp',dirt:'models/ground-dirt.webp',
-        gravel:'models/ground-gravel.webp',grassRelief:'models/ground-grass-relief.webp',soilRelief:'models/ground-soil-relief.webp'};
+    const lawn=lawnPictures(mobile);
+    const maps={grass:lawn.grass,soil:'models/ground-soil.webp',dirt:'models/ground-dirt.webp',
+        gravel:'models/ground-gravel.webp',grassRelief:lawn.relief,soilRelief:'models/ground-soil-relief.webp'};
     const wetClock=new THREE.Vector2(),wetPour=new THREE.Vector3();
     const uniforms={groundPaint:{value:mask},wetClock:{value:wetClock},wetPour:{value:wetPour}};
     const ready=Promise.all(Object.entries(maps).map(async([name,url])=>{
@@ -172,7 +180,10 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         for(const c of earth.landscape.values()){
             if(patch&&(c.type!=='path'||c.x<local.x0-2||c.x>local.x1+2||c.z<local.z0-2||c.z>local.z1+2))continue;
             if(c.type==='path'){
-                stamp(c.x,c.z,1,.18);
+                // Вокруг плитки, досок и кирпича земля видна узкой каймой, а не широкой полосой грязи:
+                // трава подходит к самому краю. Натоптанные дорожки — как были.
+                const paved=c.material!=='dirtPath'&&c.material!=='gravelPath';
+                stamp(c.x,c.z,1,paved?-.12:.18);
                 if(c.material==='gravelPath')stamp(c.x,c.z,2,.12);
             }else if(c.type==='flowers')stamp(c.x,c.z,3,.08);
         }
@@ -220,12 +231,17 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             // angles hide the repeat. Only brightness and a little hue are taken
             // from the photo, so the valley keeps its colours.
             vec2 lawnUV=soilXZ*.43;
-            vec3 lawnA=texture2D(paint_grass,lawnUV).rgb;
-            vec3 lawnB=texture2D(paint_grass,vec2(soilXZ.y,-soilXZ.x)*.29+.21).rgb;
-            vec3 lawnRelief=texture2D(paint_grassRelief,lawnUV).rgb;
-            float lumA=dot(lawnA,vec3(.2126,.7152,.0722))/.0478,lumB=dot(lawnB,vec3(.2126,.7152,.0722))/.0478;
             float green=smoothstep(.004,.05,diffuseColor.g-max(diffuseColor.r*.92,diffuseColor.b));
-            float lawnShade=mix(lumA,lumB,.38)*(.62+.76*lawnRelief.b);
+            // Не усреднять два снимка (травинки размываются), а менять их местами пятнами.
+            // Bare rock, sand and earth do not read the meadow pictures at all.
+            vec3 lawnA=vec3(.046),lawnRelief=vec3(.5);float lawnShade=1.;
+            if(green>0.){
+                lawnA=texture2D(paint_grass,lawnUV).rgb;
+                vec3 lawnB=texture2D(paint_grass,vec2(soilXZ.y,-soilXZ.x)*.29+.21).rgb;
+                lawnRelief=texture2D(paint_grassRelief,lawnUV).rgb;
+                float lumA=dot(lawnA,vec3(.2126,.7152,.0722))/.0478,lumB=dot(lawnB,vec3(.2126,.7152,.0722))/.0478;
+                lawnShade=mix(lumA,lumB,smoothstep(.40,.60,mix(paintPatch,paintClump,.4)))*(.62+.76*lawnRelief.b);
+            }
             // Real lawns are never one colour: dense dark-green clumps, paler dry
             // patches and a cooler tone than the painted map underneath.
             vec3 lawnTint=mix(vec3(.80,1.00,.74),vec3(1.06,1.02,.80),paintPatch);
@@ -253,7 +269,7 @@ ${lawnShader}
             // Keep a warm, grainy base in linear space even in the darkest parts of
             // the photo. Both components still receive the actual terrain lighting.
             vec3 loam=vec3(.25,.14,.065)*(.8+.4*paintSpeck);
-            vec2 dirtUV=soilXZ*.38,gravelUV=soilXZ*.55,soilUV=soilXZ*.62;
+            vec2 dirtUV=soilXZ*.38,gravelUV=soilXZ*(abs(soilState.y)>.0006?.55:.34),soilUV=soilXZ*.62;
             vec3 dirt,gravel,bedSoil,soilRelief;
 #if __VERSION__ >= 300 && defined(MOBILE_GROUND)
             vec2 dirtDx=dFdx(dirtUV),dirtDy=dFdy(dirtUV);
@@ -331,11 +347,11 @@ ${lawnShader}
                 diffuseColor.rgb=mix(diffuseColor.rgb,face,exposed);
                 green*=1.-exposed;
             }
-            diffuseColor.rgb=mix(diffuseColor.rgb,gravel*vec3(.66,.64,.6),smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
+            diffuseColor.rgb=mix(diffuseColor.rgb,gravel*vec3(.66,.63,.57)*(1.+paintNoise*.55)*(.82+.34*paintSpeck),smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
             // Garden and flower-bed soil, photographed: colour, plus its height map
             // to darken the gaps between crumbs.
             bedSoil*=.50+1.0*soilRelief.b;
-            float flowerSoil=smoothstep(.36,.62,paint.a+paintNoise*.32)*.85;
+            float flowerSoil=smoothstep(.36,.62,paint.a+paintNoise*.32)*.97;
             diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.62,flowerSoil);
             // Garden soil: one continuous surface across neighbouring beds, with
             // crumbs scattered onto the grass just outside its uneven border.
@@ -356,12 +372,20 @@ ${lawnShader}
             if(wetLeft>0. && gardenCover>0.){
                 float spread=all(equal(plot,wetPour.xy))?smoothstep(0.,.65,wetPour.z):1.;
                 float damp=spread*min(1.,wetLeft/20.);
-                float irregular=clamp(.18*paintNoise+.08*(.5-soilRelief.b)+.04*micro,-.06,.06);
-                float radius=.16+.27*damp+irregular;
-                float stain=1.-smoothstep(radius-.14,radius,length(local));
-                diffuseColor.rgb*=mix(vec3(1.),vec3(.40,.43,.47),stain*damp*gardenCover);
+                float irregular=clamp(.34*paintNoise+.16*(.5-soilRelief.b)+.06*micro,-.13,.13);
+                // Мокрые пятна соседних грядок сливаются, а не темнеют чёрными кругами.
+                float radius=.30+.42*damp+irregular;
+                float stain=1.-smoothstep(radius-.26,radius,length(local));
+                diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.53,.56),stain*damp*gardenCover);
             }
             vec2 bumpXZ=(lawnRelief.rg*2.-1.)*lawnBump*.85+(soilRelief.rg*2.-1.)*soilBump*1.25;
+            // Слежавшаяся после урожая земля: светлее, без борозд, с корочкой и трещинами.
+            float crust=bedData.r>.5&&bedData.r<.9?gardenCover*smoothstep(-.04,.13,.5-max(abs(local.x),abs(local.y))+.22*paintNoise):0.;
+            if(crust>0.){
+                float crack=smoothstep(.035,.0,abs(paintNoise+.12*micro))+smoothstep(.03,.0,abs(paintSpeck-.5+.4*paintNoise));
+                vec3 dry=vec3(.155,.082,.036)*(.72+.42*paintSpeck+.7*(soilRelief.b-.5));
+                diffuseColor.rgb=mix(diffuseColor.rgb,dry*(1.-.5*min(1.,crack)),crust*.72);
+            }
             if(bedData.r>.5 && gardenCover>0.){
                 // Follow makeSoilField's centre cut and two shallower channels.
                 // The stored angle runs along the furrow, not across the ridges.
@@ -374,6 +398,7 @@ ${lawnShader}
                 float rim=.5-max(abs(local.x),abs(local.y));
                 float strength=gardenCover*smoothstep(0.,.13,rim)*(1.-smoothstep(12.,27.,vViewPosition.z));
                 strength*=1.-.52*smoothstep(.18,.38,abs(width));
+                strength*=1.-.75*step(.001,crust);
                 if(working)strength*=smoothstep(2.,3.,soilStroke.z);
                 // A quartic profile has a zero slope both on the crest and
                 // in the channel. Reinforce it with the actual foot imprints.
@@ -415,22 +440,37 @@ ${lawnShader}
 }
 
 // Forest floor and exposed rock are both 512 px tiles already loaded for the
-// forest and boulders. Pack them into one sampler, including with sun shadows.
-function wildSurfaceAtlas(THREE,litter,rock){
+// forest and boulders. One sampler holds both, including with sun shadows: two layers
+// of an array texture, each repeating by itself. WebGL 1 has no arrays and gets the
+// two pictures side by side, mirrored at the edges.
+function wildSurfaceAtlas(THREE,litter,rock,layers=true){
     const tile=litter.image.width,canvas=document.createElement('canvas');
-    canvas.width=tile*2;canvas.height=tile;
-    const ctx=canvas.getContext('2d');
-    ctx.drawImage(litter.image,0,0,tile,tile);
-    ctx.drawImage(rock.image,tile,0,tile,tile);
-    const atlas=new THREE.CanvasTexture(canvas);
+    canvas.width=layers?tile:tile*2;canvas.height=layers?tile*2:tile;
+    const ctx=canvas.getContext('2d',{willReadFrequently:layers});
+    if(layers)ctx.setTransform(1,0,0,-1,0,canvas.height);   // rows go up, as in an ordinary picture
+    ctx.drawImage(litter.image,0,layers?tile:0,tile,tile);
+    ctx.drawImage(rock.image,layers?0:tile,0,tile,tile);
+    let atlas;
+    if(layers){
+        atlas=new THREE.DataArrayTexture(new Uint8Array(ctx.getImageData(0,0,tile,tile*2).data.buffer),tile,tile,2);
+        atlas.format=THREE.RGBAFormat;atlas.type=THREE.UnsignedByteType;
+        atlas.wrapS=atlas.wrapT=THREE.RepeatWrapping;
+        atlas.magFilter=THREE.LinearFilter;atlas.minFilter=THREE.LinearMipmapLinearFilter;
+        atlas.generateMipmaps=true;atlas.needsUpdate=true;
+    }else atlas=new THREE.CanvasTexture(canvas);
     atlas.colorSpace=THREE.SRGBColorSpace;
     atlas.anisotropy=litter.anisotropy;
     return atlas;
 }
 const wildSurfaceGLSL=`
+#if __VERSION__ >= 300
+    uniform sampler2DArray forestFloor;
+    vec3 groundTile(float slot,vec2 uv){return texture(forestFloor,vec3(uv,slot)).rgb;}
+#else
     uniform sampler2D forestFloor;
     vec3 groundTile(float slot,vec2 uv){
-        vec2 inset=mix(vec2(.012),vec2(.988),uv);
+        vec2 inset=mix(vec2(.012),vec2(.988),1.-abs(mod(uv,2.)-1.));
         return texture2D(forestFloor,vec2((slot+inset.x)*.5,inset.y)).rgb;
     }
+#endif
 `;

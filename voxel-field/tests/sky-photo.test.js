@@ -16,6 +16,18 @@ test('у неба есть все 6 граней для компьютера (10
     assert.match(walk,/setPath\('sky\/'\+\(mobile\?512:1024\)\+'\/'\)/);
 });
 
+test('закат, ночь и тучи: все грани есть, лишнего веса нет',()=>{
+    for(const [size,limit] of [[1024,1200],[512,420]]){
+        let bytes=0;
+        for(const name of ['dusk','night','cloud'])for(const face of ['px','nx','py','ny','pz','nz']){
+            const b=fs.readFileSync(path.join(WALK,'sky',String(size),name,face+'.jpg'));
+            assert.equal(b[0],0xff);bytes+=b.length;
+        }
+        assert.ok(bytes<limit*1024,size+': '+bytes);
+    }
+    assert.ok(fs.existsSync(path.join(WALK,'sky','moon.jpg')));
+});
+
 test('дымка: туман смешивается с цветом неба по высоте луча, работает и в WebGL 1',()=>{
     const src=fs.readFileSync(path.join(WALK,'sky-light.js'),'utf8');
     assert.match(src,/varying vec2 vFogRay;/);
