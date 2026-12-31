@@ -193,10 +193,10 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
                 const wallParts=merger();
                 if(nx){
                     const windows=merger();
-                    details.side({...o,h:cut},part,side,wallParts,windows,ink);
+                    details.side({...o,h:cut,wallSize:style.wallSize},part,side,wallParts,windows,ink);
                     windows.mesh(glass,side);
                 }else wallParts.box(width,cut,depth,x,cut/2,z,0,style.wallSize);
-                if(h>cut)upper.box(width,h-cut,depth,x,(h+cut)/2,z,0,nx?2:style.wallSize);
+                if(h>cut)upper.box(width,h-cut,depth,x,(h+cut)/2,z,0,style.wallSize);
                 const masonry=wallParts.mesh(plaster,side);masonry.castShadow=masonry.receiveShadow=true;
                 if(!nx)merger().box(width+.03,.19,depth+.035,x,.095,z).mesh(mat.wood,side);
             }
@@ -224,13 +224,13 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
         trim.mesh(cream,roof);
         frames.mesh(accent,front);panes.mesh(glass,front);
         merger().box(w,cut-2.55,.24,0,(cut+2.55)/2,Z-.12,0,style.wallSize).mesh(plaster,front);
-        if(h>cut){
-            const mesh=upper.box(w,h-cut,.24,0,(h+cut)/2,Z-.12,0,style.wallSize).mesh(plaster,roof);
-            mesh.castShadow=mesh.receiveShadow=true;
-        }
+        if(h>cut)upper.box(w,h-cut,.24,0,(h+cut)/2,Z-.12,0,style.wallSize);
         if(!plan.clinic)interiors.front(o,front);
-        const pairs=plan.culture?0:details.storefront(o,plan,front,roof,ink);
+        roof.userData.wall={parts:upper,size:style.wallSize};
+        const pairs=plan.culture?0:details.storefront(o,plan,front,roof,ink,!!style.awning);
         if(plan.culture)CultureHouse.facade(THREE,{o,roof,details,shared});
+        // The parapet (city-details.js skyline) is one mesh with the upper walls.
+        {const mesh=upper.mesh(plaster,roof);if(mesh)mesh.castShadow=mesh.receiveShadow=true;}
         const picture=globalThis.WalkSigns?.pictureFor?.(s,b.name)||(plan.clinic?'hospital':'');
         const signW=Math.min(w-1.96,plan.clinic?6.2:4.8),signH=Math.min(signW*.1875,h-2.86);
         const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signH),

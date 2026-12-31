@@ -9,7 +9,7 @@ const BizStreet=(()=>{
     const styles={
         candy:{label:'Кондитерская',name:'Кондитерская',wall:'beige_wall_001',wallSize:2,trim:0xfff6ec,sign:0xb23a63,awning:['#c94f78','#fff3ec']},
         toys:{label:'Магазин игрушек',name:'Игрушки',wall:'yellow_plaster',wallSize:2,trim:0xffffff,sign:0x1f5fa8,awning:['#2468b2','#ffd25a']},
-        pets:{label:'Зоомагазин',name:'Зоомагазин',wall:'painted_brick',wallSize:1.8,trim:0xf6f1e4,sign:0x39783a,awning:['#4a8f45','#f5efdc']},
+        pets:{label:'Зоомагазин',name:'Зоомагазин',wall:'painted_brick',wallSize:1.5,trim:0xf6f1e4,sign:0x39783a,awning:['#4a8f45','#f5efdc']},
         florist:{label:'Цветы',name:'Цветы',wall:'white_stucco',wallSize:2,trim:0xf4f7ef,sign:0x7a3f93,awning:['#8e55a6','#f4ecf7']},
         barber:{label:'Парикмахерская',name:'Парикмахерская',wall:'castle_brick_02_white',wallSize:2.5,trim:0xe9edf0,sign:0xb4282d,awning:['#b4282d','#f4f6f8']}
     };
