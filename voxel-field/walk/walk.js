@@ -2564,7 +2564,7 @@ ${bedLight('terrainPoint.y')}
         case 'got:bilberry':return winter?null:at(nearestTo(berries?.ripeSpots()),'models/harvest-bilberry.png');
         case 'mushrooms':case 'got:porcini':case 'amanitaSeen':{
             const kind={'got:porcini':s=>s.kind==='porcini',amanitaSeen:s=>s.kind==='amanita'}[count]||(s=>s.kind!=='amanita');
-            return winter?null:at(nearestTo(mushrooms.spots.filter(s=>s.on&&kind(s)))||place('Грибная гора'),'icons/wild/porcini.webp');
+            return winter?null:at(nearestTo(mushrooms.spots.filter(s=>s.on&&kind(s)))||place('Грибная гора'),count==='amanitaSeen'?'icons/wild/amanita.webp':'icons/wild/porcini.webp');
         }
         case 'onMountain':return at(place('Грибная гора'),'map_pin');
         case 'inPineForest':return at(place('Сосновый бор'),'map_pin');
@@ -2572,6 +2572,8 @@ ${bedLight('terrainPoint.y')}
         case 'atHome':return at(homestead.spawn(),'house');
         case 'cooked':return at(acts.cookPlace(),'icons/furniture/electric_stove.webp');
         case 'crafted':return at(woodShop?.spot,'icons/furniture/wooden_stool_01.webp');
+        // Ближайшее дерево, которое ещё стоит. Без топора вести некуда: сначала его купить.
+        case 'felled':return earth.family.tools.axe?at(nearestTo(earth.valleyTrees().filter(t=>t[2].startsWith('forest_')&&!earth.felled.has(t[0]+','+t[1])&&(!globalThis.landOwns||landOwns(t[0],t[1]))).map(t=>({x:t[0],z:t[1]})))||place('Сосновый бор'),'axe'):null;
         case 'logsGot':return at(nearestTo([...earth.piles.values()]),'logs');
         case 'horseTrust':case 'horseTamed':return at(beasts(true),'paw');
         case 'tamed':return at(beasts(false),'paw');

@@ -77,24 +77,24 @@ const questChains=[
     {id:'house',icon:'🏠',name:'Свой дом',steps:[
         {title:'Поставь крышу',hint:'Крыша появляется сама над закрытой комнатой: замкни стены.',count:'roof',need:1,coins:20,xp:20,open:'building'},
         {title:'Построй 12 стен',hint:'Вторая комната: Стройка → «Комната» или стены по одной.',count:'walls',need:12,coins:25,xp:25,open:'building'},
-        {title:'Обставь кухню: 3 предмета',hint:'Предметы → Мебель → Кухня.',count:'furn:Кухня',need:3,coins:20,xp:20},
-        {title:'Обставь спальню: 3 предмета',hint:'Предметы → Мебель → Спальня.',count:'furn:Спальня',need:3,coins:20,xp:20},
-        {title:'Поставь 10 предметов мебели',hint:'Гостиная, свет, декор — что нравится.',count:'furniture',need:10,coins:30,xp:30}]},
+        {title:'Обставь кухню: 3 предмета',hint:'Предметы → Мебель → Кухня.',count:'furn:Кухня',need:3,coins:20,xp:20,open:'furniture'},
+        {title:'Обставь спальню: 3 предмета',hint:'Предметы → Мебель → Спальня.',count:'furn:Спальня',need:3,coins:20,xp:20,open:'furniture'},
+        {title:'Поставь 10 предметов мебели',hint:'Гостиная, свет, декор — что нравится.',count:'furniture',need:10,coins:30,xp:30,open:'furniture'}]},
     {id:'business',icon:'💼',name:'Своё дело',steps:[
         {title:'Купи кусок земли у дома',hint:'Подойди к табличке «Продаётся» рядом с участком.',count:'homeLots',need:1,coins:20,xp:20},
         {title:'Купи участок под бизнес',hint:'Участки есть в городе и в конце дорог в районах.',count:'bizLots',need:1,coins:25,xp:25},
-        {title:'Открой лавку',hint:'На своём участке выбери: овощная, рыбная лавка или ресторан.',count:'shops',need:1,coins:30,xp:30},
-        {title:'Выложи товар на прилавок',hint:'У лавки: выложи урожай или рыбу из рюкзака.',count:'stocked',need:1,coins:10,xp:10},
-        {title:'Забери выручку',hint:'Покупатели берут товар даже без тебя. Деньги копятся в кассе.',count:'collects',need:1,coins:20,xp:20}]},
+        {title:'Открой лавку',hint:'На своём участке выбери: овощная, рыбная лавка или ресторан.',count:'shops',need:1,coins:30,xp:30,open:'ladder'},
+        {title:'Выложи товар на прилавок',hint:'У лавки: выложи урожай или рыбу из рюкзака.',count:'stocked',need:1,coins:10,xp:10,open:'ladder'},
+        {title:'Забери выручку',hint:'Покупатели берут товар даже без тебя. Деньги копятся в кассе.',count:'collects',need:1,coins:20,xp:20,open:'ladder'}]},
     {id:'money',icon:'🐷',name:'Кошелёк и мечты',steps:[
         {title:'Положи монеты в копилку',hint:'Нажми на монеты вверху слева → Копилка.',count:'saved',need:1,coins:10,xp:15,open:'wallet'},
         {title:'Оплати счёт за дом',hint:'Счёт за свет и воду приходит сам раз в день, когда заходишь в игру.',count:'bills',need:1,coins:10,xp:10,open:'wallet'},
         {title:'Дождись, пока копилка подрастёт',hint:'Каждый новый день деньги в копилке растут на 3%.',count:'piggyGrew',need:1,coins:15,xp:15,open:'wallet'},
         {title:'Исполни мечту',hint:'Кошелёк → выбери мечту и копи на неё.',count:'dreams',need:1,coins:50,xp:40,open:'wallet'}]},
     {id:'friends',icon:'🤝',name:'Друзья',steps:[
-        {title:'Добавь друга',hint:'Меню → Друзья. Нужен аккаунт и игра по сети.',count:'friendsMade',need:1,coins:20,xp:20},
+        {title:'Добавь друга',hint:'Меню → Друзья. Нужен аккаунт и игра по сети.',count:'friendsMade',need:1,coins:20,xp:20,open:'friends'},
         {title:'Сходи в гости к игроку',hint:'Карта районов → «В гости: …».',count:'visits',need:1,coins:20,xp:20,open:'map'},
-        {title:'Позвони другу',hint:'«👥 Друзья» → 📞 рядом с другом, который в игре.',count:'calls',need:1,coins:15,xp:15}]},
+        {title:'Позвони другу',hint:'«👥 Друзья» → 📞 рядом с другом, который в игре.',count:'calls',need:1,coins:15,xp:15,open:'friends'}]},
     // 22.12: истории на потом, когда первые задания пройдены. Награда — опыт и вещь для дома (thing), не монеты.
     // pic — картинка шага для тех, кто не читает.
     {id:'pets',icon:'🐾',name:'Мой питомец',thing:'sofa_03',steps:[
@@ -116,6 +116,29 @@ const questChains=[
         {title:'Пройди уроки по 3 предметам',hint:'После урока выбери другой предмет.',count:'subjects',need:3,xp:30,pic:'../ui/toys/book.webp'},
         {title:'Пройди все 6 предметов',hint:'После урока выбери другой предмет.',count:'subjects',need:6,xp:50,pic:'../ui/toys/backpack.webp'}]}
 ];
+
+// Картинка каждого шага, у которого нет своей pic: ребёнок понимает, что делать, без чтения (31.12.2026).
+const questArt={
+    spadeOwned:'../ui/toys/spade.webp',dug:'icons/garden/dug.webp',carrotSown:'../ui/toys/seeds.webp',picked:'icons/garden/harvest.webp',
+    caught:'../ui/toys/fish.webp',cooked:'icons/acts/cook.webp',ate:'icons/acts/eat.webp',sold:'../ui/toys/coins.webp',jobs:'icons/garden/dug.webp',
+    foundation:'icons/foundations/stone.webp',walls:'icons/walls/aged-brick.webp',bedsPlaced:'icons/furniture/GothicBed_01.webp',
+    slept:'icons/acts/sleep.webp',travels:'../ui/toys/map_pin.webp',atHome:'../ui/toys/house.webp',
+    inPineForest:'icons/pics/tree.webp','got:bilberry':'models/harvest-bilberry.png',axeOwned:'../ui/toys/axe.webp',felled:'../ui/toys/axe.webp',logsGot:'../ui/toys/logs.webp',
+    onMountain:'icons/pics/mountain.webp',mushrooms:'icons/wild/porcini.webp',amanitaSeen:'icons/wild/amanita-no.webp','got:porcini':'icons/wild/porcini.webp',soldMushrooms:'icons/wild/porcini.webp',
+    'got:carrot':'icons/pics/carrot.webp',horseTrust:'icons/pics/horse.webp',horseTamed:'icons/pics/horse.webp',tamed:'../ui/toys/paw.webp',
+    coops:'icons/farm/coop.webp',fences:'icons/farm/fence-wood.webp',feeds:'icons/pics/wheat.webp','got:egg':'../ui/toys/egg.webp','sold:egg':'../ui/toys/egg.webp',
+    inCity:'icons/places/office.webp','inside:🛒':'icons/places/shop.webp','inside:☕':'icons/places/cafe.webp',letters:'../ui/toys/mail.webp',insides:'icons/pics/door.webp',
+    roof:'../ui/toys/house.webp','furn:Кухня':'icons/furniture/electric_stove.webp','furn:Спальня':'icons/furniture/GothicBed_01.webp',furniture:'icons/furniture/sofa_03.webp',
+    homeLots:'../ui/toys/garden.webp',bizLots:'../ui/toys/market.webp',basketSold:'icons/pics/basket.webp',shops:'../ui/toys/market.webp',stocked:'icons/pics/basket.webp',collects:'../ui/toys/coins.webp',
+    saved:'../ui/toys/piggy.webp',bills:'../ui/toys/mail.webp',piggyGrew:'../ui/toys/piggy.webp',dreams:'../ui/toys/stars.webp',
+    friendsMade:'icons/pics/handshake.webp',visits:'icons/pics/house2.webp',calls:'../ui/toys/phone.webp'
+};
+const questPicture=step=>step?.pic||questArt[step?.count]||'../ui/toys/flag.webp';
+// Кнопка «куда нажать» — картинкой того окна, которое она откроет.
+const questDoors={tools:'../ui/toys/tools.webp',bag:'../ui/toys/backpack.webp',phone:'../ui/toys/phone.webp',building:'../ui/toys/tools.webp',
+    foundations:'icons/foundations/stone.webp',walls:'icons/walls/aged-brick.webp',furniture:'icons/pics/bed.webp',farm:'../ui/toys/hen.webp',
+    map:'../ui/toys/map_pin.webp',home:'../ui/toys/house.webp',wallet:'../ui/toys/wallet.webp',work:'../ui/toys/tools.webp',ladder:'../ui/toys/abacus.webp',
+    pets:'../ui/toys/paw.webp',friends:'icons/pics/handshake.webp'};
 
 // Долгие цели: счётчик за всё время и три ступени.
 const questGoals=[
@@ -251,6 +274,10 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     let furnitureCats={};
     fetch('furniture/catalog.json').then(r=>r.json()).then(list=>{furnitureCats=Object.fromEntries(list.map(i=>[i.id,i.cat]));lastKey='';}).catch(()=>{});
 
+    // Дом и мебель соседей лежат в той же записи (общая долина): в задания идёт только своё.
+    const land=()=>globalThis.Homestead;
+    const ownFurniture=()=>(read('riverside.walk.furniture.v1')||[]).filter(f=>!land()?.foreign?.(f.x,f.z));
+
     let district='';
     function inDistrict(ru){return questDistrictIs(district,ru)?1:0;}
     function readDistrict(){return (find('district-chip')?.textContent||'').replace('📍','').trim();}
@@ -265,8 +292,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         if(name.startsWith('sold:'))return state.soldItems[name.slice(5)]||0;
         if(name.startsWith('inside:'))return state.insides.includes(name.slice(7))?1:0;
         if(name.startsWith('raceKind:'))return state.raceKinds.includes(name.slice(9))?1:0;
-        if(name.startsWith('placed:'))return (read('riverside.walk.furniture.v1')||[]).filter(f=>f.id===name.slice(7)).length;
-        if(name.startsWith('furn:'))return (read('riverside.walk.furniture.v1')||[]).filter(f=>furnitureCats[f.id]===name.slice(5)).length;
+        if(name.startsWith('placed:'))return ownFurniture().filter(f=>f.id===name.slice(7)).length;
+        if(name.startsWith('furn:'))return ownFurniture().filter(f=>furnitureCats[f.id]===name.slice(5)).length;
         switch(name){
         case 'spadeOwned':return family.tools.spade?1:0;
         case 'axeOwned':return family.tools.axe?1:0;
@@ -274,11 +301,11 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'sown':return family.sown;
         case 'picked':return family.picked;
         case 'carrotSown':return [...earth.beds.values()].some(b=>!b.remote&&b.crop==='carrot')||family.harvest.carrot>0?1:0;
-        case 'foundation':{let n=0;for(const c of earth.landscape.values())if(c?.type==='foundation')n++;return n;}
-        case 'walls':return earth.walls.size;
+        case 'foundation':{let n=0;for(const c of earth.landscape.values())if(c?.type==='foundation'&&!land()?.foreign?.(c.x,c.z))n++;return n;}
+        case 'walls':{let n=0;for(const w of earth.walls.values())if(!land()?.foreignWall?.(w))n++;return n;}
         case 'felled':return earth.felled?.size||0;
-        case 'bedsPlaced':return (read('riverside.walk.furniture.v1')||[]).filter(f=>questBedIds.includes(f.id)).length;
-        case 'furniture':return (read('riverside.walk.furniture.v1')||[]).length;
+        case 'bedsPlaced':return ownFurniture().filter(f=>questBedIds.includes(f.id)).length;
+        case 'furniture':return ownFurniture().length;
         case 'atHome':return state.story.home&&district===state.story.home?1:0;
         case 'inPineForest':return inDistrict('Сосновый бор');
         case 'onMountain':return inDistrict('Грибная гора');
@@ -287,7 +314,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'inCity':return inDistrict('Центр');
         case 'districts':return state.visited.length;
         case 'insides':return state.insides.length;
-        case 'roof':return globalThis.walkRoofs?.any?1:0;
+        case 'roof':return globalThis.walkRoofs?.any&&counter('walls')>=4?1:0;
         case 'horseTrust':return animals().filter(a=>a.type==='horse').reduce((s,a)=>s+a.trust,0);
         case 'horseTamed':return animals().some(a=>a.type==='horse'&&a.tamed)?1:0;
         case 'tamed':return animals().filter(a=>a.tamed).length;
@@ -423,6 +450,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         if(resting())return;
         for(const chain of questChains){
             const s=chainState(chain),step=chain.steps[s.step];
+            if(landBlocked(step)){s.step++;s.base=null;chainState(chain);save();continue;}
             if(!step||progress(step.count,s.base,step.need,step.own)<step.need)continue;
             let note=give(step.coins,step.xp);
             s.step++;s.base=null;
@@ -484,7 +512,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         const today=questDay();
         if(state.daily?.day===today)return;
         const random=questRandom('daily:'+today);
-        const has={stove:(read('riverside.walk.furniture.v1')||[]).some(f=>['electric_stove','vintage_microwave'].includes(f.id)),rod:family.tools.rod,axe:family.tools.axe,coop:counter('coops')>0,
+        const has={stove:ownFurniture().some(f=>['electric_stove','vintage_microwave'].includes(f.id)),rod:family.tools.rod,axe:family.tools.axe,coop:counter('coops')>0,
             dig:earth.canDig?.(8)??true,   // есть лопата, место для грядок и не зима
             // Праздник стоит в 3D-мире у дома, на простой карте его нет.
             fest:!!globalThis.WorldWeather?.winter&&location.hash!=='#map'};
@@ -520,6 +548,14 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         save();
     });
     // Участок под бизнес закрыт, пока не продано 20 вещей из корзинки: сначала показываем это.
+    // Все участки вокруг заняты соседями: докупить землю нельзя, поэтому шаг пропускаем,
+    // иначе история «Своё дело» стояла бы на первом шаге всегда (31.12.2026).
+    function landBlocked(step){
+        const H=land();
+        if(step?.count!=='homeLots'||!H?.loaded||H.visiting||!H.mine?.size)return false;
+        const home=globalThis.riversideLand?.lots?.().home;
+        return !!home&&!home.some(l=>l.buyable);
+    }
     function openStep(step){
         if(step?.count!=='bizLots'||!globalThis.BizLadder||counter('bizLots')||BizLadder.can('stall'))return step;
         return {...step,title:'Продай вещи из корзинки',hint:'Корзинка стоит у калитки. Положи в неё урожай, соседи купят сами.',
@@ -564,7 +600,15 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
 .quest-box h3 small{font-weight:400;color:#65745f;font-size:12px}
 .quest-now{font-weight:600;margin:2px 0}
 .quest-hint{margin:2px 0 6px;color:#526455;font-size:13px;line-height:1.3}
-.quest-reward{font-size:12px;color:#7a5a1d;margin:4px 0 0}
+.quest-reward{display:flex;align-items:center;gap:4px;font-size:15px;color:#7a5a1d;margin:6px 0 0}
+.quest-reward img{width:26px;height:26px;object-fit:contain}.quest-reward b{margin-right:8px}
+#goals-panel .quest-now.kh-q::before{display:none}
+.quest-show{display:flex;align-items:center;gap:12px;margin:4px 0}
+.quest-show>img{width:84px;height:84px;object-fit:contain;border-radius:16px;background:#fff;box-shadow:0 2px 6px #0002}
+.quest-show .qd-count{justify-content:flex-start;align-items:center;flex-wrap:wrap}.quest-show .qd-count i{width:20px;height:20px}
+.qc-next{display:grid;justify-items:center;gap:3px}
+.qc-next>img{width:44px;height:44px;object-fit:contain;border-radius:10px;background:#fff}
+.qc-next em{display:flex;gap:3px}.qc-next em i{width:7px;height:7px;border-radius:50%;background:#d5dacb}.qc-next em i.on{background:#4f9a43}
 .quest-coin-fly{position:fixed;z-index:60;pointer-events:none;display:flex;align-items:center;gap:4px;transform:translate(-50%,0);padding:4px 10px 4px 5px;border-radius:999px;background:#fff8e1;box-shadow:0 3px 10px #0003;font:900 18px var(--ui-font,system-ui);color:#2f7a3c;animation:quest-coin 1.8s ease-out forwards}
 .quest-coin-fly img{width:30px;height:30px;object-fit:contain}
 @keyframes quest-coin{0%{opacity:0;transform:translate(-50%,40px) scale(.6)}15%{opacity:1;transform:translate(-50%,0) scale(1.15)}30%{transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-28px)}}
@@ -615,9 +659,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
 .quest-gift b{white-space:nowrap}
 .quest-chains{display:grid;gap:6px}
 .quest-chain{border:1px solid #dfe4d6;border-radius:10px;background:#fbfcf7}
-.quest-chain summary{list-style:none;display:grid;grid-template-columns:26px 1fr auto;gap:6px;align-items:center;padding:7px 9px;cursor:pointer;font-size:14px}
+.quest-chain summary{list-style:none;display:grid;grid-template-columns:34px 1fr auto;gap:8px;align-items:center;padding:7px 9px;cursor:pointer;font-size:14px}
 .quest-chain summary::-webkit-details-marker{display:none}
-.quest-chain summary b{font-size:18px;font-weight:400}
+.quest-chain summary>b{font-size:26px;font-weight:400}
 .quest-chain summary span small{display:block;color:#526455;font-size:12.5px}
 .quest-chain summary em{font-style:normal;font-size:12px;color:#65745f}
 .quest-chain>div{padding:0 10px 9px 41px}
@@ -668,12 +712,13 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         if(kind==='cook'){globalThis.objectActs?.cookHelp();return;}
         if(kind==='furniture'){globalThis.furnitureShop.open();return;}
         if(kind==='fest'){globalThis.winterFest?.guide(id);return;}
-        if(kind==='ladder'){BizLadder.open();return;}
+        if(kind==='ladder'){globalThis.BizLadder?.open();return;}
+        if(kind==='friends'){find('friends-open')?.click();return;}
         showPage(kind);
     }
     const helpLabels={tools:'Открыть инструменты',bag:'Открыть рюкзак',phone:'Открыть телефон',building:'Открыть стройку',
         foundations:'Выбрать фундамент',walls:'Выбрать стены',furniture:'Открыть мебель',farm:'Открыть ферму',
-        map:'Открыть карту районов',home:'Домой',wallet:'Открыть кошелёк',work:'Открыть профессии',ladder:'Открыть бизнес',pets:'Открыть зоомагазин'};
+        map:'Открыть карту районов',home:'Домой',wallet:'Открыть кошелёк',work:'Открыть профессии',ladder:'Открыть бизнес',pets:'Открыть зоомагазин',friends:'Открыть друзей'};
     function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;}
     function helpButton(step){
         // Сон — картинкой того, что нажать у кровати (тот же снимок, что в круглом меню).
@@ -686,8 +731,11 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
                 el('img',{src:have?'icons/acts/cook.webp':'icons/furniture/electric_stove.webp',alt:''}),el('span',{textContent:'➜➜➜'}));
             b.setAttribute('aria-label','Выбрать рецепт');return b;
         }
-        if(step.open)return el('button',{type:'button',textContent:helpLabels[step.open],onclick:()=>openHelp(step.open)});
-        return '';
+        if(!step.open)return '';
+        const b=el('button',{type:'button',className:'quest-way quest-open',title:helpLabels[step.open],onclick:()=>openHelp(step.open)},
+            el('img',{src:questDoors[step.open],alt:''}),el('span',{textContent:'➜'}));
+        b.setAttribute('aria-label',helpLabels[step.open]);
+        return b;
     }
     // Коснулись задания дня: есть место в мире — ведём стрелками, иначе открываем нужное окно.
     function dailyHelp(spec){
@@ -707,7 +755,23 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         b.setAttribute('aria-label','Показать дорогу');
         return b;
     }
-    function reward(step){return 'Награда: '+(step.coins?'₵ '+step.coins+' · ':'')+step.xp+' опыта'+(step.gift==='rod'?' · подарок 🎁':'');}
+    // Что сделать — большой картинкой, сколько уже есть — точками (до пяти) или полоской.
+    function picture(step,have){
+        const box=el('div',{className:'quest-show'},el('img',{src:questPicture(step),alt:''}));
+        const count=el('span',{className:'qd-count'});
+        if(step.need>5)count.append(el('progress',{max:step.need,value:have}),el('b',{textContent:have+'/'+step.need}));
+        else if(step.need>1)for(let i=0;i<step.need;i++)count.append(el('i',{className:i<have?'on':''}));
+        if(step.need>1)box.append(count);
+        return box;
+    }
+    // Награда картинками: монеты, опыт (звёзды), подарок.
+    function gain(step){
+        const row=el('p',{className:'quest-reward',title:'Награда'});
+        if(step.coins)row.append(el('img',{src:'../ui/toys/coins.webp',alt:'Монеты'}),el('b',{textContent:'+'+step.coins}));
+        row.append(el('img',{src:'../ui/toys/stars.webp',alt:'Опыт'}),el('b',{textContent:'+'+step.xp}));
+        if(step.gift==='rod')row.append(el('img',{src:'../ui/toys/rod_shop.webp',alt:'Удочка'}),el('b',{textContent:'🎁'}));
+        return row;
+    }
 
     let lastKey='',openChain=null;
     function render(force=false){
@@ -741,10 +805,10 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
             storyBox.hidden=false;
             storyBox.replaceChildren(
                 el('h3',{},'Новый житель',el('small',{textContent:'шаг '+(storySteps.indexOf(step)+1)+' из '+storySteps.length})),
+                picture(step,have),
                 el('p',{className:'quest-now',textContent:questPaused(step)?'❄️ '+step.title:step.title+(step.need>1?' · '+have+'/'+step.need:'')}),
                 el('p',{className:'quest-hint',textContent:questPaused(step)?'Продовжимо навесні. А поки обери завдання дня.':step.hint}),
-                el('progress',{className:'quest-bar',max:step.need,value:have}),
-                el('p',{className:'quest-reward',textContent:reward(step)}),questPaused(step)?'':helpButton(step),questPaused(step)?'':wayButton(step));
+                gain(step),questPaused(step)?'':helpButton(step),questPaused(step)?'':wayButton(step));
         }else storyBox.hidden=true;
 
         // Задания дня — картинками: что сделать и сколько. Касание ведёт туда, где это делают.
@@ -794,11 +858,13 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
             const total=x.c.steps.length,done=!x.st;
             const item=el('details',{className:'quest-chain'+(done?' done':''),name:'quest-chain',open:openChain===x.c.id});
             item.addEventListener('toggle',()=>{if(item.open)openChain=x.c.id;else if(openChain===x.c.id)openChain=null;});
+            const dots=el('em',{ariaLabel:Math.min(x.s.step,total)+'/'+total});
+            for(let i=0;i<total;i++)dots.append(el('i',{className:i<x.s.step?'on':''}));
             item.append(el('summary',{},el('b',{textContent:x.c.icon}),
                 el('span',{},x.c.name,el('small',{textContent:done?'Пройдено ✓':(questPaused(x.st)?'❄️ ':'')+x.st.title+(x.st.need>1?' · '+x.have+'/'+x.st.need:'')})),
-                el('em',{textContent:Math.min(x.s.step,total)+'/'+total})));
-            if(!done)item.append(el('div',{},x.st.pic?el('img',{className:'quest-pic',src:x.st.pic,alt:''}):'',el('p',{className:'quest-hint',textContent:questPaused(x.st)?'Продовжимо навесні.':x.st.hint}),
-                el('progress',{className:'quest-bar',max:x.st.need,value:x.have}),el('p',{className:'quest-reward',textContent:reward(x.st)}),questPaused(x.st)?'':helpButton(x.st),questPaused(x.st)?'':wayButton(x.st),
+                done?el('em',{textContent:'✓'}):el('span',{className:'qc-next'},el('img',{src:questPicture(x.st),alt:''}),dots)));
+            if(!done)item.append(el('div',{},picture(x.st,x.have),el('p',{className:'quest-hint',textContent:questPaused(x.st)?'Продовжимо навесні.':x.st.hint}),
+                gain(x.st),questPaused(x.st)?'':helpButton(x.st),questPaused(x.st)?'':wayButton(x.st),
                 // Вещь, которую дадут за всю историю.
                 x.c.thing&&globalThis.WalkGifts?.add?el('div',{className:'quest-gift'},el('img',{src:'furniture/thumbs/'+x.c.thing+'.jpg',alt:'Подарок'}),el('progress',{max:total,value:x.s.step}),el('b',{textContent:'🎁'})):''));
             rows.append(item);

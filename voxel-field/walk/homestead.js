@@ -416,7 +416,20 @@ function createHomestead({world}){
     else setInterval(again,30000);
     // Где на карте стоит свой 🏠: в гостях — на своём участке, нажатие ведёт домой.
     const pin=()=>visiting?spotOf([homeId,...(hood.plots||[])].find(id=>byId.has(id))||'home-1-0'):spawn();
-    return {lots,byId,room,ready,visiting,pin,spotOf,load,claim,grantLocal,spawn,nearFriends,neighbours,ownerOf,taken,needsReload,rememberHome,
+    // Чужой ли это участок. Общая долина лежит в игре целиком, вместе с домами соседей,
+    // поэтому задания и «Моя дорога» считают только то, что стоит не у соседа (31.12.2026).
+    const lotCache=new Map();   // сетка участков не меняется, а спрашивают про каждую стену
+    function lotAt(x,z){
+        const key=x*4096+z;let l=lotCache.get(key);
+        if(l===undefined)lotCache.set(key,l=lots.find(l=>x>=l.x0&&x<=l.x1&&z>=l.z0&&z<=l.z1)||null);
+        return l;
+    }
+    // Пока сервер не ответил, своим считаем только запомненный дом: иначе соседский успеет засчитаться.
+    const notMine=id=>server&&!loaded?id!==homeId&&!local.includes(id):!!ownerOf(id);
+    function foreign(x,z){const l=lotAt(Math.round(x),Math.round(z));return !!l&&notMine(l.id);}
+    // Стена на границе — чужая, только если чужие обе стороны.
+    const foreignWall=w=>foreign(w.x,w.z)&&(w.axis==='x'?foreign(w.x,w.z-1):foreign(w.x-1,w.z));
+    return {foreign,foreignWall,lots,byId,room,ready,visiting,pin,spotOf,load,claim,grantLocal,spawn,nearFriends,neighbours,ownerOf,taken,needsReload,rememberHome,
         get mine(){return mine();},get loaded(){return loaded&&settled;},get server(){return server;},
         get canClaim(){return !!(acc&&acc.signedIn);},
         onChange(f){listeners.add(f);return ()=>listeners.delete(f);}};

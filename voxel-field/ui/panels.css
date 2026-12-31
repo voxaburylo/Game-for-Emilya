@@ -373,3 +373,7 @@ html body #object-acts.place-card>button.ghost{background:var(--ui-paper-2,#efe7
     html body #object-acts.place-card :is(h3,p){grid-column:1/-1}
     html body #object-acts.place-card>button{font-size:14px}
 }
+html body #sale-phone #sale-stock .sale-empty,html body #sale-phone #sale-stock .sale-empty+small{grid-column:1/-1;text-align:center}
+.sale-empty{display:flex;align-items:center;justify-content:center;gap:8px;padding:16px 0 4px}
+.sale-empty img{width:52px;height:52px;object-fit:contain}
+.sale-empty b{font-size:26px;color:#34573c}

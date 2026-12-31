@@ -33,6 +33,8 @@ function piggyGrowth(sum){
 }
 
 // Мечты: большие цели. price — сколько примерно нужно накопить; done — сбылось ли.
+// Вокруг дома не осталось свободной земли (все участки уже у соседей).
+const landGone=()=>{const H=globalThis.Homestead,home=globalThis.riversideLand?.lots?.().home;return !!(H?.loaded&&H.mine?.size&&home&&!home.some(l=>l.buyable));};
 const economyDreams=[
     {id:'bike',emoji:'🚲',name:'Велосипед или самокат',price:120,how:'Предметы → самокат ₵ 80 или велосипед ₵ 120.',done:s=>s.ride},
     {id:'pet',emoji:'🐈',name:'Кошка или собака',price:150,how:'Телефон → Зоомагазин: кошка ₵ 150, собака ₵ 200.',done:s=>s.pets>0},
@@ -458,6 +460,8 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         }else{
             const grid=el('div',{className:'eco-dreams'});
             for(const d of economyDreams){
+                // Соседние куски земли заняты другими игроками: такую мечту не предлагаем, её не исполнить.
+                if(d.id==='land'&&state.dream!=='land'&&!state.done.includes('land')&&landGone())continue;
                 const done=state.done.includes(d.id);
                 const b=el('button',{type:'button',className:'eco-dream'+(done?' done':'')+(d.id===state.dream?' on':'')},
                     dreamPic(d),el('b',{textContent:done?'⭐':coin(d.price)}));

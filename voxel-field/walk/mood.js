@@ -183,11 +183,14 @@ const Mood=(()=>{
     }
 
     // ---------- Желания ----------
+    // Зимой огород спит, ягод нет, река подо льдом: такие желания исполнить нельзя.
+    const summerWishes=new Set(['berries','fish','harvest','sow','dig','flowers']);
+    const wishAsleep=w=>!!globalThis.WorldWeather?.winter&&summerWishes.has(w?.id);
     function pickWish(){
         const f=earth.family;
         // Два последних желания подряд не повторяем: новичку без инструментов доставались одни и те же.
         const recent=[].concat(state.lastWishes||state.lastWish||[]);
-        const pool=moodWishes.filter(w=>(!w.needs||f.tools[w.needs])&&(!w.tired||energy()<50)&&!recent.includes(w.id));
+        const pool=moodWishes.filter(w=>!wishAsleep(w)&&(!w.needs||f.tools[w.needs])&&(!w.tired||energy()<50)&&!recent.includes(w.id));
         const weights=pool.map(w=>w.likes.some(has)?3:1);
         let r=Math.random()*weights.reduce((a,b)=>a+b,0);
         const w=pool.find((_,i)=>(r-=weights[i])<0)||pool[0];
@@ -352,6 +355,7 @@ const Mood=(()=>{
         if(earth.revision!==lastRevision){lastRevision=earth.revision;observe();}
         const d=(document.getElementById('district-chip')?.textContent||'').replace('📍','').trim();
         if(d&&d!==district){if(district)happen('travels',1);district=d;}
+        if(state.wish&&wishAsleep(wishSpec())){state.wish=null;state.nextWishAt=0;}
         if(!state.wish&&now()>=(state.nextWishAt||0))pickWish();
         remind();
         render();

@@ -80,6 +80,23 @@ function workVehicle(id,tractor){
         picture:'icons/machines/'+picture+'.webp',
         label:loader?'Викликати самоскид з екскаватора':machine==='tractor'?'Купити трактор':'Купити екскаватор для самоскида'};
 }
+// Дети не читают: картинка дела — крупно, цена или оплата — монеткой, слова — мелко снизу.
+const tradePicture=/^((?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F|\u200D)+)\s*(.*)$/u;
+function tradeLabel(label){
+    label=(globalThis.ukTr||String)(label);   // переводим целиком: в словаре подпись лежит вместе со значком
+    // «Аренда · 🪵 Дрова…» — значок стоит в середине: он всё равно главный.
+    label=label.replace(/^([^·₵]+ · )((?:\p{Extended_Pictographic}|\uFE0F|\u200D)+) /u,'$2 $1');
+    const [,picture='',rest]=label.match(tradePicture)||[,'',label];
+    const words=[],coins=[];
+    for(const part of rest.split(' · ')){
+        const sum=part.match(/^([+−]?)₵ (\d+)/);
+        if(sum)coins.push('<b class="tr-coin'+(sum[1]==='+'?' plus':'')+'"><img src="../ui/toys/coins.webp" alt="">'+sum[1]+sum[2]+'</b>');
+        else words.push(part);
+    }
+    return (picture?'<span class="tr-pic" aria-hidden="true">'+picture+'</span>':'')+'<span class="tr-word">'+words.join(' · ')+'</span>'+coins.join('');
+}
+// Нужный предмет в подсказке («найди 🪵») виден крупно и без слов.
+const tradeHint=text=>text.replace(/(?:\p{Extended_Pictographic}|\p{Emoji_Modifier}|\uFE0F|\u200D)+/gu,m=>'<span class="tr-need">'+m+'</span>');
 function createProfessionPanel({earth,city,tractor,services,person,stop,message,guide}){
     const game=Professions.create(earth),wear=careerUniform(THREE,person);
     const menu=document.querySelector('#life-menu'),launch=document.querySelector('#menu-professions');
@@ -134,16 +151,16 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
     }
     function workplace(v){
         const [,emoji,,hat,tools,abilities]=v.role;
-        let html='<div class="tr-profile">'+tradePortrait(id)+'<div><strong>Уровень '+v.l+' из 10</strong>'+dots(v.l)+climb(v.r)+'<small>'+tools+'</small></div>'+button('levels',tab==='levels'?'К смене':'Навыки','tr-soft')+'</div>';
+        let html='<div class="tr-profile">'+tradePortrait(id)+'<div><strong>Уровень '+v.l+' из 10</strong>'+dots(v.l)+climb(v.r)+'<small>'+tools+'</small></div>'+button('levels',tab==='levels'?tradeLabel('🧰 К смене'):tradeLabel('⭐ Навыки'),'tr-soft tr-tile')+'</div>';
         if(tab==='levels'){
             html+='<div class="tr-work">'+button('wear',(v.active?'Снять форму':'Надеть форму')+' · '+hat,'tr-main')+
                 '<ol>'+abilities.map((word,n)=>'<li class="'+(n<v.l?'tr-unlocked':'')+'">'+word+(n<v.l?' ✓':'')+'</li>').join('')+'</ol><small>Завершено заказов · '+v.r.done+'. С каждым уровнем до следующего нужно больше заказов.</small></div>';
             return html;
         }
-        if(tab==='leave')return html+'<h3>Отменить заказ?</h3><p>Потраченные материалы и монеты не вернутся. Чтобы сделать паузу, просто закрой окно.</p>'+button('continue','Продолжить','tr-main')+button('confirm','Отменить заказ','tr-link');
+        if(tab==='leave')return html+'<h3>Отменить заказ?</h3><p>Потраченные материалы и монеты не вернутся. Чтобы сделать паузу, просто закрой окно.</p>'+'<div class="tr-actions">'+button('continue',tradeLabel('▶️ Продолжить'),'tr-main tr-tile')+button('confirm',tradeLabel('🗑️ Отменить заказ'),'tr-tile')+'</div>';
         const j=v.r.job;
         html+='<section class="tr-work"><div class="tr-stats">'+v.stats.map(x=>'<span>'+x+'</span>').join('')+'</div>';
-        html+='<h3>'+(v.patient||emoji)+' '+v.title+'</h3><p>'+v.hint+'</p>';
+        html+='<h3>'+(v.patient||emoji)+' '+v.title+'</h3><p>'+tradeHint(v.hint)+'</p>';
         if(id==='cook'&&v.r.stars||id==='builder'&&['wall','roof','inspect'].includes(v.stage)){
             html+=tradeBuilding(v);
         }
@@ -154,7 +171,7 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
         if(v.countdown&&Date.now()<v.countdown)html+='<div class="tr-time"></div>';
         if(v.meter)html+='<div class="tr-heat"><i></i></div><div class="tr-time"></div>';
         if(v.grid&&v.scene==='road')html+='<small>Можно вернуться по своим следам. Заправка и ремонт доступны в пути.</small>';
-        html+='<div class="tr-actions">'+v.buttons.map(b=>button(b.key,b.label,b.key==='finish'||v.buttons.length===1?'tr-main':'',b.disabled)).join('')+'</div>';
+        html+='<div class="tr-actions'+(v.buttons.length>1?' tr-many':'')+'">'+v.buttons.map(b=>button(b.key,tradeLabel(b.label),(b.key==='finish'||v.buttons.length===1?'tr-main ':'')+'tr-tile',b.disabled)).join('')+'</div>';
         if(v.stage==='plough'||id==='driver'&&v.stage==='road'&&destination(j)){
             const vehicle=workVehicle(id,tractor);
             const label=vehicle.owned?(id==='farmer'?'🚜 Зорати своїм трактором':'🚛 Доставити самоскидом'):
@@ -162,7 +179,7 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
             html+=button('outside',label,'tr-soft');
         }
         if(id==='doctor'&&v.stage==='receive'&&j.field&&!services.busy)html+=button('crew','🚑 Встретить бригаду в мире','tr-soft');
-        if(j)html+=button('leave','Отменить заказ','tr-link');
+        if(j)html+=button('leave','🗑️ Отменить заказ','tr-link');
         if(!j)html+='<small>С каждым новым уровнем открывается новая способность.</small>';
         return html+'</section>';
     }

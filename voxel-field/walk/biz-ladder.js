@@ -110,6 +110,7 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
 #biz-ladder .bl-need{display:flex;flex-wrap:wrap;align-items:center;gap:4px 8px;margin-top:6px;font:700 14px system-ui;color:#5a6670}
 #biz-ladder .bl-need img{width:24px;height:24px}
 #biz-ladder .bl-need span{white-space:nowrap}
+#biz-ladder .bl-sum{display:inline-flex;align-items:center;gap:6px}
 #biz-ladder .bl-cash{display:flex;width:fit-content;align-items:center;gap:5px;margin-top:5px;padding:2px 10px 2px 4px;border-radius:14px;background:#ffedbc;color:#6d451a;font:800 14px system-ui}
 #biz-ladder .bl-cash img{width:24px;height:24px}
 #biz-ladder li img[src*='places/']{object-fit:cover}
@@ -150,7 +151,7 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
                 const need=el('div','bl-need');
                 if(s.stars){need.append(art('stars'));}else if(s.need){need.append(art('bag'),el('span',null,Math.min(ladder.sold,s.need)+'/'+s.need));}
                 if(s.need||s.stars){const bar=el('div','bl-bar'),fill=el('b');fill.style.width=Math.round(s.progress*100)+'%';bar.append(fill);need.append(bar);}
-                if(s.price){need.append(art('coins'),el('span',null,s.price+' ₵'));if(coins!==null&&coins<s.price)need.lastChild.style.color='#c0392b';}
+                if(s.price){const sum=el("span","bl-sum");sum.append(art("coins"),s.price+" ₵");need.append(sum);if(coins!==null&&coins<s.price)sum.style.color="#c0392b";}
                 mid.append(need);
             }
             // Касса своих дел видна прямо на ступеньке: ребёнок знает, где ждут монеты.

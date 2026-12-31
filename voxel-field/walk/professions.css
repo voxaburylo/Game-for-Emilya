@@ -79,3 +79,16 @@
 #trade-panel .garden-job p{margin:0 0 6px 72px;font-size:14px}
 #trade-panel .garden-job button{width:100%;min-height:46px;border-radius:14px;font-weight:800}
 #trade-panel .garden-job output{display:block;margin-top:4px;font-size:13px}
+/* Выбор дела картинками: крупный значок, слово под ним, монетка с ценой. */
+#trade-panel .tr-actions.tr-many{grid-template-columns:repeat(auto-fit,minmax(118px,1fr))}
+#trade-panel .tr-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px}
+#trade-panel .tr-pic{font-size:36px;line-height:1.1}
+#trade-panel .tr-word{font-size:13px;line-height:1.2}
+#trade-panel .tr-main .tr-word{font-size:15px}
+#trade-panel .tr-need{font-size:30px;line-height:1;vertical-align:middle}
+#trade-panel .tr-coin{display:inline-flex;align-items:center;gap:4px;padding:2px 9px;border-radius:12px;background:#ffedbc;color:#79501a;font-size:15px}
+#trade-panel .tr-coin.plus{background:#d9f2d4;color:#1f6a35}
+#trade-panel .tr-coin img{width:20px;height:20px}
+#trade-panel .tr-profile .tr-tile{padding:6px 10px}
+#trade-panel .tr-profile .tr-pic{font-size:26px}
+#trade-panel button:disabled .tr-pic{filter:grayscale(1);opacity:.6}

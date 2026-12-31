@@ -58,12 +58,13 @@ if(typeof window!=='undefined'&&typeof document!=='undefined'){
     const byId=id=>document.getElementById(id);
     const dreamPrice=id=>globalThis.Economy?.dreams.find(d=>d.id===id)?.price||0;
     function facts(){
-        const earth=globalThis.walkEarth,s=globalThis.Economy?.assets()||{},ladder=globalThis.BizLadder,park=globalThis.CityBuild;
-        let cells=0;for(const c of earth?.landscape?.values()||[])if(c?.type==='foundation')cells++;
+        const earth=globalThis.walkEarth,s=globalThis.Economy?.assets()||{},ladder=globalThis.BizLadder,park=globalThis.CityBuild,H=globalThis.Homestead;
+        let cells=0;for(const c of earth?.landscape?.values()||[])if(c?.type==='foundation'&&!H?.foreign?.(c.x,c.z))cells++;
+        let walls=0;for(const w of earth?.walls?.values()||[])if(!H?.foreignWall?.(w))walls++;
         // Касание «машины» открывает полку «Транспорт», поэтому и цена — самой дешёвой машины оттуда.
         const cars=(globalThis.carShop?.list()||[]).map(c=>c.price);
         const team=!!ladder?.view().find(v=>v.id==='city')?.done;   // своё дело в городе тоже считается
-        return {cells,walls:earth?.walls?.size||0,pets:s.pets||0,petPrice:dreamPrice('pet'),
+        return {cells,walls,pets:s.pets||0,petPrice:dreamPrice('pet'),
             cars:s.cars||0,carPrice:cars.length?Math.min(...cars):dreamPrice('car'),coins:s.coins||0,
             shops:(s.shops||0)+(team?1:0),sold:ladder?.sold||0,sellNeed:!ladder||ladder.can('stall')?0:ladder.need('stall'),shopPrice:dreamPrice('shop'),
             friends:byId('friends-open')?(globalThis.walkFriendIds?.()?.size||0):null,
