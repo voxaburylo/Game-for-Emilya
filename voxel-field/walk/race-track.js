@@ -594,7 +594,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         return t;
     }
     function surface(mat,name){
-        for(const normal of [false,true]){
+        return Promise.all([false,true].map(normal=>
             texture('race/'+name+(normal?'-nor':'')+'.webp').then(source=>{
                 const tex=roadTexture(source,normal);
                 for(const m of name==='pad'?[padMat,shoulderMat]:[mat]){
@@ -602,14 +602,17 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                     else m.map=tex;
                     m.needsUpdate=true;
                 }
-            }).catch(e=>console.warn('Автодром',name,e));
-        }
+            }).catch(e=>console.warn('Автодром',name,e))));
     }
     const mireMat=snowLift(new T.MeshStandardMaterial({color:0x9c8064,roughness:.4,metalness:0,vertexColors:true,transparent:true,depthWrite:false,
         polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3}));
-    for(const [key,file] of [['map','bog-mud'],['normalMap','bog-mud-nor']])texture('models/bog/'+file+'.webp').then(source=>{
-        mireMat[key]=roadTexture(source,key==='normalMap');mireMat.needsUpdate=true;}).catch(e=>console.warn('Автодром: грязь',e));
-    surface(dirtMat,'mud');surface(asphaltMat,'asphalt');surface(padMat,'pad');
+    // Картинки дорог берём, когда герой впервые приехал: дома они только занимали память.
+    let pictured=null;
+    function pictures(){
+        return pictured||=Promise.all([surface(dirtMat,'mud'),surface(asphaltMat,'asphalt'),surface(padMat,'pad'),
+            ...[['map','bog-mud'],['normalMap','bog-mud-nor']].map(([key,file])=>texture('models/bog/'+file+'.webp').then(source=>{
+                mireMat[key]=roadTexture(source,key==='normalMap');mireMat.needsUpdate=true;}).catch(e=>console.warn('Автодром: грязь',e)))]);
+    }
     // Фото асфальта и грязи заранее подогнаны по яркости и цвету под дороги и землю игры.
 
     // Плавный «шум» по миру: 0…1, пятна размером 5–20 м.
@@ -642,18 +645,20 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     });
     // Отдельные группы и ленивое создание: у города не строим и не рисуем восточные кольца.
     function ensure(p){
+        if(away)return;
+        fresh=false;
         for(const zone of zones){
             const dx=Math.max(0,Math.abs(p.x-zone.x)-zone.w),dz=Math.max(0,Math.abs(p.z-zone.z)-zone.h);
             if(!zone.mesh&&dx<54&&dz<54){
                 layer=zone.mesh=new T.Group();root.add(layer);
-                build(zone);layer=root;
+                build(zone);layer=root;pictures();
                 // Как части города (city-parts.js): кольцо показываем, когда видеокарта уже
                 // собрала его программы. Иначе первый кадр у автодрома замирал (телефон 22.12:
                 // 10 программ прямо в кадре, 0,5–0,9 с). Строится за 54 м, видно с 90 м.
                 const prepare=globalThis.prepareForScreen;
                 if(typeof prepare==='function'){
-                    const group=zone.mesh;zone.waiting=true;group.visible=false;group.updateMatrixWorld(true);
-                    Promise.resolve().then(()=>prepare(group)).catch(()=>{}).then(()=>{if(zone.mesh===group)zone.waiting=false;});
+                    const group=zone.mesh,ready=pictures();zone.waiting=true;group.visible=false;group.updateMatrixWorld(true);
+                    ready.then(()=>zone.mesh===group&&prepare(group)).catch(()=>{}).then(()=>{if(zone.mesh===group)zone.waiting=false;});
                 }
             }
             if(zone.mesh)zone.mesh.visible=!zone.waiting&&dx<90&&dz<90;
@@ -1077,6 +1082,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             else if(r<.52)put('log',dirt.half+2+h(i,3)*2.5,.9+h(i,4)*.3,0);
         }
         new T.GLTFLoader().load('models/nature-props.glb?v=1',gltf=>{
+            if(!layer.parent)return;                     // уже уехали
             const d=new T.Object3D();
             gltf.scene.traverse(o=>{
                 const list=o.isMesh&&want[o.name];
@@ -1295,11 +1301,20 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             $('best').textContent=(ahead+1)+'/4';
         }
     }
-    // Герой на другой территории (zones.js).
-    let away=false;
-    function setAway(on){away=on;root.userData.zoneAway=on;if(on)root.visible=false;}
+    // Герой на другой территории (zones.js): автодром не построен и памяти не занимает.
+    // fresh — только что вернулись, кольца ещё не начали строиться.
+    let away=false,fresh=false;
+    function setAway(on){fresh=away&&!on;away=on;root.userData.zoneAway=on;if(on)root.visible=false;}
+    function clear(){
+        if(!zones.some(zone=>zone.mesh))return;
+        globalThis.farMemory?.leave(root);
+        for(const zone of zones)if(zone.mesh){root.remove(zone.mesh);globalThis.freeModel?.(zone.mesh);zone.mesh=null;zone.waiting=false;}
+        if(ghost){root.remove(ghost.mesh);ghost=null;}
+        solids.length=dirtBands.length=mires.length=0;gateViews.clear();coneSet=null;rutRevision=null;
+    }
     function update(dt,walker){
         const car=autos.car,p=car?{x:car.x,z:car.z}:null;
+        if(away&&!race&&!queued)clear();
         if(p||walker)ensure(p||walker);
         guide?.update(race&&!race.t.time&&(race.phase==='count'||race.phase==='go')?race.t:null,car);
         if(root.children.length&&root.visible){
@@ -1432,7 +1447,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     const api={tracks:raceTracks,update,
         // Машины, в которые можно врезаться (car-physics.js): соперники игры или живые гонщики.
         get rivals(){return race?.phase!=='go'?[]:race.bots?fleet.solid:race.mode==='online'?globalThis.RaceNet?.cars||[]:[];},
-        get opponents(){return race?.phase==='go'?race.bots:null;},setAway,get active(){return race?.t.id||null;},get hold(){return hold||!!menu?.open;},
+        get opponents(){return race?.phase==='go'?race.bots:null;},setAway,get away(){return away;},get ready(){return away||!fresh&&!zones.some(zone=>zone.waiting);},get active(){return race?.t.id||null;},get hold(){return hold||!!menu?.open;},
         get ghost(){return ghost?.mesh.visible?ghost.mesh.position:null;},carOnTrack:raceTrackAt,
         get result(){return race?.award||null;},begin:start,stop};
     return api;

@@ -2158,7 +2158,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
 
     // ---------- ready-made houses (Sketchfab, city-models.js) ----------
-    const modelLoads=new Map();
+    const modelLoads=new Map(),modelParts=new WeakMap();   // id → сцена дома; сцена → материалы из её файла
     // The bought houses were made to be seen from the front: their side and back walls are
     // big bare faces with a stretched or blank picture. Those faces get a real wall instead
     // (Poly Haven brick or plaster, in metres), the front and all the small parts stay as they were.
@@ -2224,8 +2224,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     function modelScene(id){
         if(!modelLoads.has(id))modelLoads.set(id,new Promise(ok=>{
             if(!gltf)return ok(null);
+            loading++;const ready=ok;ok=v=>{loading--;ready(v);};
             gltf.load('city/houses/'+(P.models.get(id)?.file||id)+'.glb',g=>{
-                g.scene.traverse(o=>{if(o.isMesh){o.userData.sharedGeo=true;for(const m of [].concat(o.material))shared.add(m);o.castShadow=o.receiveShadow=true;}});
+                const own=new Set();modelParts.set(g.scene,own);
+                g.scene.traverse(o=>{if(o.isMesh){o.userData.sharedGeo=true;for(const m of [].concat(o.material)){shared.add(m);own.add(m);}o.castShadow=o.receiveShadow=true;}});
                 // The bought houses get the same dirt and rain streaks as the town's own.
                 const aged=new Set();
                 g.scene.traverse(o=>{if(o.isMesh&&P.models.get(id)?.solid&&P.models.get(id).h>5)for(const m of [].concat(o.material))if(m.map&&!m.transparent&&!m.customProgramCacheKey?.().length)aged.add(m);});
@@ -2242,6 +2244,19 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             },undefined,()=>ok(null));
         }));
         return modelLoads.get(id);
+    }
+    // Герой ушёл из города: купленные дома не держим и в обычной памяти, при входе они прочитаются снова.
+    // Стены и витрины из кода (cladSides, groundFloor) общие с дорогами и остальным городом — их картинки остаются.
+    function dropModels(){
+        for(const wait of modelLoads.values())wait.then(scene=>{
+            if(!scene)return;
+            scene.traverse(o=>o.geometry?.dispose());
+            for(const m of modelParts.get(scene)||[]){
+                shared.delete(m);
+                for(const v of Object.values(m))if(v?.isTexture&&!v.isCubeTexture)v.dispose();
+            }
+        });
+        modelLoads.clear();
     }
     // Clay flower pots (Poly Haven planter_pot_clay, CC0) with a clump of flowers.
     let potModel=null;
@@ -2536,7 +2551,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const smallMeshes={},smallSig={},filters=new Map();
     const viewProjection=new THREE.Matrix4(),frustum=new THREE.Frustum(),closeFrustum=new THREE.Frustum();
     function buildSmall(kind,list){
-        const K=smallKinds[kind];loadModel(kind);
+        const K=smallKinds[kind];if(list.length)loadModel(kind);
         for(const im of smallMeshes[kind]||[])im.parent?.remove(im),im.dispose();
         filters.delete(kind);
         smallMeshes[kind]=[];if(!list.length)return;
@@ -2613,6 +2628,20 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
 
     // ---------- apply a layout: build what is new or changed, drop what is gone ----------
     const built=new Map();   // id → {sig,obj,door}
+    // Дома, площадь, фонари и прочее стоят, только пока герой в городе (zones.js). Дороги и стоянки — всегда.
+    let opened=false,loading=0;
+    // Дверь закрытого города: к ней ведут задания, но открывать нечего.
+    function doorOf(o){
+        const plan=o.t==='building'&&cityVenuePlan(o,P),ox=Math.sin(o.r),oz=Math.cos(o.r);
+        const door={hinge:new THREE.Object3D(),ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
+        if(o.t==='building'){
+            const st=P.styles[o.s]||P.styles.house,b={...st,s:o.s,id:o.id,name:o.name||(plan?st.name:st.label),h:o.h,wall:o.wall||st.wall};
+            return plan?{...door,b,...plan.threshold}:{...door,b,x:o.x+ox*o.d/2,z:o.z+oz*o.d/2};
+        }
+        if(o.t!=='model'||!o.use)return;
+        const st=P.styles[o.use],fz=P.models.get(o.m).d/2;
+        return {...door,b:{...st,s:o.use,id:o.id,name:o.name||st.name||st.label},x:o.x+ox*fz,z:o.z+oz*fz};
+    }
     let current=null,obstacles=[],boards=[],facades=[];
     const extraCars=[];   // машины вне городских стоянок (площадка внедорожников, street-cars.js)
     // Keep the sightline to the resident clear when the camera passes through
@@ -2708,20 +2737,23 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(const o of items){
             if(!['building','fountain','board','road','area','model','sign'].includes(o.t))continue;
             seen.add(o.id);
-            const sig=JSON.stringify(o)+(o.t==='road'?roadsSig+(o.k==='path'?JSON.stringify(pavingNear(o).map(q=>q.item)):''):o.t==='area'?JSON.stringify(pavingNear(o).map(q=>q.item)):areasSig);
+            // Город закрыт (героя в нём нет): от дома остаётся запись — где он, что в нём, где дверь.
+            const closed=!opened&&o.t!=='road'&&o.t!=='area';
+            const sig=(closed?'closed':'')+JSON.stringify(o)+(o.t==='road'?roadsSig+(o.k==='path'?JSON.stringify(pavingNear(o).map(q=>q.item)):''):o.t==='area'?JSON.stringify(pavingNear(o).map(q=>q.item)):areasSig);
             const old=built.get(o.id);
             if(old&&old.sig===sig){if(o.t==='road')ri++;continue;}
             if(old){old.dispose?.();dispose(old.obj);}
             let made;
-            if(o.t==='building')made=makeBuilding(o);
+            if(closed)made={obj:new THREE.Group(),door:doorOf(o)};
+            else if(o.t==='building')made=makeBuilding(o);
             else if(o.t==='sign')made=makeSign(o);
             else if(o.t==='fountain')made=makeFountain(o);
             else if(o.t==='board')made=makeBoard(o);
             else if(o.t==='model')made=makeModel(o);
             else if(o.t==='road')made=makeRoad(o,[baseLine,...lines.filter(l=>l.id!==o.id)],ri++);
             else made=makeArea(o);
-            (o.t==='road'||o.t==='area'?lanes:root).add(made.obj);
-            if(o.t==='area'||o.t==='building'){
+            if(!closed)(o.t==='road'||o.t==='area'?lanes:root).add(made.obj);
+            if(!closed&&(o.t==='area'||o.t==='building')){
                 made.select=cityStaticView(THREE,made.obj,made.door?.hinge);
             }
             built.set(o.id,{sig,...made,t:o.t});
@@ -2731,7 +2763,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         doors.length=0;
         for(const o of items){const b=built.get(o.id);if(!b)continue;if(b.door)doors.push(b.door);}
         venues.reset([...doors,...pitDoors]);
-        facades=items.filter(item=>item.t==='building'||item.t==='model'&&P.dims(item).solid).map(item=>{
+        facades=!opened?[]:items.filter(item=>item.t==='building'||item.t==='model'&&P.dims(item).solid).map(item=>{
             const o=item.t==='model'?{...P.dims(item),...item}:item;
             const entry=built.get(o.id),{obj,door}=entry;
             return {o,obj,room:door?.room,boxes:cityFacadeBoxes(THREE,o,obj.userData.roof),entry};
@@ -2740,12 +2772,13 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         if(ukraine)for(const k of Object.keys(ukraine.streetKinds))groups[k]=[];
         for(const o of items)if(groups[o.t])groups[o.t==='lamp'&&cityLampPose(P,o).pole?'pole':o.t].push(o);
         for(const kind of Object.keys(groups)){
+            if(!opened)groups[kind]=[];
             const sig=JSON.stringify(groups[kind])+areasSig+roadsSig;
             if(smallSig[kind]!==sig){smallSig[kind]=sig;buildSmall(kind,groups[kind]);}
         }
         boards=items.filter(o=>o.t==='board');
-        ukraine?.apply(items);
-        real.apply(layout);
+        ukraine?.apply(opened?items:[]);
+        real.apply(opened?layout:{...layout,items:[],plants:[]});
         buildPlants(layout.plants||[]);
         // Solid things for collision.js.
         obstacles=[...extraCars,...real.obstacles()];
@@ -3090,8 +3123,11 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
             {key:'silicate',map:tex('city/silicate.webp'),color:new THREE.Color(1.02,1,.94),size:2.2};
     }
     const skylineRoofs=()=>({flat:tex('roof/grey_roof_01_diff.jpg'),tile:tex('roof/clay_roof_tiles_02_diff.jpg')});
-    function setAway(on){away=on;root.userData.zoneAway=on;root.visible=!on;}
-    return {setAway,wallLook,skylineRoofs,addPitRoom,updateView,merges:{root:rootMerge,lanes:lanesMerge},setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
+    function setAway(on){
+        away=on;root.userData.zoneAway=on;root.visible=!on;
+        if(opened===on){opened=!on;if(on){homes.close();globalThis.farMemory?.leave(root);}apply(current);if(on){dropModels();venues.drop();globalThis.walkBirds?.forget();}}
+    }
+    return {setAway,get ready(){return !loading;},wallLook,skylineRoofs,addPitRoom,updateView,merges:{root:rootMerge,lanes:lanesMerge},setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
         floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z)??globalThis.CityBuild?.floorAt(x,z)??pitFloor(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
