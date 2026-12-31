@@ -44,7 +44,8 @@ test('Авто на 4K действительно меняет буфер, Ул�
         feed(q,60,30);assert.ok(q.ratio>=first);
         assert.equal(q.configure('ultra',w,h),'ultra');
         feed(q,60,45);
-        assert.deepEqual(buffer(q,w,h),[w,h]);
+        // При запасе скорости «Ультра» рисует крупнее экрана, но не больше 3840×2160 (31.12).
+        assert.deepEqual(buffer(q,w,h),w>h?[3840,2160]:[2160,3840]);
         feed(q,19,30);
         assert.ok(q.ratio>=Math.min(1,Math.sqrt(4400000/(w*h))));
     }

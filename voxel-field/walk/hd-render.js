@@ -25,6 +25,20 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
             .catch(()=>{want=false;});
         return loading;
     }
+    // «Ультра» на компьютере может рисовать кадр крупнее экрана, до 4K (render-quality.js).
+    // Мягкие тени и свечение тогда считаются в прежнем размере: вид тот же, а видеокарта
+    // не делает вчетверо больше работы. Края и так ровные, поэтому и выборок меньше.
+    let dense=false;
+    function fit(){
+        const over=tablet?1:renderer.getPixelRatio()/Math.max(.5,globalThis.devicePixelRatio||1);
+        const next=over>1.4;
+        if(next!==dense){
+            dense=next;
+            ao.configuration.halfRes=dense;
+            ao.beautyRenderTarget.samples=dense?2:4;ao.beautyRenderTarget.dispose();
+        }
+        if(glow&&over>1)glow.setSize(Math.round(w/over),Math.round(h/over));
+    }
     function build(){
         renderer.getDrawingBufferSize(size);w=size.x;h=size.y;
         const target=new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType});
@@ -52,6 +66,7 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
             if(fresh&&r.toneMapping===THREE.CustomToneMapping){this.material.defines.CUSTOM_TONE_MAPPING='';this.material.needsUpdate=true;update(r,...rest);}
         };
         composer.addPass(out);
+        fit();
     }
     function watch(){
         const now=performance.now(),dt=lastFrame?(now-lastFrame)/1000:0;lastFrame=now;
@@ -92,7 +107,7 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
             if(tablet&&watch())return renderer.render(scene,camera);
             if(!composer)build();
             renderer.getDrawingBufferSize(size);
-            if(size.x!==w||size.y!==h){w=size.x;h=size.y;composer.setSize(w,h);ao.setSize(w,h);}
+            if(size.x!==w||size.y!==h){w=size.x;h=size.y;composer.setSize(w,h);ao.setSize(w,h);fit();}
             composer.render();
         },
     };

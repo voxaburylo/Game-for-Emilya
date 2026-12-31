@@ -82,17 +82,45 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},m
     // Резкость, которая продержалась 12 с, запоминаем, и в следующий раз игра начинает
     // с неё, а не взбирается по ступенькам заново. Ниже обычного старта не начинаем.
     let held=0,heldScale=null,written=null;
+    // «Ультра» на компьютере: ступени резкости выше точек экрана, до 3840×2160. Кадр 4K
+    // браузер ужимает под экран: края и листва ровнее, мелкий рисунок чётче. Ступеней
+    // не больше трёх, потому что каждая пересоздаёт буферы кадра.
+    let rungs=null,rungFast=0,rungSlow=0,rungAge=0,rungCap=Infinity;
+    function superSteps(native,long,short){
+        const top=Math.min(floor*2,maxSide/long,3840/long,2160/short);
+        if(mobile||mode!=='ultra'||floor<native||top<floor*1.2)return null;
+        return top>floor*1.6?[floor,(floor+top)/2,top]:[floor,top];
+    }
+    // Лишняя резкость нужна только при запасе: шаг вверх после 4,5 с ровных 50+ кадров,
+    // шаг вниз после 3 с медленнее 48. Ступень, которую видеокарта не тянет, до конца
+    // игры не повторяем: иначе раз в несколько минут были бы рывки ради пробы.
+    function climb(typical,average){
+        const at=rungs.findIndex(v=>v>=scale-1e-6);
+        rungAge++;
+        rungSlow=typical>1/48?rungSlow+1:0;
+        rungFast=average<1/50?rungFast+1:0;
+        if(rungSlow>=2&&at>0){
+            // Долго державшаяся ступень могла не вытянуть одно тяжёлое место: её можно
+            // попробовать снова. Не вытянула сразу после шага — больше не пробуем.
+            if(rungAge<=8)rungCap=at-1;
+            scale=rungs[at-1];rungFast=rungAge<=8?0:-37;rungSlow=rungAge=0;
+        }else if(rungFast>=3&&at<Math.min(rungs.length-1,rungCap)){
+            scale=rungs[at+1];rungFast=rungSlow=rungAge=0;
+        }
+        slow=rungSlow;
+        remember();
+    }
     function clearWindow(){seconds=frames=worst=second=0;}
     function recall(dpr,pixels,tall){
         let m=null;try{m=memory?.read();}catch{}
-        if(!m||m.dpr!==dpr||m.tall!==tall||!(m.pixels>0)||!Number.isFinite(m.scale))return null;
+        if(!m||(m.mode||'auto')!==mode||m.dpr!==dpr||m.tall!==tall||!(m.pixels>0)||!Number.isFinite(m.scale))return null;
         return pixels>m.pixels*1.25||pixels<m.pixels*.8?null:m.scale;
     }
     function remember(){
         if(scale!==heldScale){heldScale=scale;held=0;return;}
-        if(slow||mode!=='auto'||!memory||++held<8||written===scale)return;
+        if(slow||!(mode==='auto'||rungs)||!memory||++held<8||written===scale)return;
         written=scale;
-        try{memory.write({scale,dpr:previousDpr,pixels:previousPixels,tall:portrait});}catch{}
+        try{memory.write({scale,dpr:previousDpr,pixels:previousPixels,tall:portrait,...(rungs?{mode}:{})});}catch{}
     }
     function reset(){clearWindow();fast=slow=overloaded=recovered=stable=0;warmup=1.5;trialFrom=null;stableLimit=Infinity;upFrom=null;upMiss=0;}
     function configure(value,width,height,pixelRatio=deviceRatio){
@@ -142,9 +170,12 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},m
         restoreTo=mode!=='auto'?floor:dense?Math.max(floor,Math.min(initial,proven)):initial;
         // Only sustained severe slowdown can cross the normal sharpness floor.
         minimum=mode==='auto'&&enhanced?Math.min(floor,dense?1.25:.9,budget(mobile?930000:2600000)):floor;
+        rungs=superSteps(native,long,short);
+        if(rungs)ceiling=rungs[rungs.length-1];
         if(mode!==oldMode||previousDpr!==dpr){
             scale=initial;reset();
-            const learned=mode==='auto'?recall(dpr,pixels,height>width):null;
+            rungFast=rungSlow=rungAge=0;rungCap=Infinity;
+            const learned=mode==='auto'||rungs?recall(dpr,pixels,height>width):null;
             if(learned!==null)scale=Math.min(ceiling,Math.max(initial,learned));
         }else{
             // Retain learned quality through browser toolbar changes and rotation.
@@ -155,6 +186,7 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},m
             if(trialFrom!==null&&scale<=trialFrom)trialFrom=null;
             if(portrait!==(height>width)||pixels>previousPixels*1.25||pixels<previousPixels*.8)reset();
         }
+        if(rungs)scale=rungs.reduce((a,v)=>v<=scale+1e-6?v:a,floor);
         previousPixels=pixels;previousDpr=dpr;portrait=height>width;
         return mode;
     }
@@ -172,6 +204,7 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={},m
         const pair=mode==='auto'&&frames>=20&&second>=.1;
         const ultra=mode==='ultra';
         const typical=pair?(seconds-worst-second)/(frames-2):(seconds-worst)/(frames-1);
+        if(rungs){climb(typical,seconds/frames);clearWindow();return;}
         // 26–28 fps on a 60 Hz phone is the worst case to the eye: frames alternate
         // between 33 and 50 ms and the camera turns in jerks (iPhone black box 23.12
         // 23:02–23:05: two minutes at the wheel at 36–38 ms per frame, and the
