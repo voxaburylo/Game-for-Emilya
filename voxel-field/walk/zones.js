@@ -103,15 +103,16 @@ function createZoneCover({art=globalThis.loadingArt||{live:false,mobile:true,siz
 
 // Кто сейчас где и переходы. apply(id) прячет и показывает места, prepare(id,step) — async, готовит
 // видеокарту. calm() — вокруг героя всё построено.
-function createWorldZones({rules,cover=createZoneCover(),apply,calm=()=>true,prepare=async()=>{},begin=()=>{},done=()=>{},
+function createWorldZones({rules,cover=createZoneCover(),apply,calm=()=>true,prepare=async()=>{},reveal=async()=>{},begin=()=>{},done=()=>{},
     wait=ms=>new Promise(r=>setTimeout(r,ms)),now=()=>performance.now(),least=900,most=9000}){
     const Z=WorldZones;
-    let current=null,busy=false,frozen=false,last=null,edge=0;
+    let current=null,busy=false,frozen=false,covered=false,last=null,edge=0;
     async function go(id){
         busy=true;cover.show(id);
         try{
             begin(id);
             await wait(60);              // экран загрузки должен успеть нарисоваться
+            covered=true;
             current=id;apply(id);
             const start=now();let quiet=0;
             while(now()-start<most&&(quiet<3||now()-start<least)){
@@ -122,11 +123,16 @@ function createWorldZones({rules,cover=createZoneCover(),apply,calm=()=>true,pre
             // Пока видеокарта готовит новое место, обычные кадры стоят.
             frozen=true;
             await prepare(id,k=>cover.step(55+Math.round(k*42)));
+            // Первые настоящие кадры нового места — ещё под экраном загрузки.
+            frozen=covered=false;last=null;
+            await reveal(id);
         }catch(e){console.error('zones',e);}
-        finally{frozen=false;busy=false;last=null;cover.hide();done(id);}
+        finally{frozen=covered=false;busy=false;last=null;cover.hide();done(id);}
     }
     return {
         get current(){return current;},get busy(){return busy;},get frozen(){return frozen;},
+        // Экран загрузки уже закрыл картинку: рисовать мир под ним незачем, пусть скорее достраивается.
+        get covered(){return covered;},
         // Первый вход: место уже за общим экраном загрузки игры.
         start(p){current=rules.at(p.x,p.z,'home');apply(current);last={x:p.x,z:p.z};return current;},
         // Вошли с аккаунтом, и сервер назвал дом рядом: игра только что загрузилась, второй экран не нужен.

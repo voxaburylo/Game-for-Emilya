@@ -140,7 +140,7 @@ test('walk.js: решение о тенях телефона — один раз
     const plan=src.indexOf('phoneShadowPlan('),enabled=src.indexOf('renderer.shadowMap.enabled=!mobile||phonePlan.enabled');
     assert.ok(plan>0&&enabled>plan);
     assert.equal((src.match(/shadowMap\.enabled\s*=/g)||[]).length,1,'включатель тени не меняется в игре');
-    const bake=src.indexOf('phoneShadow.bake(resident.position)'),warm=src.indexOf('await gpuWarm.now()'),draw=src.indexOf('gpuWarm.draw()');
+    const bake=src.indexOf('phoneShadow.bake(resident.position)'),warm=src.indexOf('await gpuWarm.now('),draw=src.indexOf('gpuWarm.draw()');
     assert.ok(bake>0&&bake<warm&&warm<draw,'первая карта рисуется в gpuWarm.draw()');
     const html=fs.readFileSync(path.join(WALK,'index.html'),'utf8');
     assert.ok(html.indexOf('phone-shadows.js')>0&&html.indexOf('phone-shadows.js')<html.indexOf('walk.js?v='));
