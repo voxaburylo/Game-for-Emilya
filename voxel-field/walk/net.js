@@ -16,8 +16,8 @@
 const NET_URL='https://wvbqkedzsijveyhuldqp.supabase.co';
 const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
 
-// Общий дом комнаты собирается по хозяевам участков: своё (owner(o)==='mine') берётся
-// с устройства, чужое — из базы, ничьё (вне участков) — из базы плюс новое с устройства.
+// Общий дом комнаты собирается по хозяевам участков: чужое берётся из базы, своё (owner(o)==='mine')
+// и ничьё сводится (meetPart). Без записи seen, как раньше: своё с устройства, ничьё — из базы плюс новое.
 // 20.12.2026: место и поворот округляем (ступеньки дублировались из-за 26.9 и 26.8999999,
 // душ — из-за поворота 3π вместо π).
 const houseRound=v=>Math.round((+v||0)*100)/100;
@@ -32,13 +32,8 @@ function mergeHouseByOwner(server,local,owner,seen){
             for(const o of local?.beds||[])if(o&&owner(o)==='mine')map.set(key(o),o);
             out.beds=[...map.values()];continue;
         }
-        // Ничья земля: чего здесь больше нет, а сервер это уже показывал, — убрали на этом устройстве.
-        const known=seen?.[part],have=known&&new Set((local?.[part]||[]).filter(Boolean).map(key));
-        for(const o of server?.[part]||[]){
-            const w=o&&owner(o);
-            if(!o||w==='mine'||(!w&&known&&Object.hasOwn(known,key(o))&&!have.has(key(o))))continue;
-            map.set(key(o),o);
-        }
+        if(seen?.[part]){out[part]=meetPart(part,server?.[part],local?.[part]||[],owner,seen[part]);continue;}
+        for(const o of server?.[part]||[])if(o&&owner(o)!=='mine')map.set(key(o),o);
         for(const o of local?.[part]||[]){
             if(!o)continue;
             const w=owner(o);
@@ -64,7 +59,37 @@ const sameHouse=(a,b)=>['landscape','walls','furniture','orchard','beds'].every(
     const list=d=>(d?.[part]||[]).map(houseText).sort().join('\n');
     return list(a)===list(b);
 });
-// Встреча дома из базы с домом на устройстве при входе. Сравниваем обоих с тем, что сервер
+// Одна часть дома: база + устройство, known — что было в базе, когда они в последний раз совпадали.
+function meetPart(part,server,local,owner,known){
+    const key=houseEntryKey[part],mine=new Map(),map=new Map();
+    const saved=k=>known&&Object.hasOwn(known,k)?known[k]:null;   // отпечаток; true — старая запись без отпечатка
+    for(const o of local||[])if(o)mine.set(key(o),o);
+    const there=new Set();
+    for(const o of server||[]){
+        if(!o)continue;
+        const k=key(o),was=saved(k),here=mine.get(k),sum=houseSum(o);
+        there.add(k);
+        if(owner(o)==='other'){map.set(k,o);continue;}
+        if(!here){
+            const gone=local&&was!==null&&(was===true||was===sum);
+            if(!gone)map.set(k,o);
+        }else map.set(k,was===sum?here:o);
+    }
+    const added=[...mine].filter(([k,o])=>!map.has(k)&&saved(k)===null&&owner(o)!=='other');
+    // 31.12.2026: один и тот же диван переставили на двух устройствах в разные места. Старого места нет
+    // нигде, новых два: оставляем то, что уже в базе, иначе диван раздвоится.
+    if(part==='furniture'&&known&&added.length){
+        const twice=new Map(),name=k=>k.slice(0,k.indexOf('|'));
+        for(const k of Object.keys(known))if(!there.has(k)&&!mine.has(k))twice.set(name(k),[(twice.get(name(k))?.[0]||0)+1,0]);
+        for(const o of server||[])if(o&&owner(o)==='mine'&&saved(key(o))===null&&!mine.has(key(o))){const n=twice.get(name(key(o)));if(n)n[1]++;}
+        for(const [k,o] of added){
+            const n=twice.get(name(k));
+            if(n&&n[0]>0&&n[1]>0&&owner(o)==='mine'){n[0]--;n[1]--;}else map.set(k,o);
+        }
+    }else for(const [k,o] of added)map.set(k,o);
+    return [...map.values()];
+}
+// Встреча дома из базы с домом на устройстве: при входе и перед каждой отправкой. Сравниваем обоих с тем, что сервер
 // показывал в прошлый раз (seen), и узнаём, кто что поменял:
 //  - на устройстве вещи уже нет — её продали, снесли или переставили здесь: не возвращаем
 //    (21.12 «кровать раздвоилась», 22.12 «проданный диван вернулся, а монеты остались»);
@@ -74,22 +99,7 @@ const sameHouse=(a,b)=>['landscape','walls','furniture','orchard','beds'].every(
 // Чужие участки всегда из базы. Нет записи seen или памяти устройства — ничего не удаляем.
 function mergeHouseJoin(server,local,owner,seen){
     const out={};
-    for(const part of ['landscape','walls','furniture','orchard']){
-        const key=houseEntryKey[part],known=seen?.[part],mine=new Map(),map=new Map();
-        const saved=k=>known&&Object.hasOwn(known,k)?known[k]:null;   // отпечаток; true — старая запись без отпечатка
-        for(const o of local?.[part]||[])if(o)mine.set(key(o),o);
-        for(const o of server?.[part]||[]){
-            if(!o)continue;
-            const k=key(o),was=saved(k),here=mine.get(k),sum=houseSum(o);
-            if(owner(o)==='other'){map.set(k,o);continue;}
-            if(!here){
-                const gone=local?.[part]&&was!==null&&(was===true||was===sum);
-                if(!gone)map.set(k,o);
-            }else map.set(k,was===sum?here:o);
-        }
-        for(const [k,o] of mine)if(!map.has(k)&&saved(k)===null&&owner(o)!=='other')map.set(k,o);
-        out[part]=[...map.values()];
-    }
+    for(const part of ['landscape','walls','furniture','orchard'])out[part]=meetPart(part,server?.[part],local?.[part],owner,seen?.[part]);
     const beds=new Map();
     for(const b of server?.beds||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))beds.set(houseEntryKey.beds(b),b);
     for(const b of local?.beds||[])beds.set(houseEntryKey.beds(b),b);
@@ -252,19 +262,21 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }catch{return null;}
     }
     function rememberSeen(d){if(guest)return;seenNow=houseSeen(d);try{localStorage.setItem(seenKey,JSON.stringify(seenNow));}catch{}}
-    async function apply(data){
+    // base — что на самом деле лежит в базе. Раньше запоминали сам сведённый дом: если он до базы не
+    // дошёл (пропала связь), при следующем входе новые вещи считались убранными и исчезали (31.12.2026).
+    async function apply(data,base=data){
         applying=true;let touched=false;
         try{
             // Сосед полил грядку, а дома те же: мебель и стены заново не собираем.
             if(joined&&sameHouse({...data,beds:[]},{...JSON.parse(snapshot()),beds:[]})){
-                rememberSeen(data);
+                rememberSeen(base);
                 if(showBeds(data))earth.touch();
                 return;
             }
             earth.landscape.clear();for(const b of data.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))earth.landscape.set(b.x+','+b.z,b);
             earth.walls.clear();for(const w of data.walls||[])if(w&&['x','z'].includes(w.axis))earth.walls.set(wallKey(w.x,w.z,w.axis),w);
             localStorage.setItem(furnitureKey,JSON.stringify(dropStray(data).furniture||[]));
-            rememberSeen(data);
+            rememberSeen(base);
             localStorage.setItem(orchardKey,JSON.stringify(Array.isArray(data.orchard)?data.orchard:[]));globalThis.orchard?.reload();
             showBeds(data);
             const built=()=>JSON.stringify([[...earth.landscape.values()],[...earth.walls.values()]]),before=built();
@@ -344,7 +356,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             const got=await houseRpc('house_read',{p_room:room,p_known:known,p_only:only});
             if(byParts){
                 fresh=!joined;
-                for(const [id,p] of Object.entries(got||{}))if(p?.data&&typeof p.data==='object'){parts.set(id,p);fresh=true;}
+                for(const [id,p] of Object.entries(got||{}))if(p?.data&&typeof p.data==='object'){ownEcho(id,p.data);parts.set(id,p);fresh=true;}
                 for(const [id,rev] of stale)if(!only||only.includes(id)||parts.get(id)?.rev>=rev)stale.delete(id);
                 shared=null;return parts.size?whole():null;
             }
@@ -352,6 +364,15 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const {data,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
         if(error)throw error;
         fresh=true;return data?.data||null;
+    }
+    // Сервер записал наш участок, а ответ до нас не дошёл. Узнаём свою же запись: иначе вещь, которую
+    // потом переставили или продали здесь, показалась бы новой с другого устройства и раздвоилась.
+    const tried=new Map();
+    function ownEcho(id,data){
+        const mine=tried.get(id);tried.delete(id);
+        if(!mine||partText(mine)!==partText(data))return;
+        const seen=readSeen(),was=houseSeen(parts.get(id)?.data),is=houseSeen(data);
+        if(seen)for(const kind in is)if(seen[kind]){for(const k in was[kind])delete seen[kind][k];Object.assign(seen[kind],is[kind]);}
     }
     function whole(){
         const out={};
@@ -387,7 +408,13 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
     const partText=d=>houseKinds.map(k=>(d?.[k]||[]).map(houseText).sort().join('\n')).join('\f');
     // Отправить изменившиеся участки. Ничью землю мог поменять другой — тогда сводим и шлём ещё раз.
-    async function pushParts(){
+    // Сначала дочитываем свои участки: на другом устройстве под тем же ником (или у того же гостя)
+    // могли построить, пока здесь не было связи. 31.12.2026: раньше телефон, вернувшись в сеть, писал
+    // свой старый дом поверх правок планшета. leaving — игру закрывают, второй запрос уже не уйдёт:
+    // шлём сразу, если связь не прерывалась, иначе правки ждут на устройстве до следующего входа.
+    async function pushParts(leaving=false){
+        if(!leaving){await readHouse([...H().mine,'land']);if(!byParts)return push();}
+        if(fresh)synced='';   // пришло новое, а отправка может сорваться: сводим, даже если правку здесь отменят
         const sent=snapshot(),local=JSON.parse(sent);
         let data=byOwner(whole(),local),told={};
         for(let n=0;n<4;n++){
@@ -395,19 +422,20 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             for(const [id,d] of Object.entries(now))if(id!=='land'&&!denied.has(id)&&partText(d)!==partText(parts.get(id)?.data))send[id]=d;
             const land=partText(now.land)!==partText(parts.get('land')?.data)?now.land:null;
             if(!land&&!Object.keys(send).length)break;
+            for(const [id,d] of Object.entries(send))tried.set(id,d);
             const got=await houseRpc('house_save',{p_room:room,p_parts:send,p_land:land,p_land_rev:parts.get('land')?.rev||0});
             if(!byParts)return push();
-            for(const [id,rev] of Object.entries(got.revs||{})){parts.set(id,{rev,data:id==='land'?land:send[id]});told[id]=rev;}
+            for(const [id,rev] of Object.entries(got.revs||{})){parts.set(id,{rev,data:id==='land'?land:send[id]});told[id]=rev;tried.delete(id);}
             // Участок оказался чужим (или у гостя без аккаунта — хозяйским): больше его не шлём.
             for(const id of got.refused||[])if(id!=='land'){denied.add(id);if(H().server)H().load().catch(()=>{});}
             if(!got.land)break;
             parts.set('land',got.land);
             data=byOwner(whole(),local);
         }
-        shared=null;misses=0;retryAt=0;
-        rememberSeen(data);rememberPlace();
-        const now=snapshot(),news=!sameHouse(data,local);
-        if(news)await apply(now===sent?data:byOwner(data,JSON.parse(now)));
+        shared=null;misses=0;retryAt=0;sure=true;
+        const base=whole(),now=snapshot(),news=!sameHouse(data,local);
+        if(news)await apply(now===sent?data:afterSend(data,local,now),base);else rememberSeen(base);
+        rememberPlace();
         synced=now===sent?(news?synced:sent):'';
         tellSoon(told);
         return true;
@@ -464,10 +492,13 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     async function first(){
         const local=dropStray(fromElsewhere(JSON.parse(snapshot())));
         if(hood?.home&&!sameHouse(local,JSON.parse(snapshot())))await apply(local);
-        synced=snapshot();joined=true;rememberPlace();await push();
+        // В базе пусто: прежние отметки «это там уже было» больше не верны, иначе дом показался бы снесённым.
+        rememberSeen({});
+        synced='';joined=true;rememberPlace();await push();
     }
     async function pull(only=null){
         const data={data:await readHouse(joined?only:null)};
+        sure=true;
         if(guest){if(fresh&&data.data)await apply(data.data);joined=true;return;}
         if(joined&&!fresh)return;
         if(!joined){
@@ -475,7 +506,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             try{localStorage.setItem('riverside.walk.house.backup',snapshot());}catch{}
             if(data?.data){
                 const merged=mergeLocal(data.data);
-                earth.unfit?.clear();await apply(merged.data);joined=true;rememberPlace();
+                earth.unfit?.clear();await apply(merged.data,data.data);joined=true;rememberPlace();if(merged.added)synced='';
                 if(merged.added||earth.dropStarterGarden?.()){earth.touch();await push();}
             }else{await first();}
             return;
@@ -483,11 +514,11 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         if(data?.data){
             // Своё, ещё не отправленное, не затираем чужим сохранением.
             const dirty=synced!==null&&snapshot()!==synced&&H()?.lots;
-            await apply(dirty?byOwner(data.data,JSON.parse(snapshot())):data.data);
+            await apply(dirty?byOwner(data.data,JSON.parse(snapshot())):data.data,data.data);
             if(dirty)synced='';   // своё ещё нужно отправить: таймер ниже это сделает
             if(earth.dropStarterGarden?.()){earth.touch();await push();}
         }
-        else{synced=snapshot();await push();}
+        else{rememberSeen({});synced='';await push();}
     }
     // Каждый хозяин отвечает за свои участки (homestead.js). Раньше игра отправляла весь
     // общий дом целиком, и если двое строили одновременно, последний стирал постройку первого.
@@ -509,26 +540,28 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // 20.12.2026: ничья мебель на дне реки (диван и кровать в точке 0,0) из общего мира выбрасывается.
     const dropStray=d=>d&&Array.isArray(d.furniture)&&globalThis.landStray?{...d,furniture:d.furniture.filter(f=>!globalThis.landStray(f?.x,f?.z))}:d;
     const byOwner=(server,local)=>dropStray(mergeHouseByOwner(server,local,where,readSeen()));
+    // Пока шла отправка, игрок строил дальше: общее начало для сведения — то, что отправляли.
+    const afterSend=(data,sent,now)=>dropStray(mergeHouseByOwner(data,JSON.parse(now),where,houseSeen(sent)));
     const entryKey=houseEntryKey;
     const mineOnly=d=>JSON.stringify(['landscape','walls','furniture','orchard','beds'].map(p=>(d?.[p]||[]).filter(o=>where(o)==='mine').map(entryKey[p]).sort()));
     // Отправить дом. Возвращает, дошло ли. Пока идёт отправка, игрок может строить дальше:
     // такие правки остаются «неотправленными» и уходят следующим разом.
-    async function push(again=0){
+    async function push(again=0,leaving=false){
         if(guest)return true;
-        if(byParts&&H()?.lots)return pushParts();
+        if(byParts&&H()?.lots)return pushParts(leaving);
         const sent=snapshot(),local=JSON.parse(sent);
         let data=local;
         if(H()?.lots){
             const {data:row,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
             if(error)return missed();
-            if(row?.data)data=byOwner(row.data,local);
+            // Проверка после записи (again): своё только что отправили, в базе его затёрли — берём с устройства.
+            if(row?.data)data=again?dropStray(mergeHouseByOwner(row.data,local,where,{...readSeen(),landscape:null,walls:null,furniture:null,orchard:null})):byOwner(row.data,local);
         }
         const {error}=await client.from('world_state').upsert({id:room,data,author:id,updated_at:new Date().toISOString()});
         if(error)return missed();
-        misses=0;retryAt=0;
-        rememberSeen(data);
+        misses=0;retryAt=0;sure=true;
         const now=snapshot(),news=!sameHouse(data,local);
-        if(news)await apply(now===sent?data:byOwner(data,JSON.parse(now)));
+        if(news)await apply(now===sent?data:afterSend(data,local,now),data);else rememberSeen(data);
         synced=now===sent?(news?synced:sent):'';
         channel.send({type:'broadcast',event:'house',payload:{id}});
         if(H()?.lots&&again<2)setTimeout(()=>inTurn(async()=>{
@@ -547,13 +580,16 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
     // Сервер не ответил: пробуем снова через 3, 6, 12… секунд, не чаще раза в полминуты.
     let misses=0,retryAt=0;
-    function missed(){misses++;retryAt=Date.now()+Math.min(30000,3000*2**(misses-1));return false;}
+    // Связь с прошлого ответа сервера не прерывалась: дом на устройстве сведён со всем, что есть в базе.
+    let sure=false;
+    globalThis.addEventListener?.('offline',()=>{sure=false;});
+    function missed(){misses++;sure=false;retryAt=Date.now()+Math.min(30000,3000*2**(misses-1));return false;}
     // Чей участок, знаем только после ответа сервера участков. Раньше этого дом не сводим:
     // своё показалось бы чужим, и снесённое вернулось бы из базы.
     const plotsKnown=()=>{const h=H();return !h?.lots||!h.server||h.loaded;};
     const unsent=()=>joined&&!guest&&!applying&&snapshot()!==synced;
     // 21.12.2026: уходят из игры сразу после перестановки — отправляем, не дожидаясь таймера.
-    const flush=()=>{markRazed();tellSoon({});if(online&&unsent())(working?inTurn(push):push()).catch(()=>{});};
+    const flush=()=>{markRazed();tellSoon({});if(online&&sure&&unsent())(working?inTurn(()=>sure&&push(0,true)):push(0,true)).catch(missed);};
     globalThis.addEventListener?.('pagehide',flush);
     document.addEventListener?.('visibilitychange',()=>{if(document.visibilityState==='hidden')flush();});
     // 22.12.2026: раньше таймер отправки (700 мс) каждые 600 мс ставился заново и не срабатывал
@@ -569,7 +605,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const s=snapshot();
         if(s===synced){last=s;since=0;return;}
         since||=Date.now();
-        if(s===last||Date.now()-since>4000){since=0;inTurn(push).catch(missed);}
+        if(s===last||Date.now()-since>4000){since=0;inTurn(()=>push()).catch(missed);}
         last=s;
     },600);
     // «Сохранить» в меню (progress.js): true — дом точно на сервере.
@@ -577,7 +613,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         if(guest)return true;
         if(!online||!joined)return false;
         await queue;
-        return unsent()?!!await inTurn(push).catch(()=>false):true;
+        return unsent()?!!await inTurn(()=>push()).catch(()=>false):true;
     };
     // Нет связи посреди игры: маленький значок-картинка сверху. Сам пропадает, когда связь вернулась.
     let lostIcon=null,lostSince=Date.now();
@@ -629,7 +665,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         channel.on('presence',{event:'leave'},({key})=>drop(key));
     }
     // Свёрнутая игра дом не перезагружает: сделает это один раз, когда её откроют.
-    let staleHouse=false;
+    let staleHouse=false,hiddenAt=Infinity;
     channel.on('broadcast',{event:'house'},({payload}={})=>{
         if(document.hidden){staleHouse=true;return;}
         houseNews(payload);
@@ -637,7 +673,11 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     document.addEventListener?.('visibilitychange',()=>{
         if(parked)return;
         live?.hide(document.hidden);
-        if(!document.hidden&&staleHouse){staleHouse=false;if(online&&plotsKnown())inTurn(()=>pull()).catch(()=>{});}
+        // Планшет спал: пока экран был погашен, сообщения о доме могли не дойти. Спрашиваем сервер.
+        if(document.hidden){hiddenAt=Date.now();return;}
+        const slept=Date.now()-hiddenAt>15000;
+        if(slept)sure=false;
+        if(staleHouse||slept){staleHouse=false;if(online&&plotsKnown())inTurn(()=>pull()).catch(()=>{});}
     });
     channel.subscribe(async status=>{
         if(status==='SUBSCRIBED'){
@@ -645,7 +685,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             online=true;retryAt=misses=0;paintBadge();if(!live)channel.track({at:Date.now()});
             // Участки ещё не пришли — таймер выше загрузит дом, как только узнаем, где чьё.
             if(plotsKnown())try{await inTurn(()=>pull());}catch(e){missed();console.warn('net',e);}
-        }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){online=false;paintBadge();}
+        }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){online=sure=false;paintBadge();}
     });
 
     // ---------- живые гонки (race-net.js): свой канал race:<комната>-<трасса> ----------
