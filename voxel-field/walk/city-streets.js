@@ -34,6 +34,40 @@ function local(s,x,z,r){
 // Край асфальта с круглым поворотом: расстояние до двух дорог сразу, внутренний угол скруглён.
 const round=(a,b)=>a<TURN&&b<TURN?TURN-Math.hypot(TURN-a,TURN-b):Math.min(a,b);
 
+// Отрезки дорог по клеткам 8 м: у точки спрашиваем только соседние, а не всю улицу.
+// Ближе 3,5 м от края дороги расстояние точное, дальше — просто «далеко».
+let indexed={roads:null,index:null};
+function roadIndex(roads){
+    if(indexed.roads===roads)return indexed.index;
+    const CELL=8,FAR=9,cells=new Map(),key=(i,j)=>i*100003+j;
+    for(const r of roads){
+        if(!['asphalt','lane','path'].includes(r.kind))continue;
+        const m=r.half+3.5,s=r.samples;
+        for(let k=0;k<s.length-1;k++){
+            const a=s[k],b=s[k+1];
+            for(let i=Math.floor((Math.min(a.x,b.x)-m)/CELL);i<=Math.floor((Math.max(a.x,b.x)+m)/CELL);i++)
+                for(let j=Math.floor((Math.min(a.z,b.z)-m)/CELL);j<=Math.floor((Math.max(a.z,b.z)+m)/CELL);j++){
+                    const c=cells.get(key(i,j))||cells.set(key(i,j),new Map()).get(key(i,j));
+                    if(!c.has(r))c.set(r,[]);c.get(r).push(a,b);
+                }
+        }
+    }
+    const reach=(list,half,x,z)=>{
+        let best=Infinity;
+        for(let i=0;i<list.length;i+=2){
+            const a=list[i],b=list[i+1],dx=b.x-a.x,dz=b.z-a.z;let t=((x-a.x)*dx+(z-a.z)*dz)/(dx*dx+dz*dz||1);t=t<0?0:t>1?1:t;
+            const ex=x-a.x-dx*t,ez=z-a.z-dz*t,d=ex*ex+ez*ez;if(d<best)best=d;
+        }
+        return Math.min(FAR,Math.sqrt(best)-half);
+    };
+    const at=(x,z)=>cells.get(key(Math.floor(x/CELL),Math.floor(z/CELL)));
+    const index={
+        gap(r,x,z){const l=at(x,z)?.get(r);return l?reach(l,r.half,x,z):FAR;},
+        asphalt(x,z){let g=FAR;const c=at(x,z);if(c)for(const [r,l] of c)if(r.kind!=='path')g=Math.min(g,reach(l,r.half,x,z));return g;}
+    };
+    indexed={roads,index};return index;
+}
+
 // Углы перекрёстков, где тротуар есть с обеих сторон, но сам угол остался голой землёй.
 let last={sig:'',corners:[]};
 function findCorners(live,rectGap){
@@ -106,7 +140,7 @@ function cornerLift(corners,x,z,walk,road){
 function cut(tris,f){
     const out=[];
     for(const t of tris){
-        const d=t.map(p=>f(p[0],p[1]));
+        const d=[f(t[0][0],t[0][1],t[0]),f(t[1][0],t[1][1],t[1]),f(t[2][0],t[2][1],t[2])];
         if(d.every(v=>v>=0)){out.push(t);continue;}
         if(d.every(v=>v<0))continue;
         const poly=[];
@@ -125,23 +159,25 @@ function cut(tris,f){
 // Оставить то, что снаружи прямоугольника. Режем по одной прямой: так у его углов не выпадают кусочки.
 function cutRect(tris,sides){
     const out=[];
-    for(const h of sides){out.push(...cut(tris,h));tris=cut(tris,(x,z)=>-h(x,z));}
+    for(const h of sides){out.push(...cut(tris,h));tris=cut(tris,(x,z)=>-h(x,z));if(!tris.length)break;}
     return out;
 }
 // Поверхность угла в плане: плитка, верх бордюра, стенка бордюра (отрезки) и асфальт поворота.
 // rects — соседние площадки и дома, каждый как четыре функции сторон (больше нуля — снаружи).
 function cornerShape(c,rects=[]){
     let tris=[];const [x0,x1,z0,z1]=c.box;
+    // Расстояния считаются один раз на точку и хранятся в ней же.
+    const NONE={a:-9,b:-9,edge:-9},parts=p=>p.q||(p.q=c.parts(p[0],p[1])||NONE);
+    const grid=new Map(),point=(x,z)=>{
+        const k=Math.round((x-x0)/STEP)*1000+Math.round((z-z0)/STEP);let p=grid.get(k);if(!p)grid.set(k,p=[x,z]);return p;
+    };
     for(let x=x0;x<x1;x+=STEP)for(let z=z0;z<z1;z+=STEP){
-        const q=[[x,z],[x,z+STEP],[x+STEP,z+STEP],[x+STEP,z]];
-        if(q.some(p=>!c.parts(p[0],p[1])))continue;
+        const q=[point(x,z),point(x,z+STEP),point(x+STEP,z+STEP),point(x+STEP,z)];
+        if(q.some(p=>parts(p)===NONE)||['a','b'].some(k=>q.every(p=>p.q[k]<-.04)||q.every(p=>p.q[k]>ZONE)))continue;
         tris.push([q[0],q[1],q[2]],[q[0],q[2],q[3]]);
     }
-    const memo=new Map(),parts=(x,z)=>{
-        const k=x+','+z;let v=memo.get(k);if(!v)memo.set(k,v=c.parts(x,z)||{a:-9,b:-9,edge:-9});return v;
-    };
-    // k*(a|b|edge) больше m. Складки (угол из двух прямых) режутся двумя разрезами, а не одним.
-    const over=(key,m)=>(x,z)=>parts(x,z)[key]-m,under=(key,m)=>(x,z)=>m-parts(x,z)[key];
+    // a, b или edge больше (меньше) m. Складки (угол из двух прямых) режутся двумя разрезами, а не одним.
+    const over=(key,m)=>(x,z,p)=>parts(p)[key]-m,under=(key,m)=>(x,z,p)=>m-parts(p)[key];
     const either=(t,m)=>[...cut(t,under('a',m)),...cut(cut(t,over('a',m)),under('b',m))];
     for(const key of ['a','b'])tris=cut(cut(tris,over(key,-.04)),under(key,ZONE));
     for(const sides of rects)tris=cutRect(tris,sides);
@@ -149,10 +185,10 @@ function cornerShape(c,rects=[]){
     const walk=either(cut(tris,over('edge',WALK)),DEEP);
     const mid=cut(walk,over('edge',WALK+KERB)),tile=either(mid,DEEP-KERB);
     const kerb=[...cut(walk,under('edge',WALK+KERB)),...cut(cut(mid,over('a',DEEP-KERB)),over('b',DEEP-KERB))],wall=[];
-    const rim=[(x,z)=>parts(x,z).edge-WALK,(x,z)=>{const p=parts(x,z);return Math.min(p.a,p.b)-DEEP;}];
+    const rim=[p=>parts(p).edge-WALK,p=>Math.min(parts(p).a,parts(p).b)-DEEP];
     for(const t of kerb)for(let i=0;i<3;i++){
         const a=t[i],b=t[(i+1)%3];
-        if(Math.hypot(a[0]-b[0],a[1]-b[1])>.01&&rim.some(k=>Math.abs(k(...a))<.035&&Math.abs(k(...b))<.035))wall.push([a,b]);
+        if(Math.hypot(a[0]-b[0],a[1]-b[1])>.01&&rim.some(k=>Math.abs(k(a))<.035&&Math.abs(k(b))<.035))wall.push([a,b]);
     }
     return {asphalt,tile,kerb,wall};
 }
@@ -211,7 +247,7 @@ const verge=(m,merge)=>patch(m,'street-verge',`
     float dry=dot(diffuseColor.rgb,vec3(.35,.5,.15));
     diffuseColor.rgb=mix(vec3(dry),diffuseColor.rgb,.55)*(.85+.4*sNoise(vStreetXZ*5.));`,{uv:true,merge,world:'.45'});
 
-const api={WALK,findCorners,cornerLift,cornerShape,cornerRects,cut,near,round,NOISE,ROAD_WEAR,pavers,kerb,verge};
+const api={WALK,roadIndex,findCorners,cornerLift,cornerShape,cornerRects,cut,near,round,NOISE,ROAD_WEAR,pavers,kerb,verge};
 globalThis.CityStreets=api;
 if(typeof module!=='undefined')module.exports=api;
 })();

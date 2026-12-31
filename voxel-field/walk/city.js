@@ -1523,11 +1523,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     function roadEdges(g){
         if(!streets)return;
         const p=g.attributes.position,out=new Float32Array(p.count);
-        const roads=P.live.roads.filter(r=>r.kind==='asphalt'||r.kind==='lane'),yards=P.live.areas.filter(a=>a.item.k==='asphalt');
+        const gap=streets.roadIndex(P.live.roads),yards=P.live.areas.filter(a=>a.item.k==='asphalt');
         for(let i=0;i<p.count;i++){
             const x=p.getX(i),z=p.getZ(i);let e=0;
             const box=b=>x>b[0]&&x<b[1]&&z>b[2]&&z<b[3];
-            for(const r of roads)if(box(r.box))e=Math.max(e,r.half-P.lineGap(r.samples,x,z));
+            e=Math.max(e,-gap.asphalt(x,z));
             if(x<S.x0+S.half)e=Math.max(e,S.half-P.lineGap(baseRoad,x,z));
             for(const {item:a,box:b} of yards)if(box(b)){
                 const [u,v]=P.rot(x-a.x,z-a.z,-(a.r||0));
@@ -1602,18 +1602,29 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
     // Paving that meets paving: signed gap to the edge of each neighbour (below zero inside it).
     function pavingNear(o){
+        const index=streets?.roadIndex(P.live.roads);
         const own=[...P.live.roads,...P.live.areas].find(q=>q.item.id===o.id),out=[];
         if(!own)return out;
         const touch=b=>b[0]<=own.box[1]&&b[1]>=own.box[0]&&b[2]<=own.box[3]&&b[3]>=own.box[2];
         for(const q of P.live.roads)if(q.item.id!==o.id&&['asphalt','lane','path'].includes(q.kind)&&touch(q.box))
-            out.push({kind:q.kind,item:q.item,gap:(x,z)=>P.lineGap(q.samples,x,z)-q.half});
+            out.push({kind:q.kind,item:q.item,box:q.box,gap:index?(x,z)=>index.gap(q,x,z):(x,z)=>P.lineGap(q.samples,x,z)-q.half});
         for(const {item:a,box} of P.live.areas)if(a.id!==o.id&&touch(box))
-            out.push({kind:'area',item:a,gap:(x,z)=>{const [u,v]=P.rot(x-a.x,z-a.z,-(a.r||0));return Math.max(Math.abs(u)-a.w/2,Math.abs(v)-a.d/2);}});
-        for(const c of P.live.corners)if(touch(c.box))out.push({kind:'corner',item:{id:'corner',x:c.x,z:c.z},gap:(x,z)=>c.gap(x,z)});
+            out.push({kind:'area',item:a,box,gap:(x,z)=>{const [u,v]=P.rot(x-a.x,z-a.z,-(a.r||0));return Math.max(Math.abs(u)-a.w/2,Math.abs(v)-a.d/2);}});
+        for(const c of P.live.corners)if(touch(c.box))out.push({kind:'corner',item:{id:'corner',x:c.x,z:c.z},box:c.box,gap:(x,z)=>c.gap(x,z)});
         return out;
     }
     // Cut away the part of a paving mesh that lies on its neighbours, so nothing is laid twice.
     function trimPaving(mesh,near){
+        // Neighbours that don't reach this mesh change nothing: most of them, checked by its points alone.
+        const pts=mesh.geometry.attributes.position;
+        near=near.filter(q=>{
+            const b=q.box;
+            for(let i=0;i<pts.count;i++){
+                const x=pts.getX(i),z=pts.getZ(i);
+                if((!b||x>=b[0]&&x<=b[1]&&z>=b[2]&&z<=b[3])&&q.gap(x,z)<0)return true;
+            }
+            return false;
+        });
         if(!near.length)return;
         const old=mesh.geometry,flat=old.index?old.toNonIndexed():old,names=Object.keys(flat.attributes);
         const size=names.map(n=>flat.attributes[n].itemSize),out=names.map(()=>[]);
@@ -1623,7 +1634,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const at=names.indexOf('position');
         for(const q of near){
             const next=[];
+            const b=q.box,far=(t,k,lo,hi)=>t[0][at][k]<lo&&t[1][at][k]<lo&&t[2][at][k]<lo||t[0][at][k]>hi&&t[1][at][k]>hi&&t[2][at][k]>hi;
             for(const t of tris){
+                if(b&&(far(t,0,b[0],b[1])||far(t,2,b[2],b[3]))){next.push(t);continue;}
                 const d=t.map(v=>q.gap(v[at][0],v[at][2]));
                 if(d.every(v=>v>=0)){next.push(t);continue;}
                 const poly=[];

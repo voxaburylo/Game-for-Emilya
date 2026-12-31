@@ -50,3 +50,11 @@ test('Углы ищутся быстро и второй раз берутся �
     const t=performance.now();S.findCorners({...P.live,areas:P.live.areas.slice(1)},P.rectGap);
     assert.ok(performance.now()-t<600);
 });
+test('Расстояние до дороги по клеткам совпадает с честным рядом с дорогой',()=>{
+    const I=S.roadIndex(P.live.roads);let n=0;
+    for(const r of P.live.roads.filter(r=>['asphalt','lane','path'].includes(r.kind)))for(let i=0;i<r.samples.length;i+=3)for(const [dx,dz] of [[0,0],[1.7,.6],[-2.1,3.1],[4,-3]]){
+        const x=r.samples[i].x+dx,z=r.samples[i].z+dz,honest=P.lineGap(r.samples,x,z)-r.half;
+        if(honest<3.4){assert.ok(Math.abs(I.gap(r,x,z)-honest)<1e-9);n++;}
+    }
+    assert.ok(n>200);
+});
