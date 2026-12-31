@@ -385,6 +385,15 @@ function raceVerge(x,z){
     const p=n.track.line[n.i],off=(z-p.z)*p.tx-(x-p.x)*p.tz,k=-Math.sign(off);
     return {tx:p.tx,tz:p.tz,ix:-p.tz*k,iz:p.tx*k,edge:raceSmooth(n.track.half*.3,n.track.half*.8,Math.abs(off))};
 }
+// Машина в заезде id прижалась к краю трассы: направление дороги (tx,tz) и к середине (ix,iz) — car-physics.js, rail.
+function raceRail(x,z,id){
+    const t=raceTracks[id],n=t?.line?raceNear(x,z,t.route||t.id):null;
+    if(!n||n.dist<t.half-1.4||n.dist>t.half+4)return null;
+    const p=t.line[n.i],k=n.offset>0?-1:1;
+    return {tx:p.tx,tz:p.tz,ix:-p.tz*k,iz:p.tx*k};
+}
+// На сколько метров стойки ворот дальше края дороги. Отбойник: асфальт +1,9, грунт +1,3.
+const raceGateSide=t=>t.id==='gate'?1.2:t.kind==='dirt'?1.95:2.5;
 // Въезд на автодром: одна арка на подъезде и один значок 🏁 на все гонки (22.12.2026).
 // Подъехал или подошёл — нажал — выбрал гонку картинкой; после заезда машина возвращается сюда же.
 const raceGate=(()=>{
@@ -485,19 +494,19 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                 let s=from+(to-from)*c/across;
                 // Неровная обочина грунтовки, без ступеней и разрыва на стыке круга.
                 if(uv==='dirt'&&(c===0||c===across))
-                    s+=.19*Math.sin(p.x*2.72+p.z*1.3+c)+.12*Math.cos(p.z*.83-p.x*.57);
+                    s+=(c?1:-1)*.3+.22*Math.sin(p.x*.92+p.z*.61+c)+.12*Math.cos(p.z*.83-p.x*.57);
                 const x=p.x-p.tz*s,z=p.z+p.tx*s;
                 pos.push(x,ground(x,z)+lift+(uv==='dirt'?lipLift(x,z):0),z);
                 if(uv==='shoulder')uvs.push(x/2.7,z/2.7);else if(uv==='world')uvs.push(x/7,z/7);else if(uv==='dirt')uvs.push(s/4.5,(i<line.length?p.s:line.total)/4.5);else uvs.push(c/across,(i<line.length?p.s:line.total)/uv);
-                if(colors)col.push(...colors(p,i,c,across));
+                if(colors){col.push(...colors(p,i,c,across));if(uv==='dirt')col.push(c===0||c===across?0:1);}   // край тает в траву
             }
             if(i)for(let c=0;c<across;c++){const k=i*row+c,q=k-row;idx.push(q,q+1,k,q+1,k+1,k);}
         }
         const g=new T.BufferGeometry();
         g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('uv',new T.Float32BufferAttribute(uvs,2));
-        if(colors)g.setAttribute('color',new T.Float32BufferAttribute(col,3));
+        if(colors)g.setAttribute('color',new T.Float32BufferAttribute(col,uv==='dirt'?4:3));
         g.setIndex(idx);g.computeVertexNormals();
-        const m=new T.Mesh(g,material);m.receiveShadow=true;layer.add(m);return m;
+        const m=new T.Mesh(g,material);m.receiveShadow=true;if(uv==='dirt')m.renderOrder=-1;layer.add(m);return m;
     }
     // Снег (weather.js patchGround) поднимает землю до 7 см — ленты трасс поднимаются вместе с ним,
     // иначе снег проступает сквозь асфальт белыми пятнами. (Покрытия ниже делают то же в своей вставке.)
@@ -510,7 +519,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     // Покрытия Poly Haven (CC0): асфальт гоночной трассы asphalt_track, грязь с колеями muddy_tracks,
     // старый асфальт road_damaged_clean на площадке дрифта; у всех карта неровностей (normalMap).
     // Пятна, накатанная тёмная колея и светлые сухие края — цветом вершин, чтобы не было однообразно.
-    const dirtMat=lambert({vertexColors:true}),shoulderMat=lambert({vertexColors:true});
+    const dirtMat=lambert({vertexColors:true,transparent:true,depthWrite:false}),shoulderMat=lambert({vertexColors:true});
     const pavement=()=>new T.MeshStandardMaterial({roughness:.84,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
     const asphaltMat=pavement(),padMat=pavement();
     asphaltMat.vertexColors=true;
@@ -572,6 +581,12 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                 .replace('#include <opaque_fragment>',`float glance=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),4.);
                     outgoingLight=mix(outgoingLight,vec3(.42,.49,.56)*wxDay,puddle*(.04+.7*glance));
                     #include <opaque_fragment>`);
+            // Край грунтовки крошится по рисунку самой земли, а не обрезан зубцами по треугольникам.
+            if(mat===dirtMat)sh.fragmentShader=sh.fragmentShader
+                .replace('#include <opaque_fragment>',`
+                    float crumb=dot(diffuseColor.rgb,vec3(1.6))+.22*sin(roadPoint.x*3.1+sin(roadPoint.y*2.3))*sin(roadPoint.y*2.7);
+                    diffuseColor.a=smoothstep(.18,.5,vColor.a*(1.05+.5*crumb)-.12*crumb);
+                    #include <opaque_fragment>`);
             // Одна шкала UV на всех дистанциях. Крупная неоднородность остаётся за
             // пределами первого mip, а мелкая крошка и блеск плавно затухают.
             if(mat===asphaltMat)sh.fragmentShader=sh.fragmentShader
@@ -584,7 +599,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                 .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
                     normal=normalize(mix(normal,nonPerturbedNormal,max(.18+.57*distantRoad,puddle)));`);
         };
-        mat.customProgramCacheKey=()=>mat===asphaltMat?'race-asphalt-v4':mat===padMat?'race-pad-wet':'race-contact-snow';
+        mat.customProgramCacheKey=()=>mat===asphaltMat?'race-asphalt-v4':mat===padMat?'race-pad-wet':mat===dirtMat?'race-dirt-edge':'race-contact-snow';
     }
     function roadTexture(source,normal){
         const t=source.clone();
@@ -670,7 +685,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function looseRoad(dirt,closed=true){
         const dirtBand=band(dirt.line,-dirt.half,dirt.half,closed?.04:.05,dirtMat,'dirt',closed,dirtTone(dirt));
         dirtBands.push(dirtBand);
-        dirtBand.geometry.userData.tone=dirtBand.geometry.attributes.color.array.slice();
+        const tint=dirtBand.geometry.attributes.color;
+        dirtBand.geometry.userData.tone=Float32Array.from({length:tint.count*3},(_,i)=>tint.array[Math.floor(i/3)*4+i%3]);
         rutRevision=null;
         if(closed)mire(dirt);
     }
@@ -878,7 +894,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         m.receiveShadow=true;layer.add(m);
     }
     function arch(t,gate,start){
-        const width=(t.half+1.2)*2,group=new T.Group(),h=5.2;
+        // Стойки стоят за отбойником: раньше они торчали перед ним, и машина, скользя вдоль ленты, билась в столб.
+        const width=(t.half+raceGateSide(t))*2,group=new T.Group(),h=5.2;
         group.add(truss(width,h));
         const banner=new T.Mesh(new T.BoxGeometry(width-.3,.86,.05),new T.MeshStandardMaterial(start?{map:checker,roughness:.7}:
             {map:chevrons,emissive:0x1b7a2e,emissiveIntensity:0,roughness:.75}));
@@ -919,9 +936,11 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                 const pts=[];
                 for(let k=a;k<=b;k++)pts.push(L[((k%N)+N)%N]);
                 if(pts.length<3)continue;
+                // Конец ленты отогнут наружу, как на настоящих дорогах: машина скользит вдоль, а не втыкается в торец.
+                const ring=b-a>=N,flare=r=>ring?0:1.7*Math.max(0,1-Math.min(r,pts.length-1-r)/7)**2;
                 const pos=[],idx=[],P=prof.length;
                 pts.forEach((p,r)=>{
-                    const nx=-p.tz*side,nz=p.tx*side,bx=p.x+nx*off,bz=p.z+nz*off,y=ground(bx,bz)+.45;
+                    const nx=-p.tz*side,nz=p.tx*side,out=off+flare(r),bx=p.x+nx*out,bz=p.z+nz*out,y=ground(bx,bz)+.45;
                     for(const [d,h] of prof)pos.push(bx-nx*d,y+h,bz-nz*d);
                     if(r)for(let c=0;c<P-1;c++){const k=r*P+c,q=k-P;idx.push(q,q+1,k,q+1,k+1,k);}
                     if(r%2===0){
@@ -956,7 +975,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             const inner=area>0?1:-1;
             const startS=ring.length-9,dnear=RL.reduce((b,p,i)=>Math.hypot(p.x-drift.x,p.z-drift.z)<Math.hypot(RL[b].x-drift.x,RL[b].z-drift.z)?i:b,0);
             const ds=(a,b)=>{const d=Math.abs(a-b)%ring.length;return Math.min(d,ring.length-d);};
-            rail(ring,-inner,runs(N,i=>RL[i].s<startS-34||RL[i].s>startS+3),ring.half+1.9);
+            // Проём у старта нужен только кольцу: туда заезжают с автодрома. На «Серпантині» в него на повороте улетали под откос.
+            rail(ring,-inner,runs(N,i=>ring===ridge||RL[i].s<startS-34||RL[i].s>startS+3),ring.half+1.9);
             rail(ring,inner,runs(N,i=>ring===ridge||ds(RL[i].s,RL[dnear].s)>9),ring.half+1.9);
         }
         for(const dirt of roads.filter(t=>t.kind==='dirt')){
@@ -975,6 +995,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             rail(dirt,-1,dirtBends(1),dirt.half+1.3);
             rail(dirt,1,dirtBends(-1),dirt.half+1.3);
         }
+        // Знак ставим только за лентой и не вплотную к стойке ворот: сам он не твёрдый, в него не врезаются.
+        const guarded=(x,z)=>solids.some(s=>s.tag==='rail'&&(s.x-x)**2+(s.z-z)**2<1.9)&&!solids.some(s=>s.tag==='gate'&&(s.x-x)**2+(s.z-z)**2<1.7);
         // Знаки поворота: снаружи каждого крутого поворота, каждые ~7 м, лицом к машине.
         for(const t of roads){
             if(!t.line)continue;
@@ -985,7 +1007,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                 if(Math.abs(turn)<min||L[i].s-last<7)continue;
                 last=L[i].s;
                 const side=turn>0?-1:1,p=L[i],x=p.x-p.tz*off*side,z=p.z+p.tx*off*side;
-                if((raceSpurNear(x,z)?.dist??99)<raceSpur.half+6)continue;
+                if((raceSpurNear(x,z)?.dist??99)<raceSpur.half+6||!guarded(x,z))continue;
                 // Табличка смотрит навстречу едущему (назад по трассе, чуть к середине).
                 signs.push({x,z,yaw:Math.atan2(-p.tx+p.tz*side*.35,-p.tz-p.tx*side*.35),flip:turn<0});
             }
@@ -1020,7 +1042,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                     const s=(L[i].s-metres+t.length)%t.length;
                     const p=L.reduce((a,b)=>Math.abs(a.s-s)<Math.abs(b.s-s)?a:b);
                     const off=(bend>0?-1:1)*(t.half+2.48),x=p.x-p.tz*off,z=p.z+p.tx*off;
-                    if(signs.some(q=>(q.x-x)**2+(q.z-z)**2<5))continue;
+                    if(signs.some(q=>(q.x-x)**2+(q.z-z)**2<5)||!guarded(x,z))continue;
                     signs.push({x,z,yaw:Math.atan2(-p.tx,-p.tz),metres});
                 }
             }
@@ -1033,7 +1055,6 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         signs.forEach((s,i)=>{
             d.position.set(s.x,ground(s.x,s.z),s.z);d.rotation.set(0,s.yaw,0);d.updateMatrix();
             poles.setMatrixAt(i,d.matrix);backs.setMatrixAt(i,d.matrix);
-            solids.push({x:s.x,z:s.z,r:.12,tag:'sign'});
         });
         backs.castShadow=poles.castShadow=true;layer.add(backs,poles);
         // Никаких отрицательных матриц инстансов: рисуем стрелки на лицевой стороне.
@@ -1074,11 +1095,11 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
             const p=L[i],r=h(i,1),side=h(i,2)<.5?-1:1,put=(name,off,size,solid)=>{
                 const x=p.x-p.tz*off*side,z=p.z+p.tx*off*side;
                 want[name].push({x,z,size,yaw:h(i,5)*6.28});
-                if(solid)solids.push({x,z,r:solid*size,tag:name});
+                if(solid)solids.push({x,z,r:solid*size,tag:name,rock:name.startsWith('moss')});   // камень по щиколотку: колесо переезжает
             };
             if(r<.22)put('branches',h(i,3)*dirt.half*.9,1.3+h(i,4)*.7);              // ветки прямо на дороге
             else if(r<.42)put(h(i,6)<.5?'moss_rock_a':'moss_rock_b',dirt.half+.2+h(i,3)*1.2,.35+h(i,4)*.35,.7);
-            else if(r<.47)put('stump_a',dirt.half+1.6+h(i,3)*2,.8+h(i,4)*.3,.42);
+            else if(r<.47)put('stump_a',dirt.half+2.4+h(i,3)*2,.8+h(i,4)*.3,.42);
             else if(r<.52)put('log',dirt.half+2+h(i,3)*2.5,.9+h(i,4)*.3,0);
         }
         new T.GLTFLoader().load('models/nature-props.glb?v=1',gltf=>{
@@ -1106,7 +1127,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     hud.innerHTML='<div class="rh-lights"><i></i><i></i><i></i><i></i></div><div class="rh-laps"></div><div class="rh-time"></div><div class="rh-best"></div><div class="rh-drift"><b></b><span></span></div><button type="button" aria-label="Скасувати заїзд" class="rh-cancel">×</button><div class="rh-back" hidden aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M15 42V19a10 10 0 0 1 20 0v9" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M25 26h20L35 39z" fill="#fff"/></svg></div>';
     document.body.append(hud);
     const $=c=>hud.querySelector('.rh-'+c);
-    let race=null,ghost=null,hold=false,queued=null,wish=null;
+    let race=null,ghost=null,hold=false,queued=null,wish=null,alone=0;
     const puffs=typeof createRacePuffs==='function'?createRacePuffs(T,root,ground,matchMedia?.('(pointer:coarse)').matches?90:200):null;
     const townTime=puffs&&typeof TownLife!=='undefined'&&globalThis.WorldWeather?.daylight?TownLife.clock(localStorage):null;
     const fleet=raceFleet(T,root,ground,opponents.value,puffs,tyres);
@@ -1136,9 +1157,9 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         [...$('lights').children].forEach((e,k)=>e.className=go?(k===3?'go':''):(k<n?'red':''));
         if(view?.lamps)view.lamps.forEach((l,k)=>{l.mat.emissiveIntensity=go?(k===3?2.4:0):(k<n?2.4:0);});
     }
-    function relocate(slot){
+    function relocate(slot,hold=false){
         const flip=typeof carSpec==='function'&&carSpec(autos.car).flip;
-        autos.place?.(slot.x,slot.z,slot.yaw+(flip?Math.PI:0));
+        autos.place?.(slot.x,slot.z,slot.yaw+(flip?Math.PI:0),hold);
         ensure(slot);root.visible=true;
     }
     function start(id,mode='solo'){
@@ -1155,7 +1176,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         if(mode==='online'){
             const net=globalThis.RaceNet;
             if(!net)return;
-            queued=t;hold=true;relocate(t.start);
+            queued=t;alone=0;hold=true;relocate(t.start);
             menu?.wait(0);
             net.track({id:t.id,start:t.start,grid:t.grid,laps:t.laps,autoReady:true});
             return;
@@ -1262,7 +1283,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         const others=api.rivals;
         const free=spots.filter(q=>others.every(o=>Math.hypot(o.x-q.x,o.z-q.z)>5));
         const s=free.find(q=>!(raceMudAt(q.x,q.z)>.2))||free[0]||spots[0];
-        relocate(s);
+        relocate(s,true);
         race.lost=0;race.prev={x:s.x,z:s.z};race.combo=0;race.returns=(race.returns||0)+1;
         beep(620,.12);
         return true;
@@ -1342,6 +1363,9 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         if(queued){
             const net=globalThis.RaceNet;
             if(!net||net.state==='idle'){stop();return;}
+            // Никто не пришёл — не ждём вечно: едем с соперниками игры.
+            alone=net.lobby.length>1?0:alone+dt;
+            if(alone>25){const id=queued.id;stop();start(id,'npc');return;}
             menu?.wait(net.lobby.length,false,net.starting);return;
         }
         if(!race){

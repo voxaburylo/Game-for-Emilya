@@ -210,6 +210,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
                 smash,
                 rally:(x,z)=>typeof raceMudAt==='function'?raceMudAt(x,z):null,
                 verge:(x,z)=>typeof raceVerge==='function'?raceVerge(x,z):null,
+                rail:(x,z)=>typeof raceRail==='function'?raceRail(x,z,globalThis.RaceTrack?.active):null,
                 rivals:()=>globalThis.RaceTrack?.rivals||[],
                 home:(x,z,yaw)=>{const id=globalThis.RaceTrack?.active;return typeof raceHome==='function'?raceHome(x,z,yaw,raceTracks[id]?.line?id:null):[];},
                 sink:(x,z)=>typeof bogDepth==='function'?bogDepth(x,z,ground(x,z)):0,
@@ -792,10 +793,13 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         if((chase.look-=step)<=0){chase.look=.12;chase.room=roomBehind(point,back);}
         chase.pull+=((chase.room??1)-chase.pull)*ease(chase.room<chase.pull?9:2.5);
         const far=back*chase.pull,ahead=1.4+speed*3.6-chase.rev*2.2;
-        const eye=point(0,-far),side=Math.tan(chase.look2)*(ahead+far),aim=point(side,ahead);
+        // На узком экране (телефон стоя) взгляд внутрь поворота уводил свою машину за край кадра: оставляем ей место.
+        const half=Math.atan(Math.tan(camera.fov*Math.PI/360)*camera.aspect),turnMax=Math.max(.03,half-Math.atan((car.hw+.35)/far));
+        const eye=point(0,-far),side=Math.tan(Math.max(-turnMax,Math.min(turnMax,chase.look2)))*(ahead+far),aim=point(side,ahead);
         car.mesh.visible=true;
         const high=3.9+portrait*.65-speed*(1.15-portrait*.45)+chase.rev*1.3+(1-chase.pull)*2.2;
         camera.position.set(eye.x,Math.max(ground(eye.x,eye.z)+.9,chase.y+high-chase.slope*far*.8),eye.z);
+        if(typeof raceLifeEye==='function')chase.shed=raceLifeEye(at,camera.position,at.y);
         if(shake>.01){
             const k=shake*.18;
             camera.position.x+=(Math.random()-.5)*k;camera.position.y+=(Math.random()-.5)*k;camera.position.z+=(Math.random()-.5)*k;
@@ -853,9 +857,11 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
             return car===next;
         },
         // Поставить свою машину на место (старт заезда, место на старте живой гонки).
-        place(x,z,rot){
+        // hold — возврат на дорогу посреди гонки: палец с педали не снимали, поэтому она продолжает работать.
+        place(x,z,rot,hold=false){
             if(!car)return false;
-            interrupt();physics?.detach();
+            if(!hold)interrupt();
+            physics?.detach();
             Object.assign(car,{x,z,rot,v:0,slip:0,steer:0,throttle:0});
             car.mesh?.position.set(x,ground(x,z)+.02,z);
             if(physics)physics.attach(car,car.rig.wheels);

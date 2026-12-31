@@ -93,7 +93,8 @@ function raceOpponent(t,i){
         return lane*(1-f)+f*([-1.85,1.85,0][i]+.52*Math.sin(s*.08+i));
     }
     // Крайнее положение центра машины поперёк дороги: колёса остаются на покрытии.
-    const lim=pad?Math.min(radius-3.4,t.r-1.6-radius):(t.half||4)-1.15;
+    // На арене наружу места больше, чем внутрь: иначе за стоящей машиной игрока соперник застревал до конца заезда.
+    const lim=pad?t.r-1.6-radius:(t.half||4)-1.15,inner=pad?radius-3.4:lim;
     const base=()=>pad?0:track(bot.s);
     // Где машина (x,z) относительно этого соперника: ds вперёд по кругу, u поперёк.
     bot.locate=(x,z,near)=>{
@@ -109,7 +110,7 @@ function raceOpponent(t,i){
     function avoid(){
         // В заносе машина стоит боком и занимает больше места.
         const wide=2.35+1.6*Math.abs(Math.sin(bot.angle));
-        let to=base(),top=Infinity,lo=-lim,hi=lim;
+        let to=base(),top=Infinity,lo=-inner,hi=lim;
         for(const o of bot.around||[]){
             const ds=o.ds-(bot.s-o.at),lat=o.u-bot.u||(i-1)*.01,same=Math.abs(lat)<wide-.25;
             if(Math.abs(ds)<3.9||Math.abs(ds)<4.6&&!same){
@@ -119,7 +120,7 @@ function raceOpponent(t,i){
             }else if(ds>0&&ds<6+bot.v*1.1&&o.v<bot.v+.8){
                 if(Math.abs(o.u-to)<wide){
                     // Медленный впереди: обходим там, где больше места.
-                    const left=o.u-wide,right=o.u+wide,okL=left>=-lim,okR=right<=lim;
+                    const left=o.u-wide,right=o.u+wide,okL=left>=-inner,okR=right<=lim;
                     if(okL||okR)to=okL&&(!okR||bot.u<=o.u)?left:right;
                 }
                 if(same&&ds<5+Math.max(0,bot.v-o.v)*1.3)top=Math.min(top,Math.max(0,o.v+(ds-5)*1.3));
@@ -161,7 +162,8 @@ function raceOpponent(t,i){
             bot.offV+=Math.max(-.4,Math.min(.4,((way.to-bot.u)*6-bot.offV*4.9)*dt));
             if(bot.offV>0&&bot.u+bot.offV*.35>way.hi||bot.offV<0&&bot.u+bot.offV*.35<way.lo)bot.offV*=.55;
             bot.u+=bot.offV*dt;
-            if(Math.abs(bot.u)>lim){bot.u=Math.sign(bot.u)*lim;if(bot.offV*bot.u>0)bot.offV*=-.2;}
+            const rim=bot.u<0?inner:lim;
+            if(Math.abs(bot.u)>rim){bot.u=Math.sign(bot.u)*rim;if(bot.offV*bot.u>0)bot.offV*=-.2;}
             bot.twistV+=(-bot.twist*22-bot.twistV*7)*dt;bot.twist+=bot.twistV*dt;
             // Грязь держит соперника по той же формуле, что игрока (raceMud в car-physics.js): влетает быстро,
             // теряет ход, колёса буксуют.
@@ -380,15 +382,20 @@ function raceMenu(start,stop,fmt){
         const text=done?'Чекаємо на фініш інших учасників':count?'На старті '+n+' / 4 · Старт через '+count+' с':n?'На старті '+n+' / 4 · Чекаємо на суперників':'З’єднання…';
         if(page==='wait'&&text===last)return;
         page='wait';last=text;
-        draw(raceEvents[track][0],'<p>'+text+'</p>'+btn('close','Вийти'));
+        // Без чтения: четыре места, занятые — цветными машинками; перед стартом — крупная цифра.
+        const seats=done?'<b class="cup-count">🏁</b>':count?'<b class="cup-count">'+count+'</b>':
+            '<div class="cup-seats">'+['#2f9a52','#c94a2a','#2a62c9','#e0a020'].map((c,i)=>'<svg class="cup-pic'+(i<n?'':' empty')+'" viewBox="0 0 40 32" aria-hidden="true">'+car(20,17,i<n?c:'#b9bfb4')+'</svg>').join('')+'</div>';
+        draw(raceEvents[track][0],seats+'<p>'+text+'</p>');
     }
     function podium(r){
         // Вызов с трассы может запустить другую гонку, минуя меню.
         track=r.t.id;mode=r.mode;page='results';
         const {places,coins,failed}=r.award;
         const me=places.find(x=>x.me);
-        draw(!Number.isFinite(me?.ms)?'Не фінішували':r.mode==='solo'?'Фініш':me.place+' місце',
-            '<ol></ol><p>'+(failed?'Не вдалося зберегти приз':coins?'Приз +'+coins+' ₵':r.mode==='online'&&places.filter(o=>Number.isFinite(o.ms)).length<2?'Для призу потрібні два фініші':'Без призу')+
+        // Дети не читают: крупная медаль в заголовке и крупный приз.
+        const medal=!Number.isFinite(me?.ms)?'':r.mode==='solo'?r.recordLap||coins?'🏆':'🏁':['🥇','🥈','🥉'][me.place-1]||'🏁';
+        draw((medal?'<span class="cup-medal" aria-hidden="true">'+medal+'</span> ':'')+(!Number.isFinite(me?.ms)?'Не фінішували':r.mode==='solo'?'Фініш':me.place+' місце'),
+            '<ol></ol><p'+(coins?' class="cup-prize"':'')+'>'+(failed?'Не вдалося зберегти приз':coins?'Приз +'+coins+' ₵':r.mode==='online'&&places.filter(o=>Number.isFinite(o.ms)).length<2?'Для призу потрібні два фініші':'Без призу')+
             '</p><nav>'+btn('again','<b class="cup-ico">↻</b><small>Ще раз</small>')+btn('menu','<b class="cup-ico">🏁</b><small>Гонки</small>')+'</nav>');
         for(const row of places){
             const li=document.createElement('li'),name=document.createElement('b'),result=document.createElement('span');

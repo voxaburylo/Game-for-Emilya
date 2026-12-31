@@ -23,6 +23,17 @@ function raceLifePitPoint(u,v){
 // Подъёмники: машина въезжает носом из открытой стороны. bay 0 — машина механика, bay 1 — игрока.
 const raceLifeBays=[-3.2,3.2].map(u=>({u,...raceLifePitPoint(u,4.2),rot:raceLifePit.yaw+Math.PI/2}));
 
+// Камера у машины в боксе: не выше балки навеса и не за стеной, иначе вместо машины видно крышу или профнастил.
+// Возвращает true, если машина под навесом; eye правится на месте, floor — высота пола под машиной.
+function raceLifeEye(at,eye,floor){
+    const P=raceLifePit,c=Math.cos(P.yaw),s=Math.sin(P.yaw),local=(x,z)=>({u:(x-P.x)*c-(z-P.z)*s,v:P.d/2-(x-P.x)*s-(z-P.z)*c});
+    const a=local(at.x,at.z);
+    if(Math.abs(a.u)>P.w/2||a.v<-.5||a.v>P.d)return false;
+    const e=local(eye.x,eye.z),u=Math.max(.45-P.w/2,Math.min(P.w/2-.45,e.u)),v=Math.min(P.d-.45,e.v),q=raceLifePitPoint(u,v);
+    eye.x=q.x;eye.z=q.z;eye.y=Math.min(eye.y,floor+P.h-.9);
+    return true;
+}
+
 // Под боксом и у въезда в него не растут деревья, кусты и трава (дополняет raceTrackClear).
 function raceLifeClear(x,z,m=0){
     const P=raceLifePit,dx=x-P.x,dz=z-P.z;
@@ -334,4 +345,4 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
     }
     return {update,drivers,people,pit};
 }
-if(typeof module!=='undefined')module.exports={raceLifeClear,raceLifeDriver,raceLifeAhead,raceLifePit,raceLifePitPoint,raceLifeBays,createRaceLife};
+if(typeof module!=='undefined')module.exports={raceLifeEye,raceLifeClear,raceLifeDriver,raceLifeAhead,raceLifePit,raceLifePitPoint,raceLifeBays,createRaceLife};
