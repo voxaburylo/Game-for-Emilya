@@ -138,7 +138,7 @@ When a tractor or loader drives through a fence, the broken planks and posts are
 
 # Garden paths
 
-The plank, flagstone and brick paths (`path-planks.webp`, `path-flagstone.webp`, `path-bricks.webp`) are the diffuse maps of `weathered_brown_planks`, `grassy_cobblestone` and `brick_floor` from Poly Haven, resized to 512 px WebP and laid in world coordinates. Earth and gravel paths are painted by the ground shader with `stony_dirt_path` and `gravel_floor_02`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
+The plank, flagstone and brick paths (`path-planks.webp`, `path-flagstone.webp`, `path-bricks.webp`) are the diffuse maps of `weathered_brown_planks`, `grassy_cobblestone` and `brick_floor` from Poly Haven, resized to 512 px WebP and laid in world coordinates; computers also load their normal maps (`decor/relief/path-*.webp`). Earth and gravel paths are painted by the ground shader with `stony_dirt_path` and `gravel_floor_02`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
 
 # Отделка дома: новые обои, полы и рельеф (17.12.2026)
 

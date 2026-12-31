@@ -14,18 +14,24 @@
 //  - кормить раз в сутки: одна пшеница с огорода.
 const farmPrices=Object.freeze({coop:150,gate:10});
 // Виды забора. Новый вид (например, низкую каменную стенку у огорода) добавляют сюда:
-// build получает помощников {box,merge,wood,tex,looks} и возвращает {geometry,material}
+// build получает помощников {timber,nails,merge,tex,looks} и возвращает {geometry,material}
 // одного пролёта длиной 1 м вдоль оси X (столбы на x = ±0.5, низ на y = 0).
 // Любой вид закрывает загон для кур и не пропускает героя.
+const postDepth=.32;            // столбы уходят в землю, чтобы на склоне не висеть
 const fenceStyles={
-    wood:{name:'Забор',price:3,art:'farm-fence-wood',build:({box,merge,looks})=>({material:looks.weathered,geometry:merge([
-        box(.1,1.06,.1,-.5,.5,0),box(.1,1.06,.1,.5,.5,0),
-        box(1.02,.1,.03,0,.3,.06),box(1.02,.1,.03,0,.62,.06),box(1.02,.1,.03,0,.94,.06)])})},
+    wood:{name:'Забор',price:3,art:'farm-fence-wood',build:({timber,nails,merge,looks})=>({material:looks.weathered,geometry:merge([
+        // Порядок деталей (два столба, три жерди) не менять: по нему лежат сохранённые обломки.
+        timber.post(-.5,.1,1.03,2),timber.post(.5,.1,1.03,2),
+        ...[.3,.62,.94].map((y,i)=>timber(.998,.11,.028,0,y,.064,{row:[1,4,6][i],shift:i*.37,shade:.94+i*.05})),
+        ...[.3,.62,.94].flatMap(y=>[-.475,.475].flatMap(x=>[nails(x,y+.026,.081),nails(x,y-.026,.081)]))])})},
     // Жердевой забор из грубых столбов и жердей — модель «Wood Fence» (Unec, Sketchfab), fence-rustic.js.
     rustic:{name:'Жердевой забор',price:4,art:'farm-fence-rustic',build:({tex})=>{
         const g=new THREE.BufferGeometry(),raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
+        const position=new Float32Array(raw(rusticFenceMesh.position));
+        // Столбы модели кончались ровно на земле и на склоне висели: опускаем их концы в землю.
+        for(let i=1;i<position.length;i+=3)if(position[i]<.01)position[i]=-postDepth;
         const uv=new Float32Array(raw(rusticFenceMesh.uv));for(let i=1;i<uv.length;i+=2)uv[i]=1-uv[i];
-        g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(raw(rusticFenceMesh.position)),3));
+        g.setAttribute('position',new THREE.BufferAttribute(position,3));
         g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(raw(rusticFenceMesh.normal)),3));
         g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
         g.setIndex(new THREE.BufferAttribute(new Uint16Array(raw(rusticFenceMesh.index)),1));
@@ -82,8 +88,9 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     const planks='decor/brown_planks_05.jpg',oak='decor/oak_wood_planks.jpg';
     const wood=(color,url=planks)=>new THREE.MeshLambertMaterial({color,map:tex(url)});
     const looks={
-        weathered:wood(0xd9c9b2),                 // серое от погоды дерево забора
-        gate:wood(0xffffff,oak),
+        // Серое от погоды дерево. Сырость у земли, торцы и железо записаны в цвет вершин.
+        weathered:new THREE.MeshLambertMaterial({color:0xe2d6c4,map:tex(planks),vertexColors:true}),
+        gate:new THREE.MeshLambertMaterial({color:0xf3e2c8,map:tex(planks),vertexColors:true}),
     };
     // Курятник: те же фото дерева, а краска и износ приходят из цвета вершин.
     const coopLook=url=>new THREE.MeshLambertMaterial({map:tex(url),vertexColors:true});
@@ -99,9 +106,50 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             return g.toNonIndexed();
         };
     })();
+    // Доска или столб: волокна фото идут вдоль длинной стороны, а ширина берётся с одной
+    // доски снимка, без поперечных щелей. row — которая доска на фото (их там восемь).
+    // form(x,y,z) правит вершины заготовки: так делают фаску столба и острый верх штакетины.
+    function timber(w,h,d,x,y,z,{rz=0,row=0,shift=0,shade=1,parts=[1,1],form,tint}={}){
+        const base=new THREE.BoxGeometry(w,h,d,parts[0],parts[1],1),at=base.attributes.position;
+        if(form)for(let i=0;i<at.count;i++){const q=form(at.getX(i),at.getY(i),at.getZ(i));at.setXYZ(i,...q);}
+        const g=base.toNonIndexed(),{position,uv}=g.attributes,size=[w,h,d];g.clearGroups();
+        const long=size.indexOf(Math.max(...size)),color=new Float32Array(position.count*3);
+        const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3();
+        for(let t=0;t<position.count;t+=3){
+            a.fromBufferAttribute(position,t);b.fromBufferAttribute(position,t+1);c.fromBufferAttribute(position,t+2);
+            const n=b.sub(a).cross(c.sub(a)).normalize().toArray().map(Math.abs),face=n.indexOf(Math.max(...n));
+            const across=[0,1,2].find(k=>k!==long&&k!==face),end=face===long;
+            for(let i=t;i<t+3;i++){
+                const p=[position.getX(i),position.getY(i),position.getZ(i)];
+                const u=end?p[(long+1)%3]:p[long],v=end?p[(long+2)%3]:p[across];
+                uv.setXY(i,shift+u,1-(.142+.11*row)+.046+Math.max(-.043,Math.min(.043,v*(end?1:.086/size[across]))));
+                const k=(end?.72:1)*shade*(tint?tint(p[1]+y):1);
+                color[i*3]=k;color[i*3+1]=k*.99;color[i*3+2]=k*.97;
+            }
+        }
+        g.setAttribute('color',new THREE.BufferAttribute(color,3));
+        g.computeVertexNormals();
+        g.applyMatrix4(new THREE.Matrix4().makeRotationZ(rz).setPosition(x,y,z));
+        return g;
+    }
+    // Столб с фаской наверху; внизу темнеет от сырой земли и уходит в неё на postDepth.
+    timber.post=(x,w,top,row,z=0)=>{
+        const h=top+postDepth,mid=(top-postDepth)/2,levels=[-postDepth,0,.16,top-.03,top];
+        return timber(w,h,w,x,mid,z,{row,parts:[1,4],shift:row*.21,
+            tint:y=>y<.01?.42:y<.2?.8:1,
+            form:(px,py,pz)=>{const k=Math.round((py/h+.5)*4),in_=k===4?.72:1;return [px*in_,levels[k]-mid,pz*in_];}});
+    };
+    // Железо: тёмная пластинка в два треугольника (шляпка гвоздя, петля). Не отдельный обломок:
+    // splitParts прикрепит её к ближайшей доске.
+    function nails(x,y,z,w=.013,h=.013,rz=0){
+        const g=new THREE.PlaneGeometry(w,h).toNonIndexed();
+        g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(18).fill(.16),3));
+        g.applyMatrix4(new THREE.Matrix4().makeRotationZ(rz).setPosition(x,y,z));return g;
+    }
     function merge(list){
         const out=new THREE.BufferGeometry();
-        for(const name of ['position','normal','uv']){
+        for(const name of ['position','normal','uv','color']){
+            if(!list[0].attributes[name])continue;
             const arrays=list.map(g=>g.attributes[name].array),size=list[0].attributes[name].itemSize;
             const all=new Float32Array(arrays.reduce((n,a)=>n+a.length,0));let o=0;
             for(const a of arrays){all.set(a,o);o+=a.length;}
@@ -313,15 +361,24 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         for(const p of coopParts)g.add(new THREE.Mesh(p.geometry,p.material));
         return g;
     }
-    const styleParts=Object.fromEntries(Object.entries(fenceStyles).map(([id,style])=>[id,style.build({box,merge,wood,tex,looks})]));
+    const styleParts=Object.fromEntries(Object.entries(fenceStyles).map(([id,style])=>[id,style.build({timber,nails,merge,tex,looks})]));
     let fenceStyle='wood';
-    // Калитка: столбы, рама, штакетник и раскос.
-    const gateGeometry=merge([
-        box(.11,1.12,.11,-.5,.53,0),box(.11,1.12,.11,.5,.53,0),
-        box(.86,.09,.035,0,.22,.05),box(.86,.09,.035,0,.9,.05),
-        ...[-.36,-.18,0,.18,.36].map(x=>box(.08,.88,.025,x,.56,.02)),
-        box(.07,1.0,.035,0,.56,.075,0,0,Math.atan2(.86,.68)),
-    ]);
+    // Калитка: столбы стоят, створка (рама, штакетник, раскос, петли) ходит на петлях.
+    // Для обломков и значков обе части склеены; порядок десяти досок прежний, по нему лежат обломки.
+    const gatePosts=[timber.post(-.5,.112,1.1,5),timber.post(.5,.112,1.1,5)];
+    const gateLeaf=[
+        timber(.86,.09,.03,0,.24,.03,{row:1}),timber(.86,.09,.03,0,.86,.03,{row:1,shift:.4}),
+        ...[-.372,-.186,0,.186,.372].map((x,i)=>{
+            const top=.045-.02*Math.abs(i-2);      // верх дугой, концы заострены
+            return timber(.105,.9+top,.022,x,.53+top/2,.056,{row:[2,6,3,7,4][i],shift:i*.23,shade:.93+(i*37%5)*.03,parts:[2,1],
+                tint:y=>y<.2?.78:1,form:(px,py,pz)=>[px,py>0?py-(px?.045:0):py,pz]});}),
+        timber(.9,.075,.022,0,.55,.004,{rz:Math.atan2(.54,.76),row:0}),
+        ...[.24,.86].flatMap(y=>[nails(-.31,y,.0705,.24,.03),nails(-.43,y,.0705,.03,.075)]),
+        nails(.39,.7,.0705,.1,.026),nails(.44,.7,.0705,.022,.05),
+        ...[-.372,-.186,0,.186,.372].flatMap(x=>[nails(x,.255,.0702),nails(x,.845,.0702)]),
+    ];
+    const gateGeometry=merge([...gatePosts,...gateLeaf]);
+    const gatePostGeometry=merge(gatePosts),gateLeafGeometry=merge(gateLeaf);
     const ready=Promise.resolve();
 
     // ---------- куры ----------
@@ -500,10 +557,46 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         pose.matrix.elements[13]=Math.max(pose.position.y,(high+low)/2-.02);
         return pose.matrix;
     }
-    function instanced(list,id,material){
-        const mesh=new THREE.InstancedMesh(geometryOf(id),material||materialOf(id),Math.max(1,list.length));
+    function instanced(list,id,material,geometry=geometryOf(id)){
+        const mesh=new THREE.InstancedMesh(geometry,material||materialOf(id),Math.max(1,list.length));
         list.forEach((f,i)=>mesh.setMatrixAt(i,edgePose(f)));mesh.count=list.length;mesh.userData.edges=list;
+        // Общий проход теней (walk.js) бывает один раз: новый забор без этих флагов стоял без тени.
+        if(!material)mesh.castShadow=mesh.receiveShadow=true;
         mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();root.add(mesh);return mesh;
+    }
+    // ---------- калитка открывается ----------
+    // Подошёл житель — створка уходит от него, отошёл — закрывается. Для кур и косуль
+    // калитка всегда закрыта, это правило не меняется.
+    const hinge=-.44,swings=new Map(),leafPose=new THREE.Matrix4(),leafTurn=new THREE.Matrix4();
+    let leafMesh=null;
+    function leafMatrix(f){
+        leafPose.copy(edgePose(f));
+        const angle=swings.get(f)?.angle;
+        return angle?leafPose.multiply(leafTurn.makeRotationY(angle).setPosition(hinge-hinge*Math.cos(angle),0,hinge*Math.sin(angle))):leafPose;
+    }
+    function placeLeaves(){
+        if(!leafMesh)return;
+        leafMesh.userData.edges.forEach((f,i)=>leafMesh.setMatrixAt(i,leafMatrix(f)));
+        leafMesh.instanceMatrix.needsUpdate=true;
+    }
+    function swingGates(dt,hero){
+        const gates=leafMesh?.userData.edges;if(!gates?.length||!hero)return;
+        let moved=false;
+        for(const f of gates){
+            const alongX=f.axis==='x',dx=hero.x-(alongX?f.x:f.x-.5),dz=hero.z-(alongX?f.z-.5:f.z);
+            const along=alongX?dx:dz,across=alongX?dz:-dx;   // across>0 — житель со стороны штакетника
+            let swing=swings.get(f);
+            // Открыли — держим чуть дольше, чтобы створка не дрожала на границе.
+            const reach=swing?.open?1.7:1.35,near=Math.abs(across)<reach&&Math.abs(along)<(swing?.open?1.15:.8);
+            if(!swing){if(!near)continue;swings.set(f,swing={angle:0,side:1,open:false});}
+            if(near&&!swing.open&&Math.abs(swing.angle)<.05)swing.side=across>0?1:-1;
+            swing.open=near;
+            const goal=near?swing.side*1.75:0;
+            swing.angle=goal+(swing.angle-goal)*Math.exp(-Math.min(dt,.1)*(near?9:4));
+            if(!near&&Math.abs(swing.angle)<.004)swings.delete(f);
+            moved=true;
+        }
+        if(moved)placeLeaves();
     }
     // Remove only the hit instance. The previous bounding sphere remains
     // conservative and the swapped instance keeps its pick target.
@@ -512,19 +605,28 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         const slot=fenceSlots.get(f);
         if(!slot)return;
         const {mesh,i}=slot,edges=mesh.userData.edges,last=edges.pop();
+        swings.delete(f);
         mesh.count--;fenceSlots.delete(f);
         if(last!==f){
             mesh.getMatrixAt(mesh.count,lastMatrix);mesh.setMatrixAt(i,lastMatrix);
             mesh.instanceMatrix.needsUpdate=true;
             edges[i]=last;fenceSlots.get(last).i=i;
         }
+        // Столбы и створки калиток делят один список пролётов.
+        if(f.gate&&leafMesh){leafMesh.count=edges.length;placeLeaves();}
     }
     function refreshFences(){
         fenceSlots.clear();
         for(const m of fenceMeshes){root.remove(m);m.dispose();}
+        leafMesh=null;
         const all=[...fences.values()];
-        fenceMeshes=[...Object.keys(fenceStyles).map(id=>instanced(all.filter(f=>!f.gate&&(f.style||'wood')===id),id)),instanced(all.filter(f=>f.gate),'gate')];
+        fenceMeshes=[...Object.keys(fenceStyles).map(id=>instanced(all.filter(f=>!f.gate&&(f.style||'wood')===id),id)),instanced(all.filter(f=>f.gate),'gate',null,gatePostGeometry)];
+        for(const f of swings.keys())if(fences.get(wallKey(f.x,f.z,f.axis))!==f)swings.delete(f);
         for(const mesh of fenceMeshes)mesh.userData.edges.forEach((f,i)=>fenceSlots.set(f,{mesh,i}));
+        const posts=fenceMeshes.at(-1);
+        leafMesh=instanced(posts.userData.edges,'gate',null,gateLeafGeometry);fenceMeshes.push(leafMesh);placeLeaves();
+        // Открытая створка выходит за линию забора: запас, чтобы она не пропадала у края кадра.
+        leafMesh.boundingSphere.radius+=1;
         refreshWrecks();
     }
     // ---------- сломанный забор ----------
@@ -1137,7 +1239,9 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
                 mesh.userData.edges.forEach((edge,i)=>mesh.setMatrixAt(i,edgePose(edge)));
                 mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();
             }
+            if(leafMesh){placeLeaves();leafMesh.boundingSphere.radius+=1;}
         }
+        swingGates(dt,hero);
         let followIndex=0;
         for(const hen of hens)updateHen(hen,dt,hero,hen.state==='follow'?followIndex++:0,traffic);
         if(clock>1){clock=0;updateLaying();if(!panel.hidden)renderPanel();}

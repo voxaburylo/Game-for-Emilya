@@ -78,7 +78,40 @@ const cottageShapes = (() => {
         return matches(cell.x,cell.z-1)+matches(cell.x,cell.z+1)>
             matches(cell.x-1,cell.z)+matches(cell.x+1,cell.z);
     }
-    return {hash,tile,edges,clip,runsNorth};
+    // Куда лежат доски настила. Дорожка в одну клетку — поперёк соседей, как раньше; у площадки
+    // шире (есть блок 2×2) все доски одного настила идут вдоль его длинной стороны, без лоскутов.
+    function deckRuns(landscape){
+        const same=(x,z)=>{const c=landscape.get(x+','+z);return c?.type==='path'&&c.material==='boardPath';},out=new Map();
+        const wide=(x,z)=>[[0,0],[-1,0],[0,-1],[-1,-1]].some(([a,b])=>
+            same(x+a,z+b)&&same(x+a+1,z+b)&&same(x+a,z+b+1)&&same(x+a+1,z+b+1));
+        for(const c of landscape.values()){
+            const key=c.x+','+c.z;if(!same(c.x,c.z)||out.has(key))continue;
+            if(!wide(c.x,c.z)){out.set(key,runsNorth(c,landscape));continue;}
+            const cells=[[c.x,c.z]],seen=new Set([key]);
+            let x0=c.x,x1=c.x,z0=c.z,z1=c.z;
+            for(const [x,z] of cells)for(const [nx,nz] of [[x+1,z],[x-1,z],[x,z+1],[x,z-1]]){
+                const k=nx+','+nz;if(seen.has(k)||!same(nx,nz)||!wide(nx,nz))continue;
+                seen.add(k);cells.push([nx,nz]);
+                x0=Math.min(x0,nx);x1=Math.max(x1,nx);z0=Math.min(z0,nz);z1=Math.max(z1,nz);
+            }
+            for(const k of seen)out.set(k,z1-z0>x1-x0);
+        }
+        return out;
+    }
+    // Плитняк не режут по линейке: край дорожки из дикого камня неровный, углы скруглены.
+    // Сдвиг зависит только от места в мире, поэтому соседние клетки сходятся без щелей.
+    function raggedEdge(x,z,landscape){
+        const paved=(a,b)=>landscape.get(a+','+b)?.type==='path';
+        const u=x+.5,v=z+.5,onX=Math.abs(u-Math.round(u))<.01,onZ=Math.abs(v-Math.round(v))<.01;
+        if(!onX&&!onZ)return [0,0];
+        let nx=0,nz=0,empty=0;
+        for(const a of onX?[-1,1]:[0])for(const b of onZ?[-1,1]:[0])
+            if(!paved(onX?Math.round(u)+(a>0?0:-1):Math.round(x),onZ?Math.round(v)+(b>0?0:-1):Math.round(z))){nx-=a;nz-=b;empty++;}
+        if(!empty||(!nx&&!nz))return [0,0];
+        const deep=(empty>2?.13:.015)+.085*hash(Math.round(x*4),Math.round(z*4),23);
+        return [Math.sign(nx)*deep,Math.sign(nz)*deep];
+    }
+    return {hash,tile,edges,clip,runsNorth,deckRuns,raggedEdge};
 })();
 
 function bankPlantType(id){return id==='tuft'||id==='cattail';}
@@ -1126,7 +1159,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     const pavers=Object.fromEntries([['boardPath','path-planks',1.6],['path','path-flagstone',1.8],['brickPath','path-bricks',1.4]].map(([id,file,size])=>{
         const t=new THREE.TextureLoader().load('models/'+file+'.webp');
         t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;
-        const material=new THREE.MeshLambertMaterial({map:t,side:THREE.DoubleSide});
+        const material=new THREE.MeshLambertMaterial({map:t,side:THREE.DoubleSide,vertexColors:true});
+        // Рельеф камней и досок — только на компьютере: планшету дорога каждая картинка.
+        if(typeof decorReliefFile==='function'&&!decorDetail().mobile){material.normalMap=decorReliefFile(THREE,file);material.normalScale.set(1.2,1.2);}
         light?.applyTerrain(material);
         const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);mesh.frustumCulled=false;mesh.name='paver-'+id;mesh.visible=false;scene.add(mesh);
         return [id,{mesh,size}];
@@ -1467,13 +1502,31 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         }
     }
     // Плитка/доски/кирпич: та же сетка 4×4, что у старой плитки, но UV — по миру (без шва между клетками).
+    // У открытого края есть бок, уходящий в землю: дорожка выглядит уложенной, а не наклеенной.
+    const paverLift={boardPath:.045,path:.03,brickPath:.034};
+    let runs=null,runsRevision;
     function layPaver(g,c,size){
-        const turn=cottageShapes.runsNorth(c,earth.landscape);
-        const vertex=(u,v)=>{const x=c.x+u-.5,z=c.z+v-.5;return g.point(V(x,ground(x,z)+.024,z),0xffffff,(turn?z:x)/size,(turn?x:z)/size);};
+        if(runsRevision!==earth.revision||!runs){runs=cottageShapes.deckRuns(earth.landscape);runsRevision=earth.revision;}
+        const boards=c.material==='boardPath',turn=boards&&runs.get(c.x+','+c.z),lift=paverLift[c.material];
+        const place=(u,v)=>{
+            const x=c.x+u-.5,z=c.z+v-.5;if(c.material!=='path')return [x,z];
+            const [dx,dz]=cottageShapes.raggedEdge(x,z,earth.landscape);return [x+dx,z+dz];
+        };
+        const map=(x,z,skirt=0)=>[(turn?z:x)/size+(boards?0:skirt),(turn?x:z)/size+(boards?0:skirt)];
+        const vertex=(u,v)=>{const [x,z]=place(u,v);return g.point(V(x,ground(x,z)+lift,z),0xffffff,...map(x,z));};
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){
             const u=i/4,v=j/4,h=.25;
             const a=vertex(u,v),b=vertex(u+h,v),e=vertex(u+h,v+h),f=vertex(u,v+h),mid=vertex(u+h/2,v+h/2);
             g.tri(mid,b,a);g.tri(mid,e,b);g.tri(mid,f,e);g.tri(mid,a,f);
+        }
+        for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+            const next=earth.landscape.get((c.x+dx)+','+(c.z+dz));
+            if(next?.type==='path'&&pavers[next.material])continue;
+            const rim=t=>place(dx?(dx+1)/2:t,dz?(dz+1)/2:t);
+            // Низ чуть шире верха: у края мягкий скос, а не чёрная черта.
+            const at=(t,low)=>{let [x,z]=rim(t);if(low){x+=dx*.035;z+=dz*.035;}
+                return g.point(V(x,ground(x,z)+(low?-.03:lift),z),low?0x9a9186:0xe2dcd2,...map(x,z,low?.05:0));};
+            for(let i=0;i<4;i++)g.quad(at(i/4,0),at((i+1)/4,0),at((i+1)/4,1),at(i/4,1));
         }
     }
     function layBorder(g,c,dx,dz,col){
