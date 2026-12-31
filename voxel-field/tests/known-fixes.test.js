@@ -102,3 +102,12 @@ test('У края долины строится до последнего пол
     assert.ok(ask(-7,10));assert.ok(ask(16,16));
     assert.equal(earth.workable(-6,10),false);assert.equal(earth.workable(-3,10),true);
 });
+test('Дверь после перезахода: пока фото дерева не пришло, она светлая, а не чёрная',async()=>{
+    const code=fs.readFileSync(path.join(__dirname,'../walk/furniture.js'),'utf8'),done=[];
+    const from=code.indexOf('const texLoader='),to=code.indexOf('const paint=');
+    const Three={...THREE,TextureLoader:class{manager={};load(url,ready){done.push(ready);return new THREE.Texture();}}};
+    const m=new Function('THREE',code.slice(from,to)+';return wood;')(Three)('oak_veneer_01');
+    assert.ok(m.emissive.r>.1);
+    done.forEach(f=>f());await new Promise(setImmediate);
+    assert.equal(m.emissive.r,0);
+});

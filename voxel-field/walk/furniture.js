@@ -241,7 +241,12 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const key=name+rep;if(texCache.has(key))return texCache.get(key);
         const m=new THREE.MeshStandardMaterial({roughness:1});
         const set=(k,f,srgb)=>{const t=texLoader.load('furniture/tex/'+name+'_'+f+'.jpg',...arrival());t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...rep);if(srgb)t.colorSpace=THREE.SRGBColorSpace;m[k]=t;};
-        set('map','Diffuse',1);set('normalMap','nor_gl');set('roughnessMap','Rough');texCache.set(key,m);return m;
+        set('map','Diffuse',1);set('normalMap','nor_gl');set('roughnessMap','Rough');texCache.set(key,m);
+        // После перезахода двери и рамы стоят в доме раньше своих фото: до их прихода это светлое
+        // дерево, а не чёрные дыры.
+        const waits=[...arriving].slice(-3);
+        if(waits.length){m.emissive.setRGB(.2,.13,.08);Promise.all(waits).then(()=>m.emissive.setRGB(0,0,0));}
+        return m;
     }
     const paint=(c,r=.45)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
     const metal=(c=0xc9a86a)=>new THREE.MeshStandardMaterial({color:c,metalness:1,roughness:.3});
