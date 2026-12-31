@@ -47,10 +47,10 @@ test('Снос комнаты сохраняет только стену, у к�
     const {earth,openings}=setup([floor(0,0,8),floor(1,0,10.6)],[wall(1,0,'z',10.6)]);
     openings.set('z:1,0',{});
     assert.ok(earth.planRemoveRoom(1,0).reason);
-    assert.equal(earth.planRemoveRoom(0,0).count,1);
+    assert.equal(earth.planRemoveRoom(0,0).reason,'Сначала снеси второй этаж.');
     openings.clear();
     assert.equal(earth.removeRoom(1,0).count,2);
-    assert.equal(earth.walls.size,0);
+    assert.equal(earth.walls.get('z:1,0').deck,8);   // стена этажа ушла, нижняя комната получила свою
     assert.ok(earth.foundationAt(0,0));
     earth.replayBuild();
     assert.equal(earth.walls.get('z:1,0').deck,10.6);

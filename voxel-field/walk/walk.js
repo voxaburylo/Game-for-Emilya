@@ -2278,6 +2278,22 @@ ${bedLight('terrainPoint.y')}
         if(on&&buildPick!=='roof'){levels.choose(buildPick);buildPick='roof';levelKey='';}
         else if(!on&&buildPick==='roof'){buildPick=0;levels.choose(0);levelKey='';}
     };
+    // Второй этаж построен: сразу показываем его, а не нижнюю комнату со срезанным верхом.
+    globalThis.showStorey=({x0,x1,z0,z1,stair})=>{
+        // житель стоял там, где встала лестница: он отходит к первой ступеньке
+        const s=stair?.item;
+        if(s){
+            const q=resident.position,sin=Math.sin(s.rot),cos=Math.cos(s.rot),along=(q.x-s.x)*sin+(q.z-s.z)*cos,side=(q.x-s.x)*cos-(q.z-s.z)*sin;
+            if(Math.abs(side)<.8&&Math.abs(along)<s.run/2+.3&&Math.abs(q.y-s.y)<1){
+                stopInput();target=null;motionState.stop();
+                const x=s.x-sin*(s.run/2+.42),z=s.z-cos*(s.run/2+.42);q.set(x,floor(x,z),z);body.reset();
+            }
+        }
+        const x=(x0+x1)/2,z=(z0+z1)/2,p={x,y:-1e4,z};
+        levels.update(p,true,false,p);
+        const f=levels.nearby?.findIndex(l=>l.cells.has(earth.foundationAt(x,z)));
+        if(f>0){buildPick=f;levels.choose(f);levelKey='';}
+    };
     function updateWallView(dt){
         const building=globalThis.roofAway||!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
         const p=building&&freeCam?camFocus:resident.position;
@@ -3124,6 +3140,13 @@ ${bedLight('terrainPoint.y')}
         pinchTwist=0;
     });
     // Точка мира → точка экрана: подсказка-рука (kid-guide.js) встаёт прямо над фундаментом.
+    // Второй этаж предлагаем за домом: тогда он не заслоняет комнату и видно лестницу.
+    globalThis.buildAhead=()=>({x:camFocus.x+Math.sin(yaw)*8,z:camFocus.z+Math.cos(yaw)*8});
+    globalThis.buildFrame=(x0,x1,z0,z1)=>{
+        if(!freeCam)return;
+        const x=(x0+x1)/2,z=(z0+z1)/2,size=Math.max(x1-x0,z1-z0),wide=(size+3)/(18*Math.tan(camera.fov*Math.PI/360)*Math.max(.3,camera.aspect));
+        focusGoal=new THREE.Vector3(x,floor(x,z)+1,z);buildZoom=Math.max(buildZoom,clamp(Math.max((size+5)/7,wide),1.3,3.4));
+    };
     globalThis.buildScreen=(x,y,z)=>{
         const v=new THREE.Vector3(x,y,z).project(camera),r=canvas.getBoundingClientRect();
         return freeCam&&v.z<1?{x:r.left+(v.x+1)/2*r.width,y:r.top+(1-v.y)/2*r.height}:null;
