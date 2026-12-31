@@ -1800,7 +1800,7 @@
   "kids": {
    "name": "Дитяча",
    "file": "icons/sets/kids.webp",
-   "lum": 0.459
+   "lum": 0.456
   },
   "kitchen": {
    "name": "Кухня",
@@ -1810,7 +1810,7 @@
   "bath": {
    "name": "Ванна",
    "file": "icons/sets/bath.webp",
-   "lum": 0.687
+   "lum": 0.683
   },
   "living": {
    "name": "Вітальня",
