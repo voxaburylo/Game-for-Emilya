@@ -73,7 +73,7 @@ function twinOf(){
 }
 const ls=(dir,re)=>fs.readdirSync(path.join(walk,dir)).filter(f=>re.test(f)).map(f=>dir+'/'+f);
 const folderPics=()=>[...ls('decor/relief',/-s\.webp$/),
-    ...['asphalt2.webp','paving-tile.webp','cobble.jpg','concrete.webp','plaster.webp','silicate.webp','green-metal.webp'].map(f=>'city/'+f),
+    ...['asphalt2.webp','asphalt-street.webp','paving-tile.webp','cobble.jpg','concrete.webp','plaster.webp','silicate.webp','green-metal.webp'].map(f=>'city/'+f),
     ...ls('city/relief',/\.webp$/),...['floor-tile','linoleum','prints','wall-tile'].map(f=>'city/inside/'+f+'.webp'),
     ...ls('roof',/_(diff|nor_gl|rough)\.jpg$/),'roof/box_profile_metal_sheet_grey.webp',
     ...['asphalt','mud','pad'].flatMap(n=>['race/'+n+'.webp','race/'+n+'-nor.webp']),

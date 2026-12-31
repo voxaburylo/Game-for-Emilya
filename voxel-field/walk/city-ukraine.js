@@ -92,7 +92,7 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
         const seat=merger().box(W-.8,.05,.36,0,.47,-D/2+.3);
         const sign=new THREE.PlaneGeometry(.5,.62);sign.translate(W/2-.35,H+.5,.42);
         frame.box(.05,.5,.05,W/2-.35,H+.2,.4);
-        return [part(frame,mat.metal),part(roof,mat.dark),part(seat,lambert({color:0x8a5a34})),
+        return [part(frame,mat.metal),part(roof,lambert({map:tex?.('roof/box_profile_metal_sheet_grey.webp')||null,color:0xa3adb3,emissive:0x23272a})),part(seat,lambert({color:0x8a5a34})),
             {geometry:sign,material:lambert({map:stopSign(),side:THREE.DoubleSide}),matrix:new THREE.Matrix4()},
             {geometry:glass.geometry(),material:mat.glass,matrix:new THREE.Matrix4()}];
     }
