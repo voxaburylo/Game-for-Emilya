@@ -159,6 +159,8 @@ function createDebris(THREE,scene,ground,afterStep){
             const v=Math.abs(normal.getY(i))>.5?z:y;
             uv.setXY(i,u*scale+variant*.27,v*scale+.19);
         }
+        // Wall materials are lit through vertex colours; without them a piece would be black.
+        geo.setAttribute('color',new THREE.Float32BufferAttribute(new Float32Array(position.count*3).fill(1),3));
         geo.computeVertexNormals();masonryShapes.set(key,geo);return geo;
     }
     function masonry(walls,dx,dz,speed,earth,materialOf){

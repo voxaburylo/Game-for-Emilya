@@ -66,7 +66,7 @@ async (group)=>{
   if(group==='foundations')for(const [id,f] of Object.entries(foundationMaterials))
       L.push({id,name:f.title,old:'walk/models/foundation-'+id+'-icon.webp',make:async()=>S.block(named('foundation-'+id),f.scale)});
   if(group==='walls')for(const [tool,id] of Object.entries(wallTools))if(id)
-      L.push({id,name:tool,old:'walk/models/foundation-'+id+'.'+foundationMaterials[id].extension,make:async()=>iconScenes.corner(named('wall-'+id),foundationMaterials[id].scale)});
+      L.push({id,name:tool,old:foundationMaterials[id].photo?'walk/decor/'+foundationMaterials[id].photo+'.jpg':'walk/models/foundation-'+id+'.'+foundationMaterials[id].extension,make:async()=>iconScenes.corner(named('wall-'+id),foundationMaterials[id].scale)});
   if(group==='floors')for(const [id,name] of Object.entries(floorMaterials)){
       const d=id.startsWith('floor-')?id.slice(6):null;
       L.push({id,name,old:d?'walk/decor/thumb-'+d+'.jpg':'walk/models/'+id+'.jpg',

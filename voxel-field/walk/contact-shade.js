@@ -78,11 +78,13 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
                     vec3 n=abs(contactNormal);
                     bool flat_=n.y>.5;
                     if(flat_&&h>.05)return 0.;   // wall tops and shelves: no shade
+                    // A wall face is shaded only by walls standing in front of it: an outer corner of
+                    // the house has open air there and stays light (31.12.2026).
                     float shade=0.;
                     for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
                         vec2 k=c+vec2(i,j);vec4 t=contactCell(k);
-                        if(t.r>.5)shade+=(1.-n.z)*contactFall(length(vec2(max(abs(contactPos.x-k.x)-.5,0.),contactPos.z-k.y+.5)));
-                        if(t.g>.5)shade+=(1.-n.x)*contactFall(length(vec2(contactPos.x-k.x+.5,max(abs(contactPos.z-k.y)-.5,0.))));
+                        if(t.r>.5&&(flat_||(k.x-contactPos.x)*contactNormal.x>0.))shade+=(1.-n.z)*contactFall(length(vec2(max(abs(contactPos.x-k.x)-.5,0.),contactPos.z-k.y+.5)));
+                        if(t.g>.5&&(flat_||(k.y-contactPos.z)*contactNormal.z>0.))shade+=(1.-n.x)*contactFall(length(vec2(contactPos.x-k.x+.5,max(abs(contactPos.z-k.y)-.5,0.))));
                     }
                     shade*=flat_?1.:mix(1.,.55,smoothstep(0.,1.6,h));
                     if(!flat_)shade+=.9*exp(-max(h,0.)/.22);
@@ -93,7 +95,7 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
                 reflectedLight.indirectDiffuse*=1.-contact;
                 reflectedLight.directDiffuse*=1.-contact*.65;`);
         };
-        material.customProgramCacheKey=()=>previousKey+'|contact-shade-v1';
+        material.customProgramCacheKey=()=>previousKey+'|contact-shade-v2';
         material.needsUpdate=true;
     }
 
