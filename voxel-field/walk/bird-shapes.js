@@ -22,9 +22,9 @@ const birdKinds={
     crow:{len:.44,w:.075,h:.078,head:.042,neck:[0,.035,.13],beak:[.05,.019,'crow'],tail:[.16,.08],span:.95,chord:.2,leg:.07,tilt:.28,
         paint:'crow',rough:.55},
     // Кряква (селезень и утка) — плавают по реке.
-    drake:{len:.5,w:.12,h:.085,head:.045,neck:[0,.1,.16],beak:[.055,.024,'duck'],tail:[.08,.08],span:.85,chord:.18,leg:.05,tilt:-.1,hug:-.13,fold:.66,
+    drake:{len:.5,w:.12,h:.085,head:.045,neck:[0,.1,.16],beak:[.055,.024,'duck'],tail:[.08,.08],span:.85,chord:.18,leg:.05,tilt:-.1,hug:-.07,fold:.72,lean:.62,
         paint:'drake',rough:.6,swim:true},
-    duck:{len:.47,w:.115,h:.082,head:.042,neck:[0,.095,.15],beak:[.05,.022,'duck'],tail:[.08,.08],span:.82,chord:.17,leg:.05,tilt:-.1,hug:-.13,fold:.66,
+    duck:{len:.47,w:.115,h:.082,head:.042,neck:[0,.095,.15],beak:[.05,.022,'duck'],tail:[.08,.08],span:.82,chord:.17,leg:.05,tilt:-.1,hug:-.07,fold:.72,lean:.62,
         paint:'duck',rough:.75,swim:true}
 };
 
@@ -217,7 +217,7 @@ function makeBirdGeometry(kind,low){
         v.applyMatrix4(tilt).add(tailRoot);n.applyMatrix4(tilt);
     });
     // Wings: built spread out (span along X), the shader folds them along the body.
-    const shoulder=K.swim?new THREE.Vector3(L*.128,bodyY+L*.062,L*.12):new THREE.Vector3(K.w*.7,bodyY+K.h*.55,L*.08);
+    const shoulder=K.swim?new THREE.Vector3(L*.128,bodyY+L*.05,L*.12):new THREE.Vector3(K.w*.7,bodyY+K.h*.55,L*.08);
     for(const s of [-1,1]){
         const span=K.span/2-K.w*.7,chord=K.chord;
         // Built by hand: the top and the underside of a wing have different colours.
@@ -270,13 +270,13 @@ uniform vec3 neckAt;
 uniform float legTop;
 uniform float tilt;
 uniform float chordLen;
-uniform vec2 foldShape;   // насколько сложенное крыло прижато к спине и какой длины
+uniform vec3 foldShape;   // сложенное крыло: сходится к хвосту, длина, наклон верхнего края на спину
 void birdDeform(inout vec3 bp,inout vec3 bn){
     if(abs(rig.x)>.5){
         float s=rig.x;vec3 sh=vec3(s*shoulder.x,shoulder.y,shoulder.z);vec3 q=bp-sh;
         // folded: the wing lies along the side of the body, tip towards the tail
         float cz=q.z+rig.y*rig.y*chordLen*.55;   // undo the sweep: place across the wing
-        vec3 fq=vec3(s*(.003+q.y*.5+abs(q.x)*foldShape.x),cz*.4-chordLen*.06-abs(q.x)*.03,-abs(q.x)*foldShape.y+cz*.1);
+        vec3 fq=vec3(s*(.003+q.y*.5+abs(q.x)*foldShape.x-max(cz,0.)*foldShape.z),cz*.4-chordLen*.06-abs(q.x)*.03,-abs(q.x)*foldShape.y+cz*.1);
         fq.y+=fq.z*tilt;
         vec3 fn=vec3(s*bn.y,bn.z,-s*bn.x);
         q=mix(fq,q,pose.y);bn=normalize(mix(fn,bn,pose.y));
@@ -301,7 +301,7 @@ function birdUniforms(kind,geo,shader){
     const K=birdKinds[kind],{shoulder,neck,bodyY}=geo.userData;
     Object.assign(shader.uniforms,{shoulder:{value:shoulder},neckAt:{value:neck},legTop:{value:bodyY},
         tilt:{value:Math.tan(K.tilt)},chordLen:{value:K.chord},
-        foldShape:{value:new THREE.Vector2(K.hug??.05,K.fold??.5)}});
+        foldShape:{value:new THREE.Vector3(K.hug??.05,K.fold??.5,K.lean??0)}});
 }
 function makeBirdMaterial(kind,geo){
     const K=birdKinds[kind];

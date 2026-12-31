@@ -112,8 +112,9 @@ test('Задание про готовку только при плите, ме�
 });
 
 test('Бабочек нет зимой, ночью и в дождь',()=>{
-    const rule=between(read('walk/ambience.js'),'const W=globalThis.walkWeather,away','if(away)return;');
-    const seen=(winter,W)=>{const flock=[{body:{}}];vm.runInNewContext(rule,{flock,WorldWeather:{winter},walkWeather:{state:{snow:0},...W}});return flock[0].body.visible;};
+    // Остались только настоящие бабочки (butterflies.js), плоские из ambience.js убраны.
+    const rule=between(read('walk/butterflies.js'),'const W=globalThis.walkWeather;','flowerClock-=dt;');
+    const seen=(winter,W)=>vm.runInNewContext('(()=>{'+rule+'return true;})()',{dt:.1,started:true,list:[1],models:{sweep(){}},WorldWeather:{winter},walkWeather:{state:{snow:0},...W}})===true;
     assert.equal(seen(false,{}),true);
     for(const [winter,W] of [[true,{}],[false,{night:true}],[false,{raining:true}],[false,{state:{snow:.5}}]])assert.equal(seen(winter,W),false);
 });

@@ -1953,12 +1953,12 @@
   "duck": {
    "name": "Утка",
    "file": "icons/album/duck.webp",
-   "lum": 0.693
+   "lum": 0.708
   },
   "drake": {
    "name": "Селезень",
    "file": "icons/album/drake.webp",
-   "lum": 0.664
+   "lum": 0.672
   }
  },
  "borders": {

@@ -113,6 +113,11 @@ function createAnimalCare({wildlife,earth,message,point,person,acts,collision}){
 #animal-panel .sum b{font-size:19px;color:#5d6a5f}
 #animal-panel .pics .learned{width:78%;height:5px;border-radius:5px;background:#e4e7dc;overflow:hidden}#animal-panel .pics .learned b{display:block;height:100%;background:#3d7a52}#animal-panel .pics .ok .learned{background:#ffffff40}#animal-panel .pics .ok .learned b{background:#ffd873}
 #animal-panel .likes img[src*=furniture]{border-radius:8px}
+/* Телефон на боку: все кнопки видны сразу, без прокрутки. */
+@media(orientation:landscape) and (max-height:480px){html body #animal-panel{width:min(440px,calc(100vw - 170px));max-height:calc(100dvh - 82px)!important;padding:7px 12px 9px}
+#animal-panel h2 [data-care]{width:34px;min-width:34px;height:34px;min-height:34px;padding:0}#animal-panel .mind{display:none}#animal-panel .trustline .trust{margin:2px 0}
+html body #animal-panel .pics{gap:5px;margin-top:4px}html body #animal-panel .pics button{min-height:60px!important;padding:3px 2px}
+#animal-panel .pics :is(img,b){width:32px;height:32px;font-size:25px;line-height:32px}#animal-panel .pics [data-art]{--icon-size:32px;width:32px;height:32px}}
 #animal-panel .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 /* Плитки «картинка + короткая подпись»: дети выбирают по картинке. */
 #animal-panel .pics{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
@@ -182,7 +187,7 @@ html body #animal-panel .pics button{display:grid;justify-items:center;align-con
             html+=`<div class="row"><input data-care="name" maxlength="24" placeholder="Имя" value="${a.name}"><button type="button" class="ok" data-care="save-name">Готово</button></div>`;
         }else{
             html+='<div class="pics">';
-            for(const id of owned.slice(0,3))html+=`<button type="button" data-care="feed" data-food="${id}" aria-label="${'Угостить: '+label(id).toLowerCase()}" ${close?'':'disabled'}>${food(id)}×${have(id)}</button>`;
+            for(const id of owned.slice(0,a.tamed?2:3))html+=`<button type="button" data-care="feed" data-food="${id}" aria-label="${'Угостить: '+label(id).toLowerCase()}" ${close?'':'disabled'}>${food(id)}×${have(id)}</button>`;
             if(!owned.length)html+=`<button type="button" disabled aria-label="Нет подходящей еды">${toy('bag')}×0</button>`;
             html+=`<button type="button" data-care="pet" ${close?'':'disabled'}>${toy('paw')}Погладить</button>`;
             if(!a.tamed&&a.kind.tame&&a.trust>=100)html+=`<button type="button" class="ok" data-care="tame" ${close?'':'disabled'}>${toy('heart')}Приручить</button>`;
