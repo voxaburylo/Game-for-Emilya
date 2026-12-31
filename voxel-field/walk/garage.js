@@ -1042,7 +1042,7 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
  #garage-ui .gu-body{max-height:calc(70dvh - 60px);min-height:0;padding:4px 2px 20px;gap:4px 8px}
  #garage-ui .gu-body:has(.gu-pic){gap:20px 8px}#garage-ui .gu-stats{margin-bottom:-14px}
  #garage-ui .gu-big .gu-pic{width:84px;height:59px}#garage-ui .gu-big.gu-sm .gu-pic{width:66px;height:46px}
- #garage-ui .gu-try{flex-basis:auto;gap:12px;margin:0}#garage-ui .gu-try button{width:66px;height:42px;padding:0}#garage-ui .gu-try button svg{width:28px;height:28px}#garage-ui .gu-body:has(.gu-try) .gu-stats{flex:1 1 calc(100% - 176px);justify-content:flex-start;margin-bottom:0}
+ #garage-ui .gu-try{flex-basis:auto;gap:12px;margin:0}#garage-ui .gu-try button{width:66px;height:42px;padding:0}#garage-ui .gu-try button>svg{width:28px;height:28px}#garage-ui .gu-body:has(.gu-try) .gu-stats{flex:1 1 calc(100% - 176px);justify-content:flex-start;margin-bottom:0}
  #garage-ui .style-menu{max-width:none!important;margin-bottom:-12px}#garage-ui .style-menu button{height:38px}#garage-ui .style-menu img{height:36px!important}
  #garage-ui .gu-big:not(:has(.gu-pic)){height:64px!important;padding:0 8px}#garage-ui .gu-springs{flex-basis:auto}}
 body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){visibility:hidden!important}
