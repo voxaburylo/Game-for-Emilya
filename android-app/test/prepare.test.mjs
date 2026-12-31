@@ -5,7 +5,8 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
-import {PAGES,neverOpened,prepare,prepareSmall,glbParts,shareCopies,wanted} from '../prepare.mjs';
+import {execFileSync} from 'node:child_process';
+import {PAGES,baseList,withShell,neverOpened,prepare,glbParts,shareCopies,wanted} from '../prepare.mjs';
 
 const here=join(dirname(fileURLToPath(import.meta.url)),'..'),game=join(here,'../voxel-field');
 const read=(...p)=>readFileSync(join(...p),'utf8');
@@ -114,27 +115,24 @@ test('Обновление предлагается, когда оно есть;
     assert.deepEqual(Object.keys(shell({native:false}).on),[]);
 });
 
-test('Маленький установщик: каждый файл игры или внутри, или в списке докачки',()=>{
-    const dir=mkdtempSync(join(tmpdir(),'riverside-'));
-    try{
-        const pack=join(dir,'pack'),out=join(dir,'small');
-        prepare({www:join(dir,'www'),pack});
-        const {files,bytes}=prepareSmall({commit:'abc',site:'game.test',repo:'a/b',pack,out});
-        const [from,...list]=read(out,'files.txt').trim().split('\n');
-        assert.equal(from,'https://game.test/ https://raw.githubusercontent.com/a/b/abc/voxel-field/');
-        assert.equal(list.length,files);
-        const later=new Map(list.map(l=>{const [size,,...p]=l.split(' ');return [p.join(' '),+size];}));
-        let sum=0;
-        for(const p of readdirSync(pack,{recursive:true}).map(p=>p.replaceAll('\\','/'))){
-            const s=statSync(join(pack,p));
-            if(!s.isFile())continue;
-            assert.notEqual(existsSync(join(out,'public',p)),later.has(p),p);
-            if(later.has(p)){const size=statSync(join(game,p)).size;assert.equal(later.get(p),size,p);sum+=size;}
-        }
-        assert.equal(sum,bytes);
-        // Экран первого запуска показывается, пока ничего не скачано: всё своё у него внутри.
-        for(const [,p] of read(out,'public/index.html').matchAll(/url\(([^)]+)\)/g))assert.ok(existsSync(join(out,'public',p)),p);
-    }finally{rmSync(dir,{recursive:true,force:true});}
+test('Список для обновлений: каждый файл игры вложен или отмечен ненужным, суммы как в git',()=>{
+    const lines=baseList({source:game,tree:'t'}).trim().split('\n'),spare=neverOpened(game);
+    assert.equal(lines.shift(),'t');
+    const rules=lines.filter(l=>l[0]==='!').map(l=>new RegExp(l.slice(2)));
+    const inside=new Map(lines.filter(l=>l[0]==='+').map(l=>[l.slice(43),l.slice(2,42)])),unused=new Set(lines.filter(l=>l[0]==='-').map(l=>l.slice(2)));
+    const tree=execFileSync('git',['ls-tree','--full-tree','-r','-z','HEAD:voxel-field'],{cwd:here,encoding:'utf8',maxBuffer:1e8}).split('\0').filter(Boolean);
+    let same=0;
+    for(const line of tree){
+        const [,sha,path]=/^\d+ blob (\w+)\t(.*)$/s.exec(line);
+        if(inside.has(path)){assert.equal(inside.get(path),sha,path);same++;}
+        // То, что телефону не нужно сейчас, не должно прийти и с обновлением, а нужное — не должно отсеяться.
+        else assert.ok(unused.has(path)||rules.some(r=>r.test(path)),path);
+        if(inside.has(path)&&!spare(path))assert.ok(!rules.some(r=>r.test(path)),path);
+    }
+    assert.equal(same,inside.size);
+    // Обновлённые страницы получают тот же мостик, что и страницы внутри приложения.
+    const java=read(here,'android/app/src/main/java/ua/pribrezhnyrayon/game/GameWebViewClient.java');
+    assert.ok(java.replaceAll('\\"','"').includes(withShell('<head>').slice(6)));
 });
 
 test('Модели без повторов внутри: каждая часть осталась той же до байта',()=>{

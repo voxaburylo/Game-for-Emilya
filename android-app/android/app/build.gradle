@@ -49,8 +49,7 @@ android {
     // для проверки на своём телефоне (один .apk) — прямо внутри.
     assetPacks = [':game']
     sourceSets {
-        // -Psmall: маленький установщик, картинки и модели он скачает сам (npm run prepare-small).
-        debug { assets.srcDirs += project.hasProperty('small') ? '../small/assets' : '../game/src/main/assets' }
+        debug { assets.srcDirs += '../game/src/main/assets' }
     }
 }
 
@@ -64,6 +63,7 @@ dependencies {
     implementation fileTree(include: ['*.jar'], dir: 'libs')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
+    implementation "androidx.webkit:webkit:$androidxWebkitVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
     implementation project(':capacitor-cordova-android-plugins')

@@ -6,6 +6,7 @@ import android.webkit.WebView;
 import com.getcapacitor.Bridge;
 import com.getcapacitor.BridgeWebViewClient;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
@@ -14,15 +15,17 @@ import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.Map;
 
-/** Отдаёт игре файлы, скачанные маленьким установщиком. Всё остальное, как обычно, берёт из приложения. */
+/** Отдаёт игре обновлённые файлы. Всё остальное, как обычно, берёт из приложения. */
 class GameWebViewClient extends BridgeWebViewClient {
 
-    private final GameFiles files;
+    static final String TAGS = "<script src=\"/capacitor.js\"></script><script src=\"/app-shell.js\"></script>";
+
+    private final GameUpdate update;
     private final String host;
 
-    GameWebViewClient(Bridge bridge, GameFiles files) {
+    GameWebViewClient(Bridge bridge, GameUpdate update) {
         super(bridge);
-        this.files = files;
+        this.update = update;
         host = bridge.getHost();
     }
 
@@ -30,23 +33,21 @@ class GameWebViewClient extends BridgeWebViewClient {
     public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
         String path = request.getUrl().getPath();
         if (path != null && host.equalsIgnoreCase(request.getUrl().getHost())) {
-            if (path.equals("/_files")) return answer("application/json", 200, "OK", new HashMap<>(),
-                new ByteArrayInputStream(files.status().getBytes(StandardCharsets.UTF_8)));
-            if (files.knows(path)) return file(path, request.getRequestHeaders());
+            File file = update.open(path);
+            if (file != null) return file(file, path, request.getRequestHeaders());
         }
         return super.shouldInterceptRequest(view, request);
     }
 
     private static WebResourceResponse answer(String type, int code, String reason, Map<String, String> headers, InputStream body) {
         headers.put("Cache-Control", "no-cache");
-        return new WebResourceResponse(type, null, code, reason, headers, body);
+        return new WebResourceResponse(type, type.startsWith("text/") || type.endsWith("javascript") ? "utf-8" : null, code, reason, headers, body);
     }
 
-    private WebResourceResponse file(String path, Map<String, String> asked) {
+    private static WebResourceResponse file(File f, String path, Map<String, String> asked) {
         Map<String, String> headers = new HashMap<>();
         try {
-            File f = files.open(path);
-            if (f == null) throw new IOException(path);
+            if (path.endsWith(".html")) return page(f, headers);
             FileInputStream in = new FileInputStream(f);
             long size = f.length();
             headers.put("Accept-Ranges", "bytes");
@@ -71,8 +72,25 @@ class GameWebViewClient extends BridgeWebViewClient {
         }
     }
 
+    /** Те же строки, что prepare.mjs добавляет в страницы внутри приложения. */
+    private static WebResourceResponse page(File f, Map<String, String> headers) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        try (FileInputStream in = new FileInputStream(f)) {
+            byte[] buf = new byte[65536];
+            for (int k; (k = in.read(buf)) > 0; ) out.write(buf, 0, k);
+        }
+        String html = out.toString("UTF-8").replaceFirst("(?i)<head[^>]*>", "$0" + TAGS);
+        return answer("text/html", 200, "OK", headers, new ByteArrayInputStream(html.getBytes(StandardCharsets.UTF_8)));
+    }
+
     private static String type(String path) {
         switch (path.substring(path.lastIndexOf('.') + 1)) {
+            case "js": return "text/javascript";
+            case "css": return "text/css";
+            case "json": case "gltf": case "webmanifest": return "application/json";
+            case "svg": return "image/svg+xml";
+            case "wasm": return "application/wasm";
+            case "woff2": return "font/woff2";
             case "webp": return "image/webp";
             case "jpg": return "image/jpeg";
             case "png": return "image/png";

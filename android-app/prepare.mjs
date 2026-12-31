@@ -6,7 +6,6 @@ import {cpSync,existsSync,mkdirSync,readFileSync,readdirSync,rmSync,statSync,wri
 import {dirname,join,relative,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
-import {crc32} from 'node:zlib';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 
@@ -109,36 +108,26 @@ export function prepare({source=join(here,'../voxel-field'),www=join(here,'www')
     if(bytes>LIMIT)throw new Error('Игра больше 1,5 ГБ, Google Play не примет один пакет');
     return {bytes,files};
 }
-// Маленький установщик: код и меню внутри, тяжёлое (модели, картинки, звуки, ролики) — списком files.txt.
-// Берёт уже собранную игру. commit — откуда докачать то, что на сайте успели заменить.
-const HEAVY=/^walk\/.*\.(?:glb|ktx2|webp|jpg|png|mp4|mp3|bin|mesh|rig)$/;
-const KEEP=/^walk\/loading-(?:valley|river|logo|dog)\.webp$/;
-export function prepareSmall({source=join(here,'../voxel-field'),commit,site,repo,pack=join(here,'android/game/src/main/assets/public'),out=join(here,'android/small/assets')}){
-    rmSync(out,{recursive:true,force:true});mkdirSync(out,{recursive:true});
-    const list=[`https://${site}/ https://raw.githubusercontent.com/${repo}/${commit}/voxel-field/`];
-    let bytes=0;
-    cpSync(pack,join(out,'public'),{recursive:true,filter:from=>{
-        const path=relative(pack,from).split(sep).join('/');
-        if(!HEAVY.test(path)||KEEP.test(path))return true;
-        const data=readFileSync(join(source,path));   // с сайта придёт исходный файл
-        bytes+=data.length;list.push(`${data.length} ${crc32(data).toString(16)} ${path}`);
-        return false;
-    }});
-    cpSync(join(here,'first-run.html'),join(out,'public/index.html'));
-    writeFileSync(join(out,'files.txt'),list.join('\n')+'\n');
-    return {files:list.length-1,bytes};
+// Список вложенных файлов для обновлений «по воздуху» (GameUpdate.java). Первая строка — номер папки игры в git.
+//  ! правило — такие новые файлы телефону не нужны;  - путь — есть в игре, но в приложение не положен;
+//  + сумма путь — вложен. Сумма исходного файла, как её считает git: с ней сравнивается новая версия.
+const LATER=['^(?:district|tests|tools|api|supabase|\\.well-known)/','^(?:vercel\\.json|index\\.html|walk/sw\\.js)$','(?:^|/)\\.[^/]*$','\\.(?:md|sql)$',
+    '-4k\\.','^walk/sky/1024/','^walk/zones/(?!.*-(?:touch|tall)\\.webp$)','^walk/decor/thumb-.*\\.ktx2$'];
+export function baseList({source,tree}){
+    const spare=neverOpened(source),lines=[tree,...LATER.map(r=>'! '+r)];
+    for(const name of readdirSync(source,{recursive:true}).map(p=>p.split(sep).join('/')).sort()){
+        if(!statSync(join(source,name)).isFile()||name.split('/').some((_,i,a)=>!wanted(a.slice(0,i+1).join('/'))))continue;
+        if(spare(name)){lines.push('- '+name);continue;}
+        const data=readFileSync(join(source,name));
+        lines.push('+ '+createHash('sha1').update(`blob ${data.length}\0`).update(data).digest('hex')+' '+name);
+    }
+    return lines.join('\n')+'\n';
 }
 if(process.argv[1]===fileURLToPath(import.meta.url)){
     if(!existsSync(join(here,'node_modules')))throw new Error('Сначала npm ci');
     const {bytes,files}=prepare();
     console.log(`Игра внутри приложения: файлов ${files}, ${Math.round(bytes/1e6)} МБ`);
-    if(process.argv.includes('--small')){
-        const git=(...args)=>execFileSync('git',args,{cwd:here,encoding:'utf8'}).trim();
-        // Коммит main, с которого взята игра: он уже есть на GitHub.
-        const commit=git('merge-base','HEAD','origin/main');
-        if(git('diff','--name-only',commit,'--','../voxel-field'))throw new Error('Игра отличается от origin/main: докачивать будет нечего');
-        const {hostname}=JSON.parse(readFileSync(join(here,'capacitor.config.json'),'utf8')).server;
-        const s=prepareSmall({commit,site:hostname,repo:'voxaburylo/game-for-emilya'});
-        console.log(`Маленький установщик: докачает файлов ${s.files}, ${Math.round(s.bytes/1e6)} МБ`);
-    }
+    const git=(...args)=>execFileSync('git',args,{cwd:here,encoding:'utf8'}).trim();
+    writeFileSync(join(here,'www/base.txt'),baseList({source:join(here,'../voxel-field'),tree:git('rev-parse','HEAD:voxel-field')}));
+    if(git('status','--porcelain','--','../voxel-field'))console.warn('Внимание: игра отличается от сохранённой в git');
 }
