@@ -84,7 +84,7 @@ function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
     if(sun)sun.intensity=3;
 
     // «White» covers and bricks are dark in their photos: bring them up to a real white.
-    const brighter={'wall-cover:white_plaster_02':1.5,'wall-cover:castle_brick_02_white':1.3,'wall-cover:beige_wall_001':1.2,'wall-white-brick':1.12};
+    const brighter={'wall-white-brick':1.12};   // wall coverings: decorLights in decor-data.js
     const seen=new WeakSet();
     function tune(){
         scene.traverse(o=>{

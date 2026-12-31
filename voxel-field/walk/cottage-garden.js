@@ -1143,7 +1143,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
         }
         // Floors take a paint tint through vertex colours; decor floors load their picture on first use.
-        const material=new THREE.MeshLambertMaterial({map:texture,vertexColors:Object.hasOwn(floorMaterials,layer)});
+        const isFloor=Object.hasOwn(floorMaterials,layer),options={map:texture,vertexColors:isFloor};
+        const material=isFloor?floorMaterial(THREE,layer,options):new THREE.MeshLambertMaterial(options);
         if(decorId)material.userData.decorFloor=decorId;
         // relief (17.12.2026): bricks, stone and laminate get a normal map; marble stays smooth
         else if(texture&&!layer.startsWith('marble')){material.normalMap=decorReliefFile(THREE,Object.hasOwn(floorMaterials,layer)?layer:'foundation-'+layer);material.normalScale.set(1.5,1.5);}
@@ -1152,6 +1153,14 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
         return mesh;
     });
+    // A picture that is still on its way is black to the video card: a freshly chosen floor was
+    // a black hole for a second on a slow network. Until it arrives, the finish glows pale grey.
+    function untilLoaded(material){
+        const ready=()=>['map','normalMap','aoMap'].every(k=>{const i=material[k]?.image;return !material[k]||i&&i.width>0&&i.complete!==false;});
+        if(ready())return;
+        material.emissive.setRGB(.36,.34,.31);let tries=0;
+        const look=()=>{if(ready()||++tries>150)material.emissive.setRGB(0,0,0);else setTimeout(look,200).unref?.();};look();
+    }
     const wallMeshes=new Map();
     for(const finish of Object.keys(foundationMaterials)){
         const material=foundationMeshes[foundationLayers.indexOf(finish)].material;
@@ -1161,7 +1170,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     function coverMesh(id){
         const key='cover:'+id;
         if(!wallMeshes.has(key)){
-            const material=new THREE.MeshLambertMaterial({map:decorTexture(THREE,id,'wall'),...decorSurface(THREE,id,'wall'),vertexColors:true});
+            const material=new THREE.MeshLambertMaterial({map:decorTexture(THREE,id,'wall'),...decorSurface(THREE,id,'wall'),vertexColors:true,color:decorLight(THREE,id)});untilLoaded(material);
             light?.applyTerrain(material);
             const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);mesh.name='wall-'+key;mesh.visible=false;scene.add(mesh);
             mesh.userData.sections=[];mesh.userData.faces=[];wallMeshes.set(key,mesh);
@@ -1169,6 +1178,18 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         return key;
     }
     let slice=null,transition=null;
+    // Skirting, cornice and ceiling (interior-trim.js): one mesh for all rooms.
+    const trimMaterial=interiorTrimMaterial(THREE);light?.applyTerrain(trimMaterial);
+    const trimMesh=new THREE.Mesh(new THREE.BufferGeometry(),trimMaterial);
+    trimMesh.name='wall-trim';trimMesh.visible=false;trimMesh.receiveShadow=true;trimMesh.userData.skipSunCast=true;trimMesh.raycast=()=>{};scene.add(trimMesh);
+    function rebuildTrim(){
+        const g=geometryBuilder();
+        layInteriorTrim(THREE,g,earth,{hiddenCell:c=>slice?.hidden.has(c),hidden:key=>slice?.walls.has(key),
+            low:key=>globalThis.loweredWalls?.has(key),hole:key=>globalThis.wallOpenings?.get(key),
+            appearing:c=>transition?.lower.hidden.has(c)});
+        trimMesh.geometry.dispose();trimMesh.geometry=g.finish();
+        trimMesh.visible=trimMesh.geometry.index.count>0;syncFade(trimMesh);
+    }
     const shaftMeshes=new Map();
     const fade=floorFade();
     // Walls and slabs are batched by finish. Split only those draws
@@ -1299,6 +1320,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             const builder=wallGeometry.get(id);mesh.visible=!!builder;
             mesh.geometry.dispose();mesh.geometry=builder?builder.finish():new THREE.BufferGeometry();syncFade(mesh);
         }
+        rebuildTrim();
     }
     function pickWall(ray,maxDistance){
         const hit=ray.intersectObjects([...wallMeshes.values()].filter(mesh=>mesh.visible),false)[0];
@@ -1327,11 +1349,24 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const rim=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]];
         // A door or window cuts its opening out of the section: what stays is the
         // part under the sill and the lintel above, each a closed block.
-        const hole=w.gate?{bottom:0,top:height-.24}:globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
         // A lowered wall (cutaway view) is a low kerb so the room behind it can be seen.
         // A doorway stays open in it: no kerb across the entrance (17.12.2026).
-        const low=w.shaft?w.low:globalThis.loweredWalls?.has(wallKey(w.x,w.z,w.axis));
-        const spans=low?(w.gate||hole&&hole.bottom<.3?[]:[[0,.42]]):hole?[[0,hole.bottom],[hole.top,height]].filter(([a,b])=>b-a>.01):[[0,height]];
+        const solid=s=>{
+            const key=wallKey(s.x,s.z,s.axis),height=s.ceiling??wallHeight,low=s.shaft?s.low:globalThis.loweredWalls?.has(key);
+            const hole=s.gate?{bottom:0,top:height-.24}:globalThis.wallOpenings?.get(key);
+            return low?(s.gate||hole&&hole.bottom<.3?[]:[[0,.42]]):hole?[[0,hole.bottom],[hole.top,height]].filter(([a,b])=>b-a>.01):[[0,height]];
+        };
+        const spans=solid(w);
+        // Where the next section of the same straight wall is solid, the end of this one cannot be
+        // seen: both ends used to shimmer through the joint as a thin dark dashed line on every
+        // metre (31.12.2026). Only the part beside an opening or above a lowered wall is drawn.
+        const beside=(x,z)=>!w.shaft&&has(x,z,w.axis)?solid(earth.walls.get(wallKey(x,z,w.axis))):[];
+        const covered=w.axis==='x'?{0:beside(w.x-1,w.z),2:beside(w.x+1,w.z)}:{1:beside(w.x,w.z+1),3:beside(w.x,w.z-1)};
+        const open=(i,a,b)=>{
+            let parts=[[a,b]];
+            for(const [c,d] of covered[i]||[])parts=parts.flatMap(([p,q])=>[[p,Math.min(q,c)],[Math.max(p,d),q]].filter(([m,n])=>n-m>.01));
+            return parts;
+        };
         for(const [s0,s1] of spans){
             const lo=base+s0,hi=base+s1;
             g.quad(...rim.map(([x,z])=>g.point(V(x,hi,z),0xffffff,x*scale,z*scale)));
@@ -1343,10 +1378,11 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 const cover=side&&w.cover?.[side],info=cover&&decorWalls[cover.id];
                 const gg=info&&coverBuilder?coverBuilder(cover.id):g,k=info?1/info.size:scale,tint=info?(cover.tint||0xffffff):0xffffff;
                 const u=(ax===bx?az:ax)*k,v=(ax===bx?bz:bx)*k;
-                gg.quad(gg.point(V(ax,hi,az),tint,u,s1*k),
-                       gg.point(V(ax,lo,az),tint,u,s0*k),
-                       gg.point(V(bx,lo,bz),tint,v,s0*k),
-                       gg.point(V(bx,hi,bz),tint,v,s1*k));
+                for(const [e0,e1] of open(i,s0,s1))
+                    gg.quad(gg.point(V(ax,base+e1,az),tint,u,e1*k),
+                           gg.point(V(ax,base+e0,az),tint,u,e0*k),
+                           gg.point(V(bx,base+e0,bz),tint,v,e0*k),
+                           gg.point(V(bx,base+e1,bz),tint,v,e1*k));
             }
         }
     }
@@ -1635,7 +1671,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
             const material=Array.isArray(mesh.material)?mesh.material[0]:mesh.material;
             const lazy=material.userData.decorFloor;
-            if(lazy&&!material.map&&mesh.geometry.index?.count){material.map=decorTexture(THREE,lazy,'floor');Object.assign(material,decorSurface(THREE,lazy,'floor'));material.needsUpdate=true;}
+            if(lazy&&!material.map&&mesh.geometry.index?.count){material.map=decorTexture(THREE,lazy,'floor');Object.assign(material,decorSurface(THREE,lazy,'floor'));material.needsUpdate=true;untilLoaded(material);}
             syncFade(mesh);
             mesh.visible=mesh.geometry.index.count>0;
         });

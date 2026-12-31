@@ -132,6 +132,7 @@ test('Обои: второй раз за то же не платим, «Отме
     const {ctx,earth}=await room(3,3);
     ctx.document.querySelector=()=>el();ctx.document.documentElement=el();
     const file=['decor-data','decor-textures','decor-floors'].filter(f=>fs.existsSync(path.join(WALK,f+'.js')));
+    ctx.Path2D=class{};
     for(const f of file)vm.runInContext(read(f+'.js'),ctx);
     vm.runInContext(read('decor.js'),ctx);
     vm.runInContext('globalThis.wallIds=Object.keys(decorWalls)',ctx);
