@@ -142,6 +142,8 @@ public class GameUpdateCheck {
         ok(app(base, dir, "1").open("/walk/a.js") == null, "файл пропал с диска: игра из приложения");
         u = app(base, dir, "1");
         ok(check(u) && "a3".equals(read(u = app(base, dir, "1"), "/walk/a.js")), "и снова обновилась");
+        ok(app(base.replaceFirst("^\\w+", "d".repeat(40)), dir, "1").open("/walk/a.js") == null, "тот же номер, но другая игра внутри: тоже не мешает");
+        ok(check(u = app(base, dir, "1")) && "a3".equals(read(u = app(base, dir, "1"), "/walk/a.js")), "обновилась ещё раз");
         ok(app(base, dir, "2").open("/walk/a.js") == null, "новый APK: старое обновление не мешает");
         server.stop(0);
         System.exit(0);

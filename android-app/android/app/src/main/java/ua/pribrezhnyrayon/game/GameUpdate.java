@@ -58,7 +58,9 @@ public class GameUpdate {
     }
 
     private final File dir;
-    private final String build, api, raw, site;
+    private final String api, raw, site;
+    /** Сборка приложения и версия игры внутри неё: обновление считалось именно от них. */
+    private final String build;
     private final Map<String, String> inside = new HashMap<>();
     private final Set<String> unused = new HashSet<>();
     private final List<Pattern> skip = new ArrayList<>();
@@ -70,12 +72,12 @@ public class GameUpdate {
     /** base — список файлов, вложенных в приложение (www/base.txt); build — номер сборки приложения. */
     public GameUpdate(InputStream base, File dir, String build, String api, String raw, String site) throws IOException {
         this.dir = dir;
-        this.build = build;
         this.api = api;
         this.raw = raw;
         this.site = site;
         try (BufferedReader in = new BufferedReader(new InputStreamReader(base, StandardCharsets.UTF_8))) {
             baseTree = in.readLine();
+            this.build = build + "-" + baseTree;
             for (String line; (line = in.readLine()) != null; ) {
                 String rest = line.substring(2);
                 if (line.charAt(0) == '!') skip.add(Pattern.compile(rest));
