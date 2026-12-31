@@ -583,6 +583,9 @@ const riverSandShader=`
         // relief, including where the local soil mask meets streamed terrain.
         float speckle=texture2D(soilDetail,p*.41).r-.5;
         float relief=texture2D(soilDetail,p*.076).r-.5;
+        // Grain underfoot: the same photo at close scale, its mip levels fade it with distance.
+        float grain=texture2D(soilDetail,mat2(.8,-.6,.6,.8)*p*1.7).r-.5;
+        sand*=1.+.62*grain+.24*speckle;
         float strand=shore.g+.12*relief+.061*speckle+.08*(sandVariation-.5);
         float dry=smoothstep(.31,.77,strand);
         sand*=mix(vec3(.54,.62,.61),vec3(.99,.965,.91),dry);

@@ -58,7 +58,7 @@ test('У каждой картинки обоев, полов, затенени�
     const dims=f=>{const b=fs.readFileSync(f);return [b.readUInt32LE(20),b.readUInt32LE(24)];};
     const pics=[...fs.readdirSync(path.join(walk,'decor')).filter(f=>f.endsWith('.jpg')).map(f=>'decor/'+f),
         ...fs.readdirSync(path.join(walk,'decor/relief')).filter(f=>f.endsWith('-ao.webp')).map(f=>'decor/relief/'+f),
-        ...['ground-grass','ground-soil','ground-dirt','ground-gravel','forest-oak','forest-pine','forest-spruce',
+        ...['ground-grass','ground-lawn','ground-soil','ground-dirt','ground-gravel','forest-oak','forest-pine','forest-spruce',
             'forest-birch','wild-plants','river-sand','garden-crop-stages'].map(f=>'models/'+f+'.webp')];
     assert.ok(pics.length>100);
     const bad=pics.filter(f=>{const k=path.join(walk,f.replace(/\.(jpg|webp)$/,'.ktx2'));return !fs.existsSync(k)||dims(k).some(d=>d%4);});
