@@ -111,3 +111,10 @@ test('Без изменений — ни одной лишней записи',a
     await Promise.all([phone.run(60000),tablet.run(60000)]);await back(phone);
     assert.equal(db.saves.length,0);
 });
+test('Игру остановили (открыта на другом устройстве) раньше, чем вернулся канал: правки дома уходят',async()=>{
+    const {db,phone,tablet}=await pair();
+    await off(phone);phone.put(cell(10,1));await phone.connect('CHANNEL_ERROR');await phone.run(5000);
+    tablet.put(cell(20,1));await tablet.run(5000);
+    phone.link.up=true;assert.equal(await phone.save(),false,'канала ещё нет');
+    assert.equal(await phone.save(true),true);assert.deepEqual(built(db),[1,2,3,10,20]);
+});

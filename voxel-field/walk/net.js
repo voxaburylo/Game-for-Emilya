@@ -609,9 +609,10 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         last=s;
     },600);
     // «Сохранить» в меню (progress.js): true — дом точно на сервере.
-    globalThis.walkSaveHouse=async()=>{
+    // last — игру сейчас остановят, живого канала можно не ждать.
+    globalThis.walkSaveHouse=async(last=false)=>{
         if(guest)return true;
-        if(!online||!joined)return false;
+        if(!online&&!last||!joined)return false;
         await queue;
         return unsent()?!!await inTurn(()=>push()).catch(()=>false):true;
     };

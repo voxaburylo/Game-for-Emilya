@@ -48,7 +48,7 @@ function game(db,{who='a',plots=['m'],room='riverside',home=room,values=new Map(
     const furniture={storage:visiting?'guest.furniture':SOFA,reload:async()=>{}};
     ctx.createNet(null,null,{earth,cottage:{refreshWalls(){}},furniture});
     const fire=k=>{for(const f of events[k]||[])f();};
-    const self={on,link,fire,hide(v){doc.hidden=v;fire('visibilitychange');},connect:s=>connect(s),drop(b){earth.landscape.delete(at(b));earth.touch();},earth,values,put(b){earth.landscape.set(at(b),b);earth.touch();},items:()=>JSON.parse(values.get(furniture.storage)||'[]'),setItems:l=>values.set(furniture.storage,JSON.stringify(l)),
+    const self={on,link,fire,hide(v){doc.hidden=v;fire('visibilitychange');},connect:s=>connect(s),save:last=>ctx.walkSaveHouse(last),drop(b){earth.landscape.delete(at(b));earth.touch();},earth,values,put(b){earth.landscape.set(at(b),b);earth.touch();},items:()=>JSON.parse(values.get(furniture.storage)||'[]'),setItems:l=>values.set(furniture.storage,JSON.stringify(l)),
         async run(ms){for(const end=now+ms;;){
             const next=[...jobs].filter(([,j])=>j.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];
             if(!next){now=end;return;}
