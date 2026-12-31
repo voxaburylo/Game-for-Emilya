@@ -98,6 +98,19 @@ const shootShapes = {
     wheat:[[.026,.095,.73,1.48],[.14,.37,.38,1.16],[.14,.65,.66,1.19]],
 };
 
+// Сколько растений на одной грядке (метр на метр): вдоль борозды, поперёк, доля размера.
+// Крупные (томат, тыква, подсолнух) растут по одному, мелкие — рядами.
+const gardenRows=(()=>{
+    const five=(a,b,s)=>[[0,0,1],[a,b,s],[-a-.01,b-.01,s*.95],[a-.01,-b-.01,s*.98],[-a+.02,-b,s*.92]];
+    const three=(a,b,s)=>[[0,0,1],[a,b,s],[-a,-b,s*.95]];
+    return {
+        lettuce:five(.29,.29,.93),carrot:five(.28,.28,.95),garlic:five(.28,.29,.85),beet:five(.29,.30,.74),
+        wheat:[...five(.30,.27,.95),[.02,.33,.9],[.0,-.33,.93]],strawberry:three(.27,.27,.88),corn:three(.31,.16,.9)
+    };
+})();
+const lonePlant=[[0,0,1]];
+function rowsOf(crop){return gardenRows[crop]||lonePlant;}
+
 // All distances are in metres. One moving patch renders the individual meadow blades;
 // the crop meshes use the same instancing path regardless of the number of planted beds.
 function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true, rootCover=null) {
@@ -106,6 +119,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
     const reach = low ? 11 : 16;
     const grassBudget = low ? 440 : 1150;
     const cropBudget = low ? 100 : 180;
+    const small = !!hardware.maxTouchPoints || low;   // телефон и планшет
     const center = { value: new THREE.Vector2() };
     const pose = new THREE.Object3D();
     const up = new THREE.Vector3(0,1,0), normal = new THREE.Vector3(), spin = new THREE.Quaternion();
@@ -117,10 +131,13 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
         return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
     }
     function buffer(detailed=false) {
-        const pos=[], rgb=[], indices=[], uv=detailed?[]:null;
+        const pos=[], rgb=[], indices=[], uv=detailed?[]:null, buds=detailed?[]:null;
+        let bud=[0,0,0,0];
         return {
+            // Следующие вершины — плод (1), цветок (2) или кочан/корень (4), растущий из точки p.
+            grow(p,kind=0){bud=p?[p[0],p[1],p[2],kind]:[0,0,0,0];},
             vertex(x,y,z,tint,u=0,v=-1) {
-                if(uv)uv.push(u,v);
+                if(uv){uv.push(u,v);buds.push(...bud);}
                 if (!colors.has(tint)) colors.set(tint,new THREE.Color(tint));
                 const {r,g,b}=colors.get(tint);
                 pos.push(x,y,z); rgb.push(r,g,b);
@@ -132,7 +149,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
                 const g=new THREE.BufferGeometry();
                 g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
                 g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
-                if(uv)g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+                if(uv){g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setAttribute('bud',new THREE.Float32BufferAttribute(buds,4));}
                 g.setIndex(indices); g.computeVertexNormals(); g.computeBoundingSphere();
                 return g;
             },
@@ -170,13 +187,13 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
 
     // One mesh per fruit stage. All four share the same canes and leaf
     // positions, so harvesting removes the fruit without moving the branches.
-    function raspberryGeometry(stage) {
-        const g=buffer(),noise=hash;
+    function raspberryGeometry(stage,coarse=false) {
+        const g=buffer(richLeaves),noise=hash;
         const tau=Math.PI*2;
         // A tapered, arching cane. Cross-sections stay horizontal.
         function stem(x,y,z,a,h,reach,r,tint){
             let prev;
-            for(const t of (h<0?[0,1]:[0,.44,.78,1])){
+            for(const t of (h<0?[0,1]:coarse?[0,.6,1]:[0,.44,.78,1])){
                 const dist=reach*t*(1.65-.65*t);
                 const row=[];
                 for(let k=0;k<4;k++){
@@ -192,11 +209,11 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
         function blade(x,y,z,a,l,w,dy,c,vein){
             const dx=Math.cos(a),dz=Math.sin(a);
             function v(t,side,k,color){
-                return g.vertex(x+dx*l*t-dz*w*side,y+dy*t+l*.25*Math.sin(t*Math.PI)+w*k,z+dz*l*t+dx*w*side,color);
+                return g.vertex(x+dx*l*t-dz*w*side,y+dy*t+l*.25*Math.sin(t*Math.PI)+w*k,z+dz*l*t+dx*w*side,color,Math.sign(side),t);
             }
             const foot=v(0,0,0,0x375827);
             let prev;
-            for(const [t,b] of [[.29,.88],[.51,1],[.72,.65]]){
+            for(const [t,b] of coarse?[[.45,1]]:[[.29,.88],[.51,1],[.72,.65]]){
                 const row=[v(t,-b,-.16,c),v(t,0,.12,vein),v(t,b,-.12,c)];
                 if(!prev){g.tri(foot,row[0],row[1]);g.tri(foot,row[1],row[2]);}
                 else for(let k=0;k<2;k++)g.quad(prev[k],row[k],row[k+1],prev[k+1]);
@@ -220,7 +237,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
             // Raised centres on a shared lattice suggest individual drupelets.
             // Their darker seams stay readable without a separate ball per seed.
             const seam=ripe?0x970d32:0x829737,blush=ripe?0xff3750:0xecda72;
-            const sides=7;
+            const sides=coarse?5:6;
             function v(a,w,h,c){
                 return g.vertex(x+r*w*Math.cos(a),y+r*h,z+r*w*Math.sin(a),c);
             }
@@ -260,17 +277,17 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
                 const x=dx*d,y=h*t,z=dz*d;
                 const angle=a+j*2.4+noise(i,j,12)*.68;
                 const length=.128+.063*noise(i,j,17);
-                const c=[0x234727,0x2d5a29,0x346824,0x437b2c,0x578e33][j];
+                const c=[0x1f3f22,0x284f26,0x2e5c22,0x3a6c29,0x4b7c30][j];
                 for(let k=-1;k<=1;k++){
                     const l=length*(k===0?1:.74),tilt=.026*j-.087+.04*noise(i,j+k,18);
-                    blade(x,y,z,angle+k*.98,l,l*.376,tilt,c,j<2?0x679a43:0x8fbd51);
+                    blade(x,y,z,angle+k*.98,l,l*.376,tilt,c,j<2?0x3f6a30:0x5f8c3a);
                 }
             }
             if(!stage)continue;
-            for(let j=0;j<2;j++){
-                const t=.77+.22*j,d=extent*t*(1.65-.65*t),x=d*dx,y=h*t,z=d*dz;
-                const angle=a+(j===0?-.59:.62),dist=.103+.025*noise(i,j,31);
-                const r=(stage===2?.036:.049)+noise(i,j,33)*.009;
+            for(let j=0;j<(i%2||i===4?2:3);j++){
+                const t=[.99,.77,.58][j],d=extent*t*(1.65-.65*t),x=d*dx,y=h*t,z=d*dz;
+                const angle=a+[.62,-.59,1.4][j],dist=.093+.035*noise(i,j,31);
+                const r=(stage===2?.022:.029)+noise(i,j,33)*.006;
                 const bx=x+dist*Math.cos(angle),bz=z+dist*Math.sin(angle);
                 stem(x,y,z,angle,-.054,dist,.006,0x79923b);
                 fruit(bx,y-.054-r*.75,bz,r,angle);
@@ -292,18 +309,18 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
     }
 
     // Ring sections form carrot shoulders, stems and individual grains.
-    function spindle(g,x,y,z,height,radius,tint,light,leanX=0,leanZ=0) {
+    function spindle(g,x,y,z,height,radius,tint,light,leanX=0,leanZ=0,sides=5) {
         const rings=[];
-        for(const [t,scale] of [[0,.27],[.23,.92],[.65,1],[1,.13]]){
+        for(const [t,scale] of sides<4?[[0,.27],[.45,1],[1,.13]]:[[0,.27],[.23,.92],[.65,1],[1,.13]]){
             const ring=[];
-            for(let j=0;j<5;j++){
-                const a=j*1.256637;
+            for(let j=0;j<sides;j++){
+                const a=j*2*Math.PI/sides;
                 ring.push(g.vertex(x+leanX*t+radius*scale*Math.cos(a),y+height*t,
                     z+leanZ*t+radius*scale*Math.sin(a),j===1||t===1?light:tint));
             }
             if(rings.length){
                 const lower=rings[rings.length-1];
-                for(let j=0;j<5;j++)g.quad(lower[j],ring[j],ring[(j+1)%5],lower[(j+1)%5]);
+                for(let j=0;j<sides;j++)g.quad(lower[j],ring[j],ring[(j+1)%sides],lower[(j+1)%sides]);
             }
             rings.push(ring);
         }
@@ -328,7 +345,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
         if(species==='carrot'){
             if(stage===2){
                 const rings=[];
-                for(const [y,r] of [[.032,.021],[.014,.045],[-.035,.050],[-.097,.040],[-.164,.025],[-.223,.012],[-.277,.0015]]){
+                for(const [y,r] of [[.032,.021],[.014,.045],[-.035,.050],[-.097,.040],[-.223,.012]]){
                     const row=[];
                     for(let i=0;i<10;i++){
                         const a=i*Math.PI/5,x=.015*y+.11*y*y;
@@ -340,44 +357,70 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
                     rings.push(row);
                 }
             }
-            const fronds=5, length=stage===1?.19:.25;
+            // Перистая ботва: тонкая дуга-стебель и пары мелких рассечённых листиков.
+            const fronds=stage===1?6:8, length=stage===1?.19:.27;
             for(let j=0;j<fronds;j++){
-                const a=j*2.4;
-                leaf(g,0,.011,0,a,length,.11,.013,0x467431,0x649a48,0x8cb85d);
-                for(let k=1;k<=3;k++){
-                    const t=k/4;
-                    const along=.11*(.26*t+.74*t*t);
-                    const lift=length*(1.42*t-.42*t*t);
-                    for(const sign of [-1,1]){
-                        leaf(g,Math.cos(a)*along,lift,Math.sin(a)*along,a+sign*.91,
-                            .018,.074*(1-.42*t),.013,0x487738,0x639448,0x78ab50);
+                const a=j*2.4,dx=Math.cos(a),dz=Math.sin(a),reach=(.07+.10*(j%3)/2)*(stage===1?.8:1),h=length*(1-.13*(j%3));
+                const at=t=>[dx*reach*(.2*t+.8*t*t),.011+h*(1.35*t-.35*t*t),dz*reach*(.2*t+.8*t*t)];
+                let last=null;
+                for(const t of [0,.5,1]){
+                    const [x,y,z]=at(t),w=.0045*(1.2-t);
+                    const row=[g.vertex(x-dz*w,y,z+dx*w,0x4e7a30),g.vertex(x+dz*w,y,z-dx*w,0x7da549)];
+                    if(last)g.quad(last[0],last[1],row[1],row[0]);
+                    last=row;
+                }
+                for(let k=0;k<7;k++){
+                    const t=.34+.105*k,[x,y,z]=at(t),size=.062*(1.15-.75*t);
+                    for(const side of [-1,1]){
+                        const b=a+side*(1.25-.5*t),ex=Math.cos(b),ez=Math.sin(b);
+                        const dark=k%2?0x3c6a2a:0x467a31,light=j%2?0x74a748:0x639a3e;
+                        const root=g.vertex(x,y,z,dark);
+                        // Три зубца вместо одного широкого листа.
+                        for(const [turn,len] of [[-.62,.72],[0,1],[.62,.72]]){
+                            const c=b+turn,l=size*len;
+                            const tip=g.vertex(x+Math.cos(c)*l,y+.3*l+.006*side,z+Math.sin(c)*l,light);
+                            const mid=g.vertex(x+Math.cos(c+.3)*l*.55,y+.25*l-.004,z+Math.sin(c+.3)*l*.55,dark);
+                            g.tri(root,mid,tip);
+                        }
                     }
                 }
             }
         } else if(species==='lettuce'){
-            const leaves=stage===1?9:14, radius=stage===1?.108:.146;
+            // Кудрявый лист: край волной, у основания темнее, серединка кочанчика светлая.
+            const leaves=stage===1?9:16, radius=stage===1?.108:.172;
             for(let j=0;j<leaves;j++){
-                const ring=(j+.5)/leaves, a=j*2.39996;
-                const r=radius*(1.1-.8*ring);
-                leaf(g,.014*Math.cos(a),.012+ring*.024,.014*Math.sin(a),a,
-                    radius*(.33+.68*ring),r,radius*(.42-.16*ring),
-                    0x50763c,ring>.65?0xa2bb64:0x7fa44e,ring>.65?0xb4c979:0x87b058,.19);
+                const ring=(j+.5)/leaves, a=j*2.39996,dx=Math.cos(a),dz=Math.sin(a);
+                const r=radius*(1.1-.80*ring),h=radius*(.20+.78*ring),w=radius*(.60-.25*ring);
+                const pale=ring>.62;
+                let last=null;
+                for(let i=0;i<4;i++){
+                    const t=i/3,out=.012+r*(.35*t+.65*t*t),y=.010+h*(1.45*t-.45*t*t)-(1-ring)*radius*.22*t*t*t;
+                    const half=w*[.22,.78,1,.62][i],row=[];
+                    for(let k=-2;k<=2;k++){
+                        const s=k/2,edge=Math.abs(s),wave=(k&1?1:-1)*(i%2?1:-1)*edge*w*.19*t;
+                        const back=out-(i===3?.16*r*s*s:0)+(k&1?.05*r*t:0);
+                        const color=i===0?0xb9cf8c:k===0?(pale?0xb8cf78:0x8fb354):edge<.8?(pale?0x8fb550:0x5c8f38):(pale?0x9fc85c:0x6fa544);
+                        row.push(g.vertex(dx*back-dz*half*s,y+wave+.20*half*edge,dz*back+dx*half*s,color));
+                    }
+                    if(last)for(let k=0;k<4;k++)g.quad(last[k],last[k+1],row[k+1],row[k]);
+                    last=row;
+                }
             }
         } else {
             const stems=stage===1?3:4, h=stage===1?.36:.61;
             const stalk=stage===2?0xbca257:0x6e9440;
             const bright=stage===2?0xe2c272:0x9ab454;
             for(let j=0;j<stems;j++){
-                const a=j*2.39996, x=Math.cos(a)*.039,z=Math.sin(a)*.039;
+                const a=j*2.39996, x=Math.cos(a)*.052,z=Math.sin(a)*.052;
                 const top=h*(1-.10*(j%3)),dx=Math.cos(a)*.039,dz=Math.sin(a)*.039;
-                leaf(g,x,0,z,a,top*.77,.09,.014,stalk,stalk,bright);
-                leaf(g,x,top*.23,z,a+2.9,top*.32,.12,.016,stalk,stalk,bright);
-                spindle(g,x,0,z,top,.006,stalk,bright,dx,dz);
+                leaf(g,x,0,z,a,top*.77,.09,.0075,stalk,stalk,bright);
+                leaf(g,x,top*.23,z,a+2.9,top*.32,.12,.008,stalk,stalk,bright);
+                spindle(g,x,0,z,top,.0045,stalk,bright,dx,dz,3);
                 if(stage===2){
                     for(let k=0;k<6;k++){
                         const sign=k%2===0?1:-1;
                         spindle(g,x+dx,top-.086+k*.017,z+dz,.049,.012,
-                            0xbda153,0xe8c97a,Math.cos(a)*sign*.017,Math.sin(a)*sign*.017);
+                            0xbda153,0xe8c97a,Math.cos(a)*sign*.017,Math.sin(a)*sign*.017,3);
                     }
                     leaf(g,x+dx,top+.028,z+dz,a,.046,.008,.002,stalk,bright,bright);
                 }
@@ -386,114 +429,91 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
         return g.finish();
     }
 
+    // Рост и увядание одного растения: ripeness = (возраст 0–1, увядание 0–1).
+    // Плоды завязываются после цветов и наливаются до урожая, а не появляются готовыми на ростке.
+    // Без воды листья повисают вокруг стебля (плоды не сплющиваются), засохшее — соломенное.
+    function growing(shader,rich){
+        shader.vertexShader='attribute vec2 ripeness;\n'+(rich?'attribute vec4 bud;\n':'')+shader.vertexShader.replace(
+            '#include <begin_vertex>',`#include <begin_vertex>
+            ${rich?`if(bud.w>.5){
+                float set=bud.w<1.5?smoothstep(.40,.97,ripeness.x):bud.w<2.5?smoothstep(.26,.40,ripeness.x):
+                    bud.w<3.5?1.:bud.w<4.5?smoothstep(.12,.95,ripeness.x):.22+.78*smoothstep(.42,.92,ripeness.x);
+                transformed=mix(bud.xyz,transformed,set);
+            }`:''}
+            transformed.y-=ripeness.y*min(.72*max(transformed.y,0.),.85*length(transformed.xz));`).replace(
+            '#include <color_vertex>',`#include <color_vertex>
+            #ifdef USE_COLOR
+            ${rich?`float pigment=smoothstep(.035,.14,color.r-color.g)*(bud.w>.5&&bud.w<1.5||bud.w>4.5?1.:0.);
+            float fresh=pigment*(1.-smoothstep(.62,.97,ripeness.x));
+            vColor.rgb=mix(vColor.rgb,vec3(.24,.44,.065)*(.38+.7*color.r),fresh);`:''}
+            float straw=dot(vColor.rgb,vec3(.3,.6,.1));
+            vColor.rgb=mix(vColor.rgb,vColor.rgb*vec3(1.7,1.12,.45),min(1.,ripeness.y*1.4));
+            vColor.rgb=mix(vColor.rgb,vec3(.20,.125,.055)*(.45+3.2*straw),smoothstep(.55,1.,ripeness.y));
+            #endif`);
+    }
     function instanced(geometry,capacity,grass=false,cane=false) {
         const material=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+        const rich=!!geometry.attributes.bud,soft=!cane;
+        // Rooted canes sway in the wind. The walker's radial impulse
+        // flips sign as the resident crosses a stem and is only for soft foliage.
+        const flex=grass?'.42*position.y*position.y':cane?'.075*position.y*position.y':
+            rich?'.093*max(position.y,0.)*max(position.y,0.)':'.13*position.y*position.y';
         material.onBeforeCompile=shader=>{
-            // Rooted canes sway in the wind. The walker's radial impulse
-            // flips sign as the resident crosses a stem and is only for soft foliage.
-            fieldWind.bend(shader,grass?'.42*position.y*position.y':cane?'.075*position.y*position.y':'.13*position.y*position.y',!cane);
+            fieldWind.bend(shader,flex,soft);
             if(grass){
                 shader.uniforms.gardenEye=center;
                 shader.vertexShader='uniform vec2 gardenEye;\n'+shader.vertexShader.replace('#include <project_vertex>',
                     'transformed*=1.-smoothstep('+String(reach-2)+'.0,'+String(reach)+'.0,length(instanceMatrix[3].xz-gardenEye));\n#include <project_vertex>');
-            }
+            }else growing(shader,rich);
+            if(rich)vegetableSurface(shader);
         };
-        material.customProgramCacheKey=()=>grass?'meadow-blades':cane?'garden-canes':'garden-crops';
+        const key=grass?'meadow-blades':(cane?'garden-canes':'garden-crops')+(rich?'-rich':'');
+        material.customProgramCacheKey=()=>key;
+        if(!grass){
+            const ripe=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
+            geometry.setAttribute('ripeness',ripe.setUsage(THREE.DynamicDrawUsage));
+        }
         const mesh=new THREE.InstancedMesh(geometry,material,capacity);
         mesh.count=0;mesh.frustumCulled=false;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        if(!grass){
+            // Тень растения на земле. На телефоне карта теней рисуется редко (phone-shadows.js)
+            // и не берёт предметы со своим материалом глубины, там хватает обычного.
+            mesh.castShadow=true;mesh.receiveShadow=!small;
+            if(!small){
+                const depth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,side:THREE.DoubleSide});
+                depth.onBeforeCompile=shader=>{fieldWind.bend(shader,flex,soft);growing(shader,rich);};
+                depth.customProgramCacheKey=()=>key+'-depth';
+                mesh.customDepthMaterial=depth;
+            }
+        }
         scene.add(mesh);return mesh;
     }
 
     const grass=instanced(grassGeometry(),grassBudget,true);
     const crops={};
     for(const species of ['carrot','lettuce','wheat']){
-        crops[species]=Array.from({length:3},(_,i)=>instanced(cropGeometry(species,i),cropBudget));
+        crops[species]=Array.from({length:3},(_,i)=>instanced(cropGeometry(species,i),cropBudget*7));
     }
-    // Young vines spread over the bed; bush crops develop leaves along a stem.
-    // Their first cotyledons can share the existing broadleaf seedling.
-    const young={};
-    for(const habit of ['vine','bush']){
-        const g=buffer(),vine=habit==='vine',height=vine?.09:.25,reach=vine?.21:.025;
-        spindle(g,0,0,0,height,.009,0x416d32,0x79a24c,reach,0);
-        for(let i=1;i<=5;i++){
-            const t=i/6,angle=i*2.40;
-            leaf(g,reach*t,height*t,0,angle,.055,.095,.038,0x3e702e,0x608c3b,0x82a750,.15);
+    // Подробные растения стоят рядом с игроком, дальше — та же форма, но в несколько раз легче.
+    // Меш вида создаётся, только когда он понадобился.
+    const caneBudget=low?12:20,detailed=new Set();
+    const vegBudget=low?24:32,vegetables=new Map();
+    function plantMesh(id,far,stage=0){
+        const key=id+(far?'-far':'')+stage;
+        let mesh=vegetables.get(key);
+        if(!mesh){
+            const cane=id==='raspberry';
+            const geo=cane?raspberryGeometry(stage,far):vegetableShape(id,buffer(richLeaves),far);
+            mesh=instanced(geo,far?cropBudget*rowsOf(id).length:cane?caneBudget:vegBudget*rowsOf(id).length,false,cane);
+            vegetables.set(key,mesh);growingMeshes.push(mesh);
         }
-        young[habit]=instanced(g.finish(),cropBudget);
-    }
-    // Only the nearest fruiting canes need full geometry. Reuse the atlas for
-    // distant or very dense rows. Allocate a stage only on its first use.
-    const caneBudget=low?12:20,canes=[],detailedCanes=new Set();
-    // Most distant vegetables share the atlas. Its sunflower has a baked-in
-    // white fringe, so dense and distant sunflower rows share a light mesh.
-    const vegBudget=low?20:32,vegetables=new Map();
-    function vegetableMesh(id,simpleSun){
-        const key=simpleSun?'sunflower-far':id,capacity=simpleSun?cropBudget:vegBudget;
-        if(vegetables.has(key))return vegetables.get(key);
-        const geo=vegetableShape(id,buffer(richLeaves),simpleSun);
-        const ripe=new THREE.InstancedBufferAttribute(new Float32Array(capacity),1);
-        geo.setAttribute('ripeness',ripe.setUsage(THREE.DynamicDrawUsage));
-        const mesh=instanced(geo,capacity);
-        // Only warm fruit, petals and seed heads change colour. The threshold
-        // is in linear space. Keep green foliage and the plant's root stable.
-        mesh.material.onBeforeCompile=shader=>{
-            fieldWind.bend(shader,'.093*max(position.y,0.)*max(position.y,0.)');
-            shader.vertexShader='attribute float ripeness;\n'+shader.vertexShader.replace(
-                '#include <color_vertex>',`#include <color_vertex>
-                float pigment=smoothstep(.035,.14,color.r-color.g);
-                float fresh=pigment*(1.-smoothstep(.53,.97,ripeness));
-                vColor.rgb=mix(vColor.rgb,vec3(.24,.44,.065)*(.38+.7*color.r),fresh);`);
-            if(richLeaves)vegetableSurface(shader);
-        };
-        mesh.material.customProgramCacheKey=()=>richLeaves?'vegetable-surface':'vegetables';
-        vegetables.set(key,mesh);growingMeshes.push(mesh);
         return mesh;
     }
-    const views=new THREE.TextureLoader().load('models/garden-crop-stages.webp');
-    views.colorSpace=THREE.SRGBColorSpace;
-    const card=new THREE.PlaneGeometry(1,1,1,4);
-    const rows=new THREE.InstancedBufferAttribute(new Float32Array(cropBudget),1);
-    card.setAttribute('cropRow',rows.setUsage(THREE.DynamicDrawUsage));
-    const illustrated=new THREE.MeshBasicMaterial({map:views,alphaTest:.38,side:THREE.DoubleSide});
-    // Select the illustrated angle relative to the plant's own heading. Keep
-    // the foot of the side views on the soil and centre overhead views on the bed.
-    illustrated.onBeforeCompile=shader=>{
-        fieldWind.shaderAir(shader);
-        shader.vertexShader='attribute float cropRow;\n'+shader.vertexShader.replace('#include <project_vertex>',`
-            vec3 root=instanceMatrix[3].xyz;
-            vec3 eye=normalize(cameraPosition-root);
-            float heading=dot(normalize(eye.xz+vec2(.00001)),normalize(instanceMatrix[2].xz));
-            float side=acos(clamp(abs(heading),0.,1.));
-            float col=side<.47?0.:(side<1.05?1.:2.);
-            float overhead=smoothstep(.71,.91,eye.y);
-            if(overhead>.5) col=3.;
-            if(cropRow>=16.){
-                vec2 front=normalize(instanceMatrix[2].xz);
-                vec2 dir=normalize(eye.xz+vec2(.00001));
-                float bearing=atan(dir.x*front.y-dir.y*front.x,dot(dir,front));
-                col=mod(floor(bearing/1.5707963+.5)+4.,4.);
-            }
-            vec2 frameUv=uv;
-            if(cropRow<16. && heading<0. && col<3.)frameUv.x=1.-frameUv.x;
-            vMapUv=(vec2(col+4.*mod(cropRow,2.),9.-floor(cropRow*.5))+frameUv*0.996+.002)/vec2(8.,10.);
-            float size=length(instanceMatrix[0].xyz);
-            float height=length(instanceMatrix[1].xyz);
-            vec2 right=normalize(vec2(eye.z,-eye.x)+vec2(.00001));
-            vec3 vertical=normalize(mix(vec3(0.,1.,0.),vec3(right.y,0.,-right.x),overhead));
-            vec3 worldPoint=root+size*(position.x*vec3(right.x,0.,right.y)
-                +(position.y+.5*(1.-overhead))*(height/size)*vertical+vec3(0.,.35*overhead,0.));
-            worldPoint.xz+=airAt(root.xz)*.09*size*uv.y*uv.y;
-            vec4 mvPosition=viewMatrix*vec4(worldPoint,1.);
-            gl_Position=projectionMatrix*mvPosition;
-        `);
-    };
-    const mature=new THREE.InstancedMesh(card,illustrated,cropBudget);
-    mature.count=0;mature.frustumCulled=false;mature.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(mature);
     const produce=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthWrite:false}));
     const productImages=new Map();
     produce.visible=false;scene.add(produce);
-    const growingMeshes=[...Object.values(crops).flat(),...Object.values(young)];
+    const growingMeshes=Object.values(crops).flat();
     const offsets=[];
     for(let z=-reach;z<=reach;z++)for(let x=-reach;x<=reach;x++){
         const distance=x*x+z*z;
@@ -545,84 +565,69 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
         }
         nearby.sort((a,b)=>a[0]-b[0]);
         for(const mesh of growingMeshes)mesh.count=0;
-        mature.count=0;
-        // Prefer an existing 3D bush near the budget/distance boundary.
-        // Walking back and forth by a few centimetres must not swap it for a card.
-        const candidates=[];
-        for(const [d2,bed] of nearby){
-            if(bed.crop!=='raspberry'||!bed.covered&&!bed.planted)continue;
-            const distance=Math.sqrt(d2)-(detailedCanes.has(bed)?1.5:0);
-            if(distance<11)candidates.push({bed,distance});
-        }
-        candidates.sort((a,b)=>a.distance-b.distance);
-        detailedCanes.clear();
-        for(const c of candidates.slice(0,caneBudget))detailedCanes.add(c.bed);
-        let vegCount=0;
+        // Вблизи — подробные растения. Запас 1,5 м, чтобы на границе вид не мигал туда-сюда.
+        const near=nearby.map(([d2,bed])=>({bed,distance:Math.sqrt(d2)-(detailed.has(bed)?1.5:0)}))
+            .filter(c=>c.distance<(c.bed.crop==='raspberry'?11:10)).sort((a,b)=>a.distance-b.distance);
+        detailed.clear();
+        let canes=0,veg=0;
         const now=Date.now();
+        for(const {bed} of near){
+            // Всходам и культурам с одной моделью место в запасе не нужно.
+            if(crops[bed.crop]||earth.growth(bed,now)<.17&&bed.crop!=='raspberry')continue;
+            if(bed.crop==='raspberry'?canes++<caneBudget:veg++<vegBudget)detailed.add(bed);
+        }
         let n=0,germinating=false;
-        for(const [distance2,bed] of nearby){
+        for(const [,bed] of nearby){
             const cover=bed.covered===undefined?bed.planted:bed.covered;
             if(cover>0 && now-cover<4800)germinating=true;
             const age=earth.growth(bed,now),shoot=gardenShoot(bed,age,now);
             if(!shoot)continue;
-            const spec=gardenCrops[bed.crop];
-            const bramble=detailedCanes.has(bed);
-            if(bramble){
-                if(!canes[shoot.stage]){
-                    const cane=instanced(raspberryGeometry(shoot.stage),caneBudget,false,true);
-                    cane.material.emissive.setHex(0x0b1003);
-                    canes[shoot.stage]=cane;growingMeshes.push(cane);
-                }
-            }
-            const detailedVeg=!spec.regrows&&spec.view!==undefined&&shoot.stage>0&&
-                distance2<100&&vegCount<vegBudget;
-            const simpleSun=bed.crop==='sunflower'&&shoot.stage>0&&!detailedVeg;
-            const vegetable=detailedVeg||simpleSun;
-            const pictured=!bramble&&!vegetable&&shoot.view!==undefined;
+            const spec=gardenCrops[bed.crop],far=!detailed.has(bed);
+            const vegetable=!spec.regrows&&spec.view!==undefined&&shoot.stage>0;
             const levels=crops[bed.crop]||crops[spec.habit==='stalk'?'wheat':'lettuce'];
-            let mesh,radius=Math.max(.035,shoot.radius),size=shoot.scale;
-            let y=ground(bed.x,bed.z)-Math.min(.022,.15*shoot.height);
+            let mesh,radius=Math.max(.035,shoot.radius),size=shoot.scale,progress=0;
             if(vegetable){
-                if(detailedVeg)vegCount++;
                 // Carry the root from the furrow floor towards the shoulders as
                 // the crown grows, without shearing a stalk along the trench.
-                const progress=THREE.MathUtils.smoothstep(age,.06,1);
-                size=.14+.86*progress;
-                radius=.5;
-                if(bed.crop==='carrot'){
-                    mesh=crops.carrot[shoot.stage];size*=1.4;
-                    y+=.029*progress;
-                }else{
-                    mesh=vegetableMesh(bed.crop,simpleSun);
-                    mesh.geometry.attributes.ripeness.setX(mesh.count,age);
-                    y-=Math.min(0,soilHeight(bed,bed.x,bed.z))*size;
-                }
-            }else{
-                mesh=bramble?canes[shoot.stage]:pictured?mature:(shoot.stage===1&&young[spec.habit])||levels[shoot.stage];
-                if(pictured||bramble)size*=spec.size;
+                progress=THREE.MathUtils.smoothstep(age,.06,1);
+                size=.14+.86*progress;radius=.5;
+                if(bed.crop==='carrot'){mesh=levels[shoot.stage];size*=1.4;}
+                else mesh=plantMesh(bed.crop,far);
+            }else if(spec.regrows){mesh=plantMesh(bed.crop,far,shoot.stage);size*=spec.size;}
+            else{
+                mesh=levels[shoot.stage];
+                if(bed.crop==='lettuce'&&shoot.stage)size*=1.15;
             }
-            pose.position.set(bed.x,y,bed.z);
-            const turn=hash(bed.x,bed.z,1);
-            pose.rotation.set(0,vegetable&&bed.crop==='sunflower'?(turn-.5)*1.2:6.28*turn,0);
-            // Stable differences within a row, even after saving and reloading.
-            const spread=.95+.1*hash(bed.x,bed.z,17);
-            // Без воды растение вянет: ниже, шире и бурее; засохшее — совсем бурое и плоское.
-            const wilt=bed.dead?1:bed.health<.6?(.6-bed.health)/.6:0;
-            pose.scale.set(size*spread*(1+.12*wilt),size*(.96+.08*hash(bed.x,bed.z,4))*(1-.55*wilt),size*spread*(1+.15*wilt));
-            pose.updateMatrix();
-            if(pictured)rows.setX(mesh.count,shoot.view);
-            else tiltGardenBase(pose.matrix.elements,ground,bed.x,bed.z,radius);
-            tintWilt(mesh,mesh.count,wilt);
-            mesh.setMatrixAt(mesh.count++,pose.matrix);
+            // Без воды листья повисают и желтеют, засохшее растение — соломенное (growing).
+            const wilt=bed.dead?1:bed.health<.6?.75*(.6-bed.health)/.6:0;
+            const rows=rowsOf(bed.crop),axis=rows.length>1?furrowAngle(bed):0,ax=Math.cos(axis),az=Math.sin(axis);
+            for(let k=0;k<rows.length;k++){
+                // Несколько растений вдоль борозды, как на настоящей грядке. Первое — в середине.
+                const [along,across,share]=rows[k],salt=k*31;
+                const jx=k?(hash(bed.x,bed.z,salt+5)-.5)*.07:0,jz=k?(hash(bed.x,bed.z,salt+6)-.5)*.07:0;
+                const px=bed.x+along*ax-across*az+jx,pz=bed.z+along*az+across*ax+jz,scale=size*share;
+                let y=ground(px,pz)-Math.min(.022,.15*shoot.height*share);
+                if(vegetable){
+                    if(bed.crop==='carrot')y-=.012*progress;
+                    else y-=Math.min(0,soilHeight(bed,px,pz))*scale+(bed.crop==='garlic'?.06*scale:0);
+                }
+                pose.position.set(px,y,pz);
+                const turn=hash(bed.x,bed.z,salt+1);
+                pose.rotation.set(0,vegetable&&bed.crop==='sunflower'?(turn-.5)*1.2:6.28*turn,0);
+                // Stable differences within a row, even after saving and reloading.
+                const spread=.95+.1*hash(bed.x,bed.z,salt+17);
+                pose.scale.set(scale*spread,scale*(.96+.08*hash(bed.x,bed.z,salt+4))*(1-.2*wilt),scale*spread);
+                pose.updateMatrix();
+                tiltGardenBase(pose.matrix.elements,ground,px,pz,k?Math.min(radius,.16):radius);
+                mesh.geometry.attributes.ripeness.setXY(mesh.count,age,wilt);
+                mesh.setMatrixAt(mesh.count++,pose.matrix);
+            }
             if(++n===cropBudget)break;
         }
         for(const mesh of growingMeshes){
-            mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;
+            mesh.visible=mesh.count>0;if(!mesh.visible)continue;
+            mesh.instanceMatrix.needsUpdate=true;mesh.geometry.attributes.ripeness.needsUpdate=true;
         }
-        for(const mesh of vegetables.values())if(mesh.visible)mesh.geometry.attributes.ripeness.needsUpdate=true;
-        for(const mesh of tinted)mesh.instanceColor.needsUpdate=true;
-        mature.visible=mature.count>0;
-        if(mature.visible){rows.needsUpdate=true;mature.instanceMatrix.needsUpdate=true;}
         return germinating;
     }
 
@@ -649,13 +654,6 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
         held.scale.setScalar(work.crop==='wheat'?.70:.95);
     }
 
-    // Цвет увядания на экземпляр. Буфер цвета появляется только когда что-то завяло.
-    const wiltColor=new THREE.Color(),tinted=new Set();
-    function tintWilt(mesh,i,w){
-        if(!w&&!mesh.instanceColor)return;
-        if(!mesh.instanceColor)mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*3).fill(1),3);
-        wiltColor.setRGB(1-.3*w,1-.55*w,1-.85*w);mesh.setColorAt(i,wiltColor);tinted.add(mesh);
-    }
     let lifting=null,imprint=-1,gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity,germinating=false;
     // Зимой растения тоже рисуем: видно, что морковка ждёт под снегом и её можно собрать.
     return {carry,update(x,z,time,work){

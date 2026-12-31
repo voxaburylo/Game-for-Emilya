@@ -122,7 +122,8 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
         m.traverse(o=>{
             if(!o.isMesh)return;
             const g=o.geometry.clone();g.applyMatrix4(o.matrixWorld);g.computeBoundingBox();
-            const b=g.boundingBox,h=Math.max(.01,b.max.y-b.min.y);
+            // Раскидистые кустики модели ограничиваем и по ширине: сорняк не больше самого овоща.
+            const b=g.boundingBox,h=Math.max(.01,b.max.y-b.min.y,.62*Math.max(b.max.x-b.min.x,b.max.z-b.min.z));
             g.translate(-(b.min.x+b.max.x)/2,-b.min.y,-(b.min.z+b.max.z)/2);g.scale(.3/h,.3/h,.3/h);
             weedParts.push({geometry:g,material:o.material});
         });
