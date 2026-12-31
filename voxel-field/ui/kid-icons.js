@@ -13,6 +13,7 @@
         'center':['kid-home','Домой'],
         'change-hero':['kid-heroes','Жители','Сменить жителя'],
         'sign-out':['arrow',null],
+        'sign-in':['kid-login','Войти','Войти или создать аккаунт'],
         'cdev-open':['tools',null],
         // 20.12 (F3): в 2D-режиме — кадр из 3D-игры (долина с рекой из заставки)
         'retry-3d':['kid-3d',null]

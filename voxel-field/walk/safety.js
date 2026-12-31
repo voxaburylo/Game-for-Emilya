@@ -140,8 +140,7 @@ dialog.safety-box::backdrop{background:#0007}
                     el('li',{},'🧑 Расскажи взрослому, если что-то не так.')),
                 el('div',{className:'row'},
                     el('button',{type:'button',textContent:'Назад',onclick:()=>done(d,resolve,false)}),
-                    el('button',{type:'button',className:'main',textContent:'Понятно',onclick:()=>{put(key,'1');done(d,resolve,true);}})),
-                links());
+                    el('button',{type:'button',className:'main',textContent:'Понятно',onclick:()=>{put(key,'1');done(d,resolve,true);}})));
             d.addEventListener('cancel',()=>done(d,resolve,false));
         });
     }

@@ -19,7 +19,7 @@ const walkNotice=(()=>{
             return;
         }
         if(timer!==null)return;
-        card.onclick=null;   // обработчик прошлой плашки (заявка в друзья) не остаётся
+        card.onclick=item.open;   // заявка в друзья: нажал — открылось окно друзей
         card.firstChild.textContent=item.title;
         card.lastChild.textContent=item.detail;
         card.hidden=false;
@@ -31,7 +31,8 @@ const walkNotice=(()=>{
         pending.shift();
         timer=pending.length?setTimeout(()=>{timer=null;update();},150):null;
     }
-    return (title,detail='',ms=3500)=>{
+    // open — что сделать по нажатию. Такая новость важнее наград: идёт следующей и не теряется в очереди.
+    return (title,detail='',ms=3500,open=null)=>{
         if(!card){
             host=document.getElementById?.('hud-activity');
             card=document.createElement('div');
@@ -48,8 +49,9 @@ const walkNotice=(()=>{
         }
         if(pending.some(n=>n.title===title&&n.detail===detail))return;
         // Пока открыто окно или едет машина, новости копятся. Показываем только две последние.
-        if(pending.length>2)pending.splice(1,1);
-        pending.push({title,detail,ms:ms<5000?Math.min(ms,3000):ms});
+        if(pending.length>2){const old=pending.findIndex((n,i)=>i&&!n.open);if(old>0)pending.splice(old,1);}
+        const item={title,detail,open,ms:ms<5000?Math.min(ms,3000):ms};
+        if(open&&pending.length)pending.splice(1,0,item);else pending.push(item);
         if(pending.length===1)update();
     };
 })();
