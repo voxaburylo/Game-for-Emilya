@@ -215,7 +215,8 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             try{globalThis.carGarage?.dress?.(c);}catch{}
             if(typeof carRig==='function')c.rig??=carRig(T,c);
             const flip=typeof carSpec==='function'&&carSpec(c).flip?Math.PI:0;
-            c.mesh.position.set(b.x,y0,b.z);c.mesh.rotation.y=P.yaw+Math.PI+flip;   // носом внутрь, между стойками подъёмникаroot.add(c.mesh);
+            c.mesh.position.set(b.x,y0,b.z);c.mesh.rotation.y=P.yaw+Math.PI+flip;   // носом внутрь, между стойками подъёмника
+            root.add(c.mesh);
             c.solid={x:b.x,z:b.z,hw:c.hw,hd:c.hd,rot:P.yaw,tag:'race-pit'};
             pit.car=c;
         }).catch(e=>console.warn('race-life suv',e));

@@ -104,3 +104,8 @@ test('Побитый трактор едет заметно, а не ползё�
     const low=/\.gu-body\{[^}]*padding:\d+px 2px (\d+)px/.exec(lying);
     assert.ok(low&&+low[1]>=20,'цена под карточкой не обрезается');
 });
+test('Машина механика в боксе автодрома стоит в сцене, а не только мешает проехать',()=>{
+    // Комментарий в строке выше однажды съел эту команду: машина была твёрдой, но невидимой.
+    const code=read('race-life').replace(/\/\/.*$/gm,''),from=code.indexOf("model('city/cars/suv.glb')");
+    assert.match(code.slice(from,code.indexOf('pit.car=c',from)),/root\.add\(c\.mesh\)/);
+});
