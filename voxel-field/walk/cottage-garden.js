@@ -1795,7 +1795,12 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         // Finish of one side of a wall ('+' looks toward larger x or z): gables and parapets (roof.js) continue it.
         const cover=w.cover?.[side],info=cover&&decorWalls[cover.id],m=wallMeshes.get(info?coverMesh(cover.id):w.material)?.material;
         if(!m)return null;
-        return {material:Array.isArray(m)?m[0]:m,scale:info?1/info.size:foundationMaterials[w.material].scale,tint:info&&cover.tint||0xffffff};
+        const k=info?1/info.size:foundationMaterials[w.material].scale,alongX=w.axis==='x';
+        const cx=w.x-Number(!alongX&&side==='+'),cz=w.z-Number(alongX&&side==='+'),facing=alongX?(side==='+'?1:3):(side==='+'?2:0),[nx,nz]=sideNormal[facing];
+        const outer=!w.shaft&&earth.foundationAt(cx,cz)&&!slabAt(cx+nx,cz+nz);
+        return {material:Array.isArray(m)?m[0]:m,scale:k,tint:info&&cover.tint||0xffffff,
+            wide:outer?(x,z)=>outlineU(cx,cz,facing,x,z,wallWidth/2,k):null,   // same bricks as in the wall below
+            top:outer?.965*.9:1};   // and the same shade as at the top of it (see layWall)
     },pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
