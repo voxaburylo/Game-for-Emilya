@@ -39,6 +39,46 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         }
         if(glow&&over>1)glow.setSize(Math.round(w/over),Math.round(h/over));
     }
+    // N8AO рисует прозрачное (вода, стёкла, вывески) ещё дважды, чтобы тени из углов не
+    // ложились поверх стекла. Библиотека для этого пять раз обходила всю сцену (9500 вещей)
+    // и дважды рисовала её целиком вместе с тенями солнца: 9 мс из 18 на ПК с GTX 1080 Ti
+    // (31.12). Здесь те же два слоя, но в сцене на это время только видимое прозрачное —
+    // его список three.js уже составил в основном кадре.
+    const lights=[];let lightScan=0;
+    const seen=o=>{for(let p=o;p;p=p.parent)if(!p.visible)return false;return true;};
+    function drawTransparent(r){
+        if((lightScan++%120)===0){lights.length=0;scene.traverse(o=>{if(o.isLight)lights.push(o);});}
+        const thin=new Set(),solid=new Set();
+        for(const {object:o} of r.renderLists.get(scene,0).transparent){
+            const m=o.material;
+            if(m?.transparent&&!o.userData.treatAsOpaque)(m.depthWrite?solid:thin).add(o);
+        }
+        // Число источников света входит в ключ программ: оно должно быть как в основном кадре.
+        const lit=lights.filter(seen),saved={children:scene.children,background:scene.background,
+            before:scene.onBeforeRender,after:scene.onAfterRender,matrix:scene.matrixWorldAutoUpdate,
+            depth:r.autoClearDepth,shadow:r.shadowMap.autoUpdate,color:r.getClearColor(new THREE.Color()),alpha:r.getClearAlpha()};
+        const nested=[];
+        for(const o of [...thin,...solid,...lit]){
+            nested.push([o,o.children,o.visible]);o.children=[];o.visible=true;
+        }
+        try{
+            scene.background=null;scene.matrixWorldAutoUpdate=false;
+            scene.onBeforeRender=scene.onAfterRender=()=>{};
+            r.shadowMap.autoUpdate=false;r.autoClearDepth=false;r.setClearColor(0,0);
+            const copy=ao.depthCopyPass.material.uniforms;
+            copy.depthTexture.value=ao.beautyRenderTarget.depthTexture;copy.reverseDepthBuffer.value=false;
+            for(const [target,layer] of [[ao.transparencyRenderTargetDWFalse,thin],[ao.transparencyRenderTargetDWTrue,solid]]){
+                r.setRenderTarget(target);r.clear(true,true,true);ao.depthCopyPass.render(r);
+                if(!layer.size)continue;
+                scene.children=[...lit,...layer];r.render(scene,camera);
+            }
+        }finally{
+            for(const [o,children,visible] of nested){o.children=children;o.visible=visible;}
+            scene.children=saved.children;scene.background=saved.background;scene.matrixWorldAutoUpdate=saved.matrix;
+            scene.onBeforeRender=saved.before;scene.onAfterRender=saved.after;
+            r.shadowMap.autoUpdate=saved.shadow;r.autoClearDepth=saved.depth;r.setClearColor(saved.color,saved.alpha);
+        }
+    }
     function build(){
         renderer.getDrawingBufferSize(size);w=size.x;h=size.y;
         const target=new THREE.WebGLRenderTarget(w,h,{type:THREE.HalfFloatType});
@@ -50,6 +90,8 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         // Планшет (19.12): облегчённые тени — половина разрешения, 4 выборки, простое
         // сглаживание и без отдельного прохода уточнения краёв. Примерно вчетверо дешевле.
         if(tablet)Object.assign(ao.configuration,{halfRes:true,depthAwareUpsampling:false,aoSamples:4,denoiseSamples:2,denoiseRadius:6,intensity:3.2});
+        ao.configuration.transparencyAware=true;   // без поиска прозрачного по всей сцене каждый кадр
+        ao.renderTransparency=drawTransparent;
         ao.beautyRenderTarget.samples=tablet?0:4;   // сглаживание краёв, как без эффекта
         composer.addPass(ao);
         // Свечение: только то, что ярче белого (облака у солнца, освещённые белые стены),
