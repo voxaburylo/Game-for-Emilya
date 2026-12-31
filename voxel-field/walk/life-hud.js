@@ -568,7 +568,16 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 pantry.prepend(title,quick);
             }
             pantry.className=bagGroup===null?'bag-groups':'';
-            if(!hasSales)sales.textContent='Пока нечего продать.';
+            if(!hasSales){
+                // Без чтения: что можно собрать, стрелка, монеты.
+                const row=document.createElement('div');row.className='sale-empty';row.title='Пока нечего продать.';
+                for(const src of ['models/harvest-carrot.png','models/harvest-raspberry.png','../ui/toys/fish.webp','',"../ui/toys/coins.webp"]){
+                    const pic=document.createElement(src?'img':'b');
+                    if(src){pic.src=src;pic.alt='';}else pic.textContent='➜';
+                    row.append(pic);
+                }
+                sales.append(row,Object.assign(document.createElement('small'),{textContent:'Пока нечего продать.'}));
+            }
             const saleInfo=find('sale-info');if(saleInfo)saleInfo.hidden=!hasSales;   // «выбери, что продать» — только когда есть что
         }
         if(!selected||satietyChanged||detail.hidden||find('food-name').textContent!==stockItems[selected].name||
