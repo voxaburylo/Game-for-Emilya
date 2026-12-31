@@ -158,6 +158,15 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
         }));
         return cache.get(name);
     }
+    // Город закрыт: мебель заведений прочитается снова, когда герой вернётся.
+    function drop(){
+        for(const wait of cache.values())wait.then(data=>{
+            if(!data)return;
+            data.scene.traverse(o=>{for(const m of [o.material||[]].flat())shared.delete(m);});
+            globalThis.freeModel?.(data.scene);
+        });
+        cache.clear();
+    }
     function make(o,plan){
         const {w,d,h,s,r}=o,X=w/2,Z=d/2,style=P.styles[s],wall=o.wall||style.wall;
         const b={...style,id:o.id,s,name:o.name||style.name};
@@ -662,5 +671,5 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         }
         return best;
     }
-    return {make,reset,update,floorAt,pick,setClinic(controller){clinic=controller;},get active(){return active;}};
+    return {make,reset,drop,update,floorAt,pick,setClinic(controller){clinic=controller;},get active(){return active;}};
 }

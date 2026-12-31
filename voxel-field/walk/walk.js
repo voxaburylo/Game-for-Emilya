@@ -3348,7 +3348,7 @@ ${bedLight('terrainPoint.y')}
             globalThis.farMemory?.arrive();
         },
         // Вокруг героя построены земля, части города и вернулись картинки.
-        calm:()=>wilderness.ready&&(city.parts?.ready??true)&&(globalThis.farMemory?.settled??true),
+        calm:()=>wilderness.ready&&city.ready&&(raceTrack?.ready??true)&&(city.parts?.ready??true)&&(globalThis.farMemory?.settled??true),
         async prepare(id,step){
             await gpuWarm?.now();
             // Программы нового места видеокарта собирает здесь, а не в первых кадрах игры.
