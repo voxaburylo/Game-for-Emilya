@@ -84,9 +84,9 @@ test('Wildlife steps into a turn, then switches to gallop with a finite lead and
 
 test('Walking stride stays close to the support phase of the animated paws',async()=>{
     const types=vm.runInContext('forestSpecies',c);
-    for(const [type,h] of Object.entries({wolf:1,fox:.57,husky:.66,deer:1.43,horse:1.85})){
-        const actor=await c.loadForestActor(type,h,({horse:'horse-real',wolf:'wolf-real'})[type]||type);
-        const feet=Object.values(actor.joints).filter(b=>/^FF(B)?[RL]$|^BN_[LR]_Toe.*end/.test(b.name));
+    for(const [type,h] of Object.entries({wolf:1,fox:.57,husky:.66,deer:1.43,stag:2.2,horse:1.85})){
+        const actor=await c.loadForestActor(type,h,({stag:'elk',horse:'horse-real',wolf:'wolf-real',deer:'deer-real',husky:'husky-real'})[type]||type);
+        const feet=Object.values(actor.joints).filter(b=>/^FF(B)?[RL]$|^BN_[LR]_Toe.*end|LegAnkle_/.test(b.name));
         assert.equal(feet.length,4);
         const tracks=feet.map(()=>[]),n=90;
         for(let i=0;i<n;i++){

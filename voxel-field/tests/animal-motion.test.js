@@ -113,7 +113,7 @@ test('The brown hen pecks from a stable stance and turns before following',async
 
 test('Seven forest rigs restore the ear pose when they leave the detail range',async()=>{
     for(const type of ['horse','husky','deer','stag','bear','wolf','fox']){
-        const actor=await c.loadForestActor(type,1,({horse:'horse-real',stag:'elk',wolf:'wolf-real'})[type]||type);
+        const actor=await c.loadForestActor(type,1,({horse:'horse-real',stag:'elk',wolf:'wolf-real',deer:'deer-real',husky:'husky-real'})[type]||type);
         actor.play('idle',24,.1);
         const ear=Object.values(actor.joints).find(b=>/^(Ear1L|Rig(?:Rig)?LEar1_|BN_L_Ear_00_)/.test(b.name));
         const base=ear.quaternion.clone();

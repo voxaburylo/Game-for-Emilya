@@ -33,10 +33,12 @@
 // Длина цикла по ходу опорной лапы в GLB, в метрах. У коротконогих
 // животных тот же путь требует больше шагов, чем у волка.
 const forestSpecies={
-    husky:{walk:1.05,run:3.2,stride:.52,gallop:.98,fear:0,range:7,leg:1,rest:3,turn:3.8,space:1.5,browse:.22,frames:[25.6,13.6],sprite:7,span:1.9,body:.45},
+    // Хаски и косуля сделаны из моделей волка и оленя (husky-real.glb, deer-real.glb):
+    // движения те же, шаг короче во столько раз, во сколько зверь меньше.
+    husky:{walk:.98,run:3.2,stride:.44,gallop:1.64,fear:0,range:7,leg:1,rest:3,turn:3.8,space:1.5,browse:.12,frames:[20.8,11.2],sprite:7,span:1.9,body:.45},
     // Лошадь — реалистичная модель (models/horse-real.glb): шаг 1 с, галоп 0,96 с.
     horse:{walk:1.32,run:4.7,stride:.98,gallop:4.12,fear:2.7,range:9,leg:1.15,rest:8,turn:1.8,space:2.8,browse:.86,frames:[24,23],sprite:8,span:3.5,body:1.05},
-    deer:{walk:1.02,run:3.65,stride:.96,gallop:2.25,fear:6,range:8,leg:1,rest:6,turn:2.9,space:2.25,browse:.70,frames:[28,12.8],sprite:5,span:3.15,body:.8},
+    deer:{walk:1.02,run:3.65,stride:1.37,gallop:4.10,fear:6,range:8,leg:1,rest:6,turn:2.9,space:2.25,browse:.60,frames:[24,9.6],sprite:5,span:3.15,body:.8},
     // Олень — реалистичная модель (models/elk.glb): шаг 1 с, бег 0,4 с.
     stag:{walk:1.10,run:4.15,stride:1.53,gallop:4.59,fear:7,range:10,leg:1.25,rest:6,turn:2.4,space:2.6,browse:.67,frames:[24,9.6],sprite:9,span:3.25,body:.9},
     // Медведь (models/bear.glb): шаг 1,67 с, бег 0,53 с. На карте сверху не рисуется.
@@ -78,8 +80,8 @@ const wildlifeStorage='riverside.walk.animals.v1';
 // Половина продольной и поперечной базы лап, предельный уклон пути (м/м).
 // Нос и хвост не определяют плоскость опоры.
 const animalStance={
-    bear:[.42,.21,.78],stag:[.5,.14,.93],horse:[.54,.14,.68],deer:[.43,.13,.94],
-    husky:[.22,.085,.84],wolf:[.335,.12,.90],fox:[.21,.08,.95]
+    bear:[.42,.21,.78],stag:[.5,.14,.93],horse:[.54,.14,.68],deer:[.446,.125,.93],
+    husky:[.221,.079,.90],wolf:[.335,.12,.90],fox:[.21,.08,.95]
 };
 
 // Проверяем не только намеченный маршрут. При повороте, испуге или после

@@ -95,6 +95,8 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     // Курятник: те же фото дерева, а краска и износ приходят из цвета вершин.
     const coopLook=url=>new THREE.MeshLambertMaterial({map:tex(url),vertexColors:true});
     const coopLooks={paint:coopLook(planks),pine:coopLook(oak),roof:coopLook('decor/dark_wooden_planks.jpg')};
+    // Зимой снег лежит на жердях, калитке и крыше курятника, как на всём вокруг.
+    for(const m of [...Object.values(looks),...Object.values(coopLooks)])globalThis.WorldWeather?.patchSnow?.(m);
     // Доска-брусок с UV в метрах: текстура ложится одинаково на любые размеры.
     const box=(()=>{
         const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler();
@@ -362,6 +364,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         return g;
     }
     const styleParts=Object.fromEntries(Object.entries(fenceStyles).map(([id,style])=>[id,style.build({timber,nails,merge,tex,looks})]));
+    for(const part of Object.values(styleParts))globalThis.WorldWeather?.patchSnow?.(part.material);
     let fenceStyle='wood';
     // Калитка: столбы стоят, створка (рама, штакетник, раскос, петли) ходит на петлях.
     // Для обломков и значков обе части склеены; порядок десяти досок прежний, по нему лежат обломки.

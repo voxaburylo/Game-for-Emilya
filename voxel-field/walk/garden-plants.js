@@ -478,6 +478,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
         };
         const key=grass?'meadow-blades':(cane?'garden-canes':'garden-crops')+(rich?'-rich':'');
         material.customProgramCacheKey=()=>key;
+        if(!grass)globalThis.WorldWeather?.patchSnow?.(material,.6);   // зимой — снег на листьях, плоды видно
         if(!grass){
             const ripe=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
             geometry.setAttribute('ripeness',ripe.setUsage(THREE.DynamicDrawUsage));

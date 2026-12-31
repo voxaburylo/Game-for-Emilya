@@ -1141,6 +1141,7 @@ ${p.lost?picture('find','Знайшов!','paw',Math.hypot(h.x-p.x,h.z-p.z)<4):[
     const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     function openPanel(p){open=p.id;panel.hidden=false;panel.scrollTop=0;renderPanel();}
     function closePanel(){panel.hidden=true;open=null;}
+    globalThis.addEventListener?.('keydown',e=>{if(e.key==='Escape'&&open&&!document.querySelector?.('dialog[open]'))closePanel();});
     panel.addEventListener('click',e=>{
         const b=e.target.closest('[data-pet]');if(!b)return;
         const p=pets.find(q=>q.id===open),act=b.dataset.pet,K=p&&petKinds[p.kind],h=hero();

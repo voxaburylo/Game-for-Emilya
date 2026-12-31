@@ -109,12 +109,19 @@ function createAnimalCare({wildlife,earth,message,point,person,acts,collision}){
 #animal-panel .trust{height:9px;border-radius:9px;background:#e4e7dc;overflow:hidden;margin:6px 0 2px}
 #animal-panel .trust i{display:block;height:100%;background:linear-gradient(90deg,#d58b3a,#3d7a52)}
 #animal-panel small{color:#5d6a5f}
-#animal-panel .skills{display:grid;grid-template-columns:auto 1fr;gap:3px 8px;align-items:center;margin:8px 0 2px;font-size:13px}
-#animal-panel .skills i{height:7px;border-radius:7px;background:#e4e7dc;overflow:hidden}#animal-panel .skills b{display:block;height:100%;background:#3d7a52}
+#animal-panel .mind{display:flex;align-items:center;gap:6px}#animal-panel .mind img{width:26px;height:26px}
+#animal-panel .sum b{font-size:19px;color:#5d6a5f}
+#animal-panel .pics .learned{width:78%;height:5px;border-radius:5px;background:#e4e7dc;overflow:hidden}#animal-panel .pics .learned b{display:block;height:100%;background:#3d7a52}#animal-panel .pics .ok .learned{background:#ffffff40}#animal-panel .pics .ok .learned b{background:#ffd873}
+#animal-panel .likes img[src*=furniture]{border-radius:8px}
+/* Телефон на боку: все кнопки видны сразу, без прокрутки. */
+@media(orientation:landscape) and (max-height:480px){html body #animal-panel{width:min(440px,calc(100vw - 170px));max-height:calc(100dvh - 82px)!important;padding:7px 12px 9px}
+#animal-panel h2 [data-care]{width:34px;min-width:34px;height:34px;min-height:34px;padding:0}#animal-panel .mind{display:none}#animal-panel .trustline .trust{margin:2px 0}
+html body #animal-panel .pics{gap:5px;margin-top:4px}html body #animal-panel .pics button{min-height:60px!important;padding:3px 2px}
+#animal-panel .pics :is(img,b){width:32px;height:32px;font-size:25px;line-height:32px}#animal-panel .pics [data-art]{--icon-size:32px;width:32px;height:32px}}
 #animal-panel .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 /* Плитки «картинка + короткая подпись»: дети выбирают по картинке. */
 #animal-panel .pics{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
-html body #animal-panel .pics button{display:grid;justify-items:center;align-content:center;gap:2px;min-height:74px;padding:5px 2px;border-radius:15px;font-size:12px;line-height:1.1;white-space:normal}
+html body #animal-panel .pics button{display:grid;justify-items:center;align-content:center;gap:2px;min-height:74px;padding:5px 2px;border-radius:15px;font-size:11px;letter-spacing:-.01em;line-height:1.1;white-space:normal;overflow-wrap:normal}
 #animal-panel .pics button::before{display:none!important}
 #animal-panel .pics button[data-care=release]{border-style:dashed;opacity:.8}
 #animal-panel .pics :is(img,b){width:40px;height:40px;object-fit:contain;font-size:31px;line-height:40px;text-align:center}
@@ -164,32 +171,30 @@ html body #animal-panel .pics button{display:grid;justify-items:center;align-con
         const max=a.kind.maxTrust||100,d=Math.hypot(a.x-hero.x,a.z-hero.z),close=d<=reach(a);
         const foods=Object.keys(a.kind.food).sort((p,q)=>a.kind.food[q]-a.kind.food[p]);
         const owned=foods.filter(id=>have(id)>0);
-        const needs=wildlife.needs(a);
-        let html=`<h2><span>${wildlife.title(a)}${a.name?' <small>('+(a.kind.tameName||a.kind.name).toLowerCase()+')</small>':''}</span><button type="button" data-care="close" aria-label="Закрыть">×</button></h2>
-<p><small>🌲 Лесной зверь${a.tamed?', приручённый':''}</small></p>
-<p><b>${wildlife.feeling(a)}</b>${wildlife.doing(a)?' · сейчас '+wildlife.doing(a):''}${needs.length?' · '+needs.join(', '):''}</p>
-<div class="trustline"><img src="../ui/toys/heart.webp" alt=""><div class="trust" title="Доверие"><i style="width:${Math.round(a.trust/max*100)}%"></i></div><small>${Math.round(a.trust)}/${max}</small></div>`;
-        if(!a.tamed)html+=`<div class="likes"><small>Любит:</small>${foods.slice(0,5).map(food).join('')}</div>`;
-        if(!a.tamed&&a.trust>=25)html+=`<div class="likes"><img src="icons/furniture/wild_feeder.webp" alt=""><small>Поставь кормушку (Предметы → Мебель → Питомцы) и положи туда еду — ${a.kind.she?'она':'он'} будет приходить поесть.</small></div>`;
-        const memory=wildlife.memories(a);
-        if(memory.length)html+=`<p><small>🧠 ${memory.join(', ')}.</small></p>`;
-        if(a.tamed){
-            const names={come:'Ко мне',stay:'Жди',trick:wildlife.trickName(a)};
-            html+='<div class="skills">'+wildlife.commands.filter(c=>names[c]).map(c=>`<span>${names[c]}</span><i><b style="width:${Math.round(a.skills[c]*100)}%"></b></i>`).join('')+'</div><small>Чем чаще даёшь команду и угощаешь сразу после, тем лучше слушается.</small>';
-        }
-        if(!close&&!a.tamed)html+=`<p><small>Подойди ближе. Иди шагом и остановись рядом: если стоять спокойно, зверь подойдёт сам. Бег пугает.</small></p>`;
+        // Дети не читают: характер, любимая еда и подсказки — картинками, слов одна строка.
+        const pic=(src,label)=>`<img src="${src}" alt="${label}" title="${label}">`;
+        let html=`<h2><span>${wildlife.title(a)}</span><button type="button" data-care="close" aria-label="Закрыть">×</button></h2>
+<p class="mind"><small>${wildlife.feeling(a)}</small>${a.hunger>.6?pic('../ui/toys/food.webp','Хочет есть'):''}${a.tired>.6?pic('../ui/toys/sleep.webp','Хочет спать'):''}</p>
+<div class="trustline"><img src="../ui/toys/heart.webp" alt=""><div class="trust" title="Доверие"><i style="width:${Math.round(a.trust/max*100)}%"></i></div></div>`;
+        // Любимая еда. Если она уже в рюкзаке, те же картинки стоят ниже на кнопках.
+        if(!a.tamed&&!owned.length)html+=`<div class="likes">${pic('../ui/toys/heart.webp','Любит')}${foods.slice(0,5).map(food).join('')}</div>`;
+        // Кормушка + еда = сердечко: зверь будет приходить сам.
+        if(!a.tamed&&a.trust>=25)html+=`<div class="likes sum">${pic('icons/furniture/wild_feeder.webp','Кормушка')}<b>+</b>${food(owned[0]||foods[0])}<b>=</b>${pic('../ui/toys/heart.webp','Доверие')}</div>`;
+        if(!close&&!a.tamed)html+=`<p class="mind"><small>👣 Подойди шагом, бег пугает</small></p>`;
+        // Насколько выучена команда — полоска прямо на её кнопке.
+        const learned=c=>`<i class="learned"><b style="width:${Math.round(a.skills[c]*100)}%"></b></i>`;
         if(naming){
             html+=`<div class="row"><input data-care="name" maxlength="24" placeholder="Имя" value="${a.name}"><button type="button" class="ok" data-care="save-name">Готово</button></div>`;
         }else{
             html+='<div class="pics">';
-            for(const id of owned.slice(0,3))html+=`<button type="button" data-care="feed" data-food="${id}" aria-label="${'Угостить: '+label(id).toLowerCase()}" ${close?'':'disabled'}>${food(id)}×${have(id)}</button>`;
+            for(const id of owned.slice(0,a.tamed?2:3))html+=`<button type="button" data-care="feed" data-food="${id}" aria-label="${'Угостить: '+label(id).toLowerCase()}" ${close?'':'disabled'}>${food(id)}×${have(id)}</button>`;
             if(!owned.length)html+=`<button type="button" disabled aria-label="Нет подходящей еды">${toy('bag')}×0</button>`;
             html+=`<button type="button" data-care="pet" ${close?'':'disabled'}>${toy('paw')}Погладить</button>`;
             if(!a.tamed&&a.kind.tame&&a.trust>=100)html+=`<button type="button" class="ok" data-care="tame" ${close?'':'disabled'}>${toy('heart')}Приручить</button>`;
             if(a.tamed){
-                html+=`<button type="button" class="ok" data-care="cmd" data-cmd="come">${toy('wave')}Ко мне</button>`;
-                html+=a.stay?`<button type="button" data-care="follow">${toy('camera-follow')}Идём со мной</button>`:`<button type="button" data-care="cmd" data-cmd="stay"><b>✋</b>Жди здесь</button>`;
-                if(wildlife.trickName(a))html+=`<button type="button" data-care="cmd" data-cmd="trick">${toy('ball_game')}${wildlife.trickName(a)}</button>`;
+                html+=`<button type="button" class="ok" data-care="cmd" data-cmd="come">${toy('wave')}Ко мне${learned('come')}</button>`;
+                html+=a.stay?`<button type="button" data-care="follow">${toy('camera-follow')}Идём со мной</button>`:`<button type="button" data-care="cmd" data-cmd="stay"><b>✋</b>Жди здесь${learned('stay')}</button>`;
+                if(wildlife.trickName(a))html+=`<button type="button" data-care="cmd" data-cmd="trick">${toy('ball_game')}${wildlife.trickName(a)}${learned('trick')}</button>`;
                 html+=`<button type="button" data-care="naming">${toy('pencil')}${a.name?'Сменить имя':'Дать имя'}</button><button type="button" data-care="release"><b>🌲</b>Отпустить</button>`;
             }
             html+='</div>';
@@ -233,8 +238,10 @@ html body #animal-panel .pics button{display:grid;justify-items:center;align-con
         if(act==='save-name'){wildlife.rename(a,panel.querySelector('input')?.value);naming=false;}
         render();
     });
+    globalThis.addEventListener?.('keydown',e=>{if(e.key==='Escape')close();});
     panel.addEventListener('keydown',e=>{
         e.stopPropagation();
+        if(e.key==='Escape')close();
         if(e.key==='Enter'&&chosen&&naming){wildlife.rename(chosen,e.target.value);naming=false;render();}
     });
     // Касание: ищем зверя, ближайшего к лучу. point(a) даёт центр туловища {x,y,z,r}.

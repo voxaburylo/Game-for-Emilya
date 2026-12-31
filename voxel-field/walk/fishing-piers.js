@@ -51,6 +51,7 @@ function wetPosts(material){
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.050,.078,.026),.55*slime);`);
     };
     material.customProgramCacheKey=()=>'wet-posts'+(key||'');
+    globalThis.WorldWeather?.patchSnow?.(material);   // зимой настил в снегу
 }
 
 function createFishingPiers(THREE,scene,world){

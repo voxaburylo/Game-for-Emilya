@@ -11,7 +11,7 @@ c.Image=class{set src(value){this.height=1;queueMicrotask(()=>this.onload());}};
 c.setInterval=()=>{};
 vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/wildlife.js'),'utf8'),c);
 const slope=(x,z)=>8+.6*z;
-const assets={horse:'horse-real',stag:'elk',wolf:'wolf-real'};
+const assets={horse:'horse-real',stag:'elk',wolf:'wolf-real',deer:'deer-real'};
 const flat=()=>8;
 async function legLean(type,h,ground){
     const actor=await c.loadForestActor(type,h,assets[type]||type),body=actor.body;
