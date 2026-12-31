@@ -49,7 +49,7 @@ const WorldZones=(()=>{
 // Экран загрузки между территориями: живой вид самого места и щенок, который к нему бежит. Без слов.
 // Компьютер показывает трёхсекундный ролик из игры и замирает на последнем кадре, телефон и планшет — снимок:
 // им видеокарта нужна для нового места. Снимок медленно приближается сам (transform), даже когда игра занята.
-function createZoneCover({art=globalThis.loadingArt||{live:false,mobile:true,size:''},idle=20000}={}){
+function createZoneCover({art=globalThis.loadingArt||{live:false,mobile:true,size:''},idle=5000}={}){
     const box=document.createElement('div');box.id='zone-cover';box.hidden=true;
     box.setAttribute('role','status');box.setAttribute('aria-label','Завантаження');
     box.innerHTML=`<div class="zone-view" aria-hidden="true"><img class="zone-still" alt="" decoding="async"></div>
@@ -70,6 +70,9 @@ function createZoneCover({art=globalThis.loadingArt||{live:false,mobile:true,siz
     }
     // Пока игра спокойна, картинки скачиваются заранее: на самом переходе ждать их некогда.
     function fetchAhead(){
+        // Сама игра ещё грузится: не отбираем у неё связь.
+        const loading=document.getElementById('status');
+        if(loading&&!loading.hidden)return void setTimeout(fetchAhead,idle);
         const add=(href,as)=>{const l=document.createElement('link');l.rel='prefetch';l.as=as;l.href=href;document.head.append(l);};
         for(const id of Object.keys(pictures)){add(photo(id),'image');if(clip(id))add(clip(id),'video');}
     }

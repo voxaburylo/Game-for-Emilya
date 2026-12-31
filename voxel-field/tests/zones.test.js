@@ -101,11 +101,11 @@ function coverStand({art,tall=false}={}){
         setAttribute(){},removeAttribute(n){o[n]='';},append(...x){(o.kids||=[]).push(...x);},remove(){o.calls.push('remove');},
         addEventListener(n,f){o.on[n]=f;},play(){o.calls.push('play');return Promise.resolve();},pause(){o.calls.push('pause');},load(){},
         querySelector(q){return kids[q]||=node(q);}};made.push(o);return o;};
-    const document={createElement:node,body:node('body'),head:node('head')};
+    const status={hidden:false},document={getElementById:()=>status,createElement:node,body:node('body'),head:node('head')};
     const context={document,matchMedia:()=>({matches:tall}),setTimeout:(f,ms)=>{timers.push([f,ms]);return timers.length;},clearTimeout:n=>{if(n)timers[n-1]=null;},module:{}};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../walk/zones.js'),'utf8'),context);
     const cover=context.module.exports.createZoneCover({art});
-    return {cover,box:document.body.kids[0],still:made.find(o=>o.tag==='.zone-still'),head:document.head,
+    return {cover,status,box:document.body.kids[0],still:made.find(o=>o.tag==='.zone-still'),head:document.head,
         films:()=>made.filter(o=>o.tag==='video'),run(ms){timers.forEach((t,i)=>{if(t?.[1]===ms){timers[i]=null;t[0]();}});}};
 }
 const pc={live:true,mobile:false,size:''},tablet={live:true,mobile:true,size:''};
@@ -132,7 +132,9 @@ test('a hidden loading screen keeps neither film nor picture; a quick second tri
 
 test('pictures are fetched ahead, and a tablet never fetches films or 4K',()=>{
     const s=coverStand({art:tablet});assert.equal(s.head.kids,undefined);
-    s.run(20000);
+    s.run(5000);
+    assert.equal(s.head.kids,undefined,'the game itself is still loading: leave it the line');
+    s.status.hidden=true;s.run(5000);
     assert.equal(s.head.kids.length,5);
     assert.ok(s.head.kids.every(l=>l.rel==='prefetch'&&/-touch\.webp/.test(l.href)));
 });
