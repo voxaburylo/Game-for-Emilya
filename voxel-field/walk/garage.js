@@ -1035,10 +1035,16 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
  #garage-ui .gu-tabs button{width:auto;height:auto;aspect-ratio:1;border-radius:11px}#garage-ui .gu-tabs button svg{width:30px;height:30px}}
 /* Телефон лёжа: все разделы видны, но мельче, и окно не выше 3/4 экрана — машину видно. */
 @media (max-height:500px){#garage-ui{padding:6px 10px max(6px,env(safe-area-inset-bottom))}
- #garage-ui .gu-top{flex-wrap:nowrap}#garage-ui .gu-tabs{gap:4px;min-width:0}
- #garage-ui .gu-tabs button{width:42px;height:42px;border-radius:11px}#garage-ui .gu-tabs button svg{width:28px;height:28px}
+ #garage-ui{width:auto;max-width:none;left:max(6px,env(safe-area-inset-left));right:max(6px,env(safe-area-inset-right));transform:none}
+ #garage-ui .gu-top{flex-wrap:nowrap;gap:8px}#garage-ui .gu-tabs{gap:4px;min-width:0;flex-wrap:nowrap}
+ #garage-ui .gu-tabs button{flex:1 1 0;min-width:0;max-width:44px;width:auto;height:42px;border-radius:11px}#garage-ui .gu-tabs button svg{width:28px;height:28px}
  #garage-ui .gu-close{flex:none;width:46px;height:46px}
- #garage-ui .gu-body{max-height:calc(74dvh - 104px);min-height:0;padding:6px 2px;gap:6px 8px}}
+ #garage-ui .gu-body{max-height:calc(70dvh - 60px);min-height:0;padding:4px 2px 20px;gap:4px 8px}
+ #garage-ui .gu-body:has(.gu-pic){gap:20px 8px}#garage-ui .gu-stats{margin-bottom:-14px}
+ #garage-ui .gu-big .gu-pic{width:84px;height:59px}#garage-ui .gu-big.gu-sm .gu-pic{width:66px;height:46px}
+ #garage-ui .gu-try{flex-basis:auto;gap:12px;margin:0}#garage-ui .gu-try button{width:66px;height:42px;padding:0}#garage-ui .gu-try button svg{width:28px;height:28px}#garage-ui .gu-body:has(.gu-try) .gu-stats{flex:1 1 calc(100% - 176px);justify-content:flex-start;margin-bottom:0}
+ #garage-ui .style-menu{max-width:none!important;margin-bottom:-12px}#garage-ui .style-menu button{height:38px}#garage-ui .style-menu img{height:36px!important}
+ #garage-ui .gu-big:not(:has(.gu-pic)){height:64px!important;padding:0 8px}#garage-ui .gu-springs{flex-basis:auto}}
 body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){visibility:hidden!important}
 `;
     document.head.append(css);
@@ -1329,6 +1335,13 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
         // На узком экране (телефон стоя) камера дальше, чтобы машина влезла целиком.
         const far=(innerWidth<innerHeight?1.75:1)*(c.farm?1.45:1),sign=carSpec(c).flip?-1:1,eye=carPoint(c,3.6*far,sign*3.6*far),y=c.mesh.position.y-(c.raised||0);
         let want={eye:{x:eye.x,y:y+1.9*far,z:eye.z},aim:{x:c.x,y:y+.7,z:c.z}};
+        // Бокс автодрома: смотрим с открытой стороны навеса, под балкой, вдоль машины между стойками подъёмника.
+        const shed=typeof raceLifeEye==='function'&&raceLifeEye(c,{...want.eye},y),out=shed?raceLifePitPoint(raceLifeBays[1].u,-2):null;
+        if(shed){
+            const back=[1,-1].map(k=>carPoint(c,0,k*3)).sort((a,b)=>Math.hypot(a.x-out.x,a.z-out.z)-Math.hypot(b.x-out.x,b.z-out.z))[0];
+            const fx=(back.x-c.x)/3,fz=(back.z-c.z)/3,mid=raceLifePitPoint(0,4),k=Math.sign((mid.x-c.x)*fz-(mid.z-c.z)*fx)||1;
+            want.eye={x:c.x+fx*4.7*far+fz*k*1.9*far,y:y+1.9*far,z:c.z+fz*4.7*far-fx*k*1.9*far};
+        }
         // Примерка: камера подъезжает к детали — к колесу, к мотору сзади, к обвесу спереди.
         const spot=trial&&focusOf(trial.what);
         if(spot){
@@ -1337,6 +1350,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
             const from=spot==='wheel'?carPoint(c,hw+2.3*f,z*(hd*.62+1.5*f)):carPoint(c,2.2*f,z*(hd+2.8*f));
             want={eye:{x:from.x,y:y+(spot==='wheel'?.95:1.55)*f,z:from.z},aim:{x:at.x,y:y+(spot==='wheel'?.35:.75),z:at.z}};
         }
+        if(shed)raceLifeEye(c,want.eye,y);
         underWindow(want,ui.getBoundingClientRect().top/innerHeight,fov);
         // Плавный полёт камеры между видами.
         const k=camNow&&camNow.c===c?.14:1;camNow??={c,eye:{...want.eye},aim:{...want.aim}};camNow.c=c;

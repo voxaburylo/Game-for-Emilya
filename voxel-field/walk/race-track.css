@@ -111,3 +111,12 @@ body:has(#race-hud:not([hidden])) #hud-activity{top:calc(env(safe-area-inset-top
   #cup .cup-cards button{font-size:12px;padding:3px}
   #cup .cup-shot svg.cup-pic{width:34px;height:27px}
 }
+/* Итоги (31.12.2026): медаль и приз видно без чтения. */
+#cup .cup-medal{font-size:44px;line-height:1;vertical-align:middle}
+#cup .cup-prize{font-size:22px;font-weight:800;color:#206946}
+@media(max-height:505px){#cup .cup-medal{font-size:34px}#cup .cup-prize{font-size:18px}}
+#cup .cup-seats{display:flex;justify-content:center;gap:10px;padding:8px 0}
+#cup .cup-seats svg.cup-pic{width:72px;height:58px;border-radius:14px;background:#eef1e6}
+#cup .cup-seats svg.empty{opacity:.55;animation:cup-seat 1s ease-in-out infinite alternate}
+@keyframes cup-seat{to{opacity:.25}}
+#cup .cup-count{display:block;text-align:center;font-size:64px;line-height:1.1;color:#206946}

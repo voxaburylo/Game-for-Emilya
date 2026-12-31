@@ -799,6 +799,7 @@ function createStreetCars(T,{night=null,tyres,smash,bumpTree,city,earth,resident
         car.mesh.visible=true;
         const high=3.9+portrait*.65-speed*(1.15-portrait*.45)+chase.rev*1.3+(1-chase.pull)*2.2;
         camera.position.set(eye.x,Math.max(ground(eye.x,eye.z)+.9,chase.y+high-chase.slope*far*.8),eye.z);
+        if(typeof raceLifeEye==='function')chase.shed=raceLifeEye(at,camera.position,at.y);
         if(shake>.01){
             const k=shake*.18;
             camera.position.x+=(Math.random()-.5)*k;camera.position.y+=(Math.random()-.5)*k;camera.position.z+=(Math.random()-.5)*k;

@@ -1127,7 +1127,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     hud.innerHTML='<div class="rh-lights"><i></i><i></i><i></i><i></i></div><div class="rh-laps"></div><div class="rh-time"></div><div class="rh-best"></div><div class="rh-drift"><b></b><span></span></div><button type="button" aria-label="Скасувати заїзд" class="rh-cancel">×</button><div class="rh-back" hidden aria-hidden="true"><svg viewBox="0 0 48 48"><path d="M15 42V19a10 10 0 0 1 20 0v9" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round"/><path d="M25 26h20L35 39z" fill="#fff"/></svg></div>';
     document.body.append(hud);
     const $=c=>hud.querySelector('.rh-'+c);
-    let race=null,ghost=null,hold=false,queued=null,wish=null;
+    let race=null,ghost=null,hold=false,queued=null,wish=null,alone=0;
     const puffs=typeof createRacePuffs==='function'?createRacePuffs(T,root,ground,matchMedia?.('(pointer:coarse)').matches?90:200):null;
     const townTime=puffs&&typeof TownLife!=='undefined'&&globalThis.WorldWeather?.daylight?TownLife.clock(localStorage):null;
     const fleet=raceFleet(T,root,ground,opponents.value,puffs,tyres);
@@ -1176,7 +1176,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         if(mode==='online'){
             const net=globalThis.RaceNet;
             if(!net)return;
-            queued=t;hold=true;relocate(t.start);
+            queued=t;alone=0;hold=true;relocate(t.start);
             menu?.wait(0);
             net.track({id:t.id,start:t.start,grid:t.grid,laps:t.laps,autoReady:true});
             return;
@@ -1363,6 +1363,9 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         if(queued){
             const net=globalThis.RaceNet;
             if(!net||net.state==='idle'){stop();return;}
+            // Никто не пришёл — не ждём вечно: едем с соперниками игры.
+            alone=net.lobby.length>1?0:alone+dt;
+            if(alone>25){const id=queued.id;stop();start(id,'npc');return;}
             menu?.wait(net.lobby.length,false,net.starting);return;
         }
         if(!race){

@@ -382,15 +382,20 @@ function raceMenu(start,stop,fmt){
         const text=done?'Чекаємо на фініш інших учасників':count?'На старті '+n+' / 4 · Старт через '+count+' с':n?'На старті '+n+' / 4 · Чекаємо на суперників':'З’єднання…';
         if(page==='wait'&&text===last)return;
         page='wait';last=text;
-        draw(raceEvents[track][0],'<p>'+text+'</p>'+btn('close','Вийти'));
+        // Без чтения: четыре места, занятые — цветными машинками; перед стартом — крупная цифра.
+        const seats=done?'<b class="cup-count">🏁</b>':count?'<b class="cup-count">'+count+'</b>':
+            '<div class="cup-seats">'+['#2f9a52','#c94a2a','#2a62c9','#e0a020'].map((c,i)=>'<svg class="cup-pic'+(i<n?'':' empty')+'" viewBox="0 0 40 32" aria-hidden="true">'+car(20,17,i<n?c:'#b9bfb4')+'</svg>').join('')+'</div>';
+        draw(raceEvents[track][0],seats+'<p>'+text+'</p>');
     }
     function podium(r){
         // Вызов с трассы может запустить другую гонку, минуя меню.
         track=r.t.id;mode=r.mode;page='results';
         const {places,coins,failed}=r.award;
         const me=places.find(x=>x.me);
-        draw(!Number.isFinite(me?.ms)?'Не фінішували':r.mode==='solo'?'Фініш':me.place+' місце',
-            '<ol></ol><p>'+(failed?'Не вдалося зберегти приз':coins?'Приз +'+coins+' ₵':r.mode==='online'&&places.filter(o=>Number.isFinite(o.ms)).length<2?'Для призу потрібні два фініші':'Без призу')+
+        // Дети не читают: крупная медаль в заголовке и крупный приз.
+        const medal=!Number.isFinite(me?.ms)?'':r.mode==='solo'?r.recordLap||coins?'🏆':'🏁':['🥇','🥈','🥉'][me.place-1]||'🏁';
+        draw((medal?'<span class="cup-medal" aria-hidden="true">'+medal+'</span> ':'')+(!Number.isFinite(me?.ms)?'Не фінішували':r.mode==='solo'?'Фініш':me.place+' місце'),
+            '<ol></ol><p'+(coins?' class="cup-prize"':'')+'>'+(failed?'Не вдалося зберегти приз':coins?'Приз +'+coins+' ₵':r.mode==='online'&&places.filter(o=>Number.isFinite(o.ms)).length<2?'Для призу потрібні два фініші':'Без призу')+
             '</p><nav>'+btn('again','<b class="cup-ico">↻</b><small>Ще раз</small>')+btn('menu','<b class="cup-ico">🏁</b><small>Гонки</small>')+'</nav>');
         for(const row of places){
             const li=document.createElement('li'),name=document.createElement('b'),result=document.createElement('span');
