@@ -159,7 +159,7 @@ for style,src in STYLES.items():
         fits[k]=q
     lined=style not in ('buzz','afro','sweep')
     if lined:
-        cp,cuv,ctri=cap(fits['resident'],im,0 if style in ('slick','ponytail') else .006);used=np.unique(ctri);table=np.full(len(cp),-1);table[used]=np.arange(len(used));cp,cuv,ctri=cp[used],cuv[used],table[ctri]
+        cp,cuv,ctri=cap(fits['resident'],im,0 if style in ('slick','ponytail','bob') else .006);used=np.unique(ctri);table=np.full(len(cp),-1);table[used]=np.arange(len(used));cp,cuv,ctri=cp[used],cuv[used],table[ctri]
         inner={}
         for k in IDS:
             q=push(warp(cp,'mark',k),ctri,k,.0014,.0026);s,N,_=distance(q,k);inner[k]=q+(np.clip(s,.0014,.0026)-s)[:,None]*N
