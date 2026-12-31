@@ -141,12 +141,13 @@ if(kind==='husky'){
     const from=place('RigNeck1'),to=place('RigHead'),d=to.map((v,i)=>v-from[i]),dd=d.reduce((s,v)=>s+v*v,0);
     const ears={RigLEar:place('RigLEar1'),RigREar:place('RigREar1')};
     const P=body.getAttribute('POSITION'),J=body.getAttribute('JOINTS_0'),K=body.getAttribute('WEIGHTS_0'),p=[],j=[],w=[],moved=new Float32Array(P.getCount()*3);
-    const slim={RigNeck1:.26,RigNeck2:.34,RigNeck3:.24,RigChest:.05};
     for(let i=0;i<P.getCount();i++){
-        P.getElement(i,p);J.getElement(i,j);K.getElement(i,w);let s=0,ear=0,which='';
-        for(let q=0;q<4;q++){const name=joints[j[q]].getName();for(const [k,v] of Object.entries(slim))if(name.startsWith(k))s+=v*w[q];for(const k in ears)if(name.startsWith(k)){ear+=w[q];which=k;}}
+        P.getElement(i,p);J.getElement(i,j);K.getElement(i,w);let head=0,ear=0,which='';
+        for(let q=0;q<4;q++){const name=joints[j[q]].getName();if(/^Rig(Head|Jaw|LEar|REar)/.test(name))head+=w[q];for(const k in ears)if(name.startsWith(k)){ear+=w[q];which=k;}}
         const t=Math.max(0,Math.min(1,p.reduce((a,v,q)=>a+(v-from[q])*d[q],0)/dd)),c=from.map((v,q)=>v+d[q]*t);
-        const low=p[1]<c[1]?1.25:.7;
+        // Утончаем по месту вдоль шеи, а не по костям: верх ноги и грудь — отдельные куски сетки,
+        // и если сдвинуть только один из них, на плече выступает ступенька.
+        const s=.34*smooth(.12,.6,t)*(1-head),low=p[1]<c[1]?1.25:.7;
         let r=p.map((v,q)=>v+(c[q]-v)*s*low);
         if(ear){const o=ears[which];r=r.map((v,q)=>v+(v-o[q])*.55*ear);}
         moved.set(r,i*3);
