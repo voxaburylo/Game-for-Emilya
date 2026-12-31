@@ -2306,10 +2306,12 @@ ${bedLight('terrainPoint.y')}
       #wall-view,#roof-view{display:none!important}`;
     document.head.append(levelCss);
     let levelKey='';
-    function paintLevels(count,roof){
-        const key=count+'/'+roof+'/'+buildPick;if(key===levelKey)return;levelKey=key;
+    function paintLevels(floors,roof){
+        const count=floors.length,cellar=count>1&&floors[0].cellar?1:0;
+        const key=cellar+'/'+count+'/'+roof+'/'+buildPick;if(key===levelKey)return;levelKey=key;
         const roofIcon='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 1.5 12h3L12 6l7.5 6h3z"/><path d="M6 12.5h12V21H6z" opacity=".35"/></svg>';
-        const items=[];for(let i=0;i<count;i++)items.push([String(i),(i+1)+' этаж',(i+1)+' этаж']);
+        const cellarIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5h5M17 5h5M12 3v11M7.5 10l4.5 4.5 4.5-4.5M4 20h16"/></svg>';
+        const items=[];for(let i=0;i<count;i++)items.push(i<cellar?['0','Погреб',cellarIcon]:[String(i),(i+1-cellar)+' этаж',(i+1-cellar)+' этаж']);
         if(roof)items.push(['roof','Крыша (нажми ещё раз — тип и цвет)',roofIcon]);
         levelBox.innerHTML=items.map(([v,title,label])=>`<button type="button" data-v="${v}" title="${title}" aria-label="${title}" aria-pressed="${String(buildPick)===v}">${label}</button>`).join('');
     }
@@ -2334,7 +2336,7 @@ ${bedLight('terrainPoint.y')}
     // Раздел «Крыша» в окне стройки: показать дом целиком с крышей (как вторая кнопка этажей «Крыша»).
     globalThis.buildRoofView=on=>{
         if(on&&buildPick!=='roof'){levels.choose(buildPick);buildPick='roof';levelKey='';}
-        else if(!on&&buildPick==='roof'){buildPick=0;levels.choose(0);levelKey='';}
+        else if(!on&&buildPick==='roof'){buildPick=Math.max(0,levels.nearby?.findIndex(f=>!f.cellar)??0);levels.choose(buildPick);levelKey='';}
     };
     // Второй этаж построен: сразу показываем его, а не нижнюю комнату со срезанным верхом.
     globalThis.showStorey=({x0,x1,z0,z1,stair})=>{
@@ -2366,7 +2368,7 @@ ${bedLight('terrainPoint.y')}
         const head=document.querySelector('#bm .bm-head');
         if(head&&levelBox.parentElement!==head)head.insertBefore(levelBox,head.querySelector('[data-act=fold]')||null);
         levelBox.hidden=!building||!home;
-        if(!levelBox.hidden)paintLevels(levels.nearby.length,hasRoof);
+        if(!levelBox.hidden)paintLevels(levels.nearby,hasRoof);
         else roofs.closePanel();
         const low=globalThis.loweredWalls;low.clear();
         if(level)for(const [key,w] of earth.walls){
@@ -2708,7 +2710,7 @@ ${bedLight('terrainPoint.y')}
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         hitWall:(contacts,height,mass,dx,dz,speed)=>{
             const sections=earth.breachWalls(contacts,height,mass,
-                key=>furniture.items.some(item=>item.mount===key||item.wall?.includes(key)));
+                furniture.onWallKey);
             if(sections.length)farm.debris?.masonry(sections,dx,dz,speed,earth,cottage.wallMaterial);
             return sections.length;
         },
