@@ -4274,8 +4274,23 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
     // 0..120 describes the shade beneath an occupied bed, zero on bare soil.
     function canopy(b){
         if(!b?.crop||!b.covered)return 0;
-        return Math.min(120,Math.round(112*(gardenCrops[b.crop].size||.41)));
+        // Тень под всходом маленькая и растёт вместе с растением (шагами, чтобы не слать картинку зря).
+        const grown=earth.growth?Math.ceil(earth.growth(b)*8)/8:1;
+        return Math.min(120,Math.round(112*(gardenCrops[b.crop].size||.41)*(.15+.85*grown)));
     }
+    function shadeBeds(){
+        let changedShade=false;
+        for(const b of earth.beds.values()){
+            const k=4*((b.z-world.z)*world.width+b.x-world.x)+1;
+            const value=canopy(b);
+            if(pixels[k]!==255&&pixels[k]!==value){pixels[k]=value;changedShade=true;}
+            // 255 — рыхлая грядка, 200 — слежалась после урожая (ground-paint.js рисует корочку).
+            const loose=b.hard?200:255;
+            if(pixels[k-1]&&pixels[k-1]!==loose){pixels[k-1]=loose;changedShade=true;}
+        }
+        if(changedShade)texture.needsUpdate=true;
+    }
+    let shadeTick=0;
     function refresh(){
         for(const [key,entries] of undergrowth){
             const [x,z]=key.split(',').map(Number);
@@ -4292,13 +4307,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
                 hidden.delete(key);
             }
         }
-        let changedShade=false;
-        for(const b of earth.beds.values()){
-            const k=4*((b.z-world.z)*world.width+b.x-world.x)+1;
-            const value=canopy(b);
-            if(pixels[k]!==255&&pixels[k]!==value){pixels[k]=value;changedShade=true;}
-        }
-        if(changedShade)texture.needsUpdate=true;
+        shadeBeds();
         if(lastTerrain===earth.terrainRevision)return;
         lastTerrain=earth.terrainRevision;
         for(let k=0;k<pixels.length;k+=4)pixels[k]=0;
@@ -4307,7 +4316,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         }
         for(const b of earth.beds.values()){
             const k=4*((b.z-world.z)*world.width+b.x-world.x);
-            pixels[k]=255;
+            pixels[k]=b.hard?200:255;
             pixels[k+2]=Math.round((furrowAngle(b)/(2*Math.PI)+.5)*255);
         }
         const geometry=land.geometry,old=geometry.attributes.position;
@@ -4449,6 +4458,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
             garden.interact(toe,{x:bowl.x,y:bowl.y,z:bowl.z,quaternion:spade.quaternion.clone()},pinch);
         }
         if(revision!==earth.revision){refresh();revision=earth.revision;}
+        else if(++shadeTick>=300){shadeTick=0;shadeBeds();}   // растение подросло — тень под ним тоже
         if(seenImprint!==earth.imprintRevision){
             seenImprint=earth.imprintRevision;
             for(const bed of earth.dirtyPatches){

@@ -2355,8 +2355,8 @@ ${bedLight('terrainPoint.y')}
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
     const updateBank=frozen?()=>{}:createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground,earth,breeze);
-    const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
-    const plants=createGardenPlants(THREE,scene,world,ground,earth,renderer.capabilities.maxAttributes>=9,rootCover);
+    const updateClumps=createTurnedSoil(THREE,scene,earth,ground,await texture('models/ground-soil.webp'));
+    const plants=createGardenPlants(THREE,scene,world,ground,earth,renderer.capabilities.maxAttributes>=10,rootCover);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
     const float=new THREE.Group();
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),new THREE.MeshPhongMaterial({color:0xf3e4b2}));
@@ -2459,7 +2459,7 @@ ${bedLight('terrainPoint.y')}
             }}});
     // E2: стрелки на земле к цели задания и круглый значок над целью (goal-trail.js).
     // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
-    const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
+    const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+(earth.bedAt(Math.round(x),Math.round(z))?.2:.05); // грядка поднята над землёй
     const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY,{collision}):null;
     // Дорога к месту, выбранному на карте (way-guide.js): по дорогам и мостам, пешком и за рулём.
     let wayTurn=false;

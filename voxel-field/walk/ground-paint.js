@@ -356,12 +356,20 @@ ${lawnShader}
             if(wetLeft>0. && gardenCover>0.){
                 float spread=all(equal(plot,wetPour.xy))?smoothstep(0.,.65,wetPour.z):1.;
                 float damp=spread*min(1.,wetLeft/20.);
-                float irregular=clamp(.18*paintNoise+.08*(.5-soilRelief.b)+.04*micro,-.06,.06);
-                float radius=.16+.27*damp+irregular;
-                float stain=1.-smoothstep(radius-.14,radius,length(local));
-                diffuseColor.rgb*=mix(vec3(1.),vec3(.40,.43,.47),stain*damp*gardenCover);
+                float irregular=clamp(.34*paintNoise+.16*(.5-soilRelief.b)+.06*micro,-.13,.13);
+                // Мокрые пятна соседних грядок сливаются, а не темнеют чёрными кругами.
+                float radius=.30+.42*damp+irregular;
+                float stain=1.-smoothstep(radius-.26,radius,length(local));
+                diffuseColor.rgb*=mix(vec3(1.),vec3(.52,.53,.56),stain*damp*gardenCover);
             }
             vec2 bumpXZ=(lawnRelief.rg*2.-1.)*lawnBump*.85+(soilRelief.rg*2.-1.)*soilBump*1.25;
+            // Слежавшаяся после урожая земля: светлее, без борозд, с корочкой и трещинами.
+            float crust=bedData.r>.5&&bedData.r<.9?gardenCover*smoothstep(-.04,.13,.5-max(abs(local.x),abs(local.y))+.22*paintNoise):0.;
+            if(crust>0.){
+                float crack=smoothstep(.035,.0,abs(paintNoise+.12*micro))+smoothstep(.03,.0,abs(paintSpeck-.5+.4*paintNoise));
+                vec3 dry=vec3(.155,.082,.036)*(.72+.42*paintSpeck+.7*(soilRelief.b-.5));
+                diffuseColor.rgb=mix(diffuseColor.rgb,dry*(1.-.5*min(1.,crack)),crust*.72);
+            }
             if(bedData.r>.5 && gardenCover>0.){
                 // Follow makeSoilField's centre cut and two shallower channels.
                 // The stored angle runs along the furrow, not across the ridges.
@@ -374,6 +382,7 @@ ${lawnShader}
                 float rim=.5-max(abs(local.x),abs(local.y));
                 float strength=gardenCover*smoothstep(0.,.13,rim)*(1.-smoothstep(12.,27.,vViewPosition.z));
                 strength*=1.-.52*smoothstep(.18,.38,abs(width));
+                strength*=1.-.75*step(.001,crust);
                 if(working)strength*=smoothstep(2.,3.,soilStroke.z);
                 // A quartic profile has a zero slope both on the crest and
                 // in the channel. Reinforce it with the actual foot imprints.

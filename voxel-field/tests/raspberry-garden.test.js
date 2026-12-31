@@ -6,7 +6,7 @@ const THREE=require('../walk/three.min.js');
 const source=name=>fs.readFileSync(path.join(__dirname,'../walk',name),'utf8');
 function plot(){
     const ctx=vm.createContext({navigator:{deviceMemory:4}});
-    for(const file of ['earth.js','turned-soil.js','garden-plants.js'])vm.runInContext(source(file),ctx);
+    for(const file of ['earth.js','turned-soil.js','crop-shapes.js','garden-plants.js'])vm.runInContext(source(file),ctx);
     const models=new THREE.Scene();
     const beds=new Map();
     const earth={beds,revision:0,growth:b=>b.age};
@@ -51,12 +51,13 @@ test('Ряды малины делят геометрию, дальние пос
     const nearby=p.draw();
     const total=meshes=>meshes.reduce((n,m)=>n+m.count,0);
     assert.equal(total(nearby),48);
-    const detailed=nearby.filter(m=>m.geometry.attributes.color);
-    assert.equal(detailed.length,1);
+    const faces=m=>m.geometry.index.count/3;
+    assert.equal(nearby.length,2);
+    const detailed=[nearby.sort((a,b)=>faces(b)-faces(a))[0]];
     assert.ok(total(detailed)>0&&total(detailed)<=16);
     const far=p.draw(22);
     assert.equal(far.length,1);assert.equal(far[0].count,48);
-    assert.ok(far[0].geometry.attributes.cropRow);
+    assert.equal(far[0],nearby[1]);assert.ok(faces(far[0])<faces(nearby[0])*.65);
     assert.equal(total(p.draw(0)),48);
     p.beds.clear();assert.equal(total(p.draw()),0);
 });
@@ -74,7 +75,7 @@ test('Кнопка сбора, рука, карта и инвентарь зап
 test('Ветер гнёт побеги, но проход через центр куста не подбрасывает ягоды',()=>{
     const p=plot();p.add(0,0);
     const [canes]=p.draw();
-    const shader={vertexShader:'#include <begin_vertex>',uniforms:{}};
+    const shader={vertexShader:'#include <begin_vertex>',fragmentShader:'',uniforms:{}};
     canes.material.onBeforeCompile(shader);
     assert.match(shader.vertexShader,/wind=airAt/);
     assert.doesNotMatch(shader.vertexShader,/away=.*fieldWalker/);
