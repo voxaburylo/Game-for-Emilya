@@ -40,6 +40,11 @@ test('Из картинок убраны только те, вместо кот�
     assert.ok(read(game,'walk/ground-paint.js').includes("return mobile?{grass:'models/ground-lawn.webp',relief:'models/ground-lawn-relief.webp'}"));
     assert.ok(read(game,'walk/market.js').includes("lite?'market/fair-lite.glb':'market/fair.glb'"));
     for(const js of ['walk/walk.js','walk/weather.js'])assert.ok(!/sky\/1024/.test(read(game,js))&&read(game,js).includes('mobile?512:1024'));
+    for(const p of ['loading-valley-4k.mp4','zones/city.mp4','zones/city-4k.webp','zones/home.webp'])assert.ok(spare('walk/'+p),p);
+    for(const p of ['loading-valley.mp4','loading-river.mp4','zones/city-touch.webp','zones/city-tall.webp'])assert.ok(!spare('walk/'+p),p);
+    assert.ok(read(game,'walk/zones.js').includes("(tall.matches?'-tall':art.mobile?'-touch':art.size)+'.webp'"));
+    assert.ok(read(game,'walk/zones.js').includes('art.live&&!art.mobile&&'));
+    assert.match(read(game,'walk/loading.js'),/mobile=\/Android[^;]*;[^]*big=!mobile&&/);
     // Без двойника, исключения из сжатия, картинки меню и сами двойники остаются.
     for(const p of ['walk/decor/thumb-oak_wood_planks.jpg','walk/roof/reed_roof_04_nor_gl.jpg','walk/decor/relief/medieval_blocks_03-s.webp',
         'walk/decor/oak_wood_planks.ktx2','walk/models/laminate-3.jpg','walk/models/ground-grass.webp','walk/city/ua/manhole-lite.glb','walk/city/ua/seat.glb','walk/walk.js'])assert.ok(!spare(p),p);

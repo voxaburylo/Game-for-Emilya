@@ -35,6 +35,8 @@ export function neverOpened(source){
         const desktop=/^sky\/1024\/(.+)$/.exec(file);
         if(desktop)return has('walk/sky/512/'+desktop[1]);
         if(['models/ground-lawn-2k.webp','models/ground-lawn-relief-1k.webp','market/fair.glb'].includes(file))return true;
+        // Экраны загрузки: на Android игра берёт только снимки -touch и -tall и общий ролик (loading.js, zones.js).
+        if(file==='loading-valley-4k.mp4'||/^zones\/[\w-]+\.(?:mp4|webp)$/.test(file)&&!/-(?:touch|tall)\.webp$/.test(file))return true;
         // Картинки, оставшиеся рядом с мебелью после сборки в один .glb: внутри .glb они уже есть.
         const left=/^furniture\/([\w-]+)\/[\w-]+\.(?:jpg|webp|png)$/.exec(file);
         if(left&&has(`walk/furniture/${left[1]}/${left[1]}.glb`))return !readdirSync(join(source,'walk/furniture',left[1])).some(f=>f.endsWith('.gltf'));
