@@ -268,6 +268,7 @@ function poseChair(person,act,dt){
     const lean=Math.sin(Math.PI*sit)*-.26;
     const axis=right.clone().applyQuaternion(j.spine.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
     j.spine.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,lean));
+    const tub=act.kind==='bath';
     for(const side of ['l','r']){
         const sign=side==='l'?-1:1;
         const shoe=j['foot'+side],target=at.clone()
@@ -275,8 +276,14 @@ function poseChair(person,act,dt){
             .addScaledVector(right,sign*.128*scale);
         // У высокого стула и у детей ступни могут висеть свободно.
         target.y=Math.max(from.y+ankle,seat-shin-.078*scale);
+        // В ванне ноги лежат на её дне коленями вверх, а не выходят сквозь дно и бортик.
+        if(tub){
+            target.addScaledVector(forward,(thigh*.72+shin*.15-thigh)*back);
+            target.addScaledVector(right,-sign*.04*scale);
+            target.y=s.y+.02+ankle;
+        }
         const delta=target.sub(shoe.getWorldPosition(v())).multiplyScalar(plant);
-        fitLimb(j['thigh'+side],j['shin'+side],shoe,delta,forward.clone().addScaledVector(right,sign*.12));
+        fitLimb(j['thigh'+side],j['shin'+side],shoe,delta,(tub?v(0,1,0).addScaledVector(forward,.3):forward.clone()).addScaledVector(right,sign*.12));
     }
 }
 
@@ -305,7 +312,7 @@ function poseTaskHands(person,act){
     if(!grip||!j?.spine||!item)return;
     const seated=act.spot.pose==='sit',smooth=THREE.MathUtils.smoothstep;
     const w=smooth(k,seated?.53:.1,1);
-    if(!w||!['wash','computer','sit','tv','read','cook','eat'].includes(kind))return;
+    if(!w||!['wash','computer','sit','tv','read','cook','eat','toilet','bath'].includes(kind))return;
     const v=(...p)=>new THREE.Vector3(...p),dir=(...p)=>v(...p).applyQuaternion(body.quaternion);
     const scale=person.height/1.76;
     const pitch=angle=>{
@@ -369,7 +376,7 @@ function poseTaskHands(person,act){
         grip.l.relax(.17,w);
         reachForAction(person,'l',edge,dir(1,0,0),dir(0,-1,-.4),dir(-.65,-1,.4),w);
     }
-    if(!seated||kind!=='sit'&&kind!=='tv')return;
+    if(!seated||!['sit','tv','toilet','bath'].includes(kind))return;
     for(const side of ['l','r']){
         const sign=side==='r'?1:-1;
         const knee=j['shin'+side].getWorldPosition(v()),hip=j['thigh'+side].getWorldPosition(v());
@@ -748,8 +755,9 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const x=item.x+f.x*push,z=item.z+f.z*push;
         return {x,z,y:topAt(item,x,z),yaw:(item.rot||0)+Math.PI,pose:'sit'};
     }
-    function restOn(item,kind,seconds){
-        if(!item.obj?.visible)return false;
+    // С какой стороны лечь или присесть: ближайший свободный длинный край.
+    function restSide(item){
+        if(!item.obj?.visible)return null;
         const bed=groupOf(item.id)==='bed',f=front(item),s=side(item);
         const vector=d=>new THREE.Vector3(d.x,0,d.z);
         const foot=vector(bed?f:s),across=vector(bed?s:f);
@@ -766,12 +774,16 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         })).sort((a,b)=>dist(resident.position,a.approach)-dist(resident.position,b.approach));
         if(bed)choices.push({out:foot,approach:point(foot,length/2+.38),edge:point(foot,length/2-.2)});
         const choice=choices.find(({approach:p})=>(!collision||collision.free(p.x,p.z))&&clear(p,centre,[item]));
-        if(!choice){message('Оставьте свободный проход к спальному месту');return false;}
+        if(!choice){message('Оставьте свободный проход к спальному месту');return null;}
         const {edge,out,approach}=choice;
         item.obj.updateWorldMatrix(true,true);
         const height=topAt(item,centre.x,centre.z);
         const seatHeight=THREE.MathUtils.clamp(topAt(item,edge.x,edge.z),height-.04,height+.04);
-        const rest={edge,centre,out,foot,height,seatHeight,width,length};
+        return {edge,centre,out,foot,height,seatHeight,width,length,approach};
+    }
+    function restOn(item,kind,seconds){
+        const side=restSide(item);if(!side)return false;
+        const {approach,...rest}=side,{centre,height}=rest;
         go(kind,item,{spot:{pose:'lie',x:centre.x,z:centre.z,y:height},approach,seconds,rest});
         return true;
     }
@@ -961,8 +973,9 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(g==='bed'){
             add('Поспать','🛏',()=>restOn(item,'sleep',30));
             add('Вздремнуть','😴',()=>restOn(item,'nap',12));
-            add('Сесть на край','🪑',()=>{const f=front(item),d=localDepth(item)/2-.25,x=item.x+f.x*d,z=item.z+f.z*d;
-                go('sit',item,{spot:{x,z,y:topAt(item,x,z),yaw:(item.rot||0)+Math.PI,pose:'sit'},approach:standIn(item,.5),seconds:0});});
+            // Садимся сбоку, как перед сном: в ногах у кровати часто высокая спинка.
+            add('Сесть на край','🪑',()=>{const side=restSide(item);if(!side)return;const {out,edge,approach,seatHeight}=side;
+                go('sit',item,{spot:{x:edge.x,z:edge.z,y:seatHeight,yaw:Math.atan2(out.x,out.z)+Math.PI,pose:'sit'},approach,seconds:0});});
         }
         if(g==='tv'){
             add('Смотреть телевизор','📺',()=>watch(item,nearestSeat(item,7,item)));
@@ -1000,7 +1013,8 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             }});
         });
         if(g==='tub')add('Принять ванну','🛁',()=>go('bath',item,{
-            spot:{x:item.x,z:item.z,y:(item.y||0)+.12,yaw:(item.rot||0)+Math.PI/2,pose:'sit'},
+            // Спиной к бортику: на дне ванны хватает места ногам.
+            spot:{x:item.x+.33*Math.cos(item.rot||0),z:item.z-.33*Math.sin(item.rot||0),y:(item.y||0)+.12,yaw:(item.rot||0)+Math.PI/2,pose:'sit'},
             approach:standIn(item,.5),seconds:10,mood:'sit'}));
         if(g==='sink'){
             add('Помыть руки','🧼',()=>go('wash',item,{spot:faceSpot(standSpot(item,.20),item),approach:standIn(item,.5),seconds:5}));
@@ -1050,7 +1064,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // The door and handle are named nodes, so each cloned appliance moves independently.
     function visitFridge(item,snack,after,ingredients){
         const food=snack&&foodToEat();
-        if(snack&&!food)return message('В холодильнике нет готовой еды.');
+        if(snack&&!food){message('В холодильнике нет готовой еды.');cookHelp();return;}
         if(snack&&earth.satiety(hero())>=100)return message('Житель сыт.');
         const approach=standIn(item,.53),r=side(item);
         approach.x+=r.x*.32;approach.z+=r.z*.32;
@@ -1060,7 +1074,9 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     function serveSnack(item,food,dinner=false){
         if(!earth.quantity(food)||earth.satiety(hero())>=100)return message('Перекус отменён.');
-        const table=nearestOf('table',item,12);
+        // Сначала стол, за которым есть куда сесть, а не ближайшая тумбочка или журнальный столик.
+        const table=items().filter(o=>groupOf(o.id)==='table'&&dist(o,item)<12&&sameFloor(o,item)&&clear(item,o,[item,o])&&nearestSeat(o,1.6,o,true))
+            .sort((a,b)=>dist(a,item)-dist(b,item))[0]||nearestOf('table',item,12);
         const done=()=>eatNow(food);
         if(!table){
             const spot=faceSpot({x:resident.position.x,z:resident.position.z,pose:"stand"},item);
@@ -1151,7 +1167,8 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     function eat(chair,table){
         if(!table.obj.visible)return;
-        if(!foodToEat()){message('Нечего есть. Собери ягоды или овощи, приготовь рыбу на плите.');return;}
+        // Есть нечего: вместо одних слов сразу картинки рецептов у плиты.
+        if(!foodToEat()){message('Нечего есть. Собери ягоды или овощи, приготовь рыбу на плите.');cookHelp();return;}
         if(chair)go('eat',chair,{via:table,spot:faceSpot(seatSpot(chair),table),approach:standIn(chair),seconds:8,prop:'plate',table,done:eatNow});
         else go('eat',table,{spot:faceSpot(standSpot(table,.4),table),approach:standIn(table,.45),seconds:6,prop:'plate',table,done:eatNow});
     }
@@ -1881,7 +1898,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             resident.rotation.set(0,yaw,0,'YXZ');
         }else{resident.rotation.order='XYZ';resident.rotation.x=0;}
         if(act?.diners)for(const [body,g] of act.diners){
-            if(g){g.plate.removeFromParent();body.position.copy(g.from);body.rotation.y=g.yaw;}
+            if(g){g.plate.removeFromParent();if(g.sit)placeChair(g.sit,0);body.position.copy(g.from);body.rotation.y=g.yaw;}
         }
         act?.stepButton?.remove();
         act=null;status.hidden=true;
@@ -1964,7 +1981,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                 if(act.dinnerId&&act.propObj){
                     let portions=1;
                     if(act.diners)for(const g of act.diners.values())if(g)portions++;
-                    const share=(1-THREE.MathUtils.smoothstep(act.t,2,7.8))/Math.cbrt(portions);
+                    const share=(1-THREE.MathUtils.smoothstep(act.t,2,act.seconds-.2))/Math.cbrt(portions);
                     act.propObj.children[1].scale.setScalar(share);
                     if(act.diners)for(const g of act.diners.values())if(g)g.plate.children[1].scale.setScalar(share);
                 }
@@ -2228,7 +2245,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             if(!chair||dist(body.position,chair)>3.8){guests.set(body,null);return false;}
             const spot=faceSpot(seatSpot(chair),table);
             const from=body.position.clone(),yaw=body.rotation.y;
-            const travel=Math.max(.35,dist(from,spot)/1.55);
+            // Подходим сбоку от стула, отодвигаем его за спинку и садимся тем же движением, что и герой.
+            const rx=Math.cos(chair.rot||0),rz=-Math.sin(chair.rot||0),beside=(chair.size?.x||.45)/2+.28;
+            const gate=actor.joints?.footr&&actor.joints.shinr&&actor.joints.hips?[1,-1].map(k=>({x:chair.x+rx*beside*k,z:chair.z+rz*beside*k}))
+                .sort((a,b)=>dist(a,from)-dist(b,from)).find(p=>(!collision||collision.free(p.x,p.z))&&clear(from,p,[chair,table])):null;
+            const travel=Math.max(.35,dist(from,gate||spot)/1.55);
             // Clone the tray's scene nodes only. Geometry and materials are
             // owned and released by the original, and food is debited once.
             const plate=act.propObj.clone();
@@ -2241,12 +2262,36 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             }
             plate.position.set(x,topAt(table,x,z)+.01,z);
             resident.parent.add(plate);
-            guest={chair,spot,from,yaw,travel,plate,start:act.t,x:chair.x,z:chair.z,rot:chair.rot};
+            let sit=null;
+            if(gate){
+                const at={...gate,y:from.y,yaw:Math.atan2(from.x-gate.x,from.z-gate.z)};
+                sit={kind:'eat',mood:'eat',from:at,spot,k:0,t:0,leaving:false,pull:chairPull(chair,at,collision?.free),
+                    person:Object.create(actor,{body:{value:body}})};
+            }
+            guest={chair,spot,from,yaw,travel,plate,gate,sit,walked:0,start:act.t,x:chair.x,z:chair.z,rot:chair.rot};
             guests.set(body,guest);
+            // Обед длится, пока гость успеет подойти, поесть и встать.
+            if(sit)act.seconds=Math.min(14,Math.max(act.seconds,act.t+2*travel+(sit.pull?8.6:6)));
         }
         const {chair,from,spot,yaw,travel,start}=guest;
         if(!available(chair)||chair.x!==guest.x||chair.z!==guest.z||chair.rot!==guest.rot){
-            guest.plate.removeFromParent();body.position.copy(from);body.rotation.y=yaw;guests.delete(body);return false;
+            guest.plate.removeFromParent();if(guest.sit)placeChair(guest.sit,0);body.position.copy(from);body.rotation.y=yaw;guests.delete(body);return false;
+        }
+        if(guest.sit){
+            const s=guest.sit;
+            s.leaving=act.seconds-act.t<travel+(s.pull?2.1:.95);
+            if(guest.walked>=1&&(!s.leaving||s.k>0||s.pull?.k>0)){
+                if(!advanceChair(s,dt))s.k=THREE.MathUtils.clamp(s.k+(s.leaving?-dt/.91:dt/1.12),0,1);
+                poseChair(s.person,s,dt);
+                return true;
+            }
+            guest.walked=THREE.MathUtils.clamp(guest.walked+(s.leaving?-1:1)*dt/travel,0,1);
+            const {gate}=guest,k=guest.walked,heading=s.from.yaw+(s.leaving?Math.PI:0);
+            body.position.set(from.x+(gate.x-from.x)*k,from.y,from.z+(gate.z-from.z)*k);
+            const turn=Math.atan2(Math.sin(heading-body.rotation.y),Math.cos(heading-body.rotation.y));
+            body.rotation.y+=turn*(-Math.expm1(-dt*10));
+            actor.play(k>0||!s.leaving?'walk':'idle',24,dt);
+            return true;
         }
         const time=Math.min(act.t-start,act.seconds-act.t);
         const k=Math.min(1,Math.max(0,time/travel)),sit=THREE.MathUtils.smoothstep(time,travel,travel+.55);

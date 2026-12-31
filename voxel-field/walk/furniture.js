@@ -1303,7 +1303,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 #furn-bar button i{position:relative;display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#fbfaf5;border:2px solid #fff;box-shadow:0 3px 10px #0004;color:#2f4a3a}
 #furn-bar button svg{width:28px;height:28px}
 #furn-bar button img{width:40px;height:40px;object-fit:contain}
-#furn-bar button small{font:600 10px/1.1 var(--ui-font,system-ui);color:#fff;text-shadow:0 1px 3px #000c,0 0 2px #000a;white-space:nowrap}
+#furn-bar button small{font:700 10px/1.1 var(--ui-font,system-ui);color:#24302a;background:#fbfaf5e6;padding:2px 6px;border-radius:999px;white-space:nowrap}
 #furn-bar [data-f=place] i{background:#2f9a55;color:#fff;width:62px;height:62px}
 #furn-bar [data-f=place] svg{width:34px;height:34px}
 #furn-bar [data-f=close] i{background:#d9433a;color:#fff}
@@ -1697,7 +1697,7 @@ body.furn-drag canvas{cursor:grabbing}
         ghost=null;if(redShell)redShell=null;
     }
     function restore(item){placed.push(item);root.add(item.obj);if(item.wall)openWall(item);}
-    function openWall(item){for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
+    function openWall(item){item.obj.userData.inWall=true;for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
     // Мебель в чужом доме не трогаем: поставить, переставить и убрать можно только на своём участке
     // (homestead.js / land.js). В гостях можно сидеть, спать и пользоваться вещами (object-acts.js).

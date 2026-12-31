@@ -282,6 +282,7 @@ html body #gardening #design::before{--icon-size:38px;filter:var(--toy-lift)}
 /* G2: на телефоне «Предмети» (укр.) не влезало рядом с сундуком — сундук чуть меньше, поля уже. */
 @media(max-width:450px) and (min-width:339px){html body #gardening #design::before{--icon-size:30px}html body #gardening #design{padding-left:5px!important;padding-right:6px!important;gap:3px}}
 html body :is(#design:not([aria-pressed=true]),[data-picture=chest]){--sheet:url(toys/chest.webp);--grid:contain;--col:50%;--row:50%}
+html body.bm-open #gardening #design{--sheet:url(toys/save.webp)}
 html body :is(#center,[data-shelf-tab=building],[data-picture=house]){--sheet:url(toys/house.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=furniture],[data-picture=chair]){--sheet:url(toys/chair.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=garden],[data-stock-group=Урожай],[data-picture=garden]){--sheet:url(toys/garden.webp);--grid:contain;--col:50%;--row:50%}

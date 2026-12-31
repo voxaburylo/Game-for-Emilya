@@ -485,7 +485,7 @@
 .bm-card.bm-nudge{animation:bm-nudge .5s ease-in-out 2}@keyframes bm-nudge{30%{transform:scale(1.08)}60%{transform:scale(.97)}}
 @media (prefers-reduced-motion:reduce){.bm-card.bm-blink,.bm-card.bm-nudge{animation:none;box-shadow:0 0 0 3px #4f9a6c}}
 .bm-card .bm-pic{width:86px;height:68px;border-radius:10px}
-.bm-card span{hyphens:manual;overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.3em}
+.bm-card span{hyphens:manual;overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;flex:none;font-size:12px;line-height:14px;min-height:28px;max-height:28px}
 .bm-card small{color:#2f6b45;font-weight:800;font-size:12px}
 .bm-card small.bm-short{color:#b0463a}
 .bm-card.bm-danger .bm-pic{background-color:#fbe9e6}.bm-card.bm-danger span{color:#9c3a2e}
