@@ -15,8 +15,9 @@ test('Прячутся сразу несколько домов, и кондиц
     const gltf={load:(url,done)=>{if(url.includes('aircon'))setImmediate(done,{scene});}};
     const u=c.createCityUkraine(T,{root,gltf,shared:new Set(),mobile:false,ground:()=>0,P:{street:{z:0},rot},tex:()=>new T.Texture()});
     const items=[...Array(8)].map((_,i)=>({t:'building',s:i%2?'house':'office',id:'h'+i,x:i*40,z:-6,r:0,w:12,d:9,h:9}));
-    u.apply(items);await new Promise(r=>setTimeout(r,20));
-    const units=[];root.traverse(m=>{if(m.userData.owners)units.push(m);});
+    u.apply(items);const units=[];
+    // Ждём сами кондиционеры, а не 20 мс: на загруженном компьютере их могло не хватить.
+    for(let i=0;i<100&&!units.length;i++){await new Promise(r=>setTimeout(r,20));root.traverse(m=>{if(m.userData.owners)units.push(m);});}
     const shown=id=>{let n=0;for(const m of units)m.userData.owners.forEach((o,i)=>{if(o===id&&m.instanceMatrix.array[i*16+15]&&m.instanceMatrix.array[i*16+5])n++;});return n;};
     const with2=items.map(o=>o.id).filter(shown);assert.ok(with2.length>=2,'на домах есть кондиционеры');
     const [a,b]=with2,was=[shown(a),shown(b)];
