@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import vm from 'node:vm';
-import {PAGES,neverOpened,prepare,prepareSmall,wanted} from '../prepare.mjs';
+import {PAGES,neverOpened,prepare,prepareSmall,glbParts,shareCopies,wanted} from '../prepare.mjs';
 
 const here=join(dirname(fileURLToPath(import.meta.url)),'..'),game=join(here,'../voxel-field');
 const read=(...p)=>readFileSync(join(...p),'utf8');
@@ -36,6 +36,10 @@ test('Из картинок убраны только те, вместо кот�
     const spare=neverOpened(game);
     for(const p of ['walk/decor/oak_wood_planks.jpg','walk/roof/corrugated_iron_diff.jpg','walk/decor/relief/brick_wall_003.webp',
         'walk/decor/thumb-oak_wood_planks.ktx2','walk/models/forest-oak.webp','walk/city/ua/manhole.glb'])assert.ok(spare(p),p);
+    for(const p of ['walk/sky/1024/px.jpg','walk/models/ground-lawn-2k.webp','walk/market/fair.glb','walk/furniture/portable_generator/normal_1.jpg'])assert.ok(spare(p),p);
+    assert.ok(read(game,'walk/ground-paint.js').includes("return mobile?{grass:'models/ground-lawn.webp',relief:'models/ground-lawn-relief.webp'}"));
+    assert.ok(read(game,'walk/market.js').includes("lite?'market/fair-lite.glb':'market/fair.glb'"));
+    for(const js of ['walk/walk.js','walk/weather.js'])assert.ok(!/sky\/1024/.test(read(game,js))&&read(game,js).includes('mobile?512:1024'));
     // Без двойника, исключения из сжатия, картинки меню и сами двойники остаются.
     for(const p of ['walk/decor/thumb-oak_wood_planks.jpg','walk/roof/reed_roof_04_nor_gl.jpg','walk/decor/relief/medieval_blocks_03-s.webp',
         'walk/decor/oak_wood_planks.ktx2','walk/models/laminate-3.jpg','walk/models/ground-grass.webp','walk/city/ua/manhole-lite.glb','walk/city/ua/seat.glb','walk/walk.js'])assert.ok(!spare(p),p);
@@ -120,10 +124,34 @@ test('Маленький установщик: каждый файл игры и
             const s=statSync(join(pack,p));
             if(!s.isFile())continue;
             assert.notEqual(existsSync(join(out,'public',p)),later.has(p),p);
-            if(later.has(p)){assert.equal(later.get(p),s.size,p);sum+=s.size;}
+            if(later.has(p)){const size=statSync(join(game,p)).size;assert.equal(later.get(p),size,p);sum+=size;}
         }
         assert.equal(sum,bytes);
         // Экран первого запуска показывается, пока ничего не скачано: всё своё у него внутри.
         for(const [,p] of read(out,'public/index.html').matchAll(/url\(([^)]+)\)/g))assert.ok(existsSync(join(out,'public',p)),p);
     }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('Модели без повторов внутри: каждая часть осталась той же до байта',()=>{
+    const open=b=>{const n=b.readUInt32LE(12),json=JSON.parse(b.toString('utf8',20,20+n));return {json,bin:b.subarray(28+n)};};
+    const part=({bin},v)=>bin.subarray(v.byteOffset||0,(v.byteOffset||0)+v.byteLength);
+    let changed=0;
+    for(const p of readdirSync(join(game,'walk'),{recursive:true}).filter(p=>p.endsWith('.glb'))){
+        const was=readFileSync(join(game,'walk',p)),now=shareCopies(was);
+        if(now===was)continue;
+        changed++;
+        assert.equal(now.readUInt32LE(8),now.length,p);
+        const a=open(was),b=open(now);
+        const x=glbParts(a.json),y=glbParts(b.json);
+        assert.equal(y.length,x.length,p);
+        x.forEach((v,i)=>{
+            assert.ok(part(a,v).equals(part(b,y[i])),p);
+            assert.equal(y[i].byteOffset%4,0,p);
+        });
+        // Кроме места в файле, в описании модели не изменилось ничего.
+        for(const v of [...x,...y])v.byteOffset=0;
+        a.json.buffers[0].byteLength=b.json.buffers[0].byteLength=0;
+        assert.deepEqual(b.json,a.json,p);
+    }
+    assert.ok(changed>5);
 });
