@@ -1756,22 +1756,22 @@
   "fence-wood": {
    "name": "Забор",
    "file": "icons/farm/fence-wood.webp",
-   "lum": 0.73
+   "lum": 0.698
   },
   "fence-rustic": {
    "name": "Жердевой забор",
    "file": "icons/farm/fence-rustic.webp",
-   "lum": 0.69
+   "lum": 0.67
   },
   "gate": {
    "name": "Калитка",
    "file": "icons/farm/gate.webp",
-   "lum": 0.554
+   "lum": 0.549
   },
   "fence-remove": {
    "name": "Убрать забор",
    "file": "icons/farm/fence-remove.webp",
-   "lum": 0.683
+   "lum": 0.685
   },
   "hen": {
    "name": "Курица",

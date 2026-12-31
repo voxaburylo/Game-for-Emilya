@@ -172,7 +172,10 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         for(const c of earth.landscape.values()){
             if(patch&&(c.type!=='path'||c.x<local.x0-2||c.x>local.x1+2||c.z<local.z0-2||c.z>local.z1+2))continue;
             if(c.type==='path'){
-                stamp(c.x,c.z,1,.18);
+                // Вокруг плитки, досок и кирпича земля видна узкой каймой, а не широкой полосой грязи:
+                // трава подходит к самому краю. Натоптанные дорожки — как были.
+                const paved=c.material!=='dirtPath'&&c.material!=='gravelPath';
+                stamp(c.x,c.z,1,paved?-.12:.18);
                 if(c.material==='gravelPath')stamp(c.x,c.z,2,.12);
             }else if(c.type==='flowers')stamp(c.x,c.z,3,.08);
         }
@@ -253,7 +256,7 @@ ${lawnShader}
             // Keep a warm, grainy base in linear space even in the darkest parts of
             // the photo. Both components still receive the actual terrain lighting.
             vec3 loam=vec3(.25,.14,.065)*(.8+.4*paintSpeck);
-            vec2 dirtUV=soilXZ*.38,gravelUV=soilXZ*.55,soilUV=soilXZ*.62;
+            vec2 dirtUV=soilXZ*.38,gravelUV=soilXZ*(abs(soilState.y)>.0006?.55:.34),soilUV=soilXZ*.62;
             vec3 dirt,gravel,bedSoil,soilRelief;
 #if __VERSION__ >= 300 && defined(MOBILE_GROUND)
             vec2 dirtDx=dFdx(dirtUV),dirtDy=dFdy(dirtUV);
@@ -331,7 +334,7 @@ ${lawnShader}
                 diffuseColor.rgb=mix(diffuseColor.rgb,face,exposed);
                 green*=1.-exposed;
             }
-            diffuseColor.rgb=mix(diffuseColor.rgb,gravel*vec3(.66,.64,.6),smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
+            diffuseColor.rgb=mix(diffuseColor.rgb,gravel*vec3(.66,.63,.57)*(1.+paintNoise*.55)*(.82+.34*paintSpeck),smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
             // Garden and flower-bed soil, photographed: colour, plus its height map
             // to darken the gaps between crumbs.
             bedSoil*=.50+1.0*soilRelief.b;
