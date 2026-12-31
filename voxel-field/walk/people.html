@@ -278,8 +278,9 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 <script src="resident-expression.js?v=emotions1-living1-skin3-faces1-mem1-hitch3"></script>
 <script src="elina-look.js?v=elina23-emotions1-motion24-living1-skin3"></script>
 <script src="clothing.js?v=mem2"></script>
-<script src="wardrobe.js?v=motion48-faces1-mem2-peoplefit1"></script>
-<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1-dice1-halo1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1-dice1-outfits1-mem2-peoplefit1-crowd2"></script>
+<script src="hair-strands.js?v=1"></script>
+<script src="wardrobe.js?v=motion48-faces1-mem2-peoplefit1-hair1"></script>
+<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1-dice1-halo1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1-dice1-outfits1-mem2-peoplefit1-crowd2-hair1"></script>
 <script src="person-motion.js"></script>
 <script src="person-home.js?v=glb1"></script>
 <script src="person-acts.js"></script>
@@ -433,7 +434,11 @@ const swatches=(id,list,cur,none)=>`<div class="sw" data-sw="${id}">${none?`<but
 const chips=(id,names,cur,none,offset=0)=>{
  // Same atlases and cell numbering as face-editor.js. Earrings start on row three.
  const [file,cols,rows]={hairStyle:['hair',6,6],hat:['hat',6,4],glasses:['glasses',6,3],earrings:['ears',5,3]}[id];
+ // Під різними старими номерами буває та сама зачіска: у списку вона одна.
+ const hair=id==='hairStyle'&&typeof HairStrands==='object'?HairStrands:null;
+ if(hair?.same.has(cur))cur=hair.styles.indexOf(hair.styles[cur]);
  const items=names.map((name,i)=>{
+  if(hair?.same.has(i))return '';
   const k=i+offset,x=k%cols*100/(cols-1),y=Math.floor(k/cols)*100/(rows-1);
   return `<button data-v="${k}" aria-pressed="${cur===k}" aria-label="${name}" title="${name}"><i style="background-position:${x}% ${y}%"></i></button>`;
  });

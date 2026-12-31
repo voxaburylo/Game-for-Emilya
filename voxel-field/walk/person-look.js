@@ -146,7 +146,7 @@ const PersonLook=(()=>{
         }
         if(change('hair')){
             s.hairColor=other(hair,s.hairColor,rng);
-            if(!child)s.hairStyle=other(female?[-1,2,7,8,12,14,15,16,31,35]:[-1,1,3,10,19,20,23,25,27,28],s.hairStyle,rng);
+            if(!child)s.hairStyle=other(female?[-1,6,7,8,9,11,12,14,15,16,19,24,27,30,33,34,35]:[-1,0,1,2,3,4,5,18],s.hairStyle,rng);
         }
         if(change('cloth')){
             if(child){

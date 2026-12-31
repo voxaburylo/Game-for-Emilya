@@ -595,7 +595,7 @@ const Person=(()=>{
     function makeMaterial(base,marks){
         const m=base.clone();
         const u={
-            uSkinGain:{value:new THREE.Vector3(1,1,1)},uHairGain:{value:new THREE.Vector3(1,1,1)},uHairOn:{value:0},
+            uSkinGain:{value:new THREE.Vector3(1,1,1)},uSkinAvg:{value:new THREE.Vector3(1,1,1)},uSkinLift:{value:0},uHairGain:{value:new THREE.Vector3(1,1,1)},uHairOn:{value:0},
             uLip:{value:new THREE.Vector4(.7,.2,.25,0)},uBlush:{value:new THREE.Vector4(.9,.4,.4,0)},
             uShadow:{value:new THREE.Vector4(.5,.3,.6,0)},uLiner:{value:0},uLash:{value:0},uCloth:{value:new THREE.Vector4(1,1,1,0)},uClothAvg:{value:.3},
             uEyeL:{value:marks.eyeL},uEyeR:{value:marks.eyeR},uMouth:{value:marks.mouth},uScale:{value:marks.scale}
@@ -606,7 +606,7 @@ const Person=(()=>{
             sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vBind;')
                 .replace('#include <morphtarget_vertex>','#include <morphtarget_vertex>\nvBind=transformed;');
             sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
-varying vec3 vBind;uniform vec3 uSkinGain,uHairGain,uEyeL,uEyeR,uMouth;uniform float uHairOn,uLiner,uLash,uScale;uniform vec4 uLip,uBlush,uShadow,uCloth;uniform float uClothAvg;
+varying vec3 vBind;uniform float uSkinLift;uniform vec3 uSkinAvg,uSkinGain,uHairGain,uEyeL,uEyeR,uMouth;uniform float uHairOn,uLiner,uLash,uScale;uniform vec4 uLip,uBlush,uShadow,uCloth;uniform float uClothAvg;
 float blob(vec3 p,vec3 c,vec3 r){vec3 d=(p-c)/(r*uScale);return exp(-dot(d,d));}
 float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             .replace('#include <map_fragment>',`#include <map_fragment>
@@ -616,6 +616,14 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
   vec3 base=diffuseColor.rgb;
   diffuseColor.rgb*=uSkinGain;
   vec3 p=vBind;
+  // Тёмную кожу осветляем бережно: иначе вместе с ней белеют блики и сереют губы.
+  if(uSkinLift>0.){
+   float deep=max(.02,lumi(base)/lumi(uSkinAvg));vec3 hue=base/uSkinAvg/deep;
+   float tone=pow(deep,mix(1.,deep<1.?.85:.45,uSkinLift));
+   vec3 even=uSkinAvg*uSkinGain*tone*mix(hue,vec3(1.),.8*uSkinLift);
+   float lips=blob(p,uMouth,vec3(.030,.0135,.03))*smoothstep(1.12,1.5,hue.b/hue.r);
+   diffuseColor.rgb=mix(diffuseColor.rgb,mix(even,uSkinAvg*uSkinGain*min(tone,1.1)*vec3(.80,.50,.50),clamp(lips*1.8,0.,.9)),uSkinLift);
+  }
   // Помада: только там, где на текстуре губы (они краснее кожи) и рядом со ртом.
   float lipZone=blob(p,uMouth,vec3(.028,.0115,.03));
   float ratio=base.r/(base.g+.02);float pig=smoothstep(1.33,1.5,ratio);
@@ -861,6 +869,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             outfit=ResidentClothing.fit(skin,originalClothes);
             wear=ResidentWardrobe.headwear(skin,center(867,530),center(670,530),center(865,387),id,ears);
         }
+        let hatEdge=null; // край шапки из одежды: волосы под ней примяты
         let look={hair:-1,hat:-1,glasses:-1,ears:-1,outfit:-1,bottom:-1,bag:-1};
         let originalHair=meshes.find(m=>{const uv=m.geometry.attributes.uv;return uv.getX(0)<.5&&uv.getY(0)>=.5;});
         let wardrobeRequest=0;
@@ -873,7 +882,10 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             wardrobeSetup();
             const images=await ResidentWardrobe.assets({...look,brows:-1,eyes:-1,nose:-1,lips:-1},id);
             if(request!==wardrobeRequest)return;
-            wear.apply(look,images);outfit.apply(look,images);
+            const real=(look.hair>=0||look.hat>=0)&&typeof HairStrands==='object'
+                ?await HairStrands.load(look.hair>=0?look.hair:ResidentWardrobe.stockHair[id],id):null;
+            if(request!==wardrobeRequest){real?.release();return;}
+            wear.brim(hatEdge?.y,hatEdge?.flaps);wear.apply(look,images,real);outfit.apply(look,images);
             if(originalHair)originalHair.visible=!(look.hair>=0||look.hat>=0||ResidentClothing.hood(look.outfit));
             worn=worn.filter(m=>m.parent);
             skin.parent.traverse(o=>{if(o.isSkinnedMesh&&o.name.startsWith('worn-')&&!worn.includes(o))transfer(o);});
@@ -899,7 +911,10 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             skin.parent.parent.traverse(o=>{
                 if(!o.isMesh||o.isSkinnedMesh||!o.material?.userData?.hair)return;
                 recolor(o.material);const r=o.material.userData.recolor.value;
-                if(target)r.set(target.r,target.g,target.b,1);else r.w=0;
+                const own=o.material.userData.tone;
+                if(target)r.set(target.r,target.g,target.b,1);
+                else if(own!==undefined){const c=new THREE.Color(own);r.set(c.r,c.g,c.b,1);}
+                else r.w=0;
             });
         }
         let clothColor=null;
@@ -1410,6 +1425,9 @@ bool covers(vec3 p,vec4 g){
             }
             if(disposed){release(next);return;}
             clearHide();release(dressGroup);
+            const cover=spec.mh?.find(s=>/hat|cap/.test(s));
+            const flaps=cover==='winter_cap'||cover==='mindfront_sherpa_hat';
+            hatEdge=cover?{y:joints.uNeck.y+(flaps?.13:cover==='garage_cap'?.215:.24),flaps}:null;wear?.brim(hatEdge?.y,hatEdge?.flaps);
             dressSpec=spec;dressPieces=pieces;dressGroup=next;skin.parent.add(next);
             for(const k of ['uG0','uG1','uG2'])covered[k].value.set(0,0,0,0);
             if(mh){
@@ -1470,8 +1488,16 @@ bool covers(vec3 p,vec4 g){
             get(name){return state[name]||0;},
             height(h){holder.scale.setScalar(h/natural);},
             eyeColor,
-            skinTone(hex){const t=new THREE.Color(hex);u.uSkinGain.value.set(t.r/skinAvg.r,t.g/skinAvg.g,t.b/skinAvg.b);},
-            resetSkin(){u.uSkinGain.value.set(1,1,1);},
+            skinTone(hex){
+                const t=new THREE.Color(hex),lum=c=>.3*c.r+.55*c.g+.15*c.b;
+                // Самые светлые тона на солнце становились меловыми: оставляем им теплоту.
+                const pale=THREE.MathUtils.smoothstep(lum(t),.45,.75);
+                t.r*=1-.10*pale;t.g*=1-.17*pale;t.b*=1-.22*pale;
+                u.uSkinGain.value.set(t.r/skinAvg.r,t.g/skinAvg.g,t.b/skinAvg.b);
+                u.uSkinAvg.value.set(skinAvg.r,skinAvg.g,skinAvg.b);
+                u.uSkinLift.value=THREE.MathUtils.smoothstep(lum(t)/lum(skinAvg),1.5,3);
+            },
+            resetSkin(){u.uSkinGain.value.set(1,1,1);u.uSkinLift.value=0;},
             hair(hex){hairColor=hex;hairTint();},
             cloth(hex){clothColor=hex;clothTint();},
             makeup(m){

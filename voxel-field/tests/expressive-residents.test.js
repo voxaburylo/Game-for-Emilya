@@ -82,11 +82,14 @@ test('Body gestures cue the face once, including seated gestures and yawning',as
     let face;
     a.body.traverse(o=>{if(o.geometry?.userData.refined)face=o;});
     const weight=key=>face.morphTargetInfluences[face.morphTargetDictionary[key]];
+    // В покое лицо слегка улыбается: к этой позе и должно вернуться.
+    const rest=Object.fromEntries(['smile','open','sad'].map(k=>[k,weight(k)]));
+    assert.ok(rest.smile>.2&&rest.smile<.6&&rest.open===0&&rest.sad===0,'calm friendly face');
     for(const [action,pose] of [['wave','smile'],['sit_laugh','open'],['sit_sad','sad'],['sit_happy','smile'],['yawn','open']]){
         assert.ok(a.has(action));
         for(let i=0;i<18;i++)a.play(action,24,1/30,0,true);
         assert.ok(weight(pose)>.22,action);
         for(let i=0;i<68;i++)a.play(action,24,1/30,0,true);
-        assert.equal(weight(pose),0,'reaction did not restart every frame');
+        assert.equal(weight(pose),rest[pose],'reaction did not restart every frame');
     }
 });

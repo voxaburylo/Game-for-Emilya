@@ -35,6 +35,8 @@ const ResidentWardrobe=(()=>{
         return {...clothes,...Object.fromEntries(swatches)};
     }
     const profiles=['crop','sweep','curl','spike','buzz','spike','bob','bob','wave','shag','slick','wave','tail','buns','long','bun','braid','wave','crop','sweep','curl','buzz','spike','sweep','quiff','quiff','slick','curl','shag','spike','bun','shag','locs','slick','shag','long'];
+    // Причёска под шапкой, когда у жителя свои волосы: та же, что в модели.
+    const stockHair={resident:12,mark:2,lina:6,ilya:1};
     function headwear(skin,base,top,ear,id,ears){
         const sk=skin.skeleton,idx=sk.bones.findIndex(b=>b.name==='head');
         const group=new THREE.Group();
@@ -44,12 +46,42 @@ const ResidentWardrobe=(()=>{
             .multiply(new THREE.Matrix4().makeTranslation(origin.x,origin.y,origin.z))
             .scale(new THREE.Vector3(scale,scale,scale));
         group.matrixAutoUpdate=false;sk.bones[idx].add(group);
-        let previous='';
+        let previous='',strands=null;
+        // Настоящие пряди (hair-strands.js) уже посажены на голову в позе привязки, без масштаба шапок.
+        const bare=new THREE.Group();
+        bare.matrix.copy(sk.boneInverses[idx]).multiply(skin.bindMatrix);bare.matrixAutoUpdate=false;sk.bones[idx].add(bare);
+        // Под шапкой волосы примяты к голове, а выше её края не рисуются: ничего не торчит сквозь неё.
+        const brim={value:1e3},skull={value:new THREE.Vector4(0,.1,.1,0)},cheek={value:new THREE.Vector2(1e3,0)};
+        function press(inner,outer){
+            brim.value=Math.min(inner,outer);
+            if(brim.value>100)return;
+            scalp??=measureScalp();
+            const y=Math.min(.048,(brim.value-origin.y)/scale-.012),front=scalp.at(0,y),back=scalp.at(-Math.PI,y),side=scalp.at(Math.PI/2,y)[1];
+            skull.value.set((front[0]+(front[1]-back[1])/2)*scale+origin.z,(side+.005)*scale,((front[1]+back[1])/2+.005)*scale,(outer<100?.095:.06)*scale);
+        }
+        const naturalTone=index=>[0x46291b,0x3c2a20,0x211913,0x54371f,0x31251f,0xb08a55,0x9d8b70,0x60412e,0x3f2a20,0x30282a,0x3c2a24,0x95532b,0x39271e,0x9a7040,0x352821,0x533726,0x2a2624,0x81452f][index%18];
+        function wearStrands(index,s){
+            const m=new THREE.MeshStandardMaterial({map:s.map,vertexColors:true,side:THREE.DoubleSide,alphaTest:.34,roughness:.56});
+            m.userData.hair=true;m.userData.tone=naturalTone(index);
+            m.onBeforeCompile=shader=>{
+                shader.uniforms.brim=brim;shader.uniforms.skull=skull;shader.uniforms.cheek=cheek;
+                shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 strand;uniform float brim;uniform vec4 skull;')
+                    .replace('#include <begin_vertex>','#include <begin_vertex>\nstrand=position.yz;'+
+                        'vec2 lay=vec2(position.x,position.z-skull.x)/skull.yz;float wide=length(lay);'+
+                        'if(wide>1.)transformed.xz-=lay*skull.yz*(1.-1./wide)*smoothstep(brim-skull.w,brim-skull.w*.25,position.y);');
+                shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying vec2 strand;uniform float brim;uniform vec4 skull;uniform vec2 cheek;')
+                    .replace('#include <map_fragment>','if(strand.x+max(0.,strand.y-skull.x)*cheek.y>brim||strand.y>cheek.x)discard;\n#include <map_fragment>');
+            };
+            m.customProgramCacheKey=()=>'hair-strands-4';
+            const mesh=new THREE.Mesh(s.geometry,m);mesh.name='fitted-hair';mesh.castShadow=true;
+            bare.add(mesh);strands={mesh,release:s.release};
+        }
         function clear(){
             const disposable=new Set();
             group.traverse(obj=>{if(obj.isMesh){disposable.add(obj.geometry);disposable.add(obj.material);if(obj.material.map)disposable.add(obj.material.map);}});
             for(const obj of group.children)if(obj.isInstancedMesh)obj.dispose();
             group.clear();for(const item of disposable)item.dispose();
+            strands?.mesh.material.dispose();strands?.mesh.removeFromParent();strands?.release();strands=null;
         }
         function mat(color,props={}){
             return new THREE.MeshStandardMaterial({color,roughness:.74,...props});
@@ -115,7 +147,8 @@ const ResidentWardrobe=(()=>{
                 return [r.cz+(q.cz-r.cz)*v,radial(r)*(1-v)+radial(q)*v];
             }};
         }
-        function hair(index,img,covered){
+        function hair(index,img,covered,real){
+            if(real){wearStrands(index,real);return;}
             const style=profiles[index],long={long:.143,wave:.130,bob:.081,shag:.073,braid:.043,tail:.048,bun:.032,buns:.044,locs:.052}[style]||.026;
             const curled=style==='curl'||style==='locs',spiked=style==='spike'||style==='quiff';
             const volume=covered?.001:curled?.017:spiked?.011:style==='buzz'?.0045:.007;
@@ -352,17 +385,22 @@ const ResidentWardrobe=(()=>{
                 }
             }
         }
-        return {apply(face,images){
+        // outer — край шапки из одежды (person.js) в координатах привязки.
+        let outer=1e3,inner=1e3;
+        return {brim(y,flaps){outer=y??1e3;press(inner,outer);cheek.value.set(flaps?skull.value.x+.02*scale:1e3,y?.4:0);},apply(face,images,real){
             const key=[face.hair,face.hat,face.glasses,face.ears,face.outfit].join('/');
-            if(key===previous)return;previous=key;clear();
-            if(!ResidentClothing.hood(face.outfit)&&(face.hair>=0||face.hat>=0))hair(face.hair>=0?face.hair:{resident:12,mark:2,lina:7,ilya:0}[id],images['hair-wrap'],face.hat>=0&&![5,17,20].includes(face.hat));
+            if(key===previous){real?.release();return;}previous=key;clear();
+            const covered=face.hat>=0&&![5,17,20].includes(face.hat);
+            inner=covered?origin.y+.060*scale:1e3;press(inner,outer);
+            if(!ResidentClothing.hood(face.outfit)&&(face.hair>=0||face.hat>=0))hair(face.hair>=0?face.hair:stockHair[id],images['hair-wrap'],covered,real);
+            else real?.release();
             const accessoryStart=group.children.length;
             if(face.outfit===4||face.outfit===5)hood(face.outfit);
             else if(face.hat>=0)hat(face.hat,images['hat-wrap']);
             if(face.glasses>=0)glasses(face.glasses);
             for(let i=accessoryStart;i<group.children.length;i++)group.children[i].userData.removeForBath=true;
             if(face.ears>=10)earrings(face.ears);
-        },dispose(){clear();group.removeFromParent();}};
+        },dispose(){clear();group.removeFromParent();bare.removeFromParent();}};
     }
-    return {ranges,labels,assets,headwear,texture};
+    return {ranges,labels,assets,headwear,texture,stockHair};
 })();

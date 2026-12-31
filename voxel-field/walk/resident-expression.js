@@ -2,10 +2,10 @@
 // Tempo in seconds, lip parting and lid compression as fractions. The
 // corner lift, spread, difference between sides and widths are millimetres.
 const smileProfiles={
-    resident:{riseTime:.27,part:.94,lids:.206,pause:1.26,laughPeriod:.36,lift:5.10,spread:3.9,tilt:.45,cheek:4.2,incisor:7.38,shade:.96},
-    lina:    {riseTime:.32,part:.88,lids:.134,pause:1.43,laughPeriod:.395,lift:4.16,spread:1.9,tilt:-.55,cheek:3.3,incisor:6.66,shade:.89},
-    ilya:    {riseTime:.25,part:.90,lids:.149,pause:1.12,laughPeriod:.335,lift:4.28,spread:2.5,tilt:1.08,cheek:3.2,incisor:7.83,shade:.87},
-    mark:    {riseTime:.29,part:.97,lids:.257,pause:1.35,laughPeriod:.38,lift:5.26,spread:3.4,tilt:-.68,cheek:4.6,incisor:7.61,shade:.74}
+    resident:{riseTime:.27,part:.94,lids:.206,pause:1.26,laughPeriod:.36,lift:5.10,spread:3.9,tilt:.45,cheek:4.2,incisor:7.38,shade:.96,rest:{smile:.30,frown:-.25}},
+    lina:    {riseTime:.32,part:.88,lids:.134,pause:1.43,laughPeriod:.395,lift:4.16,spread:1.9,tilt:-.55,cheek:3.3,incisor:6.66,shade:.89,rest:{smile:.30}},
+    ilya:    {riseTime:.25,part:.90,lids:.149,pause:1.12,laughPeriod:.335,lift:4.28,spread:2.5,tilt:1.08,cheek:3.2,incisor:7.83,shade:.87,rest:{smile:.28}},
+    mark:    {riseTime:.29,part:.97,lids:.257,pause:1.35,laughPeriod:.38,lift:5.26,spread:3.4,tilt:-.68,cheek:4.6,incisor:7.61,shade:.74,rest:{smile:.52,frown:-.85}}
 };
 // Shared atlas coordinates identify the same lip and lid loops on all four
 // adult heads. Deltas are in millimetres, in the original skin bind frame.
@@ -191,6 +191,14 @@ function residentExpressions(scene,skin){
         mouthMesh.material.dispose();
         mouthMesh=null;
     }
+    // В покое лицо приветливое: уголки губ чуть вверх, хмурая складка расправлена.
+    // Ползунок игрока сильнее, а любая эмоция сразу занимает место этой позы.
+    const calm=(key,v)=>{
+        const rest=(style.rest?.[key]||0)*(1-current.active);
+        return rest<0?v+rest:Math.max(v,rest);
+    };
+    current=motion.update(0);
+    for(const s of slots)s.weights[s.index]=calm(s.key,current[s.key]);
     return {...motion,eyelids,dispose,speak,preview(...args){speech=null;motion.preview(...args);},refit(){dirty=true;},update(dt){
         current=motion.update(dt);
         let {lipPart,open}=current;
@@ -207,7 +215,7 @@ function residentExpressions(scene,skin){
                 open+=weight*(a[1]+(b[1]-a[1])*f-open);
             }
         }
-        for(const s of slots)s.weights[s.index]=current[s.key];
+        for(const s of slots)s.weights[s.index]=calm(s.key,current[s.key]);
         if(speech){
             const dict=skin.morphTargetDictionary;
             skin.morphTargetInfluences[dict.lipPart]=lipPart;
