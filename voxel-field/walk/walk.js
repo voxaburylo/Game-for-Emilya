@@ -857,8 +857,8 @@ async function mapWalk(world,earth,poses) {
 
 // Картинки земли и леса, нужные для первого кадра.
 const startTextures=['soil-detail-snow.webp','models/river-sand.webp','ground.jpg','models/soil-turn.webp',
-    'models/ground-forest.webp','models/ground-dirt.webp','models/ground-grass.webp','models/ground-soil.webp',
-    'models/ground-gravel.webp','models/ground-grass-relief.webp','models/ground-soil-relief.webp',
+    'models/ground-forest.webp','models/ground-dirt.webp',lawnPictures(mobileGraphics()).grass,'models/ground-soil.webp',
+    'models/ground-gravel.webp',lawnPictures(mobileGraphics()).relief,'models/ground-soil-relief.webp',
     'models/forest-oak.webp','models/forest-pine-bough.webp','models/forest-spruce-bough.webp','models/forest-birch.webp',
     'models/wild-plants.webp','map-sprites.png'];
 // Пока игрок вводит ник и выбирает жителя, уже скачиваем картинки земли и леса:
@@ -1241,6 +1241,8 @@ ${paint.bedShader}
     const water = new THREE.Mesh(new THREE.PlaneGeometry(valley.width-1,valley.depth-1,valley.width-1,valley.depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
     water.rotation.x=-Math.PI/2; water.position.set(vx0+(valley.width-1)/2,riverLevel,vz0+(valley.depth-1)/2); scene.add(water);
     if(typeof createFishingPiers==='function')globalThis.fishingPiers=createFishingPiers(THREE,scene,world);
+    // «Ультра» на ПК: деревья, мостки и дома отражаются в реке (river-mirror.js).
+    const riverMirror=!mobile&&!frozen&&typeof createRiverMirror==='function'?createRiverMirror(THREE,renderer,scene,camera,{level:riverLevel}):null;
     const waterVerts=water.geometry.getAttribute('position');
     if(!frozen)riverFlowMap(THREE,water.geometry,water.position.x,water.position.z);
     const updateWaterCells=riverCoverage(water.geometry,valley);
@@ -1348,8 +1350,10 @@ ${paint.bedShader}
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
     const riverRain={value:0};
     water.material.defines={...water.material.defines,RIVER_TIER:riverQuality(graphics,mobile)};
+    if(riverMirror){water.material.defines.RIVER_MIRROR=1;hd.onTransparent=list=>riverMirror.saw(list.some(i=>i.material===water.material));}
     water.material.onBeforeCompile=shader=>{
         shader.uniforms.riverRain=riverRain;
+        if(riverMirror)Object.assign(shader.uniforms,riverMirror.uniforms);
         shader.uniforms.riverSky={value:scene.fog.color};
         shader.uniforms.riverSun={value:sun.color};
         shader.uniforms.forestTime=breeze;
@@ -1398,7 +1402,7 @@ ${paint.bedShader}
         shader.uniforms.sunView=sunView;
         fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
         shader.uniforms.waterNormals=waterNormals;
-        shader.fragmentShader='uniform vec3 riverSky,riverSun;uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader
+        shader.fragmentShader='#ifdef RIVER_MIRROR\nuniform sampler2D riverMirror;uniform mat4 riverMirrorMatrix;uniform float riverMirrorOn;\nconst float riverPlane='+riverLevel.toFixed(4)+';\n#endif\nuniform vec3 riverSky,riverSun;uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader
         .replace('#include <envmap_fragment>','') // reflectivity is zero, use the single custom sky lookup
         .replace('#include <clipping_planes_fragment>','#include <clipping_planes_fragment>\n'+riverMobileShader)
         .replace('#include <normal_fragment_maps>',`
@@ -1427,7 +1431,19 @@ ${paint.bedShader}
             float shelter=texture2D(gardenShade,treeUV).r*(1.-smoothstep(.38,.49,max(edge.x,edge.y)));
             vec3 skyTint=mix(skyColor*riverSun*(.11+.74*wxDay),riverSky,.16+.51*riverRain);
             vec3 reflection=mix(skyTint,vec3(.025,.089,.047)*wxDay,shelter);
-            outgoingLight=mix(outgoingLight,reflection,clamp(.055+fresnel*.85,0.,.9));
+            float mirrorGain=0.;
+            #ifdef RIVER_MIRROR
+            if(riverMirrorOn>.5){
+                // Planar mirror: ripples bend the lookup, empty texels keep the sky.
+                vec2 bent=(normal-mat3(viewMatrix)*vec3(0.,1.,0.)).xy;
+                vec4 spot=riverMirrorMatrix*vec4(riverXZ.x,riverPlane,riverXZ.y,1.);
+                vec2 mirrorUV=spot.xy/spot.w+bent*vec2(.16,.22);
+                vec4 seen=texture2D(riverMirror,clamp(mirrorUV,.002,.998));
+                reflection=skyTint*(1.-seen.a)+seen.rgb;
+                mirrorGain=.11*seen.a;
+            }
+            #endif
+            outgoingLight=mix(outgoingLight,reflection,clamp(.055+mirrorGain+fresnel*.85,0.,.9));
             #endif
             vec3 halfDir=(sunView+toEye)/max(length(sunView+toEye),.001);
             // Солнечные блики: мелкие искры и мягкая дорожка к солнцу.
@@ -4089,8 +4105,9 @@ ${bedLight('terrainPoint.y')}
                     Math.abs(resident.position.y-ground(resident.position.x,resident.position.z))<.08)
                     snowUp=.75*weather.snowLift(resident.position.x,resident.position.z);
                 resident.position.y+=snowUp;
-                landscape.begin(camera);
                 hd.set(graphics.mode);
+                riverMirror?.update(hd.active,landscape);
+                landscape.begin(camera);
                 if(hd.active)hd.render();else renderer.render(scene,camera);
             }finally{landscape.end();resident.position.y-=snowUp;snowUp=0;}
         }

@@ -240,3 +240,11 @@ Poly Haven, лицензия CC0 (https://polyhaven.com/license): models/wood-sh
 # Букеты для дома
 
 `furniture/bouquet_*/` (`tools/bouquets.mjs`): цветы из `models/flowers/` (assetfactory, Sketchfab Standard, см. выше) в вазе `ceramic_vase_04` (Poly Haven, CC0).
+
+## Газон вблизи (31.12.2026)
+
+`models/ground-lawn*.webp`, `ground-lawn.ktx2`: Poly Haven `withered_grass`, лицензия CC0 (https://polyhaven.com/license), перекрашено в зелёный (`tools/lawn-recolour.py`).
+
+## Отражение в реке (31.12.2026)
+
+`river-mirror.js`: расчёт зеркальной камеры из three.js r160 `Reflector.js` (MIT, © three.js authors).
