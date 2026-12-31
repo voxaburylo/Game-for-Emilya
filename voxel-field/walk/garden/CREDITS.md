@@ -14,3 +14,10 @@ https://github.com/dgreenheck/ez-tree). Собран в vendor/ez-tree.min.js б
 картинки берутся отсюда. leaf-aspen.webp — лист осины из ez-tree (MIT), перекрашен в зелёный.
 
 Яблоки и груши — market/apple.glb, market/pear.glb (Poly Haven, CC0).
+
+Фруктовые деревья и малина (31.12, собраны `tools/orchard/leaves.py` из фото Poly Haven, CC0):
+- leaf-apple*.webp — листья shrub_01, лепестки periwinkle_plant
+- leaf-pear*.webp — листья и лепестки periwinkle_plant
+- leaf-raspberry.webp — листья shrub_03, лепестки periwinkle_plant
+- bark-apple*.webp — tree_small_02, bark-pear*.webp — island_tree_03
+- *.ktx2 — те же картинки, сжатые для видеокарты (tools/ktx2-textures.py)
