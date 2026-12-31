@@ -65,11 +65,36 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
             g.fillStyle='#30363c';g.fillRect(244,160,44,26);
         });
     }
+    function lockerBack(){
+        return canvasTex(512,416,(g,W,H)=>{
+            g.fillStyle='#1f7a8c';g.fillRect(0,0,W,H);
+            // Four sheets of steel: a dark seam with a light edge, rivets along it.
+            for(let k=1;k<4;k++){const x=k*W/4;g.fillStyle='#145261';g.fillRect(x-2,0,4,H);g.fillStyle='#3f97a8';g.fillRect(x+2,0,2,H);}
+            g.fillStyle='#175f6e';for(let k=0;k<4;k++)for(const x of [12,W/4-12])for(let y=16;y<H;y+=64){g.beginPath();g.arc(k*W/4+x,y,3,0,7);g.fill();}
+            for(const k of [0,3])for(let i=0;i<7;i++){g.fillStyle='#0f3f4b';g.fillRect(k*W/4+30,H-104+i*11,68,5);g.fillStyle='#3f97a8';g.fillRect(k*W/4+30,H-99+i*11,68,2);}
+            // The parcel in a white circle: a child who can't read knows what the box is for.
+            g.fillStyle='#f4f1e6';g.beginPath();g.arc(W/2,H/2-14,92,0,7);g.fill();
+            g.fillStyle='#b98a4e';g.fillRect(W/2-52,H/2-54,104,84);g.fillStyle='#a2763f';g.fillRect(W/2-52,H/2-54,104,22);
+            g.fillStyle='#ead9b4';g.fillRect(W/2-10,H/2-54,20,84);
+            // Rain streaks and dust near the ground.
+            const dust=g.createLinearGradient(0,H-70,0,H);dust.addColorStop(0,'rgba(70,60,45,0)');dust.addColorStop(1,'rgba(70,60,45,.45)');
+            g.fillStyle=dust;g.fillRect(0,H-70,W,70);
+        });
+    }
     function locker(){
         const body=merger().box(2.4,1.95,.62,0,.05+1.95/2,0).box(2.5,.1,.7,0,2.05,.02);
         const feet=merger().box(2.3,.05,.55,0,.025,0);
         const front=new THREE.PlaneGeometry(2.36,1.77);front.translate(0,.05+1.95/2-.04,.312);
-        return [part(body,mat.post),part(feet,mat.dark),{geometry:front,material:lambert({map:lockerFront()}),matrix:new THREE.Matrix4()}];
+        // Спина и бока: швы листов, решётки и та же посылка, что на экране, — с улицы шкаф не голая коробка.
+        const rear=new THREE.PlaneGeometry(2.4,1.95);rear.rotateY(Math.PI);rear.translate(0,.05+1.95/2,-.313);
+        const cover=lambert({map:lockerBack()}),sides=merger();
+        for(const s of [-1,1]){
+            const g=new THREE.PlaneGeometry(.62,1.95),uv=g.attributes.uv;
+            for(let i=0;i<uv.count;i++)uv.setX(i,uv.getX(i)*.24);
+            sides.add(g,s*1.203,.05+1.95/2,0,s*Math.PI/2);
+        }
+        sides.add(rear);
+        return [part(body,mat.post),part(feet,mat.dark),{geometry:front,material:lambert({map:lockerFront()}),matrix:new THREE.Matrix4()},part(sides,cover)];
     }
     function stopSign(){
         return canvasTex(128,160,(g,W,H)=>{
@@ -252,7 +277,7 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
         clear();
         if(!aircon)loadAircon(()=>{lastSig=null;if(lastItems)apply(lastItems);});
         const gas=merger(),dish=merger(),poles=merger(),plates=merger(),flags=merger();
-        const units=[[],[]];
+        const units=[[],[]],unitHouses=[[],[]];
         const nums=numbers(houses),atlas=plateAtlas(houses,nums);
         const m4=new THREE.Matrix4(),q=new THREE.Quaternion(),up=new THREE.Vector3(0,1,0),v=new THREE.Vector3(),one=new THREE.Vector3(1,1,1);
         houses.forEach((o,index)=>{
@@ -299,7 +324,7 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
                 if(Math.abs(lx)>X&&Math.sign(lx)===pipeSide&&Math.abs(ly-(fh*.55+.95))<.8)continue;   // clear of the gas pipe
                 const [x,y,z]=world(lx,ly,lz);
                 q.setFromAxisAngle(up,r+ry);m4.compose(v.set(x,y,z),q,one);
-                units[hash(o.id+'r'+i)<.35?1:0].push(m4.clone());
+                const kind=hash(o.id+'r'+i)<.35?1:0;units[kind].push(m4.clone());unitHouses[kind].push(o.id);
             }
             // A satellite dish high on a side wall of every other house.
             if(rnd>.45){
@@ -328,21 +353,37 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P,tex}){
             const list=units[p.rusted];if(!list.length)continue;
             const im=new THREE.InstancedMesh(p.geometry,p.material,list.length);
             list.forEach((m,i)=>im.setMatrixAt(i,m.clone().multiply(p.matrix)));
-            im.castShadow=!mobile;im.computeBoundingSphere?.();group.add(im);
+            im.castShadow=!mobile;im.computeBoundingSphere?.();im.userData.owners=unitHouses[p.rusted];group.add(im);
         }
-        const id=concealed;concealed=null;conceal(id);
+        const again=[...concealed];concealed=new Set();conceal(again);
     }
-    // Игрок вошёл в дом: стены спрятаны, и табличка, газовая труба и тарелка повисли бы в воздухе.
-    let concealed=null;
-    function conceal(id=null){
-        if(id===concealed)return;
+    // Дом спрятан целиком (игрок вошёл в него или камера смотрит сквозь него): табличка,
+    // газовая труба, тарелка, флаг и кондиционеры без стены повисли бы в воздухе.
+    let concealed=new Set();
+    const gone=new THREE.Matrix4().makeScale(0,0,0);
+    function conceal(ids=[]){
+        const next=new Set([].concat(ids??[]));
+        const changed=[...concealed].filter(id=>!next.has(id)).concat([...next].filter(id=>!concealed.has(id)));
+        if(!changed.length)return;
         for(const mesh of group.children){
+            const owners=mesh.userData.owners;
+            if(owners){
+                const at=mesh.instanceMatrix,kept=mesh.userData.order??=at.array.slice();
+                owners.forEach((id,i)=>{
+                    if(!changed.includes(id))return;
+                    at.array.set(next.has(id)?gone.elements:kept.subarray(i*16,i*16+16),i*16);at.needsUpdate=true;
+                });
+                continue;
+            }
             const g=mesh.geometry,houses=g?.userData.houses,index=g?.index;if(!houses||!index)continue;
             const kept=g.userData.order??=index.array.slice();
-            for(const [start,count] of houses.get(concealed)||[]){index.array.set(kept.subarray(start,start+count),start);index.needsUpdate=true;}
-            for(const [start,count] of houses.get(id)||[]){index.array.fill(0,start,start+count);index.needsUpdate=true;}
+            for(const id of changed)for(const [start,count] of houses.get(id)||[]){
+                if(next.has(id))index.array.fill(0,start,start+count);
+                else index.array.set(kept.subarray(start,start+count),start);
+                index.needsUpdate=true;
+            }
         }
-        concealed=id;
+        concealed=next;
     }
     return {streetKinds,apply,conceal};
 }

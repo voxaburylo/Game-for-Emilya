@@ -93,7 +93,7 @@ function createPolice(services,{city,earth,message,react}){
         });
     }
     services.onCall('police',call);
-    services.boardRow('👮','Помощник полиции','найди потерявшегося малыша · ₵ '+policeReward,'Взять',()=>{
+    services.boardRow('👮','Помощник полиции','🔍 🧒 · ₵ '+policeReward,'Взять',()=>{
         if(quest){message('🎈 '+quest.name+' уже ждёт '+quest.place+'.');return;}
         services.show('🧒 Потерялся малыш','Малыш отстал от мамы в городе. Мама ждёт в полиции у въезда в город. Найди малыша — над ним красный шарик — и приведи туда.',[['Иду искать! 🎈',()=>{services.close();start();},true]]);
     });

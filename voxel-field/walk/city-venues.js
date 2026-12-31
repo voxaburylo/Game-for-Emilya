@@ -518,6 +518,10 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
 #venue-service header{position:static!important;background:none!important;padding:0!important;font:bold 20px system-ui}
 #venue-service section{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px}
 #venue-service section>:is(h4,p,.office-tiles){grid-column:1/-1;margin:8px 0 0}
+#venue-service h4{display:flex;align-items:center;gap:6px;font-size:15px}
+#venue-service h4 img{width:30px;height:30px;object-fit:contain}
+#venue-service .bring{display:flex;justify-content:space-around;padding:6px 10px;border:2px dashed #cfd6c4;border-radius:16px}
+#venue-service .bring img{width:46px;height:46px;object-fit:contain;opacity:.75}
 #venue-service section>button{display:flex;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px;padding:8px 4px;border-radius:16px;border:2px solid #dfe3d6;background:#fff;color:#24302a;font:800 13px/1.15 var(--ui-font,system-ui);text-align:center}
 #venue-service section>button::before{--icon-size:54px}
 #venue-service section>button b{margin-top:auto;padding:2px 9px;border-radius:12px;background:#fff1cb;color:#77410b;font-size:14px}
@@ -531,7 +535,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
     const bar=document.createElement('div'),dialog=document.createElement('dialog');
     bar.id='venue-bar';bar.hidden=true;bar.innerHTML='<button>К прилавку</button><button>Выйти</button>';
     dialog.id='venue-service';dialog.setAttribute('aria-labelledby','venue-name');
-    dialog.innerHTML='<header><span id="venue-name"></span><button aria-label="Закрыть">×</button></header><p></p><output aria-live="polite"></output><section></section>';
+    dialog.innerHTML='<header><span id="venue-name"></span><button aria-label="Закрыть">×</button></header><output aria-live="polite"></output><section></section>';
     (document.getElementById('hud-activity')||document.body).append(bar);
     document.body.append(dialog);
     const [serve,exit]=bar.children;
@@ -547,7 +551,8 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         const {s,name}=active.item,id=hero(),selling=s==='shop',family=earth.family;
         dialog.querySelector('span').textContent=name||P.styles[s].name;
         const full=earth.satiety(id);
-        dialog.querySelector('p').textContent='Баланс ₵ '+family.coins+(['post','office','police'].includes(s)?'':' · '+(selling?'Городской склад':'Сытость '+full+'%'));
+        // Монеты видны вверху экрана: в окне слов не повторяем, строка остаётся для голоса.
+        dialog.setAttribute('aria-description','Баланс ₵ '+family.coins+(selling?' · Городской склад':['post','office','police'].includes(s)?'':' · Сытость '+full+'%'));
         const section=dialog.querySelector('section');section.replaceChildren();
         // Плитка с картинкой вещи: дети не читают. Подробности словами — в подсказке и для голоса.
         // many — вместо сделки сразу: окно «сколько продать» (ui/play.js sellAmount).
@@ -569,10 +574,19 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
             section.append(btn);
         }
         if(selling){
-            const heading=t=>{const h=document.createElement('h4');h.textContent=t;section.append(h);},pic=id=>globalThis.goodArt?.(id);
+            const heading=(t,...pics)=>{
+                const h=document.createElement('h4'),word=document.createElement('span');word.textContent=t;
+                for(const p of pics){const img=document.createElement('img');img.src='../ui/toys/'+p+'.webp';img.alt='';h.append(img);}
+                h.append(word);section.append(h);
+            },pic=id=>globalThis.goodArt?.(id);
             const available=['log',...Object.keys(foodStock)].filter(k=>earth.quantity(k)>0).map(earth.quote);
-            heading('Поставки из рюкзака');
-            if(!available.length){const p=document.createElement('p');p.textContent='Принеси урожай, улов, готовую еду или брёвна.';section.append(p);}
+            heading('Поставки из рюкзака','backpack','coins');
+            // Пустой рюкзак: картинками, что сюда приносят, — урожай, улов, готовую еду, брёвна.
+            if(!available.length){
+                const p=document.createElement('p');p.className='bring';p.setAttribute('role','img');p.setAttribute('aria-label','Принеси урожай, улов, готовую еду или брёвна.');
+                for(const k of ['apple','fish','dish','logs']){const img=document.createElement('img');img.src='../ui/toys/'+k+'.webp';img.alt='';p.append(img);}
+                section.append(p);
+            }
             for(const q of available.sort((a,b)=>b.premium-a.premium)){
                 const detail=q.buyer+' · в рюкзаке '+earth.quantity(q.id)+(q.need?' · доплата +'+q.premium+' включена':' · на складе '+q.n);
                 const have=Math.min(earth.quantity(q.id),99-q.n);   // на складе города место на 99 штук
@@ -580,10 +594,10 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
                     have>1&&globalThis.sellAmount?done=>sellAmount({label:q.name,art:pic(q.id),have,left:earth.quantity(q.id),
                         total:n=>earth.saleTotal(q.id,n),run:(n,total)=>done(earth.deliver(q.id,id,total,n))}):undefined);
             }
-            heading('Стройматериалы');
+            heading('Стройматериалы','logs');
             const price=earth.timberPrice(),logs=earth.supply('log');
             row('Купить бревно',logs?'На складе '+logs+' · для чертежа':'Ждём поставку',price,!logs||family.coins<price,()=>earth.buyTimber(price),'Куплено',pic('log'));
-            heading('Заказы города');
+            heading('Заказы города','stars');
             for(const q of earth.orders().filter(q=>!earth.quantity(q.id)).slice(0,5)){
                 row(q.name+' × '+q.need,q.buyer,'+'+q.price,true,()=>false,undefined,pic(q.id));
             }

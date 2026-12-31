@@ -2146,11 +2146,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         g.fillStyle='#b98c5a';g.fillRect(0,0,512,288);g.fillStyle='#a27748';for(let i=0;i<40;i++)g.fillRect(Math.random()*512,Math.random()*288,3,3);
         g.fillStyle='#3d2a18';g.fillRect(0,0,512,54);
         g.fillStyle='#fff6df';g.font='700 34px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';WalkSigns.text(g,'Доска объявлений',40,256,28,476,'#fff6df');
-        const notes=[['#fffbe8','Нужен\nпродавец',-4],['#e9f6ff','Ищем\nкурьера',3],['#fff0f3','Кафе:\nофициант',-2],['#f1ffe9','Скоро\nработа!',5]];
-        notes.forEach(([c,t,a],i)=>{
+        // На листках картинки, а не слова: доску читают и те, кто ещё не умеет читать.
+        const notes=[['#fffbe8','post','#8a5a2b',-4],['#e9f6ff','hospital','#d23b3b',3],['#fff0f3','police','#2c5aa0',-2],['#f1ffe9','fire','#d9622b',5]];
+        notes.forEach(([c,kind,ink,a],i)=>{
             g.save();g.translate(70+i*124,170);g.rotate(a*Math.PI/180);g.fillStyle='#0003';g.fillRect(-46,-62,100,128);
             g.fillStyle=c;g.fillRect(-50,-66,100,128);g.fillStyle='#d23b3b';g.beginPath();g.arc(0,-56,6,0,7);g.fill();
-            g.fillStyle='#283a33';g.font='600 21px system-ui,sans-serif';(globalThis.ukTr||String)(t.replace('\n',' ')).split(' ').forEach((s,k)=>g.fillText(s,0,-18+k*28,94));
+            WalkSigns.picture(g,kind,-36,-42,72,ink);
             g.fillStyle='#283a3355';for(let k=0;k<3;k++)g.fillRect(-36,38+k*9,72,3);g.restore();
         });
         boardTex=new THREE.CanvasTexture(boardCanvas);boardTex.colorSpace=THREE.SRGBColorSpace;boardTex.anisotropy=4;return boardTex;
@@ -2217,7 +2218,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const back=new THREE.Mesh(new THREE.PlaneGeometry(.72,.72),signBackFace(o.k));
         back.position.set(0,2.32,.045);back.rotation.y=Math.PI;g.add(back);
         g.userData.cityItem=o.id;
-        return {obj:g};
+        const foot=g.position;   // сколько места знак занимает: внутри дома он не должен закрывать комнату
+        return {obj:g,at:new THREE.Box3(new THREE.Vector3(foot.x-.4,foot.y,foot.z-.4),new THREE.Vector3(foot.x+.4,foot.y+2.7,foot.z+.4))};
     }
 
     // ---------- ready-made houses (Sketchfab, city-models.js) ----------
@@ -2695,12 +2697,17 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const y=K.y==='ground'?ground(o.x,o.z):K.y==='ground+'?surface(o.x,o.z)+.01:surface(o.x,o.z);
             return at(o.x,y,o.z,kind==='pole'?cityLampPose(P,o).r:o.r,o.id==='urban-zebra'?.62:sc);
         });
+        const whole=list.map(()=>new THREE.Box3()),bit=new THREE.Box3();
+        for(const part of K.parts){
+            if(!part.geometry.boundingBox)part.geometry.computeBoundingBox();
+            mats.forEach((m,i)=>whole[i].union(bit.copy(part.geometry.boundingBox).applyMatrix4(new THREE.Matrix4().multiplyMatrices(m,part.matrix))));
+        }
         for(const part of K.parts){
             const im=new THREE.InstancedMesh(part.geometry,part.material,list.length);
             mats.forEach((m,i)=>im.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(m,part.matrix)));
             im.computeBoundingSphere();im.userData.cityKind=kind;im.userData.ids=list.map(o=>o.id);
             if(kind==='table'||kind==='bench'||kind==='planter'){im.receiveShadow=true;im.castShadow=!mobile;}
-            if(list.length>1)select.push(cityInstanceFilter(THREE,im));
+            select.push(cityInstanceFilter(THREE,im,undefined,whole));
             root.add(im);smallMeshes[kind].push(im);
         }
     }
@@ -2810,8 +2817,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // На телефоне дымка к 63 м уже сплошная: лавочки, люки и вещи в витринах за ней не рисуем.
         // Дома остаются силуэтами вдали, поэтому у мелочей свой обзор.
         const close=mobile&&scene.fog?cityFogFrustum(closeFrustum.copy(frustum),camera,scene.fog.far+12):frustum;
-        for(const group of filters.values())for(const select of group)select(showAll?null:close);
+        const room=showAll?null:venues.active,inWay=room&&cityFrontCut(P,room.item,room.base,camera.position);
+        for(const group of filters.values())for(const select of group)select(showAll?null:close,inWay);
+        for(const list of [built.values(),posts])for(const e of list)if(e.t==='sign'&&e.at)e.obj.visible=!inWay?.(e.at);
         homes.view(p);
+        const unseen=venues.active?[venues.active.item.id]:[];   // дома, спрятанные в этом кадре
         for(const facade of facades){
             const {o,obj,boxes,room}=facade;
             facade.entry.facadeLOD?.(camera.position);
@@ -2820,7 +2830,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             if(facade.entry.load&&(showAll||Math.hypot(camera.position.x-o.x,camera.position.z-o.z)<(scene.fog?.far??100)+35)){
                 facade.entry.load();facade.entry.load=null;
             }
-            if(homes.active?.o.id===o.id){obj.visible=false;continue;}
+            if(homes.active?.o.id===o.id){obj.visible=false;unseen.push(o.id);continue;}
             room?.view(close);
             obj.visible=true;
             if(showAll||visit||room&&room===venues.active)continue;
@@ -2831,8 +2841,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             sight.direction.set(x,cam.y-obj.position.y,z).sub(sight.origin);
             const length=sight.direction.lengthSq();
             sight.direction.normalize();
-            if(boxes.some(box=>sight.intersectBox(box,hit)&&hit.distanceToSquared(sight.origin)<length))obj.visible=false;
+            if(boxes.some(box=>sight.intersectBox(box,hit)&&hit.distanceToSquared(sight.origin)<length)){obj.visible=false;unseen.push(o.id);}
         }
+        ukraine?.conceal(unseen);
         wallMask.update(camera,venues.active);
         // Three uses mesh.visible in both passes. Keep casters inside the
         // *current* sun volume, even behind the wall or outside the camera.
@@ -2981,7 +2992,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
         for(const q of parts)q.dispose();
         brickGeo.rotateY(-Math.PI/2);brickGeo.translate(0,0,dt);
-        const brick=new THREE.Mesh(brickGeo,lambert({map:tex('decor/large_red_bricks.jpg'),color:0xb4b0b2,side:THREE.DoubleSide}));
+        // Пока фото кирпича не скачалось, мост одноцветный, а не чёрный (так же, как дома в skyline.js).
+        const photo=lambert({map:tex('decor/large_red_bricks.jpg'),color:0xb4b0b2,side:THREE.DoubleSide});
+        const brick=new THREE.Mesh(brickGeo,lambert({color:0x7d4a3c,side:THREE.DoubleSide}));
+        brick.onBeforeRender=()=>{if(photo.map.version>0){brick.material.dispose();brick.material=photo;brick.onBeforeRender=()=>{};}};
         brick.name='town-bridge';brick.castShadow=brick.receiveShadow=true;brick.matrixAutoUpdate=true;g.add(brick);
         // A pale stone band under the road and a low stone kerb along both edges.
         const stone=merger(),rail=merger(),L=V.end*2-.6,off=V.half-.22;
@@ -3003,12 +3017,15 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         lines.forEach(([t,size],k)=>{g.font=`700 ${size}px system-ui,sans-serif`;WalkSigns.text(g,t,size,256,(k+.5)*180/lines.length+4,460,'#fff');});
         const tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=4;return tx;
     }
+    const posts=[];   // столбы с табличками: уходят из кадра, когда заслоняют комнату (updateView)
     function signpost(x,z,ry,texture,w=1.6,parent=root){
         const g=new THREE.Group();g.position.set(x,ground(x,z),z);g.rotation.y=ry;parent.add(g);
         const pole=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,2.4,6),mat.iron);pole.position.y=1.2;
         const face=lambert({map:texture});
         const plate=new THREE.Mesh(new THREE.BoxGeometry(w,w*180/512,.05),[mat.iron,mat.iron,mat.iron,mat.iron,face,face]);plate.position.y=2.1;
-        g.add(pole,plate);return g;
+        g.add(pole,plate);
+        if(parent===root)posts.push({t:'sign',obj:g,at:new THREE.Box3(new THREE.Vector3(x-.4,g.position.y,z-.4),new THREE.Vector3(x+.4,g.position.y+2.4,z+.4))});
+        return g;
     }
     // На обочине у выезда на мост: раньше столб стоял посреди асфальта (23.12.2026).
     signpost(-10.8,18.5,Math.PI*.15,signTexture([['ЦЕНТР  →',64],['город, площадь, работа',30]]),1.6,lanes);
@@ -3107,19 +3124,16 @@ body:has(#landscape-menu:not([hidden])) #city-act,body:has(#build-bar:not([hidde
     document.head.append(css);
     const act=document.createElement('button');act.type='button';act.id='city-act';act.hidden=true;act.textContent='📋 Доска объявлений';document.body.append(act);
     const dlg=document.createElement('dialog');dlg.id='city-board';dlg.setAttribute('aria-label','Доска объявлений');
-    const jobs=[['🛒','Продавец','магазин · сканировать товары'],['📦','Курьер','по всем районам · доставка посылок'],['☕','Официант','кафе · разносить заказы'],['🗂️','Офисный работник','офис · разбирать документы']];
     dlg.innerHTML=`<header><h2>Доска объявлений</h2><button type="button" aria-label="Закрыть">×</button></header>
-<div class="cb-body"><p style="margin:0">Здесь будут вакансии города. Работа откроется в следующем обновлении, а пока посмотри, кого будут искать:</p>
-${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe','office'][i]}"><b>${e}</b><span>${n}<small>${s}</small></span><i>скоро</i></div>`).join('')}</div>`;
+<div class="cb-body"></div>`;
     document.body.append(dlg);
     // The service and delivery jobs are attached by their own modules later.
     new MutationObserver(()=>{
         if(!dlg.open||!globalThis.WalkPanels)return;
         const list=dlg.querySelector('.cb-body');
         const groups=[
-            ['mail','Помощь',[list.querySelector('p'),list.querySelector('#odd-job'),list.querySelector('#litter-job')]],
-            ['ambulance','Службы',[list.querySelector('.cb-services')]],
-            ['market','Скоро',[...list.querySelectorAll(':scope > p:not(:first-child), :scope > .cb-job:not([id])')]]
+            ['mail','Помощь',[list.querySelector('#odd-job'),list.querySelector('#litter-job')]],
+            ['ambulance','Службы',[list.querySelector('.cb-services')]]
         ];
         if(groups[1][2][0])WalkPanels.pages(dlg,dlg.querySelector('header'),groups);
         dlg.scrollTop=0;
@@ -3139,9 +3153,11 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         police:['🚓','Дежурный полицейский за стойкой улыбается: «Здравствуй! Если потерялся питомец или нужна помощь — звони 102».'],
         fire:['🚒','Блестящие красные машины, шлемы и рукава на стене. Пожарные всегда наготове. Телефон пожарных — 101.'],
         school:['🎒','Светлые классы и доска с мелом. Скоро здесь можно будет учиться.'],
-        house:['🏠','Подъезд жилого дома. Здесь живут горожане.'],
         post:['📦','Отделение почты: окошки, весы и полки с посылками. Здесь можно получить и отправить посылку.']};
     let visit=null,goal=null,doorNear=null;
+    // Жилые дома: в квартиры входят через свой подъезд (apartment-life.js), а частный дом заперт.
+    // Значок «войти» у него вёл в пустое окно с одной кнопкой «выйти».
+    const opens=d=>d.room||d.b.s!=='house';
     const ease=t=>t<.5?2*t*t:1-2*(1-t)*(1-t);
     const spotAt=(d,k)=>({x:d.x+d.ox*k,z:d.z+d.oz*k});
     function enter(d){fade.classList.toggle('clinic',d.b.s==='hospital');visit={d,step:'approach',t:0};goal=spotAt(d,1.35);act.hidden=true;}
@@ -3210,7 +3226,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         school?.update(dt,p);
         for(const d of doors)if(!d.room)d.hinge.rotation.y=d.open*1.65;
         venues.update(dt,p,showAll||!!visit);
-        if(venues.active!==lastRoom){lastRoom=venues.active;ukraine?.conceal(lastRoom?.item.id);if(lastRoom)entered(lastRoom.item.s);}
+        if(venues.active!==lastRoom){lastRoom=venues.active;if(lastRoom)entered(lastRoom.item.s);}
         time+=dt;roadClock.value=time;followRuts();
         const far=!showAll&&Math.hypot(p.x-Math.max(40,Math.min(250,p.x)),p.z-8)>240;root.visible=!far&&(!away||showAll);
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
@@ -3221,7 +3237,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         doorNear=null;
         if(!near&&!visit)for(const d of doors){
             const out=(p.x-d.x)*d.ox+(p.z-d.z)*d.oz,side=Math.abs(-(p.x-d.x)*d.oz+(p.z-d.z)*d.ox);
-            if(out>-.2&&out<3.2&&side<2.2&&!/^(sin-flat[0-3]|apt-[0-2])$/.test(d.id)){doorNear=d;break;}
+            if(out>-.2&&out<3.2&&side<2.2&&opens(d)){doorNear=d;break;}
         }
         const label=doorNear?'🚪 Войти: '+doorNear.b.name:'📋 Доска объявлений';
         const show=!visit&&(near||!!doorNear);
@@ -3232,7 +3248,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
             const img=doorNear?(kind&&WorldPins.signPicture(kind,'#'+(doorNear.b.sign??0x2f6f4f).toString(16).padStart(6,'0'))):WorldPins.signPicture('board');
             const at=doorNear?{x:doorNear.x+doorNear.ox*.4,y:ground(doorNear.x,doorNear.z)+1.7,z:doorNear.z+doorNear.oz*.4}:board?{x:board.x,y:ground(board.x,board.z)+2.4,z:board.z}:null;
             WorldPins.set(act,{icon:img?'':'door',img:img||'',label,soft:true,at});
-        }else if(act.textContent!==label)act.textContent=label;
+        }else if(!globalThis.WorldPins&&act.textContent!==label)act.textContent=label;
 
         if(act.hidden===show)act.hidden=!show;
     }

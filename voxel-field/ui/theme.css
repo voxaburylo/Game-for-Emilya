@@ -81,14 +81,14 @@ body :is(h1,h2,h3){letter-spacing:-.01em!important}
    ========================================================================== */
 
 /* ---------- Плавающие кнопки и плашки поверх игры ---------- */
-html body :is(#family-bar,#goals-toggle,#hero-toggle,#district-chip,#net-badge,#wall-view,#roof-view,#corner-mode,#area-cancel,#level-controls,#city-act),
+html body :is(#family-bar,#goals-toggle,#hero-toggle,#district-chip,#net-badge,#wall-view,#roof-view,#corner-mode,#area-cancel,#level-controls,#city-act:not(.world-pin)),
 html body #life-menu>summary,html body #build-camera button{
     background:var(--ui-paper)!important;color:var(--ui-ink)!important;border:1px solid var(--ui-line-strong)!important;border-image:none!important;
     box-shadow:var(--ui-shadow-float)!important;text-shadow:none!important;font-weight:700!important;
 }
 html body :is(#goals-toggle,#hero-toggle,#family-bar){border-radius:var(--ui-radius)!important}
 html body :is(#district-chip,#net-badge){border-radius:999px!important;min-height:36px;padding:6px 14px!important;font-size:14px!important;cursor:pointer}
-html body :is(#wall-view,#roof-view,#corner-mode,#area-cancel,#city-act){border-radius:var(--ui-radius-sm)!important;min-height:var(--ui-tap)!important;font-size:14px!important}
+html body :is(#wall-view,#roof-view,#corner-mode,#area-cancel,#city-act:not(.world-pin)){border-radius:var(--ui-radius-sm)!important;min-height:var(--ui-tap)!important;font-size:14px!important}
 html body #build-camera button{border-radius:var(--ui-radius-sm)!important;min-height:var(--ui-tap)!important;font-size:14px!important}
 html body :is(#build-camera button,#corner-mode,#roof-view,#wall-view)[aria-pressed=true]{background:var(--ui-primary)!important;border-color:var(--ui-primary-dark)!important;color:#fff!important}
 html body #roof-view[aria-pressed=false]{background:var(--ui-paper-2)!important;color:var(--ui-muted)!important}

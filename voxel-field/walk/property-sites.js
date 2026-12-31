@@ -36,10 +36,11 @@ function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,posit
     const sites=propertySites(earth.family),models=new Map(),solids=new Map(),crews=new Map();
     const gearOf=id=>Math.min(3,Math.max(0,earth.family.properties?.[id]?.gear|0));
     const entrance=id=>propertyEntrance(PropertyBook.catalog[id],city,plan);
-    function near(id){
+    function gap(id){
         const q=entrance(id),p=position();
-        return !!q&&Math.hypot(p.x-q.x,p.z-q.z)<3.45;
+        return q?Math.hypot(p.x-q.x,p.z-q.z):Infinity;
     }
+    const near=id=>gap(id)<3.45;
     collision.add((x0,z0,x1,z1,out)=>{
         for(const s of sites){
             const hw=s.w/2,hd=s.d/2;
@@ -157,7 +158,7 @@ function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,posit
             return Math.abs(u)<2.7&&out>=-.2&&out<3.7;
         });
     }
-    return {plan,ground,position,sites,entrance,near,canExpand,rebuild:rebuildAll,tick,vetNear,homes:city.homes,
+    return {plan,ground,position,sites,entrance,near,gap,canExpand,rebuild:rebuildAll,tick,vetNear,homes:city.homes,
         apartment:id=>apartmentItem(PropertyBook.catalog[id],plan)};
 
 }

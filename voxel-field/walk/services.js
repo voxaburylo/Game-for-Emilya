@@ -539,6 +539,8 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
 .svc-dlg{border:0;border-radius:18px;padding:18px;width:min(400px,92vw);background:var(--ui-paper,#fffbf2);color:var(--ui-ink,#22362b);font-family:var(--ui-font,system-ui);box-shadow:0 10px 40px #0004}
 .svc-dlg::backdrop{background:#0003}
 .svc-dlg h2{margin:0 0 8px;font-size:20px}.svc-dlg p{margin:0 0 12px;font-size:15px;line-height:1.4}
+.svc-dlg.svc-shut h2{padding-right:52px;min-height:40px;display:flex;align-items:center}
+html body .svc-dlg button.svc-x{position:absolute;top:12px;right:12px;width:46px;height:46px;min-height:46px;padding:0;border-radius:50%;background:#f1ebdd;font:750 26px/1 var(--ui-font,system-ui);display:grid;place-items:center}
 .svc-dlg .svc-acts{display:grid;gap:8px}
 .svc-dlg button{border:0;border-radius:999px;padding:11px 18px;min-height:46px;background:var(--ui-paper-2,#f3efe2);color:var(--ui-ink,#22362b);font:800 15px var(--ui-font,system-ui)}
 .svc-picture{display:inline-grid;place-items:center;font-size:42px;line-height:1.2;vertical-align:middle}
@@ -565,7 +567,15 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
     const dlg=document.createElement('dialog');dlg.className='svc-dlg';document.body.append(dlg);
     dlg.addEventListener('cancel',e=>{e.preventDefault();});
     function show(title,text,actions=[],extra=''){
+        // «Закрыть» — тот же крестик в углу, что у других окон, а не ещё одна плитка среди дел.
+        const shut=actions.length>1?actions.find(a=>a[0]==='Закрыть'):null;
         dlg.innerHTML=`<h2>${title}</h2><p>${text}</p>${extra}<div class="svc-acts"></div>`;
+        dlg.className='svc-dlg'+(shut?' svc-shut':'');
+        if(shut){
+            const x=document.createElement('button');x.type='button';x.className='svc-x';x.textContent='×';
+            x.setAttribute('aria-label','Закрыть');x.onclick=()=>shut[1](x);dlg.append(x);
+            actions=actions.filter(a=>a!==shut);
+        }
         const box=dlg.querySelector('.svc-acts');
         if(actions.length>1&&actions.every(a=>a[3]))box.className+=' svc-tiles';
         for(const [label,fn,go,art] of actions){
@@ -602,7 +612,7 @@ function createServices(THREE,scene,{city,earth,ground,floor,wet,collision,messa
     let boardBox=null;
     function boardRow(emoji,title,sub,label,fn){
         const body=city.board?.querySelector('.cb-body');if(!body)return;
-        if(!boardBox){boardBox=document.createElement('div');boardBox.className='cb-services';boardBox.innerHTML='<p style="margin:10px 0 4px;font-weight:800">Работа в городских службах:</p>';
+        if(!boardBox){boardBox=document.createElement('div');boardBox.className='cb-services';
             const odd=body.querySelector('#odd-job');odd?odd.after(boardBox):body.prepend(boardBox);}
         const row=document.createElement('div');row.className='cb-job';
         row.dataset.job={'👩‍⚕️':'ambulance','👮':'police','🧯':'fire'}[emoji]||'';

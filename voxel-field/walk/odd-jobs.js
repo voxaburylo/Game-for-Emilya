@@ -53,11 +53,7 @@ function createOddJobs(city,earth,{message,react,trail=null,aim=null}){
     button.style.cssText='margin-left:auto;border:0;border-radius:999px;padding:9px 14px;min-height:40px;background:#2f6f4f;color:#fff;font:700 14px system-ui';
     const body=city.board?.querySelector('.cb-body');
     if(body){
-        const intro=body.querySelector('p');
-        if(intro)intro.textContent='Выбери задание. Инструменты не понадобятся.';
-        body.insertBefore(row,intro?intro.nextSibling:body.firstChild);
-        const later=document.createElement('p');later.style.margin='6px 0 0';later.textContent='Эти задания появятся позже.';
-        body.insertBefore(later,row.nextSibling);
+        body.insertBefore(row,body.firstChild);
     }
     button.classList?.add('odd-take');
     function nextName(){return job&&doors[job.left[0]]?.b.name||'';}

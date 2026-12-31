@@ -119,8 +119,8 @@ test('Бабочек нет зимой, ночью и в дождь',()=>{
     for(const [winter,W] of [[true,{}],[false,{night:true}],[false,{raining:true}],[false,{state:{snow:.5}}]])assert.equal(seen(winter,W),false);
 });
 
-test('Доска города написана по-украински, у ёлки прозрачный фон',()=>{
-    assert.match(read('walk/city.js'),/ukTr\|\|String\)\(t\.replace/);
+test('На листках доски города картинки вместо слов, у ёлки прозрачный фон',()=>{
+    assert.match(read('walk/city.js'),/WalkSigns\.picture\(g,kind,-36/);
     const webp=fs.readFileSync(path.join(root,'walk/icons/album/fir-tree.webp'));
     const kind=webp.toString('latin1',12,16);
     const alpha=kind==='VP8X'?webp[20]&16:kind==='VP8L'?webp[24]&16:0;
