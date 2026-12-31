@@ -162,10 +162,18 @@ const FlatPlace=(()=>{
     return {hit,box,free,nearWall,hang,back,find,inside};
 })();
 
+// Самая высокая земля под домом: углы, края и середина.
+function apartmentGround(o,{w,d},ground){
+    const s=Math.sin(o.r),c=Math.cos(o.r);let top=-Infinity;
+    for(let i=-4;i<=4;i++)for(let j=-4;j<=4;j++){const u=i*w/8,v=j*d/8;top=Math.max(top,ground(o.x+u*c+v*s,o.z-u*s+v*c));}
+    return top;
+}
+
 // ---------- картинка комнаты ----------
 function createApartmentRooms(T,{homes,plan:P,ground,furniture}){
     const {details}=homes;
-    const baseY=o=>ground(o.x,o.z)+.145;
+    // Дом может стоять у подножия горы: пол выше самой высокой земли под ним, иначе сквозь паркет видна трава.
+    const baseY=o=>apartmentGround(o,P.dims(o),ground)+.145;
     const floorY=(o,floor)=>baseY(o)+(floor-1)*FLOOR_H;
     // Стена с настоящими окнами: сквозь стекло виден город.
     function wallMesh(room,wall,mat,H,parent,size){
@@ -219,7 +227,7 @@ function createApartmentRooms(T,{homes,plan:P,ground,furniture}){
     // Дом под комнатой: ниже этажа он стоит как стоял, верх «снят», как в кукольном домике.
     function stump(room,wall){
         const {o}=room,h=room.y-ground(o.x,o.z)-.12;
-        if(h<1)return;
+        if(h<.3)return;
         const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
         const [base,line]={brick:['#c9c0ab','#a99f89'],panel:['#d8c9a0','#8d8570'],tower:['#d9dad6','#b0633f']}[wall]||['#ccc','#999'];
         g.fillStyle=base;g.fillRect(0,0,256,256);g.fillStyle=line;g.fillRect(0,250,256,6);

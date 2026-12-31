@@ -234,8 +234,8 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     const body=city?.board?.querySelector('.cb-body');
     if(body){const after=body.querySelector('#odd-job');body.insertBefore(row,after?after.nextSibling:body.firstChild);}
     function renderJob(){
-        if(!st.job){note.textContent='собери и сдай '+litterJobNeed+' штук мусора · ₵ '+litterJobPay+' сверху';button.textContent='Взять';button.disabled=false;}
-        else{note.textContent='сдано '+st.job.got+' из '+litterJobNeed+' · мусор у дорог и в лесу';button.textContent='В работе';button.disabled=true;}
+        if(!st.job){note.textContent='🗑️ × '+litterJobNeed+' · ₵ '+litterJobPay;button.textContent='Взять';button.disabled=false;}
+        else{note.textContent='🗑️ '+st.job.got+' / '+litterJobNeed;button.textContent='В работе';button.disabled=true;}
         renderChip();
     }
     button.onclick=()=>{

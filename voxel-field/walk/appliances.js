@@ -247,7 +247,7 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         inspect=null;ring.visible=arrow.visible=false;react?.('smile');
         services.show('🧯 Проверка окончена!','Все датчики дыма в порядке. Пожарные благодарят тебя! Заработано ₵ '+inspectPay+'.',[['Ура! 🎉',()=>services.close(),true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);save();
     }
-    services.boardRow('🧯','Пожарный инспектор','проверь датчики дыма в 4 зданиях · ₵ '+inspectPay,'Взять',()=>{if(inspect)message('Проверка уже идёт: '+doorById(inspect.left[0])?.b.name+'.');else startInspect();});
+    services.boardRow('🧯','Пожарный инспектор','🏢 × 4 · ₵ '+inspectPay,'Взять',()=>{if(inspect)message('Проверка уже идёт: '+doorById(inspect.left[0])?.b.name+'.');else startInspect();});
 
     // ---------- every frame ----------
     let time=0;

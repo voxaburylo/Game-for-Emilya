@@ -113,11 +113,9 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message,
     const board=city.board?.querySelector('.cb-body');
     if(board){
         const row=document.createElement('div');row.className='cb-job';row.id='trade-row';
-        row.innerHTML='<b>💼</b><span>Профессии<small>Пять специальностей</small></span>'+button('start','Выбрать');
+        row.innerHTML='<b>💼</b><span>Профессии<small>'+Object.values(Professions.roles).map(r=>r[1]).join(' ')+'</small></span>'+button('start','Выбрать');
         row.querySelector('button').onclick=()=>{city.board.close();open();};
         board.querySelector('.cb-services')?.prepend(row);
-        const old=board.querySelector('[data-job="cafe"]');
-        if(old)old.remove();
     }
     function close(){box.close();stop();}
     box.onclose=()=>{clearInterval(timer);stop();};

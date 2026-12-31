@@ -222,7 +222,7 @@ function clinicVisits({services,city,earth,health,pets,shift,react,message,playe
         get active(){return !!visit;}};
 }
 
-function createClinic(services,{city,earth,message,react,player,move}){
+function createClinic(services,{city,earth,message,react,player,move,lead=null}){
     const W=Wellbeing;
     const coins=()=>earth.family?.coins??0;
     const free=()=>coins()-clinicPrice<clinicKeepCoins;
@@ -341,7 +341,7 @@ function createClinic(services,{city,earth,message,react,player,move}){
         };
         next();
     }
-    services.boardRow('👩‍⚕️','Помощник врача','больница · помоги 3 пациентам · ₵ '+shiftPay,'Как?',()=>message('Зайди в больницу (белое здание с красным крестом) и выбери «Смена помощника врача».'));
+    services.boardRow('👩‍⚕️','Помощник врача','🤒 × 3 · ₵ '+shiftPay,'Взять',()=>{lead?.();message('Зайди в больницу (белое здание с красным крестом) и выбери «Смена помощника врача».');});
 
     // ---------- inside the hospital (city.js asks globalThis.cityInside) ----------
     const inside=globalThis.cityInside=globalThis.cityInside||{};

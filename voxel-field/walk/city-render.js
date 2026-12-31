@@ -61,8 +61,9 @@ function batchCityFurniture(THREE,scene){
 
 // Street and interior batches are fixed until the layout changes.
 // Keep visible instances in original order (glass blending and editor picks).
-// Invisible ones stay in the buffer for the sun's shadow pass.
-function cityInstanceFilter(THREE,mesh,parentMatrix){
+// `whole` — boxes of the entire things (a locker is a body, feet and a front), so that inWay
+// takes away all the parts or none. Invisible ones stay in the buffer for the sun's shadow pass.
+function cityInstanceFilter(THREE,mesh,parentMatrix,whole){
     const n=mesh.count,matrices=mesh.instanceMatrix,source=matrices.array.slice();
     const ids=mesh.userData.ids?.slice(),mask=new Uint8Array(n).fill(1);
     const matrix=new THREE.Matrix4(),bounds=[];
@@ -76,10 +77,10 @@ function cityInstanceFilter(THREE,mesh,parentMatrix){
     mesh.onBeforeShadow=()=>{mesh.count=n;};
     mesh.onAfterShadow=()=>{mesh.count=visible;};
     matrices.setUsage(THREE.DynamicDrawUsage);
-    return function select(frustum){
+    return function select(frustum,inWay){
         let changed=false,total=0;
         for(let i=0;i<n;i++){
-            const show=(!frustum||frustum.intersectsBox(bounds[i]))?1:0;
+            const show=(!frustum||frustum.intersectsBox(bounds[i]))&&!inWay?.((whole||bounds)[i])?1:0;
             if(show!==mask[i]){changed=true;mask[i]=show;}
             total+=show;
         }
@@ -92,6 +93,18 @@ function cityInstanceFilter(THREE,mesh,parentMatrix){
         }
         matrices.needsUpdate=true;
         mesh.count=visible=total;
+    };
+}
+
+// Inside a shop its front wall is hidden and the camera stands in the street: a pole, a road
+// sign or the parcel locker between them would cover the room. Low things (benches, bins) stay.
+function cityFrontCut(P,o,base,eye){
+    const [,depth]=P.rot(eye.x-o.x,eye.z-o.z,-o.r);
+    if(depth<o.d/2)return null;
+    return box=>{
+        if(box.max.y-base<1.15)return false;
+        const [u,v]=P.rot((box.min.x+box.max.x)/2-o.x,(box.min.z+box.max.z)/2-o.z,-o.r);
+        return v>o.d/2&&v<depth+1.5&&Math.abs(u)<o.w/2+2;
     };
 }
 

@@ -295,6 +295,48 @@ VenueCrew.shop=function(THREE,{inside,item:o,shared,mobile,serve}){
     return {update,pick,dispose,get people(){return people;}};
 };
 
+// Почта и офис: один работник за стойкой. Здоровается, разбирает бумаги, говорит
+// по телефону. Нажми на него — откроется то же окно, что у стойки.
+VenueCrew.post=VenueCrew.office=function(THREE,{inside,plan,item:o,shared,serve}){
+    const desk=plan.props.find(a=>a.model==='counter');
+    if(!desk||typeof loadForestActor!=='function')return null;
+    const post=o.s==='post',spot={x:desk.x-.55,z:desk.z-.78};
+    const eye=new THREE.Vector3(),head=new THREE.Vector3();
+    let worker=null,bubble=null,disposed=false,greeted=false,timer=4,job=null,left=0;
+    VenueCrewKit.person(THREE,post?2:5,post?1.66:1.74,{key:o.s+'-clerk-'+(o.id??'')}).then(actor=>{
+        if(disposed){VenueCrewKit.release(THREE,actor.body,shared);return;}
+        worker=actor;actor.body.name=o.s+'-clerk';
+        actor.body.position.set(spot.x,0,spot.z);actor.body.rotation.y=Math.PI;
+        bubble=VenueCrewKit.bubble(THREE);inside.add(actor.body,bubble.sprite);
+    }).catch(e=>{if(!disposed)console.warn('Работник не загрузился',e);});
+    function update(dt,x,z,height=1.7){
+        if(!worker)return;
+        const body=worker.body,dx=body.position.x-x,dz=body.position.z-z,d=Math.hypot(dx,dz),here=d<5.2;
+        body.rotation.y=VenueCrewKit.turn(body.rotation.y,here?Math.atan2(dx,dz):Math.PI,dt);
+        worker.life?.lookAt(here?inside.localToWorld(eye.set(x,height*.9,z)):null);
+        if(here&&!greeted){greeted=true;job=null;left=0;timer=9;worker.gesture('wave');worker.react?.('smile');bubble.show(post?'📦':'💼',2.2);}
+        if(d>6.5)greeted=false;
+        if(left>0){if((left-=dt)<=0)job=null;}
+        else if((timer-=dt)<=0){
+            timer=9+Math.random()*9;job=!here&&Math.random()<.5?'phone':'pick';left=job==='phone'?5:1.6;
+        }
+        worker.play(job||'idle',24,dt);
+        globalThis.updateActionPhone?.(worker,job==='phone',dt);
+        worker.joints.head.getWorldPosition(head);inside.worldToLocal(head);bubble.update(dt,head);
+    }
+    function pick(caster,limit=Infinity){
+        if(!worker||!inside.visible)return;
+        const distance=VenueCrewKit.hitPerson(caster.ray,worker,limit);
+        if(distance==null)return;
+        return {distance,crew(){worker.react?.('smile');worker.gesture('wave');bubble.show(post?'📦':'💼',1.8);serve?.();}};
+    }
+    function dispose(){
+        disposed=true;
+        if(worker){VenueCrewKit.release(THREE,worker.body,shared);bubble.sprite.removeFromParent();worker=null;}
+    }
+    return {update,pick,dispose,get worker(){return worker;}};
+};
+
 // Класс в школе (school.js рисует его в своём окне). Одноклассники сидят за
 // партами, тянут руку, радуются верному ответу и хлопают за пятёрку.
 // Учитель ходит у доски. Нажми на ученика или учителя — помашут в ответ.

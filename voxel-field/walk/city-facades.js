@@ -48,6 +48,9 @@ const cityModelBoards={
     red:[[0x2b3a36,0x9c8455,0,3.42,7.41,8,1.12]]
 };
 
+// Витрины, где на фото остались чужие слова: поверх ставится чистое стекло. Середина x и y, плоскость, ширина, высота.
+const cityModelPanes={'corner-shop':[[-.3,1.74,5.77,1.25,1.88],[1.02,1.74,5.77,1.25,1.88]]};
+
 // details — city-details.js; pane(w,h,rnd) — стекло с комнатой за ним (city.js); mat — общие материалы города.
 function cityModelFacades(THREE,scene,id,{details,merger,pane,mat,rnd}){
     const walls=cityModelWalls[id];if(!walls)return 0;
@@ -117,6 +120,8 @@ function cityModelFacades(THREE,scene,id,{details,merger,pane,mat,rnd}){
         small.box(edge,x,y,z+.03,wide,tall,.07);
         small.box(color,x,y,z+.075,wide-.1,tall-.1,.03);
     }
+    const lit=cityModelPanes[id]?rnd():0;
+    for(const [x,y,z,wide,tall] of cityModelPanes[id]||[])glass.add(pane(wide,tall,()=>lit),x,y,z);
     if(id==='twin')for(const x of [-3.02,-1.38]){
         // Маленькие маркизы над окнами второго этажа, без надписей.
         small.box(0x6d2f35,x,5.62,4.24,1.12,.035,.44,0,.7);

@@ -2627,7 +2627,10 @@ ${bedLight('terrainPoint.y')}
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{night:()=>!!weather?.night,city,earth,ground,floor,collision,wet:(x,z)=>!frozen&&floor(x,z)<riverLevel+.04,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
-    const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
+    const clinic=createClinic(services,{city,earth,lead(){
+            const d=city.doors.find(d=>d.b.s==='hospital');
+            if(d)guide({x:d.x+d.ox*1.6,z:d.z+d.oz*1.6},toyPic('ambulance'),2.5);
+        },message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
             busy:()=>garden.enabled||garden.building||tractor.driving||ride.riding||acts.acting||fishing.cast||social.open,
             face(q,dt){

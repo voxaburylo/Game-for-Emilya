@@ -418,7 +418,6 @@ const VenueKitchen=(()=>{
     }
     // svg-картинки действий: колпак повара (помочь) и корзинка (купить).
     const HAT='<svg viewBox="0 0 64 64"><path d="M18 40c-8-2-11-10-7-16 3-5 9-6 13-4 2-6 7-9 12-8 5 1 9 5 9 10 6-2 12 2 12 8 0 6-5 10-11 10z" fill="#fff" stroke="#8a8270" stroke-width="2.5"/><rect x="19" y="39" width="28" height="12" rx="2" fill="#fff" stroke="#8a8270" stroke-width="2.5"/></svg>';
-    const BASKET='<svg viewBox="0 0 64 64"><path d="M14 28h36l-4 24H18z" fill="#c98a45" stroke="#7a4f22" stroke-width="2.5"/><path d="M20 28c0-10 24-10 24 0" fill="none" stroke="#7a4f22" stroke-width="3"/><ellipse cx="26" cy="27" rx="9" ry="5" fill="#d79a52"/><ellipse cx="39" cy="26" rx="8" ry="5" fill="#e0a85c"/></svg>';
     function showCard(face,title,tiles,back){
         css();closeCard();
         card=document.createElement('div');card.id='kitchen-card';card.setAttribute('role','dialog');card.setAttribute('aria-label',title);
@@ -603,7 +602,7 @@ const VenueKitchen=(()=>{
         function open(){
             const earth=globalThis.walkEarth,coins=earth?.family?.coins??0;
             const main=()=>showCard(foodPic('bread'),o.name||'Пекарня',[
-                {svg:BASKET,label:'Купить',fn:buy},
+                {img:foodPic('croissant'),label:'Купить',fn:buy},
                 {svg:HAT,label:'Помочь',fn:helpMenu,locked:!helpsLeft()}],null);
             function buy(){
                 const hero=globalThis.ResidentChoice?.selected;
@@ -765,7 +764,7 @@ const VenueKitchen=(()=>{
         function open(){
             const earth=globalThis.walkEarth,coins=earth?.family?.coins??0,hero=globalThis.ResidentChoice?.selected;
             const main=()=>showCard(foodPic('coffee'),o.name||'Кафе',[
-                {svg:BASKET,label:'Поесть',fn:buy},
+                {img:foodPic('pizza'),label:'Поесть',fn:buy},
                 {svg:HAT,label:'Помочь',fn:()=>{if(!helpsLeft())return;closeCard();help();},locked:!helpsLeft(),earn:helpsLeft()?coffeePay():0}],null);
             function buy(){
                 showCard(foodPic('coffee'),'Поесть',(globalThis.cityMeals?.cafe||[]).map((_,i)=>{

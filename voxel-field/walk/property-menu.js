@@ -659,6 +659,12 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
             b.disabled=pet.lost||!pet.sick;body.append(b);
         }
     }
+    // Двери на улице заведений стоят рядом: предлагаем то дело, у чьей двери герой, а не первое по списку.
+    function closest(){
+        let best=null,d=Infinity;
+        for(const k of keys)if(!catalog[k].block&&sites.near(k)){const g=sites.gap?.(k)??0;if(g<d){best=k;d=g;}}
+        return best;
+    }
     function update(dt){
         life?.update(dt);
         lastNearCheck+=dt;
@@ -667,7 +673,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         sites.tick?.();
         const room=sites.homes?.active;
         exitFlat.hidden=!room||room.hall||!!life?.room||blocked();   // в квартире многоэтажки выход — значок двери (apartment-life.js)
-        const key=blocked()?null:room?(room.hall?null:room.key):(sites.vetNear?.()?'vet':keys.find(k=>!catalog[k].block&&sites.near(k)));
+        const key=blocked()?null:room?(room.hall?null:room.key):(sites.vetNear?.()?'vet':closest());
         if(key===near)return;
         near=key;local.hidden=!near;
         if(key==='vet')local.replaceChildren('🐾 Ветклініка');

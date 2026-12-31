@@ -185,6 +185,8 @@ html body #city-board .cb-job button{min-height:46px!important;padding-inline:12
 html body #city-board .cb-job b{flex:0 0 38px;height:40px;font-size:0;background:var(--job) center/contain no-repeat;filter:var(--toy-lift)}
 #city-board #odd-job{--job:url(toys/mail.webp)}
 #city-board #litter-job{--job:url(toys/bin.webp)}
+#city-board #trade-row{--job:url(toys/tools.webp)}
+html body #city-board .cb-job>button{margin-left:auto}
 #city-board .cb-job[data-job=ambulance]{--job:url(toys/ambulance.webp)}
 #city-board .cb-job[data-job=police]{--job:url(toys/police.webp)}
 #city-board .cb-job[data-job=fire]{--job:url(toys/firetruck.webp)}
