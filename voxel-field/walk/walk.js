@@ -285,7 +285,9 @@ function movePlotBadge(e){
     const cam=document.querySelector('#build-camera'),r=cam&&!cam.hidden&&cam.getBoundingClientRect();
     if(r&&r.width){
         const w=badge.offsetWidth||70,h=badge.offsetHeight||28,x=parseFloat(badge.style.left),y=parseFloat(badge.style.top);
-        if(x+w>r.left-6&&x<r.right&&y+h>r.top&&y<r.bottom+6)badge.style.left=Math.max(8,Math.min(e.clientX-12-w,r.left-6-w))+'px';
+        // на телефоне кнопки камеры — ряд во всю ширину под монетами: плашка встаёт под ним, а не прячется за ним
+        if(r.width>host.clientWidth*.6){if(y<r.bottom+6)badge.style.top=r.bottom+6+'px';}
+        else if(x+w>r.left-6&&x<r.right&&y+h>r.top&&y<r.bottom+6)badge.style.left=Math.max(8,Math.min(e.clientX-12-w,r.left-6-w))+'px';
     }
 }
 

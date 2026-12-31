@@ -1748,10 +1748,10 @@ body.furn-drag canvas{cursor:grabbing}
     }
     // Вещи на этих стенах продаются вместе со стеной: сколько монет вернуть и как снять (и вернуть при отмене).
     function hungOn(keys){
-        const on=new Set(keys),items=placed.filter(o=>o.mount&&on.has(o.mount));
+        const on=new Set(keys),items=placed.filter(o=>o.mount&&on.has(o.mount)||o.wall?.some(k=>on.has(k)));
         if(!items.length)return null;
         const was=items.map(record);
-        return {back:was.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0),
+        return {ids:was.map(o=>o.id),back:was.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0),
             hook:forward=>replay(was.map(o=>forward?[o,null]:[null,o]))};
     }
     // Сдвиг стены: двери, окна и картины едут с ней. Мебель, которую стена задевает, отъезжает
@@ -1852,7 +1852,7 @@ body.furn-drag canvas{cursor:grabbing}
         const keys=new Set(cells.map(c=>c.x+','+c.z));
         const has=(x,z)=>keys.has(Math.round(x)+','+Math.round(z));
         return placed.some(o=>{
-            if(o.mount)return false;   // висит на стене, а не стоит на полу
+            if(o.mount||o.wall)return false;   // висит на стене или стоит в ней, а не на полу
             if(stepMaterials[o.id]){
                 const e=porchEdge(o);
                 return has(e.x+e.dx*.5,e.z+e.dz*.5);
@@ -1871,6 +1871,8 @@ body.furn-drag canvas{cursor:grabbing}
     // after a railing, or extending a foundation into an existing flight.
     if(earth.buildingChecks)Object.assign(earth.buildingChecks,{
         onCells,hungOn,planShift,
+        // Свою дверь или окно можно снести сразу вместе со стеной, не продавая отдельно.
+        sellsDoor:key=>placed.some(o=>o.wall?.includes(key)&&mineAt(o)),
         blocksTile(x,z){
             return placed.some(o=>stepMaterials[o.id]&&overlaps(footprint(o),{x,z,w:.5,d:.5,c:1,s:0}));
         },

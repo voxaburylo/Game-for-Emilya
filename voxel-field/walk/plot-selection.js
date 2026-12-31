@@ -223,8 +223,8 @@ function createPlotSelection(){
             ghost.visible=previewDeck!==null;
             wallList.forEach((w,i)=>{
                 const g=wallGhost(i);g.visible=true;
-                g.scale.set(w.width+.012,wallHeight+.012,w.depth+.012);
-                g.position.set(w.x,w.deck+wallHeight/2,w.z);
+                const tall=w.height??wallHeight;g.scale.set(w.width+.012,tall+.012,w.depth+.012);
+                g.position.set(w.x,w.deck+tall/2,w.z);
                 g.material.color.setHex(w.invalid||w.remove?0xd7614e:0xa5ddb6);
             });
             for(let i=wallList.length;i<wallGhosts.length;i++)wallGhosts[i].visible=false;
