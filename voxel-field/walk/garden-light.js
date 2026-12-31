@@ -83,7 +83,7 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
     // Crown dimensions and offsets are measured from the same local meshes as the trees.
     const crowns={
         forest_oak:[6.4,3.5,1.55],forest_birch:[7.1,1.9,.65],
-        forest_spruce:[8.5,1.65,.15],forest_pine:[9.5,2.20,-.12],
+        forest_spruce:[8.5,1.75,0],forest_pine:[9.4,2.10,.05],
         willow:[4.2,2.12,0],tree:[5.8,2.5,0]
     };
     function paintPlant({x,z,type,height,radius,rotation=0,scale=1},target=home){

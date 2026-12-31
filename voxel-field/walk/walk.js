@@ -857,7 +857,7 @@ async function mapWalk(world,earth,poses) {
 const startTextures=['soil-detail-snow.webp','models/river-sand.webp','ground.jpg','models/soil-turn.webp',
     'models/ground-forest.webp','models/ground-dirt.webp','models/ground-grass.webp','models/ground-soil.webp',
     'models/ground-gravel.webp','models/ground-grass-relief.webp','models/ground-soil-relief.webp',
-    'models/forest-oak.webp','models/forest-pine.webp','models/forest-spruce.webp','models/forest-birch.webp',
+    'models/forest-oak.webp','models/forest-pine-bough.webp','models/forest-spruce-bough.webp','models/forest-birch.webp',
     'models/wild-plants.webp','map-sprites.png'];
 // Пока игрок вводит ник и выбирает жителя, уже скачиваем картинки земли и леса:
 // после «Начать игру» они берутся из памяти браузера, и ждать почти не надо.
@@ -1459,9 +1459,9 @@ ${paint.bedShader}
     light.applyTerrain(water.material);
     loadingStep(31,'Завантажуємо ліс…');
     await Promise.all([...groups.keys()].map(async type=>{
-        const isTree=type.startsWith('forest_');
-        const modelUrl=type+'.mesh'+(isTree?'?v=branches31':type==='wild_rock'?'?v=surface12':'');
-        const [file,map]=await Promise.all([getAsset(modelUrl).then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
+        const isTree=type.startsWith('forest_'),conifer=type==='forest_pine'||type==='forest_spruce';
+        const modelUrl=type+'.mesh'+(isTree?'?v=boughs32':type==='wild_rock'?'?v=surface12':type==='wild_bush'?'?v=sprays2':'');
+        const [file,map]=await Promise.all([getAsset(modelUrl).then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':isTree?'models/forest-'+type.slice(7)+(conifer?'-bough':'')+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
@@ -1520,6 +1520,10 @@ ${paint.bedShader}
         }
         templates.set(type,mesh);
         mesh.material.alphaToCoverage=isTree&&smoothLeaves;
+        // The coverage of a leaf edge travels in the alpha channel. Keep it out of the picture's
+        // own alpha: the white page showed through and every distant crown had a white rim.
+        if(mesh.material.alphaToCoverage)Object.assign(mesh.material,{blending:THREE.CustomBlending,
+            blendSrc:THREE.OneFactor,blendDst:THREE.ZeroFactor,blendSrcAlpha:THREE.ZeroFactor,blendDstAlpha:THREE.OneFactor});
         model.computeBoundingBox();
         const positions=model.getAttribute('position'),bottom=model.boundingBox.min.y;
         if(type!=='wild_rock'){
@@ -1545,13 +1549,15 @@ ${paint.bedShader}
                 // Match the bark tile used by tools/forest-normals.js. Bark
                 // receives neutral light, while leaves transmit a little sun.
                 const lighting=isTree?`
-                    bool bark=uv.x<1./7.&&uv.y>6./7.;
+                    bool bark=uv.x<1./7.${conifer?'':'&&uv.y>6./7.'};
                     float top=smoothstep(1.9,${model.boundingBox.max.y.toFixed(4)},position.y);
+                    // Deep inside a spruce little light is left; the ends of the boughs are bright.
+                    top*=${conifer?'mix(.30,1.,smoothstep(.15,1.35,length(position.xz)+.3*top))':'1.'};
                     vec3 wood=vec3(1.04,1.,.96)*mix(.81,1.15,smoothstep(0.,1.6,position.y));
                     leafTint=bark?wood:leafTint*mix(.78,1.46,top);
                     leafLight=bark?0.:mix(.28,.84,top);
                 `:type==='wild_bush'?`
-                    leafTint*=mix(vec3(.35,.49,.43),vec3(1.29,1.24,1.04),crown);
+                    leafTint*=mix(vec3(.46,.56,.48),vec3(1.32,1.26,1.04),crown);
                     leafLight=crown*.85;
                 `:'leafTint*=mix(.62,1.08,crown);leafLight=crown;';
                 const varyings='varying float leafLight;varying vec3 leafTint;\n';
@@ -1559,9 +1565,10 @@ ${paint.bedShader}
                     shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
                         ${sway}${touch}
                         float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);
-                        leafTint=${type==='forest_pine'||type==='forest_spruce'?
-                            'mix(vec3(.54,.82,1.11),vec3(.91,1.04,.92),seed)':
-                            'mix(vec3(.64,.92,.93),vec3(1.34,1.10,.64),seed)'};
+                        leafTint=${conifer?
+                            'mix(vec3(.80,.90,.96),vec3(1.10,1.04,.86),seed)':type==='forest_birch'?
+                            'mix(vec3(.74,.84,.92),vec3(1.06,.92,.80),seed)':
+                            'mix(vec3(.80,.92,.90),vec3(1.20,1.06,.74),seed)'};
                         ${lighting}`);
                 // Свечение листвы на просвет есть только днём (weather.js: wxDay ночью мал).
                 shader.uniforms.wxDay=globalThis.WorldWeather?.uniforms.wxDay||{value:1};
@@ -1576,7 +1583,16 @@ ${paint.bedShader}
                             diffuseColor.rgb=lum*mix(vec3(1.85,.38,.085),vec3(2.18,1.12,.14),
                                 smoothstep(.2,.98,leafLight+leafTint.r*.32-.24));
                         }`:''))
-                    .replace('#include <emissivemap_fragment>','diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.85,.9),min(1.,wxSnow*1.12)*smoothstep(.09,.63,dot(normal,viewMatrix[1].xyz)+.18*(wxSnow-.5)));\n#include <emissivemap_fragment>')
+                    .replace('#include <emissivemap_fragment>',`
+                        float cap=min(1.,wxSnow*1.12)*smoothstep(.09,.63,dot(normal,viewMatrix[1].xyz)+.18*(wxSnow-.5));
+                        ${conifer?`if(cap>0.&&leafLight>0.){
+                            // Snow lies on top of a bough: the underside gets a touch of frost, the gaps between the needles stay dark.
+                            vec3 sheet=normalize(cross(dFdx(vViewPosition),dFdy(vViewPosition)));
+                            cap*=mix(.26,1.,smoothstep(-.12,.5,dot(sheet,viewMatrix[1].xyz)))*
+                                mix(.12,1.,smoothstep(.035,.15,dot(diffuseColor.rgb,vec3(.3,.6,.1))));
+                        }`:''}
+                        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.85,.9),cap);
+                        #include <emissivemap_fragment>`)
                     .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafLight*wxDay;\n#include <opaque_fragment>');
                 // Light both sides of each leaf alike without duplicating every triangle.
                 if(leafCards)shader.fragmentShader=shader.fragmentShader.replace(

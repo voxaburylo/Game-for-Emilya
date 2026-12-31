@@ -44,24 +44,23 @@ const WinterFest=(()=>{
 })();
 globalThis.WinterFest=WinterFest;
 
-// Лесная ель редкая и кривая. Для праздника складываем пять её крон, повёрнутых по кругу,
-// и подгоняем ширину под ровный конус — получается пушистая ёлка с теми же ветками и хвоей.
+// Лесная ель стройная и просвечивает. Для праздника складываем три её кроны, повёрнутые по кругу,
+// и делаем их шире: получается пушистая ёлка с теми же ветками и хвоей.
 function festTreeGeometry(THREE,source){
     const P=source.attributes.position,N=source.attributes.normal,U=source.attributes.uv,I=source.index.array;
-    const LOW=3.83,TOP=8.46,FOOT=2.1,bins=12,wide=new Array(bins).fill(0),bin=y=>Math.max(0,Math.min(bins-1,Math.floor((y-LOW)/(TOP-LOW)*bins)));
-    const radius=i=>Math.hypot(P.getX(i),P.getZ(i));
-    // Кора лежит в углу картинки (так же её узнаёт winterTree в weather.js): её не растягиваем.
-    const bark=i=>U.getX(i)<1/7&&U.getY(i)>6/7;
-    for(let i=0;i<P.count;i++)if(P.getY(i)>LOW&&!bark(i))wide[bin(P.getY(i))]=Math.max(wide[bin(P.getY(i))],radius(i));
-    const cone=y=>.18+2.75*Math.pow(1-Math.min(1,Math.max(0,(y-LOW)/(TOP-LOW))),.85);
-    // Хвоя леса начинается высоко: растягиваем её вниз, чтобы ёлка была пушистой почти до снега.
-    const down=y=>TOP-(TOP-y)*(TOP-FOOT)/(TOP-LOW);
+    const TOP=8.46,FOOT=2.1,WIDE=1.28,copies=3;
+    // Кора — полоса слева на картинке (tools/forest-boughs.py): ствол не растягиваем.
+    const bark=i=>U.getX(i)<1/7;
+    let low=TOP;for(let i=0;i<P.count;i++)if(!bark(i))low=Math.min(low,P.getY(i));
     const pos=[],nor=[],uv=[],index=[];
-    for(let copy=0;copy<5;copy++){
-        const a=copy*Math.PI*2/5+(copy%2)*.35,c=Math.cos(a),s=Math.sin(a),drop=copy*.13,base=pos.length/3;
+    for(let copy=0;copy<copies;copy++){
+        const a=copy*2.2,c=Math.cos(a),s=Math.sin(a),base=pos.length/3;
         for(let i=0;i<P.count;i++){
-            let x=P.getX(i),y=P.getY(i),z=P.getZ(i);const nx=N.getX(i),nz=N.getZ(i),rad=radius(i);
-            if(y>LOW&&!bark(i)){const k=cone(y)/Math.max(.35,wide[bin(y)]);x*=k;z*=k;y=down(y);if(copy)y-=(drop+rad*.1)*(y-FOOT+.6)/3;}
+            let x=P.getX(i),y=P.getY(i),z=P.getZ(i);const nx=N.getX(i),nz=N.getZ(i);
+            if(!bark(i)){
+                y=TOP-(TOP-y)*(TOP-FOOT)/(TOP-low);x*=WIDE;z*=WIDE;
+                y-=copy*.17*Math.min(1,(TOP-y)*.7);   // ветки соседних крон — в промежутки, макушка общая
+            }
             pos.push(x*c+z*s,y,-x*s+z*c);nor.push(nx*c+nz*s,N.getY(i),-nx*s+nz*c);uv.push(U.getX(i),U.getY(i));
         }
         for(let i=0;i<I.length;i+=3){

@@ -10,7 +10,7 @@
     // models/ are drawn onto canvases (ground-forest, rock: wildSurfaceAtlas) and must stay ordinary pictures.
     // 22.12: floors and foundations of the yard, paths, water ripples, the rustic fence.
     const models=new Set(['ground-grass','ground-soil','ground-dirt','ground-gravel',
-        'forest-oak','forest-pine','forest-spruce','forest-birch','wild-plants','river-sand','garden-crop-stages',
+        'forest-oak','forest-pine-bough','forest-spruce-bough','forest-birch','wild-plants','river-sand','garden-crop-stages',
         'foundation-aged-brick','foundation-brick','foundation-sand','foundation-slab','foundation-stone','foundation-white-brick',
         'laminate-3','laminate-4','laminate-8','marble-1','marble-2','marble-4','marble-6',
         'yard-materials','path-bricks','path-flagstone','path-planks','water-normals','fence-rustic']);

@@ -17,7 +17,8 @@ test('Лісові угруповання відрізняються, стовб
     assert.ok(counts.mixed.every(n=>n>5));
 });
 test('Далекі дерева мають легші гілки, всі листочки та спільні буфери вершин',()=>{
-    for(const name of field.types.slice(0,4)){
+    // Ель и сосна устроены иначе: forest-conifers.test.js.
+    for(const name of field.types.slice(0,2)){
         const f=fs.readFileSync(WALK+'/'+name+'.mesh'),g=new THREE.BufferGeometry();
         const n=f.readUInt32LE(0),index=new Uint16Array(f.buffer,f.byteOffset+8+n*32,f.readUInt32LE(4));
         g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(n*3),3));
