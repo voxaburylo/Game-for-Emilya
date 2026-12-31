@@ -1240,7 +1240,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     // from the ground to the upper ceiling. Close them with a wall that is only drawn:
     // the staircase, railings and the existing walls keep their collisions.
     function stairShafts(builder){
-        const out=[];
+        const out=[],open=new Set(stairGaps.map(g=>g.x+','+g.z));
         for(const g of stairGaps){
             // with the upper storey cut away, only the lower storey's part stays
             const visible=slice?.hidden.has(g.high)?g.low:g.high;
@@ -1248,7 +1248,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             // the two sides along the stair, each with the outside beyond it
             for(const s of [-1,1]){
                 const ox=g.dz?s:0,oz=g.dx?s:0;
-                if(earth.foundationAt(g.x+ox,g.z+oz))continue;
+                // a wide opening is several cells side by side: no wall between them
+                if(earth.foundationAt(g.x+ox,g.z+oz)||open.has((g.x+ox)+','+(g.z+oz)))continue;
                 const axis=ox?'z':'x',wx=g.x+Number(ox>0),wz=g.z+Number(oz>0);
                 const key=wallKey(wx,wz,axis);
                 if(earth.walls.has(key))continue;
@@ -1393,7 +1394,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             // normal faces the lower floor, so it never obscures a reverse view.
             if(neighbour&&slice?.hidden.has(neighbour)&&slice.cells.has(cell)){
                 const key=dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x');
-                if(slice.walls.has(key)){
+                // the landing at the head of the stairs has no wall of its own, yet the room below still ends here
+                if(slice.walls.has(key)||neighbour.deck-deck>=1.25){
                     // this is the lower room's wall under the upper floor: build it as a wall
                     const material=storeyFinish(neighbour,key),g=layers[material],k=foundationMaterials[material].scale;
                     const top=Math.min(deck+(cell.ceiling??wallHeight),neighbour.deck);
@@ -1406,7 +1408,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             // The face shared with the lower room was already visible
             // before the upper floor appeared. Keep it opaque throughout.
             const shared=appearing&&transition.lower.cells.has(neighbour)&&
-                transition.lower.walls.has(dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x'));
+                (transition.lower.walls.has(dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x'))||deck-neighbour.deck>=1.25);
             wall.fading=sand.fading=appearing&&!shared;
             const base=storeyBases.get(cell),edge=dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x');
             const storeyMaterial=base==null?null:storeyFinish(cell,edge),storey=storeyMaterial&&layers[storeyMaterial];
@@ -1435,6 +1437,15 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     if(deck-Math.max(stoneA,stoneB)>.5){
                         band(storey,deck,deck,stoneA,stoneB,foundationMaterials[storeyMaterial].scale);
                         if(indoor)continue;
+                        // Поясок между этажами: прикрывает стык кладки, как у настоящего дома.
+                        const lip=wallWidth/2+.035,ex=(bx-ax)*lip,ez=(bz-az)*lip,high=deck+.03,low=deck-.11;
+                        const p0=[u-dx*lip-(part?0:ex),v-dz*lip-(part?0:ez)],p1=[w-dx*lip+(part?ex:0),t-dz*lip+(part?ez:0)];
+                        const at=([px,pz],py,inset=0)=>layers.slab.point(V(px+dx*inset,py,pz+dz*inset),0xffffff,(dx?pz:px)*.5,py*.5+inset*.5);
+                        const lipFade=layers.slab.fading;layers.slab.fading=wall.fading;
+                        layers.slab.quad(at(p0,high),at(p0,low),at(p1,low),at(p1,high));
+                        layers.slab.quad(at(p0,high,.06),at(p0,high),at(p1,high),at(p1,high,.06));
+                        layers.slab.quad(at(p0,low),at(p0,low,.06),at(p1,low,.06),at(p1,low));
+                        layers.slab.fading=lipFade;
                         band(wall,stoneA,stoneB,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
                         continue;
                     }

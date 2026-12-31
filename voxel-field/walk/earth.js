@@ -2087,7 +2087,7 @@ function forestEarth(world,{district=false,job=null}={}){
         };
         for(let x=x0;x<=x1;x++){edge(x,z0,'x');edge(x,z1+1,'x');}
         for(let z=z0;z<=z1;z++){edge(x0,z,'z');edge(x1+1,z,'z');}
-        if(wallEdits.some(([,,w])=>buildingChecks.blocksWall?.(w)))return {...plan,reason:blockedEdge};
+        if(!openDeck(style.kind)&&wallEdits.some(([,,w])=>buildingChecks.blocksWall?.(w)))return {...plan,reason:blockedEdge};
         const landEdits=Array.from(land,([key,value])=>[key,landscape.get(key)??null,value]);
         const parts=[{target:landscape,edits:landEdits},{target:walls,edits:wallEdits}];
         if(level.edits.length&&landEdits.some(e=>!e[1]))parts.unshift({target:grades,edits:level.edits});
@@ -2219,10 +2219,11 @@ function forestEarth(world,{district=false,job=null}={}){
             wallEdits.push([k,w,null]);cost-=refundWall(w);
         }
         if(globalThis.furnitureOnCells?.(cells))return {count:0,cost:0,reason:'Сначала убери мебель из этой комнаты.'};
-        const hung=buildingChecks.hungOn?.(wallEdits.map(([key])=>key));
-        cost=priceRound(cost)-(hung?.back||0);
+        const hung=buildingChecks.hungOn?.(wallEdits.map(([key])=>key)),rails=buildingChecks.railsOn?.(cells);
+        cost=priceRound(cost)-(hung?.back||0)-(rails?.back||0);
         const parts=[{target:walls,edits:wallEdits},{target:landscape,edits:landEdits}];
         if(hung)parts.push({hook:hung.hook});
+        if(rails)parts.push({hook:rails.hook});
         const fill=fillPit(cells);if(fill.length)parts.push({target:grades,edits:fill});
         return {count:landEdits.length+wallEdits.length,cost,cells:cells.length,parts,sold:hung?.ids};
     }
@@ -2308,6 +2309,12 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         if(action!=='build'||quote!==buildQuoteKey(plan))return {reason:'Смета изменилась. Проверь стоимость ещё раз.'};
         if(p.base&&left)return {reason:'Доставь оставшиеся брёвна.'};
+        if(p.base&&openDeck(p.kind)){
+            // настил готов: вокруг него сразу встают перила, как на картинке в меню
+            const cells=plan.parts.find(part=>part.target===landscape).edits.map(([,,cell])=>cell);
+            const hook=buildingChecks.rimRails?.(cells,p.deck,p.kind);
+            if(hook)plan.parts.push({hook});
+        }
         return record(p.base?null:{...p,deck:plan.deck,base:true},p.base?Math.max(0,plan.cost-p.logs*logSale):plan.cost,plan.parts);
     }
     function buildRoom(a,b,style=roomStyle,part='walls'){

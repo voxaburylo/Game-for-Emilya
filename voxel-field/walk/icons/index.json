@@ -534,27 +534,27 @@
   "stair_wood": {
    "name": "Деревянная лестница",
    "file": "icons/furniture/stair_wood.webp",
-   "lum": 0.675
+   "lum": 0.619
   },
   "stair_white": {
    "name": "Белая лестница",
    "file": "icons/furniture/stair_white.webp",
-   "lum": 0.839
+   "lum": 0.867
   },
   "railing_wood": {
    "name": "Деревянные перила, 1 м",
    "file": "icons/furniture/railing_wood.webp",
-   "lum": 0.637
+   "lum": 0.629
   },
   "railing_metal": {
    "name": "Кованые перила, 1 м",
    "file": "icons/furniture/railing_metal.webp",
-   "lum": 0.587
+   "lum": 0.72
   },
   "railing_white": {
    "name": "Белые перила, 1 м",
    "file": "icons/furniture/railing_white.webp",
-   "lum": 0.863
+   "lum": 0.862
   },
   "fridge_retro": {
    "name": "Холодильник ретро",
@@ -869,7 +869,7 @@
   "stair_open": {
    "name": "Открытая на косоуре",
    "file": "icons/furniture/stair_open.webp",
-   "lum": 0.708
+   "lum": 0.747
   },
   "Shelf_01": {
    "name": "Стелаж для книжок",
