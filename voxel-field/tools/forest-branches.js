@@ -50,24 +50,6 @@ function birch(tube,tip,bottom){
     tube(5,upper,[.74,5.88,.68,.035],tip(3));
 }
 
-function conifer(tube,tip,bottom,spruce){
-    const levels=spruce?
-        [[.025,1.65,-.04,.159],[.08,3.17,.03,.14],[.18,4.34,.08,.115],
-         [.28,5.06,.12,.088],[.21,5.91,.06,.072],[.35,6.72,.02,.047]]:
-        [[.035,1.69,-.055,.165],[.09,2.69,.04,.144],[.11,3.68,.11,.123],
-         [.17,4.81,.08,.107],[.08,5.92,.11,.091],[.13,6.89,.16,.066],[.04,7.73,.25,.035]];
-    tube(8,[0,bottom,0,.37],[.01,-.13,0,.237],[0,.53,.01,.19],...levels,tip(5));
-    // The pine has rising tips. Spruce boughs hang below their sockets.
-    const sockets=spruce?[5,2,3,5,5,null,5,3,3,5,3,3,5,4,3]:[3,5,2,4,2,null,1,5,5,5,1,4,2,2,2];
-    sockets.forEach((level,i)=>{
-        if(level===null)return;
-        const start=levels[level],end=tip(i),dx=end[0]-start[0],dz=end[2]-start[2];
-        const point=(t,curve,sag,r)=>[start[0]+dx*t+curve*dz,start[1]+(end[1]-start[1])*t-sag,start[2]+dz*t-curve*dx,r*start[3]];
-        const bow=i%2?.086:-.078;
-        tube(5,start,point(.42,bow,spruce?.19:.08,.45),point(.79,bow*.48,spruce?.12:.105,.245),end);
-    });
-}
-
 function build(tree,source){
     const {vertices}=readTree(source);
     const leaves=vertices.filter(v=>!v.wood);
@@ -139,8 +121,7 @@ function build(tree,source){
         }
     }
     if(tree==='oak')oak(tube,tip,bottom);
-    else if(tree==='birch')birch(tube,tip,bottom);
-    else conifer(tube,tip,bottom,tree==='spruce');
+    else birch(tube,tip,bottom);
 
     for(let i=0;i<leaves.length;i+=4){
         const j=points.length+i;

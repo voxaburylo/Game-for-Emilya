@@ -281,7 +281,7 @@ def main():
         Thread(target=server.serve_forever, daemon=True).start()
         origin = f'http://127.0.0.1:{server.server_port}'
         try:
-            browser = pw.chromium.launch(executable_path=shutil.which('chromium'),
+            browser = pw.chromium.launch(executable_path=shutil.which('chromium') or shutil.which('google-chrome'),
                                          args=['--enable-unsafe-swiftshader', '--disable-background-networking'])
             for device in args.device:
                 capture(browser, args, origin, script, device)

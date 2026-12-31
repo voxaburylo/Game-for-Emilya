@@ -46,7 +46,7 @@ The coop, fence and gate are original game geometry with Poly Haven plank textur
 
 # Forest trees, bushes and grass
 
-The leaf clusters of the oak, birch, pine and spruce crowns are rendered from Poly Haven models `island_tree_02`, `pine_sapling_small` and `fir_sapling` (`forest-*.webp`); the trunks use the Poly Haven bark textures `jolcham_oak_bark_01`, `pine_bark`, `bark_brown_02` and a lightened `japanese_sycamore` for the birch. The bilberry bushes, ferns, grass, flowers and meadow plants (`wild-plants.webp`) are rendered from Poly Haven models `shrub_04`, `fern_02`, `grass_medium_01`, `grass_medium_02`, `periwinkle_plant`, `celandine_01` and `flower_heliophila`; the berries were added for the game. [Poly Haven models and textures, CC0 licence](https://polyhaven.com/models)
+The leaf clusters of the oak and birch crowns are rendered from the Poly Haven model `island_tree_02` (`forest-oak.webp`, `forest-birch.webp`); their trunks use the Poly Haven bark textures `jolcham_oak_bark_01` and a lightened `japanese_sycamore`. The boughs and bark of the spruce and the pine (`forest-spruce-bough.webp`, `forest-pine-bough.webp`) are composed from the scanned twigs and bark of the Poly Haven models `fir_tree_01` and `pine_tree_01`. Build scripts: `voxel-field/tools/forest-boughs.py`, `forest-conifers.js`, `forest-bush.js`. The bilberry bushes, ferns, grass, flowers and meadow plants (`wild-plants.webp`) are rendered from Poly Haven models `shrub_04`, `fern_02`, `grass_medium_01`, `grass_medium_02`, `periwinkle_plant`, `celandine_01` and `flower_heliophila`; the berries were added for the game. [Poly Haven models and textures, CC0 licence](https://polyhaven.com/models)
 
 # Market stalls and business plots
 

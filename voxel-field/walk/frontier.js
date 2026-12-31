@@ -603,7 +603,12 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         }else{
             const size=type==='wild_bush'?.8+(seed%53)*.012:(.72+(seed%61)*.01)*(type==='wild_grass'?.5:1);
             const lift=1-.52*Math.max(0,Math.min(1,(y-19)/14));
-            place.rotation.set(0,seed*.1,0);
+            if(type==='wild_bush'){
+                // Wide sprays follow the slope, or their lower side hangs in the air.
+                const dx=field.height(x-.6,z)-field.height(x+.6,z),dz=field.height(x,z-.6)-field.height(x,z+.6);
+                place.quaternion.setFromUnitVectors(up,slope.set(dx*.75,1.2,dz*.75).normalize());
+                place.rotateY(seed*.1);
+            }else place.rotation.set(0,seed*.1,0);
             if(type==='wild_bush')place.scale.set(size*(1+seed%7*.07),size*(.67+seed%5*.07)*lift,size*(.9+seed%11*.03));
             else place.scale.set(size,size*lift,size);
             place.position.set(x,y-mesh.geometry.boundingBox.min.y*place.scale.y-.05,z);
@@ -1048,12 +1053,19 @@ function bindFrontierAtlas(world,position,travel,atlas){
     };
 }
 
-// forest-branches.js ends each mesh with 45 double-sided leaf cards.
+// forest-branches.js ends the oak and birch with 45 double-sided leaf cards.
 // Share the position, normal and UV buffers. Beyond 30 m, keep all sprays
 // and the main stem, but use a triangle instead of a pentagon for twigs.
 // Unknown topology (including winter variants) retains the source geometry.
 function distantTree(THREE,g){
     const src=g.index?.array,count=g.attributes.position.count;
+    if(src&&g.attributes.uv)for(let i=0;i<src.length;i+=3){
+        // Spruce and pine (tools/forest-conifers.js): sheets of 3 x 3 points, 48 indices each.
+        const a=src[i];
+        if(g.attributes.uv.getX(a)<1/7)continue;
+        if(src[i+5]!==a+3||src[i+11]!==a||(i+48<src.length&&src[i+48]!==a+9&&g.attributes.uv.getX(src[i+48])>1/7))break;
+        return distantConifer(THREE,g,i);
+    }
     if(!src||count<1000||src[src.length-12]!==count-4)return g;
     const end=src.length-540,out=[];
     let i=0;
@@ -1078,6 +1090,19 @@ function distantTree(THREE,g){
     const lod=new THREE.BufferGeometry();
     for(const [name,a] of Object.entries(g.attributes))lod.setAttribute(name,a);
     lod.setIndex(out.concat(Array.from(src.subarray(end))));
+    lod.boundingBox=g.boundingBox;lod.boundingSphere=g.boundingSphere;
+    return lod;
+}
+// The trunk, then a bough as two folded halves without the bend, no twigs inside the crown.
+function distantConifer(THREE,g,first){
+    const src=g.index.array,uv=g.attributes.uv,out=Array.from(src.subarray(0,first));
+    for(let i=first;i<src.length&&uv.getX(src[i])>1/7;i+=48)for(const col of [0,1]){
+        const a=src[i]+col,b=a+1,c=a+7,d=a+6;
+        out.push(a,b,c,a,c,d,c,b,a,d,c,a);
+    }
+    const lod=new THREE.BufferGeometry();
+    for(const [name,a] of Object.entries(g.attributes))lod.setAttribute(name,a);
+    lod.setIndex(out);
     lod.boundingBox=g.boundingBox;lod.boundingSphere=g.boundingSphere;
     return lod;
 }
