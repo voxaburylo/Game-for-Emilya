@@ -26,7 +26,13 @@ public class MainActivity extends BridgeActivity {
             files = new GameFiles(getAssets().open("files.txt"), new File(getFilesDir(), "game"));
             bridge.setWebViewClient(new GameWebViewClient(bridge, files));
             files.start();
-        } catch (IOException ignored) {}
+        } catch (IOException wholeGame) {
+            // Целая игра поставлена поверх маленького установщика: скачанные им 550 МБ больше не нужны.
+            File[] old = new File(getFilesDir(), "game").listFiles();
+            if (old != null) new Thread(() -> {
+                for (File f : old) f.delete();
+            }).start();
+        }
         // Крупный шрифт в настройках телефона не должен ломать кнопки игры.
         bridge.getWebView().getSettings().setTextZoom(100);
         bridge.addWebViewListener(new WebViewListener() {
