@@ -70,9 +70,17 @@ const CitySkyline=(()=>{
             }else flat.quad(m,[[-w/2,h+.45,d/2],[w/2,h+.45,d/2],[w/2,h+.45,-d/2],[-w/2,h+.45,-d/2]],[0,1,0],
                 [[0,0],[w/3,0],[w/3,d/3],[0,d/3]]);
         }
+        // Фото стен ещё качаются (новый игрок, медленная сеть): без картинки видеокарта рисует дом
+        // чёрным. До её прихода стена одноцветная, как штукатурка (31.12.2026).
+        const plain=new T.DataTexture(new Uint8Array([150,142,130,255]),1,1);
+        plain.colorSpace=T.SRGBColorSpace;plain.needsUpdate=true;
         const add=(s,material)=>{
             if(s.empty)return;
-            const o=new T.Mesh(s.geometry(T),material);
+            const o=new T.Mesh(s.geometry(T),material),photo=material.map;
+            if(photo&&!photo.version){
+                material.map=plain;
+                o.onBeforeRender=()=>{if(photo.version){material.map=photo;o.onBeforeRender=()=>{};}};
+            }
             o.matrixAutoUpdate=false;o.userData.skipSunCast=true;group.add(o);
         };
         for(const {face,sheet:s} of walls.values())add(s,new T.MeshLambertMaterial({map:face.map,color:face.color,side:T.DoubleSide}));
@@ -81,7 +89,7 @@ const CitySkyline=(()=>{
         add(flat,new T.MeshLambertMaterial({map:roofs.flat}));
         add(tile,new T.MeshLambertMaterial({map:roofs.tile,side:T.DoubleSide}));
         // Фото стен и крыш общие с городом, их не освобождаем.
-        group.userData.dispose=()=>{pane.dispose();for(const o of group.children){o.geometry.dispose();o.material.dispose();}};
+        group.userData.dispose=()=>{pane.dispose();plain.dispose();for(const o of group.children){o.geometry.dispose();o.material.dispose();}};
         return group;
     }
     return {create,windows};

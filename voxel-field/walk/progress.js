@@ -275,19 +275,25 @@ if(typeof window!=='undefined'&&typeof localStorage!=='undefined'){
     const p=Progress.make;
     Progress.make=function(client){
         const fresh=!this.inner,inner=p.call(this,client);
-        if(fresh)inner.onPark=()=>parkGame(inner);
+        if(fresh)inner.onPark=why=>parkGame(inner,why);
         return inner;
     };
     addEventListener('storage',e=>{if(e.key==='riverside.tab'&&e.newValue)Progress.lostTab();});
     document.addEventListener('visibilitychange',()=>{if(!document.hidden)Progress.lostTab();});
 
     // Эта вкладка больше не главная: ничего не пишет и показывает одну картинку с кнопкой.
-    function parkGame(inner){
-        const proto=Object.getPrototypeOf(localStorage),{setItem,removeItem}=proto;
-        proto.setItem=function(k,v){if(this!==localStorage||!inner.own(String(k)))return setItem.call(this,k,v);};
-        proto.removeItem=function(k){if(this!==localStorage||!inner.own(String(k)))return removeItem.call(this,k);};
+    function parkGame(inner,why){
         globalThis.Wallet?.inner?.stop();
-        dispatchEvent(new Event('walk:parked'));
+        const lock=()=>{
+            const proto=Object.getPrototypeOf(localStorage),{setItem,removeItem}=proto;
+            proto.setItem=function(k,v){if(this!==localStorage||!inner.own(String(k)))return setItem.call(this,k,v);};
+            proto.removeItem=function(k){if(this!==localStorage||!inner.own(String(k)))return removeItem.call(this,k);};
+            dispatchEvent(new Event('walk:parked'));
+        };
+        // 31.12.2026: играют на другом устройстве, а здесь дом меняли без связи. Сначала отдаём эти правки
+        // (net.js сведёт их с базой), иначе они ждали бы, пока это устройство откроют снова.
+        // Другая вкладка пишет в ту же память — тогда замолкаем сразу.
+        if(why!=='tab'&&globalThis.walkSaveHouse)Promise.race([globalThis.walkSaveHouse(true).catch(()=>{}),wait(8000)]).then(lock);else lock();
         const css=document.createElement('style');css.textContent=`
 #game-parked{border:0;border-radius:24px;padding:22px 26px;background:#fbfaf5;text-align:center;box-shadow:0 8px 30px #0006}
 #game-parked::backdrop{background:#16281fcc}
