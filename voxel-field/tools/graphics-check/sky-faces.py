@@ -58,12 +58,13 @@ def moon():   # диск с «морями» на их настоящих мес
 if __name__=='__main__':
     m=med('overcast_soil');bake('cloud','overcast_soil',lambda c,d:soft(np.array([.95,1.,1.09])*c*(.36/m)))
     m2=med('belfast_sunset');bake('dusk','belfast_sunset',lambda c,d:soft(sat(c*(.17/m2),1.22),.6))
-    # Ночь: убрать зарево города (крупные пятна), оставить звёзды и Млечный Путь.
+    # Ночь: убрать зарево города (крупные пятна) и растянутые объективом звёзды, оставить
+    # Млечный Путь. Точки звёзд рисует шейдер (weather.js): они чёткие при любом размере экрана.
     n=load('qwantani_night');n=n/med('qwantani_night')
     dark=np.minimum(n,3.);low=cv2.GaussianBlur(np.hstack([dark]*3),(0,0),90)[:,n.shape[1]:2*n.shape[1]]
     d=n-low;v=np.linspace(0,1,n.shape[0])[:,None,None]
-    d*=np.clip(1.9-low,0,1)*np.clip((.47-v)/.06,0,1);tiny=cv2.GaussianBlur(d,(0,0),1.6)
-    STAR=(.014*np.clip(tiny,-.25,2)*np.array([.85,.95,1.15])*2.4+.02*np.maximum(d-tiny,0)*2.6).astype(np.float32)
+    d*=np.clip(1.9-low,0,1)*np.clip((.47-v)/.06,0,1);tiny=cv2.GaussianBlur(np.dstack([cv2.medianBlur(d[...,i].astype(np.float32),5) for i in range(3)]),(0,0),3.5)
+    STAR=(.014*np.clip(tiny,-.25,2)*np.array([.85,.95,1.15])*2.4).astype(np.float32)
     old=load
     load=lambda k:STAR if k=='star' else old(k)
     # Наклон неба: Млечный Путь ниже, чтобы его видела игровая камера.

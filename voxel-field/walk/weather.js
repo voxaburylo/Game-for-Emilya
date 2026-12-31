@@ -457,18 +457,20 @@ const WorldWeather=(()=>{
                     if(nightA>.001){
                         vec3 c=mix(haze,look(nightMap,d),nightOn);
                         if(stars>.001 && up>.02){
-                            vec2 tile=d.xz/(1.+up)*198.;
-                            float seed=h3(vec3(floor(tile),1.));
+                            // Звёзды-точки: много слабых, мало ярких, у ярких лёгкий оттенок.
+                            vec2 tile=d.xz/(1.+up)*170.;
+                            float seed=h3(vec3(floor(tile),1.)),lum=fract(seed*57.3);
                             vec2 dotPos=fract(tile)-.5+.6*(fract(seed*vec2(13.,31.))-.5);
-                            c+=vec3(.8,.88,1.)*stars*smoothstep(.985,1.,seed)*smoothstep(.02,.3,up)*
-                                (1.-smoothstep(.02,.2,length(dotPos)));
+                            lum=.10+.9*lum*lum*lum*lum*lum;
+                            c+=mix(vec3(1.,.86,.7),vec3(.75,.86,1.),fract(seed*91.7))*stars*lum*step(.955,seed)*smoothstep(.02,.3,up)*
+                                (1.-smoothstep(.03,.12+.12*lum,length(dotPos)));
                         }
                         if(moon>.001){
                             vec3 m=normalize(vec3(sunDir.x,.26,sunDir.z)),side=normalize(cross(m,vec3(0.,1.,0.)));
                             vec2 at=vec2(dot(d,side),dot(d,cross(side,m)))/.025;
                             float disc=moon*(1.-smoothstep(.94,1.,length(at)))*step(0.,dot(d,m));
                             c=mix(c,texture2D(moonMap,at/2.1+.5).rgb*1.05,disc);
-                            c+=(1.-disc)*moon*(vec3(.30,.34,.42)*.5/(1.+900.*moonR*moonR)+vec3(.035,.045,.07)/(1.+22.*moonR*moonR));
+                            c+=(1.-disc)*moon*(vec3(.30,.34,.42)*.5/(1.+900.*moonR*moonR)+vec3(.024,.031,.05)/(1.+22.*moonR*moonR));
                         }
                         col=mix(col,c,nightA);a=mix(a,1.,nightA);
                     }
@@ -493,7 +495,7 @@ const WorldWeather=(()=>{
         const photos={dusk:{},night:{},cloud:{}};
         let skyLoads=0;
         async function loadSky(name){
-            const dir=`sky/${mobile?512:1024}/${name}/`,files=['px','nx','py','ny','pz','nz'].map(f=>dir+f+'.jpg?v=2');
+            const dir=`sky/${mobile?512:1024}/${name}/`,files=['px','nx','py','ny','pz','nz'].map(f=>dir+f+'.jpg?v=3');
             let images=null;
             if(typeof createImageBitmap==='function')
                 images=await Promise.all(files.map(async f=>{

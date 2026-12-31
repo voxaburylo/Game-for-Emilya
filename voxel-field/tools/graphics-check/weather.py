@@ -52,13 +52,17 @@ def main():
     parser.add_argument('--weather', nargs='+', choices=('clear', 'rain', 'snow'), default=['clear', 'rain', 'snow'])
     parser.add_argument('--frames', type=int, default=30)
     parser.add_argument('--cases', nargs='+', help='kind:hour for every view, e.g. rain:12 clear:19.8 fog:7')
+    parser.add_argument('--warm', type=int, default=5, help='Warm-up frames')
+    parser.add_argument('--mode', choices=('eco', 'auto', 'high', 'ultra'))
+    parser.add_argument('--scale', type=float, default=1, help='Smaller window for a slow software renderer, e.g. .5')
     args = parser.parse_args()
     if args.frames < 1:
         parser.error('--frames must be positive')
     args.output.mkdir(parents=True, exist_ok=True)
     w, h, dpr = DEVICES[args.device]
+    w, h = round(w*args.scale), round(h*args.scale)
     mobile = args.device != 'pc'
-    mode = 'eco' if mobile else 'high'
+    mode = args.mode or ('eco' if mobile else 'high')
     walk = TRACK_LOADS + instrument(args.root).replace('let detailCamera;', HOOK)
     wx = (args.root / 'walk/weather.js').read_text()
     if 'if(forced===' not in wx or 'const now=()=>clock()+shiftClock;' not in wx:
@@ -118,7 +122,7 @@ def main():
                 # Sky photos load on demand (weather.js): wait until they are on the screen.
                 page.wait_for_function('()=>{const w=window.walkWeather;if(!w?.skyBusy)return true;advanceWeather([wxKind,wxHour]);return !w.skyBusy;}', polling=200)
                 page.evaluate('args=>advanceWeather(args)', [kind, hour])
-                warm = page.evaluate('measureWeather(5)')
+                warm = page.evaluate('n=>measureWeather(n)', args.warm)
                 data = page.evaluate('n=>measureWeather(n)', args.frames)
                 if warm['err'] or data['err'] or errors:
                     raise RuntimeError((warm, data, errors))
