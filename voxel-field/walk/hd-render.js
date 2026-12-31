@@ -52,6 +52,8 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         api.onTransparent?.(r.renderLists.get(scene,0).transparent);
         for(const {object:o} of r.renderLists.get(scene,0).transparent){
             const m=o.material;
+            // Плоский цвет без света одинаков с обеих сторон: второй проход three.js ничего не меняет.
+            if(m?.isMeshBasicMaterial&&m.transparent)m.forceSinglePass=true;
             if(m?.transparent&&!o.userData.treatAsOpaque)(m.depthWrite?solid:thin).add(o);
         }
         // Число источников света входит в ключ программ: оно должно быть как в основном кадре.

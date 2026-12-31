@@ -171,7 +171,9 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,paint,reli
         if(weathered)weathered(plaster,base);
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=paint?paint(style.trim):lambert({color:style.trim}),accent=paint?paint(ink):lambert({color:ink});
-        const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
+        const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide,
+            // Иначе three.js рисует каждую витрину дважды и каждый кадр заново подбирает ей программу: 4 мс на ПК (31.12).
+            forceSinglePass:true});
         const floor='city/inside/floor-tile.webp',floorOf={cafe:'decor/herringbone_parquet.jpg',bakery:'decor/floor_tiles_08.jpg',culture:'decor/herringbone_parquet.jpg',office:'decor/laminate_floor_03.jpg',police:'city/inside/linoleum.webp',candy:'decor/floor_tiles_08.jpg',toys:'decor/laminate_floor_03.jpg',florist:'decor/herringbone_parquet.jpg'}[s]||floor;
         merger().box(w,.535,d,0,-.3275,0,0,2).mesh(mat.stone,obj);
         merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex(floorOf)}),obj).receiveShadow=true;
