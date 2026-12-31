@@ -4023,9 +4023,10 @@ ${bedLight('terrainPoint.y')}
             // «Режим гонки» на телефоне/планшете: пока идёт заезд, дымка чуть ближе,
             // а всё, что за ней, не рисуется вовсе (камера видит до края дымки).
             raceFog+=((mobile&&globalThis.RaceTrack?.active?1:0)-raceFog)*Math.min(1,dt*1.5);
-            const mist=weather?.state.mist||0;
-            scene.fog.near=fogNear*(1-.68*mist)+lift-12*raceFog;
-            scene.fog.far=fogFar*(1-.24*mist)+lift-8*raceFog;
+            // haze: утренняя дымка, дождь и снегопад; fog: туманное утро, видно ещё ближе (weather.js).
+            const haze=weather?.state.haze||0,thick=weather?.state.fog||0;
+            scene.fog.near=Math.max(1,fogNear*(1-.68*haze-.16*thick)+lift-12*raceFog);
+            scene.fog.far=fogFar*(1-.24*haze-.16*thick)+lift-8*raceFog;
             if(raceFog>.01||raceFar){
                 raceFar=raceFog>.01;
                 const viewFar=raceFar?175+(scene.fog.far+6-175)*raceFog:175;
