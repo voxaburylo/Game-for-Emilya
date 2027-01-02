@@ -8,13 +8,16 @@ const VenueCrew=globalThis.VenueCrew||(globalThis.VenueCrew={});
 
 // Общие кусочки: загрузка жителя по образцу из редактора, картинка над головой.
 const VenueCrewKit=(()=>{
+    // Ребёнок: та же модель, но с детскими пропорциями (family-kids.js).
+    const childish=height=>height<1.5&&typeof kidFigure==='function';
+    const seat=actor=>actor.kid?kidSeat(actor):0;   // на сколько приподнять ребёнка на стуле
     // Внешности горожан из редактора (people.html). Без них — простые модели.
     function look(i,height,key='venue-'+i){
         const list=typeof PersonLook!=='undefined'?PersonLook.presets:[];
         const base=list.length?list[i%list.length]:null;
         if(!base)return {model:['lina','mark','resident','ilya'][i%4],look:null,height};
         // Рост задаём сами (дети ниже взрослых), образ оставляем как есть.
-        return {model:base.base,look:PersonLook.citizen({...base,height:PersonLook.BASES[base.base]},key,height<1.5),height};
+        return {model:base.base,look:childish(height)?kidShape(PersonLook.citizen({...base,height:PersonLook.BASES[base.base]},key,true),'child'):PersonLook.citizen({...base,height:PersonLook.BASES[base.base]},key,height<1.5),height};
     }
     function release(THREE,body,shared){
         body.removeFromParent();
@@ -34,6 +37,7 @@ const VenueCrewKit=(()=>{
     async function person(THREE,i,height,{fixed=true,key}={}){
         const pick=look(i,height,key);
         const actor=await loadForestActor('resident',height,pick.model,pick.look,{savedFace:false});
+        if(childish(height)&&!/^(elina|girl)$/.test(pick.model))kidFigure(THREE,actor,height,'child');
         if(fixed)actor.body.traverse(m=>{
             if(!m.isSkinnedMesh)return;
             const scale=actor.body.children[0].scale.x||1;
@@ -94,7 +98,7 @@ const VenueCrewKit=(()=>{
         const delta=to-from;
         return from+Math.atan2(Math.sin(delta),Math.cos(delta))*(-Math.expm1(-dt*speed));
     };
-    return {look,release,person,bubble,hitPerson,turn,iconTexture};
+    return {look,release,person,seat,bubble,hitPerson,turn,iconTexture};
 })();
 
 // Магазин: продавец за прилавком и покупатели. Покупатель заходит, идёт к
@@ -354,7 +358,7 @@ VenueCrew.classroom=function(THREE,{scene,mobile,teacher}){
             if(disposed){VenueCrewKit.release(THREE,actor.body);return;}
             const body=actor.body;body.name='class-kid-'+k;
             // Ребёнок ниже взрослого: поднимаем, чтобы сидел на стуле, а не в нём.
-            body.position.set(x,sitLift(h),z+.06);body.rotation.y=0;
+            body.position.set(x,sitLift(h)+VenueCrewKit.seat(actor),z+.06);body.rotation.y=0;
             scene.add(body);
             const b=VenueCrewKit.bubble(THREE);b.sprite.scale.setScalar(.36);scene.add(b.sprite);
             kids.push({actor,bubble:b,anim:'sit',left:0,h});

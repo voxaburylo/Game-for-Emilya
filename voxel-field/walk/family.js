@@ -19,10 +19,10 @@
 //   'riverside:school' (школа → мозг), 'riverside:kid-arrived', 'riverside:joy', 'riverside:hug'.
 
 const KID_STAGES={
-    baby:{name:'малыш',h:.56,head:1.42,speed:0,next:'toddler',need:20,hours:12},
-    toddler:{name:'карапуз',h:.9,head:1.3,speed:.75,next:'child',need:70,hours:36},
-    child:{name:'ребёнок',h:1.25,head:1.17,speed:1.15,next:'teen',need:170,hours:96},
-    teen:{name:'подросток',h:1.58,head:1.05,speed:1.35,next:null}
+    baby:{name:'малыш',h:.56,speed:0,next:'toddler',need:20,hours:12},
+    toddler:{name:'карапуз',h:.9,speed:.75,next:'child',need:70,hours:36},
+    child:{name:'ребёнок',h:1.25,speed:1.15,next:'teen',need:170,hours:96},
+    teen:{name:'подросток',h:1.58,speed:1.35,next:null}
 };
 const KID_LIKES={sport:'⚽ спорт',reading:'📖 книжки',craft:'🎨 рисование',music:'🎵 музыка',nature:'🌳 природа',math:'🧩 головоломки'};
 const KID_TRAITS={
@@ -729,20 +729,16 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,dine,player,app
         const S=KID_STAGES[k.stage];
         const look=k.look&&k.look.base===k.base?k.look:
             typeof PersonLook!=='undefined'&&typeof KID_FACE!=='undefined'?readyLook({base:k.base}):null;
-        loadForestActor('resident',S.h,k.base,look).then(actor=>{
+        loadForestActor('resident',S.h,k.base,kidShape(look,k.stage)).then(actor=>{
             if(L.actorKey!==key||live.get(k.id)!==L){return;}
             if(L.holder)scene.remove(L.holder);
-            // Меряем жителя уже в позе и подгоняем под рост ребёнка: ноги на полу, рост как у возраста.
+            // Детские пропорции, рост как у возраста, ноги на полу (family-kids.js).
             const holder=new THREE.Group();holder.name='kid';holder.add(actor.body);
-            for(let i=0;i<4;i++)actor.play('idle',24,.033);
-            if(actor.joints.head)actor.joints.head.scale.setScalar(S.head);
-            holder.updateMatrixWorld(true);
-            const box=new THREE.Box3().setFromObject(actor.body,true),tall=box.max.y-box.min.y;
-            if(tall>.05&&Number.isFinite(tall)){const s=S.h/tall;actor.body.scale.multiplyScalar(s);actor.body.position.y=-box.min.y*s;}
+            const headScale=kidFigure(THREE,actor,S.h,k.stage);
             // Длины ног измеряем в стойке уже после подгонки роста и до позы на кровати.
             holder.updateMatrixWorld(true);
             const gait=k.stage==='baby'?null:createResidentGait(actor,{root:holder,support:floor,falling:false});
-            L.holder=holder;L.actor=actor;L.head=actor.joints.head;L.headScale=S.head;
+            L.holder=holder;L.actor=actor;L.head=actor.joints.head;L.headScale=headScale;
             L.gait=gait;
             if(k.stage==='baby'){
                 const blanket=new THREE.Mesh(new THREE.BoxGeometry(.3,S.h*.6,.1),new THREE.MeshStandardMaterial({color:k.sex==='f'?0xe9c9cf:0xc6d6e6,roughness:.95}));

@@ -6,6 +6,7 @@ const {THREE,context,noop}=require('../tools/actor-harness');
 
 // Real family logic and GLBs. Only the DOM and family transport are local stubs.
 const familySource=fs.readFileSync(require.resolve('../walk/family.js'),'utf8');
+const kidsSource=fs.readFileSync(require.resolve('../walk/family-kids.js'),'utf8');
 const id='k1234',me='b'.repeat(36),host='a'.repeat(36);
 const floor=(x,z)=>.09*x+.14*z;
 function element(){
@@ -41,6 +42,7 @@ async function fixture(stage,base,options={}){
         }
     });
     vm.runInContext('Math.random=()=>.5',c);
+    vm.runInContext(kidsSource,c);
     vm.runInContext(familySource.replace('const api={','const api={makeKid,save,get raw(){return data},get dirty(){return dirty},'),c);
     const family=c.createFamily(THREE,scene,{floor,client,me,player:()=>options.parent||{x:40,z:40},collision:options.collision});
     await new Promise(resolve=>setImmediate(resolve));
@@ -273,7 +275,6 @@ test('Family saves serialize and retry a rejected revision',async()=>{
 test('Legacy appearance uses child face, original hair and retries a failed model',async()=>{
     const g=await fixture('child','mark',{parent:{x:6,z:10}});
     const {c,family,run}=g;
-    vm.runInContext(fs.readFileSync(require.resolve('../walk/family-kids.js'),'utf8'),c);
     c.PersonLook={BASES:{lina:1.65},clean:o=>o};
     const requests=[];
     c.loadForestActor=(...args)=>{requests.push(args);return requests.length===1?Promise.reject(Error('offline')):new Promise(()=>{});};

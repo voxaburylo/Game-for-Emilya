@@ -45,8 +45,11 @@ const cityModelBoards={
     twin:[[0x2f3b3a,0x9c8455,-2.2,3.08,4.2,3.6,.62],[0xb7a690,0x8f7d69,-2.22,6.14,4.06,1.7,.46]],
     'corner-shop':[[0x5b2b27,0xa98d62,.4,3.82,5.74,2.9,.58]],
     brick:[[0xddd6c6,0xb9b09c,.03,3.7,6.61,3.5,.5]],
-    red:[[0x2b3a36,0x9c8455,0,3.42,7.41,8,1.12]]
+    red:[[0x2b3a36,0x9c8455,0,3.42,7.41,8,1.12]],
+    hotel:[[0x9d9b86,0x86836f,2.89,10.43,6.11,2.8,.46],[0xaaa99c,0x8b897c,4.28,3.5,6.11,7.5,.4]]
 };
+// Рекламный щит, висящий в воздухе перед окном: спереди он виден красной полоской, сбоку — чужой рекламой.
+const cityModelAds={hotel:['Object_415']};
 
 // Витрины, где на фото остались чужие слова: поверх ставится чистое стекло. Середина x и y, плоскость, ширина, высота.
 const cityModelPanes={'corner-shop':[[-.3,1.74,5.77,1.25,1.88],[1.02,1.74,5.77,1.25,1.88]]};
@@ -54,6 +57,7 @@ const cityModelPanes={'corner-shop':[[-.3,1.74,5.77,1.25,1.88],[1.02,1.74,5.77,1
 // details — city-details.js; pane(w,h,rnd) — стекло с комнатой за ним (city.js); mat — общие материалы города.
 function cityModelFacades(THREE,scene,id,{details,merger,pane,mat,rnd}){
     const walls=cityModelWalls[id];if(!walls)return 0;
+    for(const name of cityModelAds[id]||[]){const ad=scene.getObjectByName(name);ad?.parent.remove(ad);ad?.geometry?.dispose();}
     const small=details.batch(),glass=merger(),W=1.06,H=1.46,EDGE=.05;
     // Белый пластик, иногда старые крашеные деревянные рамы.
     const frame=['twin','flowers','corner-shop'].includes(id)?0xdcd6c8:0xf1f1ec;

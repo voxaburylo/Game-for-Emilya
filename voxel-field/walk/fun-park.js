@@ -954,12 +954,8 @@ function finishFunPark(kit,park){
     function loadPerson(p){
         if(typeof loadForestActor!=='function')return;
         loading=true;
-        const job=p.kid!==undefined?(()=>{const look=kidLook(p.kid);return loadForestActor('resident',1.25,look?.base||'mark',look,{savedFace:false}).then(actor=>{
-            // Рост ребёнка меряем по готовой модели, голова чуть крупнее (как у детей семьи).
-            for(let i=0;i<3;i++)actor.play('idle',24,.033);
-            actor.joints.head?.scale.setScalar(1.17);actor.body.updateMatrixWorld(true);
-            const b=new THREE.Box3().setFromObject(actor.body,true),h=b.max.y-b.min.y;
-            if(h>.05&&Number.isFinite(h))actor.body.scale.multiplyScalar(1.25/h);
+        const job=p.kid!==undefined?(()=>{const look=kidShape(kidLook(p.kid),'child');return loadForestActor('resident',1.25,look?.base||'mark',look,{savedFace:false}).then(actor=>{
+            kidFigure(THREE,actor,1.25,'child');   // детские пропорции, как у детей семьи (family-kids.js)
             actor.funHeight=1.25;return actor;
         });})():VenueCrewKit.person(THREE,p.look,p.id==='dad'?1.8:1.66,{fixed:false});
         job.then(actor=>{

@@ -342,7 +342,7 @@ const CultureHouse=(()=>{
             Kit.person(THREE,look,height).then(actor=>{
                 if(disposed)return Kit.release(THREE,actor.body,shared);
                 who.actor=actor;who.dance=role==='artist'?dancer(THREE,actor):null;
-                const b=who.body=actor.body;b.name='culture-'+role;b.position.set(x,y,z);b.rotation.y=yaw;b.traverse(m=>{if(m.isMesh)m.castShadow=!mobile;});inside.add(b);
+                const b=who.body=actor.body;b.name='culture-'+role;if(role==='viewer'||role==='painter')who.y+=Kit.seat(actor);b.position.set(x,who.y,z);b.rotation.y=yaw;b.traverse(m=>{if(m.isMesh)m.castShadow=!mobile;});inside.add(b);
                 who.bubble=Kit.bubble(THREE);inside.add(who.bubble.sprite);
                 if(who===people[0])give(who);
             }).catch(e=>console.warn('Дом культуры: житель не загрузился',e));
